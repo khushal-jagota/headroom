@@ -228,7 +228,9 @@ describe("manager rail projection", () => {
     const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
       ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
     const approval = "Approved through Consequences, then Chief reviews";
-    expect(workspaceWorkerStage(ticket)).toEqual({current:"Working on Review", approval});
+    const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
+    expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
+    expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
     expect(workspaceWorkerStage({...ticket, stage_ownership:"paired"}).current).toBe("Working with you on Review");
     expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Waiting for Chief to review Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Waiting for your review of Review", approval:""});
@@ -326,9 +328,9 @@ describe('canonical navigation workspace presentation',()=>{
       const parent=sourceRecords.find(record=>record.kind==='manager')!;
       expect(first.managers[0].recap).toBe(parent.value.recap);
       expect(first.managers[0].updated_at).toBe(11);
-      expect(first.tickets[0]).toMatchObject({blocked:true,assigned:true,awaiting_approval:true,awaiting_agent_approval:false,
+      expect(first.tickets[0]).toMatchObject({blocked:true,assigned:false,awaiting_approval:true,awaiting_agent_approval:false,
         agent_state:'working',awaiting_reply:true,conversation_signal:{working:true,message_for_owner:true}});
-      expect(buildWorkspaceRail(first.tickets,first.managers).items[0].groups.map(group=>group.key)).toEqual(['awaiting_approval']);
+      expect(buildWorkspaceRail(first.tickets,first.managers).items[0].groups.map(group=>group.key)).toEqual(['blocked']);
       // A lost live link keeps the server's last decision; only the conversation facts become unknown.
       const retained=navigationWorkspacePresentation(knowledge.loseRuntime()!);
       expect(retained.tickets[0]).toMatchObject({agent_state:'working',awaiting_reply:true,awaiting_answer:null,

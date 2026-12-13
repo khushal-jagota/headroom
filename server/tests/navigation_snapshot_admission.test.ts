@@ -3,7 +3,7 @@ import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
-import { advance, create, fixture, now, propose } from './ticket_fixture.ts';
+import { advance, create, fixture, manager, now, propose } from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { OWNER } from '../core/contracts.ts';
@@ -401,17 +401,40 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     );
     expect(blocked.pending_proposal).not.toBeNull();
     expect(blocked.ticket_status).toBe('blocked');
-    // The stored sidebar membership and count must change when the blocker finishes,
-    // while the holder's page retains the Ticket throughout.
-    const windows = ['rail_tickets', 'children'].map((section) => ({
+    // The Chief's proposal alone cannot expose a user Stage that leaks into Yours.
+    // Use the same blocker and snapshot to check the Manager's group and sidebar totals.
+    const parent = { kind: 'manager', id: manager(f.database, 'Example') };
+    const reaction = create(f.database, {
+      manager_id: parent.id,
+      blocked_by_ticket_ids: [blocker.id],
+      workflow: {
+        ...blocker.workflow,
+        specialist_skill: null,
+        stages: blocker.workflow.stages.map((stage) =>
+          stage.id === 'needs_what_changes'
+            ? { ...stage, id: 'needs_reaction', label: 'Reaction', ownership_mode: 'user' as const }
+            : stage,
+        ),
+      },
+    });
+    const chief = { kind: 'chief', id: 'chief' };
+    const window = (owner: typeof parent, section: string, group: string) => ({
       section,
-      owner: { kind: 'chief', id: 'chief' },
-      group: 'all',
+      owner,
+      group,
       child_filter: section === 'children' ? 'active' : 'all',
       anchor: null,
       direction: 'after',
-      limit: 30,
-    }));
+      limit: 9,
+    });
+    const windows = [
+      window(chief, 'rail_tickets', 'all'),
+      window(chief, 'children', 'all'),
+      window(parent, 'children', 'assigned'),
+      window(parent, 'children', 'blocked'),
+      window(parent, 'rail_tickets', 'assigned'),
+      window(parent, 'rail_tickets', 'all'),
+    ];
     const memberships = async () => {
       const request = encodeURIComponent(
         JSON.stringify({
@@ -427,7 +450,10 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
       expect(response.statusCode).toBe(200);
       return (response.json() as CurrentViewSnapshot).content.windows;
     };
+    const reactionRow = { total: 1, members: [{ kind: 'ticket', id: reaction.id }] };
+    const empty = { total: 0, members: [] };
     const before = await memberships();
+    expect(before.slice(2)).toMatchObject([empty, reactionRow, empty, empty]);
     expect(before[0].total).toBe(1);
     expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
@@ -443,6 +469,7 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     expect(flag()).toBe(0);
     advance(f.database, blocker);
     const after = await memberships();
+    expect(after.slice(2)).toMatchObject([reactionRow, empty, reactionRow, reactionRow]);
     expect(after[0].total).toBe(1);
     expect(after[0].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(after[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });

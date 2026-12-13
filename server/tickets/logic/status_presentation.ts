@@ -87,16 +87,18 @@ export function ticket_group(
   attention: Facts | null,
   { lists }: { lists: boolean },
 ): TicketGroup {
-  if ('integrity_error' in value) return 'errored';
-  if (value.is_backlogged) return 'backlog';
-  if (ticketIsTerminal(value)) return 'done';
+  // Navigation treats integrity errors as active even when the Stage cannot be read.
+  const broken = 'integrity_error' in value;
+  if (!broken && value.is_backlogged) return 'backlog';
+  if (!broken && ticketIsTerminal(value)) return 'done';
+  if (value.blocked) return 'blocked';
+  if (broken) return 'errored';
   const parked = value.ticket_status === 'awaiting_approval';
   if (parked && ownerHolds(value)) return 'awaiting_approval';
   if (attention?.awaiting_answer) return 'awaiting_answer';
   if (!parked && value.stage_ownership === 'user') return 'assigned';
   if (!lists && attention?.signal?.message_for_owner) return 'awaiting_reply';
   if (parked) return 'status_awaiting_approval';
-  if (value.blocked) return 'blocked';
   const state = agentState(value, attention);
   if (state === 'errored') return 'errored';
   if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
@@ -126,12 +128,16 @@ export function decide_ticket_presentation(
 ): TicketPresentation {
   const waiting = !('integrity_error' in value) && !value.is_backlogged && !ticketIsTerminal(value);
   const parked = waiting && value.ticket_status === 'awaiting_approval';
+  const group = ticket_group(value, attention, { lists: true });
   return {
-    group: ticket_group(value, attention, { lists: true }),
+    group,
     awaiting_approval: parked && ownerHolds(value),
     awaiting_agent_approval: parked && !ownerHolds(value),
-    // The Stage is the owner's, unless an agent holds its proposal: then the group says so too.
-    assigned: waiting && value.stage_ownership === 'user' && !(parked && !ownerHolds(value)),
+    assigned:
+      waiting &&
+      group !== 'blocked' &&
+      value.stage_ownership === 'user' &&
+      !(parked && !ownerHolds(value)),
     agent_state: agentState(value, attention),
   };
 }
