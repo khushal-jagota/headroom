@@ -111,8 +111,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review each move pulses the seams blue up to `--seam-pulse-peak`, and
   the count of cards left flashes, then rests grey. The final page holds blue seams,
-  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, and a
-  cut-out square in one of five designed spots, the next each visit.
+  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, a field of
+  faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
+  the phone too), and a cut-out square in one of five designed spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
   white words on hover.
