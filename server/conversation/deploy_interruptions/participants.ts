@@ -15,7 +15,7 @@ export function deployment_participants(db_path: string): RecordParticipants {
   return {
     reconcile_deployment: (tx, now, context) => {
       if (context === undefined) {
-        reconcile(tx, manifests);
+        reconcile(tx, manifests, now);
         return;
       }
       for (const turn of context.proven) {
@@ -55,10 +55,19 @@ export function deployment_participants(db_path: string): RecordParticipants {
             (captured) => !context.blocked.some((source) => same_source(source, captured)),
           ),
         })),
+        now,
+        context.open_runs,
       );
     },
-    bind_interruption_delivery: (tx, conversation_id, turn_number, references, identities) =>
-      bind_delivery(tx, conversation_id, turn_number, references, identities ?? undefined),
+    bind_interruption_delivery: (
+      tx,
+      conversation_id,
+      turn_number,
+      references,
+      identities,
+      senders,
+    ) =>
+      bind_delivery(tx, conversation_id, turn_number, references, identities ?? undefined, senders),
     admit_bound_recovery: admit_bound_delivery,
     settle_delivery: (tx, conversation_id, settlement) =>
       settle_delivery(tx, conversation_id, settlement.facts, settlement),

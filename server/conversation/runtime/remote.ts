@@ -42,6 +42,7 @@ import {
 } from '../events.ts';
 import { MessageText, message_content_text } from '../message_content.ts';
 import { adopted_running_turn } from '../logic/retained_turn.ts';
+import { recorded_failure_detail } from '../logic/backend_events.ts';
 import { read_facts } from '../record/data/lifecycle.ts';
 import type {
   AcceptedRecordEvent,
@@ -54,6 +55,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  recovery_refusal,
 } from '../record/lifecycle.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
 import type { WireValue } from '../../executor/contracts.ts';
@@ -443,6 +445,7 @@ function resume_pending_admission(
     Promise.resolve().then(async () => {
       let accepted: Awaited<ReturnType<BackendChild['write_prompt']>> | null = null;
       let refused = false;
+      let failure_reason: string | null = null;
       try {
         const resume = child?.resume_prompt_admission?.bind(child);
         if (resume === undefined)
@@ -456,13 +459,20 @@ function resume_pending_admission(
           error instanceof BackendSpawnFailed ||
           error instanceof SessionLoadFailed ||
           error instanceof NeedsRebind;
+        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+        failure_reason = refused
+          ? recovery_refusal(PromptDeliveryRefusalReason.write_to_backend_failed, detail)
+          : detail === null
+            ? 'Recovery delivery is uncertain.'
+            : `Recovery delivery is uncertain. ${detail}`;
       }
       await state.lock.run(async () => {
         if (
           host.shutting_down ||
           reservation.shutdown_owned ||
           state.reserved_turn !== reservation ||
-          !same_reference(state.retained_child_reference, run.reference)
+          (state.retained_child_reference !== null &&
+            !same_reference(state.retained_child_reference, run.reference))
         )
           return;
         const facts = host.options.store.lifecycle_facts(state.record.conversation_id);
@@ -475,24 +485,32 @@ function resume_pending_admission(
         await host.persist(
           state,
           () =>
-            host.options.store.transition_lifecycle(state.record.conversation_id, [
+            host.options.store.transition_lifecycle(
+              state.record.conversation_id,
+              [
+                {
+                  kind: K.turn,
+                  identity: String(run.turn.turn_number),
+                  turn_number: run.turn.turn_number,
+                  operation: O.turn,
+                  status: accepted !== null ? S.running : S.unavailable,
+                  provider_identity: null,
+                },
+                {
+                  kind: K.attempt,
+                  identity: `prompt:${run.turn.turn_number}`,
+                  turn_number: run.turn.turn_number,
+                  operation: O.prompt,
+                  status: accepted !== null ? S.started : refused ? S.refused : S.unknown,
+                  provider_identity: null,
+                },
+              ],
               {
-                kind: K.turn,
-                identity: String(run.turn.turn_number),
-                turn_number: run.turn.turn_number,
-                operation: O.turn,
-                status: accepted !== null ? S.running : S.unavailable,
-                provider_identity: null,
+                composed_content_delivered: accepted?.composed_content_delivered,
+                sender_message_ids: recipient_messages.map((message) => message.sender_message_id),
+                failure_reason,
               },
-              {
-                kind: K.attempt,
-                identity: `prompt:${run.turn.turn_number}`,
-                turn_number: run.turn.turn_number,
-                operation: O.prompt,
-                status: accepted !== null ? S.started : refused ? S.refused : S.unknown,
-                provider_identity: null,
-              },
-            ]),
+            ),
           [field_mutation(state, 'running_turn', running)],
         );
         if (accepted?.agent_acceptance_proven) await host.accept_automatic_start(state, run.turn);

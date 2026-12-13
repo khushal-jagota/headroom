@@ -14,7 +14,12 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import type { StepAttempt, StepAttemptState, Ticket } from '../contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
+import { is_blocked } from './blocks.ts';
 import { has_feedback, latest_send_back } from './decision_messages.ts';
+import {
+  replace_resume_attempt,
+  resume_delivery_pending,
+} from '../../conversation/deploy_interruptions/resume_attempt.ts';
 
 /** The conversation answered a step opener. */
 export type StepOpenerOutcome =
@@ -302,7 +307,7 @@ export function open_next_attempt(
     /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
     resume?: { count: number; reason: string };
   } = {},
-): void {
+): number | undefined {
   const previous = open_row(tx, ticket_id);
   // A resume whose opener never arrived is still a resume: the next opener keeps its warning,
   // and the cap keeps its count.
@@ -328,12 +333,15 @@ export function open_next_attempt(
       resume.reason,
       attempt_id,
     ]);
+  if (resume !== undefined && options.opener_not_delivered && previous !== undefined)
+    replace_resume_attempt(tx, previous.attempt_id, attempt_id);
   if (carried.length)
     tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
       JSON.stringify(carried),
       attempt_id,
     ]);
   touch(tx, ticket_id, now);
+  return attempt_id;
 }
 
 /**
@@ -429,7 +437,7 @@ export function settle_opener(
     }
   }
   const row = holds(tx, attempt_id, 'active');
-  if (row === null) return;
+  if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
   const paired = is_paired_stage(tx, row);
   if (outcome.kind === 'accepted' || outcome.kind === 'delivered') {
     if (
@@ -460,10 +468,10 @@ export function settle_opener(
 
 /** The opener was never handed to the conversation. The step is due again. */
 export function opener_not_sent(tx: TransactionSql, attempt_id: number, now: number): void {
-  const any = attempt_row(tx, attempt_id);
-  if (any === undefined) return;
-  if (holds(tx, attempt_id, 'active') === null) return;
-  open_next_attempt(tx, any.ticket_id, now, { opener_not_delivered: true });
+  const row = holds(tx, attempt_id, 'active');
+  if (row === null || row.turn_number !== null) return;
+  if (resume_count(tx, attempt_id) > 0 && resume_delivery_pending(tx, attempt_id)) return;
+  open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
 }
 
 /** The attempt errors. Its supervisor hears of it once, through the error alert the rule set derives. */
@@ -617,18 +625,71 @@ export function attempt_interrupted(
   turn_number: number,
   reason: string,
   now: number,
-): void {
+): number | undefined {
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
   const resumes = resume_count(tx, attempt_id);
-  if (resumes >= MAX_RESUMES_IN_A_ROW)
-    return fail(
+  if (resumes >= MAX_RESUMES_IN_A_ROW) {
+    fail(
       tx,
       row,
       `the step was cut off ${resumes + 1} times in a row, the last time because ${reason}`,
       now,
     );
-  open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+    return;
+  }
+  return open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+}
+
+/** Whether the captured attempt can take up a new turn in its original Worker conversation. */
+export function read_resume_attempt(
+  sql: ReadSql,
+  attempt_id: number,
+  conversation_id: string,
+  at_admission = false,
+): AttemptRow | null {
+  const row = attempt_row(sql, attempt_id);
+  if (!row || (row.state !== 'queued' && row.state !== 'active') || row.turn_number !== null)
+    return null;
+  const facts = ticket_facts(sql, row.ticket_id);
+  if (
+    !facts ||
+    facts.stage !== row.stage ||
+    facts.stage_is_terminal ||
+    facts.has_pending_proposal ||
+    (facts.ownership_mode !== 'worker' && facts.ownership_mode !== 'paired') ||
+    facts.conversation_id !== conversation_id ||
+    !sql.get(
+      'SELECT 1 FROM tickets t JOIN conversations c ON c.conversation_id=t.conversation_id ' +
+        'WHERE t.id=? AND t.machine_id=c.machine_id AND (?=0 OR t.is_backlogged=0)',
+      [row.ticket_id, Number(at_admission)],
+    ) ||
+    (at_admission && is_blocked(sql, row.ticket_id))
+  )
+    return null;
+  return row;
+}
+
+/** The backend settled an ordinary delivery that carried the captured attempt's recovery notice. */
+export function settle_resume_attempt(
+  tx: TransactionSql,
+  attempt_id: number,
+  conversation_id: string,
+  turn_number: number,
+  error_reason: string | null,
+  now: number,
+): boolean {
+  const row = read_resume_attempt(tx, attempt_id, conversation_id);
+  if (row === null) return false;
+  if (error_reason !== null) fail(tx, row, error_reason, now);
+  else {
+    tx.run(
+      "UPDATE ticket_step_attempts SET state='active',turn_number=?,opener_dispatch=NULL,updated_at=? WHERE attempt_id=?",
+      [turn_number, now, attempt_id],
+    );
+    touch(tx, row.ticket_id, now);
+  }
+  return true;
 }
 
 function resume_count(sql: ReadSql, attempt_id: number): number {

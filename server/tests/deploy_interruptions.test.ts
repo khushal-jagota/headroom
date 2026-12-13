@@ -12,6 +12,8 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason,
   PromptDeliveryStarted,
+  PromptDeliveryUncertain,
+  PromptDispatchDecision,
 } from '../conversation/contracts.ts';
 import {
   PromptDeliveryRefusedEventPayload,
@@ -27,10 +29,16 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setup } from './conversation_core_fixture.ts';
-import { create, now } from './ticket_fixture.ts';
+import { create, manager, now } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
+import { may_start_turn } from '../tickets/data/index.ts';
+import { pre_dispatch_validate } from '../needs/data.ts';
+import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { ticket_detail } from '../tickets/views.ts';
+import { workspace_ticket } from '../tickets/workspace/views.ts';
+import { set_phase } from '../conversation/runtime/state.ts';
 import { register_workspace } from '../ticket_workspaces/data.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { worker_conversation_role_materials } from '../runtime/logic/conversation_start_resolution.ts';
@@ -57,8 +65,12 @@ import {
   manifest_root,
 } from '../conversation/deploy_interruptions/files.ts';
 import type { CaptureManifest } from '../conversation/deploy_interruptions/contracts.ts';
+import { read_unresolved_turns } from '../conversation/deploy_interruptions/capture.ts';
 const directories: string[] = [];
-afterEach(() => {
+const worker_cores: SqliteProcessConversationSystem[] = [];
+afterEach(async () => {
+  for (const core of worker_cores.splice(0))
+    await core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -90,7 +102,7 @@ function capture_interruption(tx: TransactionSql): void {
   tx.run(
     "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
   );
-  reconcile(tx, [manifest()]);
+  reconcile(tx, [manifest()], now);
 }
 
 function link_ticket_workspace(database: Database): string {
@@ -110,6 +122,255 @@ function link_ticket_workspace(database: Database): string {
   });
   return ticket.id;
 }
+
+// Other recovery cases exercise a conversation with no open Ticket step. This fixture uses
+// the same record participants as production for the cross-transaction attempt handoff.
+async function interrupted_worker(duplicate_capture = false) {
+  const directory = mkdtempSync(join(tmpdir(), 'worker-resume-'));
+  directories.push(directory);
+  const f = setup({
+    record: {
+      ...deployment_participants(join(directory, 'conversation.sqlite')),
+      transaction_participant: (tx, transition) => report_ticket_turns(tx, transition, now),
+      may_start_turn,
+      pre_dispatch_validate: (tx, sender_message_id, now) =>
+        new PromptDispatchDecision({
+          sender_message_id,
+          suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+        }),
+    },
+  });
+  worker_cores.push(f.core);
+  await f.start();
+  const ticket_id = link_ticket_workspace(f.database);
+  const manager_id = manager(f.database, 'Worker supervisor');
+  const start_opener = (dispatch = true) =>
+    f.database.write((tx) => {
+      const step = apply(tx, 'start_step', ticket_id, { now, readiness_check: () => true })!;
+      if (dispatch) apply(tx, 'opener_dispatched', step.attempt_id, now);
+      return step;
+    });
+  const attempt = () =>
+    f.database.read((sql) =>
+      sql.get<{
+        attempt_id: number;
+        state: string;
+        turn_number: number | null;
+        error_reason: string | null;
+      }>(
+        "SELECT attempt_id,state,turn_number,error_reason FROM ticket_step_attempts WHERE ticket_id=? AND state!='closed'",
+        [ticket_id],
+      ),
+    )!;
+  const original = start_opener();
+  expect(await f.send('Start the step', original.opener_message_id)).toBeInstanceOf(
+    PromptDeliveryStarted,
+  );
+  expect(attempt().turn_number).toBe(1);
+  f.database.write((tx) => {
+    const turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
+    expect(turns).toHaveLength(1);
+    import_captured_turns(tx, manifest({ deployment_id: 'mac-process:new', turns }), {
+      ended_by: 'A machine restart',
+    });
+    if (duplicate_capture)
+      import_captured_turns(
+        tx,
+        manifest({ deployment_id: 'deploy:new', capture_id: 'duplicate', turns }),
+        { ended_by: 'A deployment' },
+      );
+  });
+  const state = f.core.conversation_state('core')!;
+  await state.lock.run(async () => {
+    await f.core.end_turn(state, state.running_turn!, 'interrupted', null);
+    set_phase(state, 'idle');
+  });
+  const interruption = () =>
+    f.database.read((sql) =>
+      sql.get<{ recovery_state: string; detail: string; resume_attempt_id: number }>(
+        'SELECT recovery_state,detail,resume_attempt_id FROM deploy_interruptions',
+      ),
+    )!;
+  const resume_attempt_id = attempt().attempt_id;
+  expect(attempt()).toMatchObject({ state: 'queued', turn_number: null });
+  expect(interruption()).toMatchObject({ recovery_state: 'awaiting_action', resume_attempt_id });
+  const message = (id: string, text: string) =>
+    f.core.send('core', text_message_content(text), {
+      sender: { kind: 'manager', id: manager_id },
+      sender_label: 'Manager',
+      sender_message_id: id,
+      mode: PromptDeliveryMode.queue,
+    });
+  return {
+    ...f,
+    child: await f.child,
+    ticket_id,
+    attempt,
+    interruption,
+    start_opener,
+    message,
+    resume_attempt_id,
+  };
+}
+
+test('a Manager message resumes the captured step and retires only its queued opener', async () => {
+  const f = await interrupted_worker(true);
+  // Suppression releases the reservation without giving up the resume.
+  const intent = {
+    kind: 'attempt',
+    identity: 'prompt:9',
+    turn_number: 9,
+    operation: 'prompt',
+    status: 'suppressed',
+    provider_identity: null,
+  } as const;
+  f.database.write((tx) => {
+    expect(admit_bound_delivery(tx, 'core', 9, null)).toContain('interruption context');
+    expect(admit_bound_delivery(tx, 'core', 10, null)).toBeNull();
+    settle_delivery(tx, 'core', [intent], { now });
+  });
+  expect(f.interruption().recovery_state).toBe('awaiting_action');
+
+  await f.child.configure('write_prompt', { barrier: 'first-message' });
+  const resumed = f.message('manager-first', 'Check the work already on disk.');
+  await f.child.wait_for_barrier('first-message');
+  const opener = f.start_opener();
+  try {
+    expect(
+      await f.core.send('core', text_message_content('Automatic resume'), {
+        sender_label: 'Panels',
+        sender_message_id: opener.opener_message_id,
+        mode: PromptDeliveryMode.queue,
+      }),
+    ).toBeInstanceOf(PromptDeliveryQueued);
+    expect(await f.message('manager-second', 'One more detail.')).toBeInstanceOf(
+      PromptDeliveryQueued,
+    );
+    expect(f.attempt()).toMatchObject({ state: 'active', turn_number: null });
+  } finally {
+    await f.child.release('first-message');
+  }
+  expect(await resumed).toBeInstanceOf(PromptDeliveryStarted);
+  expect(f.attempt()).toMatchObject({
+    attempt_id: f.resume_attempt_id,
+    state: 'active',
+    turn_number: 2,
+  });
+  expect(
+    f.database.read((sql) =>
+      sql.all('SELECT recovery_state,resume_attempt_id FROM deploy_interruptions'),
+    ),
+  ).toEqual([
+    { recovery_state: 'resumed', resume_attempt_id: f.resume_attempt_id },
+    { recovery_state: 'resumed', resume_attempt_id: f.resume_attempt_id },
+  ]);
+  expect(
+    f.database.read((sql) =>
+      sql.get("SELECT state,submission_id FROM needs WHERE ticket_id=? AND kind='step_opener'", [
+        f.ticket_id,
+      ]),
+    ),
+  ).toEqual({ state: 'done', submission_id: null });
+  // A sender still preparing that opener can report it unsent after the receipt.
+  f.database.write((tx) => apply(tx, 'opener_not_sent', opener.attempt_id, now));
+  await f.child.finish();
+  await vi.waitFor(() =>
+    expect(f.store.sender_message_outcome('core', 'manager-second')).toMatchObject({
+      kind: 'prompt',
+    }),
+  );
+  expect(f.store.sender_message_outcome('core', opener.opener_message_id)).toMatchObject({
+    kind: 'prompt_discarded',
+    payload: { suppression_reason: 'need_ended' },
+  });
+  expect((await f.child.inspect()).delivered_text.slice(1)).toEqual([
+    expect.stringMatching(/interruption context[\s\S]*Check the work already on disk/),
+    expect.stringContaining('One more detail.'),
+  ]);
+  expect(f.attempt()).toMatchObject({
+    attempt_id: f.resume_attempt_id,
+    state: 'active',
+    turn_number: 3,
+  });
+});
+
+test('the automatic opener carries its notice and notes after an intervening native command', async () => {
+  const f = await interrupted_worker();
+  await f.child.configure('write_prompt', { result: { composed_content_delivered: false } });
+  expect(await f.message('compact', '/compact')).toBeInstanceOf(PromptDeliveryStarted);
+  expect(f.attempt()).toMatchObject({ state: 'queued', error_reason: null });
+  expect(f.interruption().recovery_state).toBe('awaiting_action');
+  await f.child.finish();
+
+  f.database.write((tx) => {
+    tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+      JSON.stringify([{ operation_id: 'decision', text: 'Keep these decision notes.' }]),
+      f.resume_attempt_id,
+    ]);
+  });
+  expect(await f.message('status', 'What is the status?')).toBeInstanceOf(PromptDeliveryStarted);
+  expect(f.attempt().state).toBe('queued');
+  expect(f.interruption().recovery_state).toBe('awaiting_action');
+  expect((await f.child.inspect()).delivered_text.at(-1)).not.toContain('interruption context');
+  await f.child.finish();
+
+  const unsent = f.start_opener(false);
+  f.database.write((tx) => apply(tx, 'opener_not_sent', unsent.attempt_id, now));
+  const opener = f.start_opener();
+  expect(
+    await f.send('Keep these decision notes. Automatic resume.', opener.opener_message_id),
+  ).toBeInstanceOf(PromptDeliveryStarted);
+  expect(f.interruption().recovery_state).toBe('resumed');
+  expect(f.attempt()).toMatchObject({
+    attempt_id: opener.attempt_id,
+    state: 'active',
+    turn_number: 4,
+  });
+  expect((await f.child.inspect()).delivered_text.at(-1)).toMatch(
+    /interruption context[\s\S]*Keep these decision notes/,
+  );
+});
+
+test('an uncertain Worker delivery errors the exact attempt once, even if the Ticket pauses', async () => {
+  const f = await interrupted_worker();
+  const reason = /uncertain.*Provider lost its receipt/;
+  await f.child.configure('write_prompt', {
+    error: { name: 'PromptWriteFailed', message: 'Provider lost its receipt' },
+    barrier: 'uncertain-receipt',
+  });
+  const delivered = f.message('ordinary', 'Inspect before retry.');
+  await f.child.wait_for_barrier('uncertain-receipt');
+  try {
+    f.database.write((tx) =>
+      apply(tx, 'backlog', f.ticket_id, { is_backlogged: true, principal: OWNER, now }),
+    );
+  } finally {
+    await f.child.release('uncertain-receipt');
+  }
+  expect(await delivered).toBeInstanceOf(PromptDeliveryUncertain);
+  expect(f.interruption().recovery_state).toBe('unable_to_resume');
+  expect(f.attempt()).toMatchObject({
+    attempt_id: f.resume_attempt_id,
+    state: 'errored',
+    turn_number: null,
+    error_reason: expect.stringMatching(reason),
+  });
+  f.database.write((tx) => reconcile(tx, [], now));
+  expect(await f.message('ordinary', 'Inspect before retry.')).toBeInstanceOf(
+    PromptDeliveryUncertain,
+  );
+  f.database.read((sql) => {
+    expect(ticket_detail(sql, f.ticket_id, now).worker_error_reason).toMatch(reason);
+    expect(workspace_ticket(sql, f.ticket_id)).toMatchObject({
+      worker_error_reason: expect.stringMatching(reason),
+    });
+    expect(
+      sql.all("SELECT recipient_kind,summary FROM needs WHERE ticket_id=? AND kind='error_alert'", [
+        f.ticket_id,
+      ]),
+    ).toEqual([{ recipient_kind: 'chief', summary: expect.stringMatching(reason) }]);
+  });
+});
 
 test('replaying a legacy recovery send returns the stored refusal without a second event', async () => {
   const f = setup();
@@ -205,7 +466,7 @@ test('startup closes a deleted Ticket’s retained interruption once and preserv
     f.database.write((tx) => restarted.store.reconcile_in_transaction(tx, new Map()));
     const closed = interruption();
     expect(closed).toMatchObject({ owner_kind: 'unknown', recovery_state: 'closed' });
-    f.database.write((tx) => reconcile(tx, []));
+    f.database.write((tx) => reconcile(tx, [], now));
     expect(interruption()).toEqual(closed);
     const send = vi.spyOn(restarted.core, 'send');
     await run_automatic_recovery(restarted.core, f.database);
@@ -280,7 +541,7 @@ test('a deleted legacy Ticket can be identified by its recorded Worker identity'
     f.database.write((tx) => {
       capture_interruption(tx);
       apply(tx, 'delete', ticket.id, { principal: OWNER, now });
-      reconcile(tx, []);
+      reconcile(tx, [], now);
     });
     expect(f.database.read(select_recoveries).size).toBe(0);
     expect(
@@ -301,7 +562,7 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
       ),
     );
     const capture = manifest();
-    f.database.write((tx) => reconcile(tx, [capture]));
+    f.database.write((tx) => reconcile(tx, [capture], now));
     expect(
       f.database.read((sql) =>
         sql.get('SELECT exact_match,recovery_state FROM deploy_interruptions'),
@@ -312,7 +573,7 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
         (sql) => sql.get<{ epoch: string }>('SELECT epoch FROM conversation_runtime_epoch')!.epoch,
       ),
     ).not.toBe('test-runtime');
-    f.database.write((tx) => reconcile(tx, [capture]));
+    f.database.write((tx) => reconcile(tx, [capture], now));
     expect(
       f.database.read((sql) => sql.all('SELECT interruption_id FROM deploy_interruptions')),
     ).toHaveLength(1);
@@ -346,7 +607,7 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
             provider_identity: null,
           },
         ],
-        {},
+        { now },
       ),
     );
     expect(
@@ -362,22 +623,85 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
-test('lost wire intent becomes unknown at restart and cannot automatically resume', async () => {
+// The Ticket cases drive the real backend receipt. These non-Ticket outcomes need only the
+// shared interruption record, since its decisions do not use the backend or the Ticket core.
+test('a non-Ticket interruption records terminal delivery outcomes without a retry', async () => {
   const f = setup();
   try {
     await f.start();
-    f.database.write((tx) =>
-      tx.run(
-        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-      ),
-    );
-    f.database.write((tx) => reconcile(tx, [manifest()]));
-    f.database.write((tx) => bind_delivery(tx, 'core', 2));
-    f.database.write((tx) => reconcile(tx, []));
+    const outcomes = [
+      { fact: 'refused', status: 'refused' },
+      { fact: 'unknown', status: 'unknown' },
+      { fact: 'started', status: 'context_not_delivered', composed_content_delivered: false },
+      { fact: null, status: 'unknown' },
+    ] as const;
+    for (const [index, outcome] of outcomes.entries()) {
+      const turn_number = index * 2 + 1;
+      const delivery_turn = turn_number + 1;
+      f.database.write((tx) => {
+        tx.run(
+          "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn',?,?,'turn','running',NULL)",
+          [String(turn_number), turn_number],
+        );
+        const capture = manifest();
+        import_captured_turns(
+          tx,
+          {
+            ...capture,
+            capture_id: `capture-${turn_number}`,
+            turns: [{ ...capture.turns[0], turn_number }],
+          },
+          { ended_by: 'A machine restart' },
+        );
+        bind_delivery(tx, 'core', delivery_turn);
+        if (outcome.fact === null) reconcile(tx, [], now);
+        else
+          settle_delivery(
+            tx,
+            'core',
+            [
+              {
+                kind: 'attempt',
+                identity: `prompt:${delivery_turn}`,
+                turn_number: delivery_turn,
+                operation: 'prompt',
+                status: outcome.fact,
+                provider_identity: null,
+              },
+            ],
+            {
+              now,
+              composed_content_delivered:
+                'composed_content_delivered' in outcome
+                  ? outcome.composed_content_delivered
+                  : undefined,
+            },
+          );
+      });
+      expect(
+        f.database.read((sql) =>
+          sql.get(
+            'SELECT d.recovery_state,x.status FROM deploy_interruptions d ' +
+              'JOIN deploy_interruption_deliveries x USING(interruption_id) WHERE x.turn_number=?',
+            [delivery_turn],
+          ),
+        ),
+      ).toEqual({ recovery_state: 'unable_to_resume', status: outcome.status });
+      expect(f.database.read(select_recoveries).size).toBe(0);
+    }
+    const ticket_id = link_ticket_workspace(f.database);
+    f.database.write((tx) => {
+      apply(tx, 'delete', ticket_id, { principal: OWNER, now });
+      reconcile(tx, [], now);
+    });
     expect(
-      f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries')),
-    ).toEqual({ status: 'unknown' });
-    expect(f.database.read(select_recoveries).size).toBe(0);
+      f.database.read((sql) =>
+        sql.all(
+          'SELECT d.recovery_state,x.status FROM deploy_interruptions d ' +
+            'JOIN deploy_interruption_deliveries x USING(interruption_id) ORDER BY x.turn_number',
+        ),
+      ),
+    ).toEqual(outcomes.map((outcome) => ({ recovery_state: 'closed', status: outcome.status })));
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -407,108 +731,80 @@ test('invalid and symlink capture evidence stays unavailable rather than zero in
   );
 });
 
-test.each(['started', 'refused', 'unknown', 'context_not_delivered'] as const)(
-  'a lost-task notice arrives first after a Mac interruption: %s',
-  async (outcome) => {
-    const directory = mkdtempSync(join(tmpdir(), 'mac-interruption-'));
-    directories.push(directory);
-    const f = setup({
-      record: deployment_participants(join(directory, 'conversation.sqlite')),
-      behavior:
-        outcome === 'refused' || outcome === 'unknown'
-          ? {
-              error: {
-                name: outcome === 'refused' ? 'PromptWriteRefused' : 'PromptWriteFailed',
-                message: 'Test delivery failure',
-              },
-            }
-          : outcome === 'context_not_delivered'
-            ? { result: { composed_content_delivered: false } }
-            : outcome === 'started'
-              ? { barrier: 'lost-task-receipt' }
-              : undefined,
+test('a lost-task notice arrives before a competing automatic Mac recovery', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mac-interruption-'));
+  directories.push(directory);
+  const f = setup({
+    record: deployment_participants(join(directory, 'conversation.sqlite')),
+    behavior: { barrier: 'lost-task-receipt' },
+  });
+  await f.start();
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  const capture = manifest({ deployment_id: 'mac-process:new' });
+  f.database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
+    );
+    tx.run("INSERT INTO conversation_background_tasks VALUES ('core','lost','Background job')");
+    import_captured_turns(tx, capture, { ended_by: 'A machine restart' });
+  });
+  const core = new SqliteProcessConversationSystem(f.core.options);
+  try {
+    const references = f.database.read(select_recoveries).get('core')!;
+    const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
+    await core.tell_agents_of_background_tasks_lost_at_restart();
+    const child = await f.child;
+    await child.wait_for_barrier('lost-task-receipt');
+    const acquire = vi.spyOn(core, 'acquire_settled');
+    const explicit = core.send('core', text_message_content(RECOVERY_PROMPT), {
+      sender_label: 'Panels deployment recovery',
+      mode: PromptDeliveryMode.send_now,
+      recovery_references: references,
+      sender_message_id: recovery_id,
     });
-    await f.start();
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-    const capture = manifest({ deployment_id: 'mac-process:new' });
-    f.database.write((tx) => {
-      tx.run(
-        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-      );
-      tx.run("INSERT INTO conversation_background_tasks VALUES ('core','lost','Background job')");
-      import_captured_turns(tx, capture, { ended_by: 'A machine restart' });
-    });
-    const core = new SqliteProcessConversationSystem(f.core.options);
     try {
-      const references = f.database.read(select_recoveries).get('core')!;
-      const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
-      await core.tell_agents_of_background_tasks_lost_at_restart();
-      if (outcome === 'started') {
-        const child = await f.child;
-        await child.wait_for_barrier('lost-task-receipt');
-        const acquire = vi.spyOn(core, 'acquire_settled');
-        const explicit = core.send('core', text_message_content(RECOVERY_PROMPT), {
-          sender_label: 'Panels deployment recovery',
-          mode: PromptDeliveryMode.send_now,
-          recovery_references: references,
-          sender_message_id: recovery_id,
-        });
-        try {
-          await vi.waitFor(() => expect(acquire).toHaveBeenCalled());
-        } finally {
-          await child.release('lost-task-receipt');
-        }
-        expect(await explicit).toBeInstanceOf(PromptDeliveryQueued);
-        expect((await child.inspect()).calls.map((call) => call.command)).not.toContain(
-          'cancel_running_turn',
-        );
-      }
-      const delivery = () =>
-        f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries'));
-      const recovery_state = () =>
-        f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions'));
-      {
-        await vi.waitFor(() => expect(delivery()).toEqual({ status: outcome }));
-        if (outcome === 'started') {
-          expect(await core.is_running('core')).toBe(true);
-          expect(recovery_state()).toEqual({ recovery_state: 'resumed' });
-          const child = await f.child;
-          expect((await child.inspect()).delivered_text).toEqual([
-            expect.stringMatching(/interruption context[\s\S]*Background job/),
-          ]);
-          await child.finish();
-          await child.flush_events();
-          await vi.waitFor(() =>
-            expect(f.store.sender_message_outcome('core', recovery_id)).toMatchObject({
-              kind: 'prompt_discarded',
-            }),
-          );
-          // The discard is recorded before the stop finishes and saves its final snapshot.
-          await core.wait_until_quiescent();
-          const calls = child.last_observation?.calls;
-          expect(calls?.at(-1)?.command).toBe('stop');
-          expect(calls?.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
-        } else {
-          expect(recovery_state()).toEqual({ recovery_state: 'unable_to_resume' });
-          expect(f.database.read(select_recoveries).size).toBe(0);
-        }
-      }
-      if (outcome === 'started' || outcome === 'unknown') {
-        const ticket_id = link_ticket_workspace(f.database);
-        f.database.write((tx) => {
-          apply(tx, 'delete', ticket_id, { principal: OWNER, now });
-          reconcile(tx, []);
-        });
-        expect(delivery()).toEqual({ status: outcome });
-        expect(recovery_state()).toEqual({
-          recovery_state: outcome === 'started' ? 'resumed' : 'closed',
-        });
-      }
+      await vi.waitFor(() => expect(acquire).toHaveBeenCalled());
     } finally {
-      await core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+      await child.release('lost-task-receipt');
     }
-  },
-);
+    expect(await explicit).toBeInstanceOf(PromptDeliveryQueued);
+    expect((await child.inspect()).calls.map((call) => call.command)).not.toContain(
+      'cancel_running_turn',
+    );
+
+    const delivery = () =>
+      f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries'));
+    const recovery_state = () =>
+      f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions'));
+    await vi.waitFor(() => expect(delivery()).toEqual({ status: 'started' }));
+    expect(await core.is_running('core')).toBe(true);
+    expect(recovery_state()).toEqual({ recovery_state: 'resumed' });
+    expect((await child.inspect()).delivered_text).toEqual([
+      expect.stringMatching(/interruption context[\s\S]*Background job/),
+    ]);
+    await child.finish();
+    await child.flush_events();
+    await vi.waitFor(() =>
+      expect(f.store.sender_message_outcome('core', recovery_id)).toMatchObject({
+        kind: 'prompt_discarded',
+      }),
+    );
+    await core.wait_until_quiescent();
+    const calls = child.last_observation?.calls;
+    expect(calls?.at(-1)?.command).toBe('stop');
+    expect(calls?.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
+
+    const ticket_id = link_ticket_workspace(f.database);
+    f.database.write((tx) => {
+      apply(tx, 'delete', ticket_id, { principal: OWNER, now });
+      reconcile(tx, [], now);
+    });
+    expect(delivery()).toEqual({ status: 'started' });
+    expect(recovery_state()).toEqual({ recovery_state: 'resumed' });
+  } finally {
+    await core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+});
 
 test('restart reports only the task IDs captured before this process starts work', async () => {
   const f = setup();
@@ -597,7 +893,7 @@ test('startup recovery leaves admission available to the update after a refused 
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()]);
+      reconcile(tx, [manifest()], now);
     });
     expect(f.database.read(select_recoveries).size).toBe(1);
     const send = f.core.send.bind(f.core);
@@ -628,7 +924,7 @@ test('core shutdown cancels a recovery backoff through its existing signal', asy
     tx.run(
       "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
     );
-    reconcile(tx, [manifest()]);
+    reconcile(tx, [manifest()], now);
   });
   f.core.start_admission.configure_destinations(() => false);
   const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
@@ -663,7 +959,7 @@ test('recovery releases its deferred reservation when execution becomes unavaila
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()]);
+      reconcile(tx, [manifest()], now);
     });
     f.core.start_admission.configure_destinations(() => false);
     const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
@@ -707,7 +1003,7 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()]);
+      reconcile(tx, [manifest()], now);
     });
     await recover_conversations(f.core, f.database, { startup: true });
     expect(f.children).toHaveLength(0);

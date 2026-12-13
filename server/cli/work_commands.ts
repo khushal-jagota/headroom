@@ -220,6 +220,7 @@ const TICKET_HEADER_KEYS = [
   'stage',
   'ticket_status',
   'agent_state',
+  'worker_error_reason',
   'is_backlogged',
   'record_sha256',
   'deadline',
