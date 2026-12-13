@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
   import ResourceState from "../ResourceState.svelte";
@@ -22,6 +22,7 @@
      from that workflow. */
   let { detail }: { detail: string | null } = $props();
 
+  const queryClient = useQueryClient();
   const workers = createQuery(() => queries.workers());
   const manifests = createQuery(() => ({ ...queries.supportedWorkerTypeManifests(), enabled: detail === null }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: detail === null }));
@@ -47,9 +48,18 @@
   // Each Worker type's page opens with its generated skill hidden.
   $effect.pre(() => { void detail; skillOpen = false; });
 
-  function saveLaunchDefaults(workerType: string, next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    return mutateJson<WorkerManagementSettings>(`/api/workers/${encodeURIComponent(workerType)}/launch-defaults`, { method: "PUT", body: { ...next, edited_from: original } })
-      .then((saved) => saved.launch_defaults);
+  async function saveLaunchDefaults(
+    workerType: string,
+    next: EmployeeConfigurationSnapshot,
+    original: EmployeeConfigurationSnapshot
+  ): Promise<EmployeeConfigurationSnapshot> {
+    const saved = await mutateJson<WorkerManagementSettings>(
+      `/api/workers/${encodeURIComponent(workerType)}/launch-defaults`,
+      { method: "PUT", body: { ...next, edited_from: original } }
+    );
+    // An earlier refresh can still carry the previous model after this save.
+    await queryClient.cancelQueries({ queryKey: queries.worker(workerType).queryKey, exact: true });
+    return saved.launch_defaults;
   }
 </script>
 
