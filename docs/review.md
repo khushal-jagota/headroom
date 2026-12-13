@@ -42,7 +42,7 @@ A skip goes into the device's unsent skips first, and the device sends them at o
 
 Review has two passes. "Review new" shows new cards. "Review skipped" shows skipped cards. The button stands in the top band of each card, with the count. In the skipped pass it reads "Review new". The final page offers both buttons when both kinds wait. Each pass keeps its order while the owner goes through it: a skip hides the card and moves nothing.
 
-A skip remembers the parts of the card that were waiting: its proposal id, the newest message in each conversation, and each ask. It ends when the card shows a part that is newer or new. It never ends because a part is gone, so answering a message, deciding a proposal, or a tab with an older view of the queue does not bring the card back. The server makes this comparison, once, for every card in the queue.
+A skip remembers the proposal, the newest message in each conversation and each ask. Only a new proposal, message or ask brings the card back. The server checks each part. After a decision, the browser and desktop app count only the parts that remain, even before the next refresh.
 
 A skip also remembers whether it covered every card of its Ticket. The browser shows one card per Ticket, so its skips always do. The iPhone can skip one card of a Ticket and leave the others.
 
