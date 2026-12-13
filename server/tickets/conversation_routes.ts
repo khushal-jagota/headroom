@@ -166,7 +166,11 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const even_while_running = force || principal.kind === 'manager';
     const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
     if (ticket.conversation_id !== null) {
-      if (even_while_running) await conversations(services).kill(ticket.conversation_id);
+      if (even_while_running)
+        await conversations(services).kill(ticket.conversation_id, {
+          reason: 'ticket_deleted',
+          principal,
+        });
       else if (await conversations(services).is_running(ticket.conversation_id)) {
         throw new PlannerError('already_running', 'ticket conversation is still running', {
           ticket_id: ticket.id,
@@ -191,11 +195,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
   app.get('/chief/conversation/start-values', async () =>
     start_values_json(conversation_start.agent_resolve(services.database)),
   );
-  app.post('/chief/conversation/reset', async () => {
+  app.post('/chief/conversation/reset', async (request) => {
     await conversation_start.reset_agent_conversation(
       conversations(services),
       services.database,
       CHIEF_SETTINGS_KEY,
+      services.identity(request).principal,
     );
     return { conversation_id: null };
   });
@@ -217,7 +222,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       conversations(services),
       services.database,
       request.params.ticket_id,
-      { now },
+      { now, principal: services.identity(request).principal },
     );
     return services.database.read((sql) =>
       ticket_json(data.read_ticket(sql, request.params.ticket_id), now),

@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../cancellations.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
 import type {
@@ -318,7 +319,7 @@ export interface ConversationRecordStore {
   ): Promise<boolean>;
   settle_recorded_source(
     conversation_id: string,
-    options?: { inspect_only?: boolean; deadline?: number },
+    options?: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin },
   ): Promise<RecordedSourceSettlement | null>;
   settled_recorded_turn(conversation_id: string): TurnToken | null;
   prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void>;

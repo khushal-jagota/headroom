@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../conversation/cancellations.ts';
 /**
  * The one owner of the `needs` table.
  *
@@ -112,12 +113,13 @@ function insert(
     readonly source?: { id: string; episode: number; responsibility_revision: number };
     readonly state?: NeedState;
     readonly submission_id?: string | null;
+    readonly turn_stop_origin?: string | null;
   },
   now: number,
 ): void {
   tx.run(
-    'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,measure_source_id,source_episode,source_responsibility_revision,state,submission_id,created_at,updated_at) ' +
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,measure_source_id,source_episode,source_responsibility_revision,state,submission_id,created_at,updated_at,turn_stop_origin) ' +
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       need.need_key,
       need.kind,
@@ -132,6 +134,7 @@ function insert(
       need.submission_id ?? null,
       now,
       now,
+      need.turn_stop_origin ?? null,
     ],
   );
 }
@@ -150,7 +153,7 @@ export function reconcile_ticket_needs(
   tx: TransactionSql,
   ticket_id: string,
   now: number,
-  options: { stops_live_turn?: boolean; handoff?: ReviewHandoff | null } = {},
+  options: { turn_stop_origin?: CancellationOrigin | null; handoff?: ReviewHandoff | null } = {},
 ): void {
   const facts = ticket_need_facts(tx, ticket_id);
   const derived = facts === null ? [] : derive_ticket_needs(facts);
@@ -164,20 +167,23 @@ export function reconcile_ticket_needs(
     [ticket_id, ...kinds],
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
+  const turn_stop_origin = options.turn_stop_origin
+    ? JSON.stringify(options.turn_stop_origin)
+    : null;
   let turn_stopping = rows.some((row) => row.kind === 'step_opener' && row.state === 'stopping');
   for (const row of rows) {
     if (keys.has(row.need_key)) continue;
     const stop =
-      row.state === 'in_flight' && (row.kind !== 'step_opener' || !!options.stops_live_turn);
+      row.state === 'in_flight' && (row.kind !== 'step_opener' || turn_stop_origin !== null);
     if (stop) {
       // Free the current key. If the review returns before this submission settles, the old
       // submission must still drop and the new one must name the latest mover.
       tx.run(
-        "UPDATE needs SET state='stopping',updated_at=?," +
+        "UPDATE needs SET state='stopping',updated_at=?,turn_stop_origin=?," +
           'need_key=CASE WHEN ' +
           CURRENT_REVIEW +
           " THEN need_key||':stopping:'||submission_id ELSE need_key END WHERE need_key=?",
-        [now, row.need_key],
+        [now, row.kind === 'step_opener' ? turn_stop_origin : null, row.need_key],
       );
       if (row.kind === 'step_opener') turn_stopping = true;
     } else if (row.state !== 'stopping')
@@ -185,7 +191,7 @@ export function reconcile_ticket_needs(
   }
   // The turn of an attempt that already closed, such as one that filed the proposal now sent
   // back, can still be running. A change that stops a live turn stops that one too.
-  if (options.stops_live_turn && !turn_stopping && facts?.last_closed_attempt_id != null)
+  if (turn_stop_origin !== null && !turn_stopping && facts?.last_closed_attempt_id != null)
     insert(
       tx,
       {
@@ -195,6 +201,7 @@ export function reconcile_ticket_needs(
         recipient: { kind: 'ticket', id: ticket_id },
         summary: null,
         state: 'stopping',
+        turn_stop_origin,
       },
       now,
     );
@@ -258,11 +265,14 @@ export function open_step_tickets(sql: ReadSql): string[] {
 }
 
 /** Running turns that a change asked to stop, with the conversation each runs in. */
-export function stopping_turns(
-  sql: ReadSql,
-): { need_key: string; ticket_id: string; conversation_id: string | null }[] {
+export function stopping_turns(sql: ReadSql): {
+  need_key: string;
+  ticket_id: string;
+  conversation_id: string | null;
+  turn_stop_origin: string | null;
+}[] {
   return sql.all(
-    "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
+    "SELECT n.need_key,n.ticket_id,t.conversation_id,n.turn_stop_origin FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
   );
 }
 

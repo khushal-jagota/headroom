@@ -238,6 +238,7 @@ const bindings: MachineHostBindings = {
           active_sink = values.event_sink;
           sinks.set(resolved.conversation_id, values.event_sink);
           let stopped = false;
+          let lose_cancel_result = false;
           const unsupported = async (): Promise<never> => {
             throw new Error('Unscripted provider operation');
           };
@@ -295,6 +296,7 @@ const bindings: MachineHostBindings = {
                   ).toString('base64'),
                   expected_input.base64,
                 );
+              lose_cancel_result = content_text(content).includes('[CASE:lost-cancel-result]');
               await record_attachments('prompt', current, content);
               calls.prompts++;
               calls.deliveries.push({
@@ -331,6 +333,7 @@ const bindings: MachineHostBindings = {
             },
             async cancel_running_turn() {
               calls.cancels++;
+              if (lose_cancel_result) throw new Error('Synthetic loss of the native cancel result');
             },
             async stop() {
               stopped = true;

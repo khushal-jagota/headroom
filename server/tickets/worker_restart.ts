@@ -134,7 +134,10 @@ export async function restart_worker(
           step_attempts.has_undelivered_notes(sql, ticket_id),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
-        await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
+        await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish, {
+          reason: 'worker_restart',
+          principal,
+        });
       } else {
         await finish(null);
       }

@@ -164,9 +164,15 @@ test('a replayed send back stops no turn', () => {
   const decide = () =>
     db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
   const stopping = () =>
-    db.read((sql) => sql.all("SELECT need_key FROM needs WHERE state='stopping'"));
+    db.read((sql) =>
+      sql.all<{ turn_stop_origin: string }>(
+        "SELECT turn_stop_origin FROM needs WHERE state='stopping'",
+      ),
+    );
   decide();
-  expect(stopping()).toHaveLength(1);
+  expect(stopping().map((row) => JSON.parse(row.turn_stop_origin))).toEqual([
+    { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
+  ]);
   // The mover stopped the turn, then a client retried the same decision.
   db.write((tx) => tx.run("DELETE FROM needs WHERE state='stopping'"));
   decide();

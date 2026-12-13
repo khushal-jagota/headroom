@@ -1,3 +1,5 @@
+import { read_cancellations, record_cancellation } from '../../conversation/cancellations.ts';
+import { CHIEF, OWNER } from '../../core/contracts.ts';
 /** Risk: the home refuses an executor's empty model list answer as malformed. That happened
  * on 17 November 2026, and no test read this rule. The Ticket database and the real mailbox rows.
  */
@@ -5,6 +7,7 @@ import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import {
+  insert_child_command,
   insert_model_list_request,
   insert_work_move_request,
   read_fetch_rows,
@@ -137,4 +140,121 @@ test('machine fetch withdraws an obsolete recipient attempt before the machine c
   expect(
     database.read((sql) => settled_row(sql, 'stale-command'))?.result?.child_outcome,
   ).toMatchObject({ disposition: 'refused', result: { reason: 'delivery_withdrawn' } });
+});
+
+// A real mailbox can receive duplicate, uncertain, and mismatched results after home admission.
+// The diagnostic must retain each exact attempt and use the accepted result only.
+test('a cancel diagnostic follows the durable result for its exact command', () => {
+  const database = fixture();
+  const incarnation = '11111111-1111-4111-8111-111111111111';
+  const child = { executor_incarnation: incarnation, child_id: 'child', conversation_id: 'core' };
+  const turn = { conversation_id: 'core', turn_number: 1 };
+  database.write((tx) => {
+    tx.run(
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
+      [incarnation, ORIGINAL_MAC_MACHINE_ID],
+    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      incarnation,
+    ]);
+    tx.run(
+      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,'chief','chief',0)",
+      [incarnation, child.child_id, child.conversation_id],
+    );
+  });
+  const a = record_cancellation(
+    database,
+    turn,
+    child,
+    'cancel',
+    {
+      reason: 'explicit_interrupt',
+      principal: OWNER,
+    },
+    1,
+  );
+  const b = record_cancellation(
+    database,
+    turn,
+    child,
+    'cancel',
+    {
+      reason: 'ticket_sent_back',
+      principal: CHIEF,
+      subsystem: 'worker_mover',
+    },
+    2,
+  );
+  for (const attempt of [a, b]) {
+    const placed = database.write((tx) =>
+      insert_child_command(
+        tx,
+        {
+          ...attempt.command!,
+          child,
+          operation: 'cancel_running_turn',
+          arguments: { kind: 'cancel_running_turn' },
+          file_dependencies: [],
+        },
+        3,
+      ),
+    );
+    expect(placed).toHaveProperty('command_sequence');
+  }
+  const diagnostics = () => database.read((sql) => read_cancellations(sql, 'core', 10, 0));
+  expect(diagnostics().map((attempt) => attempt.outcome)).toEqual(['pending', 'pending']);
+  const outcome = (command_id: string, disposition: 'refused' | 'uncertain' | 'succeeded') => ({
+    command_id,
+    child_outcome: { command_id, child, disposition, result: { private_detail: 'sensitive' } },
+  });
+  const wrong_child = outcome(a.id, 'succeeded');
+  wrong_child.child_outcome.child = { ...child, child_id: 'not-this-child' };
+  expect(database.write((tx) => record(tx, incarnation, [wrong_child], 4)).reply.rejected).toEqual([
+    { command_id: a.id, reason: 'malformed_result' },
+  ]);
+  database.write((tx) =>
+    record(tx, incarnation, [outcome(a.id, 'refused'), outcome(b.id, 'uncertain')], 5),
+  );
+  const settled = diagnostics();
+  expect(settled).toEqual([
+    expect.objectContaining({
+      command_id: b.id,
+      principal_id: 'chief',
+      turn_number: 1,
+      outcome: 'uncertain',
+    }),
+    expect.objectContaining({
+      command_id: a.id,
+      principal_id: 'owner',
+      turn_number: 1,
+      outcome: 'failed',
+    }),
+  ]);
+  expect(JSON.stringify(settled)).not.toContain('sensitive');
+  database.write((tx) => record(tx, incarnation, [outcome(a.id, 'succeeded')], 6));
+  expect(diagnostics()).toEqual(settled);
+
+  const legacy_id = 'legacy-cancel';
+  database.write((tx) =>
+    insert_child_command(
+      tx,
+      {
+        command_id: legacy_id,
+        child,
+        turn,
+        operation: 'cancel_running_turn',
+        arguments: { kind: 'cancel_running_turn' },
+        file_dependencies: [],
+      },
+      7,
+    ),
+  );
+  database.write((tx) => record(tx, incarnation, [outcome(legacy_id, 'succeeded')], 8));
+  expect(diagnostics().find((attempt) => attempt.command_id === legacy_id)).toMatchObject({
+    reason: null,
+    principal_id: null,
+    subsystem: null,
+    outcome: 'succeeded',
+  });
 });

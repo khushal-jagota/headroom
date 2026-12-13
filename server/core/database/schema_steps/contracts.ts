@@ -48,6 +48,7 @@ import { conversation_message_search_step } from './ts_20261215_conversation_mes
 import { completion_notices_step } from './ts_20261216_completion_notices.ts';
 import { manager_terms_step } from './ts_20261217_manager_terms.ts';
 import { manager_ids_step } from './ts_20261218_manager_ids.ts';
+import { turn_cancellations_step } from './ts_20261219_turn_cancellations.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -149,6 +150,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   completion_notices_step,
   manager_terms_step,
   manager_ids_step,
+  turn_cancellations_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

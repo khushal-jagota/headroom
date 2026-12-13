@@ -114,6 +114,7 @@ export const CommandSettlementReason = {
   executor_process_replaced: 'executor_process_replaced',
   executor_process_restarted: 'executor_process_restarted',
   steer_turn_not_running: 'steer_turn_not_running',
+  cancel_turn_no_longer_active: 'cancel_turn_no_longer_active',
   steer_delivery_limit_passed: 'steer_delivery_limit_passed',
   answered_request_not_open: 'answered_request_not_open',
   model_list_limit_passed: 'model_list_limit_passed',

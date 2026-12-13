@@ -496,6 +496,42 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
     ]),
   );
 });
+// The stored reason and actor must reach the interrupt when the mover handles a decision.
+test('a deferred Worker interrupt retains the approving principal and decision reason', async () => {
+  const { db, system, options } = setup();
+  const ticket = create_ticket(db);
+  await start_ready_worker_step(ticket.id, options);
+  const id = read(db, ticket.id).conversation_id!;
+  const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
+  db.write((tx) =>
+    apply(
+      tx,
+      'decide',
+      ticket.id,
+      'op-deferred-cancel',
+      {
+        decision: 'send_back',
+        field: 'what_changes',
+        proposal_id: proposed.proposal_id,
+        message: 'Revise.',
+      },
+      OWNER,
+      now,
+    ),
+  );
+  const interrupt = vi.spyOn(system, 'interrupt');
+  const loop = mover(db, system, options);
+  try {
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(id, {
+      reason: 'ticket_sent_back',
+      principal: OWNER,
+      subsystem: 'worker_mover',
+    });
+  } finally {
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
+});
 // Multiple decisions can accumulate before a step is eligible. All must share its
 // actual prompt without violating the unique decision receipt identities.
 test('one step carries every pending decision and a done Ticket gets no wake', async () => {

@@ -1,3 +1,4 @@
+import { read_cancellations } from '../cancellations.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { expect, test, vi } from 'vitest';
@@ -382,6 +383,7 @@ test('kill during replay ends its turn and asks before a late successful reply',
     const before_reused_turn = f.store.read_conversation('core')!.latest_sequence;
     state.retained_child_reference = reference;
     Object.defineProperty(child, 'stop_outside_lock', { value: true });
+    Object.defineProperty(child, 'reference', { value: reference });
     expect(
       f.core.start_admission.try_start(
         await f.core.automatic_start_request('reused-remote', 'core'),
@@ -468,6 +470,17 @@ test('kill during replay ends its turn and asks before a late successful reply',
       .lifecycle_facts('core')
       .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number);
     await f.core.kill('core');
+    expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
+      expect.objectContaining({
+        turn_number: token.turn_number,
+        child_id: reference.child_id,
+        executor_incarnation: reference.executor_incarnation,
+        reason: 'explicit_kill',
+        operation: 'stop',
+        outcome: 'succeeded',
+        command_id: expect.any(String),
+      }),
+    ]);
     expect(state.running_turn).toBeNull();
     const requests = f.store.lifecycle_facts('core').filter((fact) => fact.kind === 'request');
     expect(requests.map((fact) => fact.status)).toEqual(['unavailable', 'unavailable']);
