@@ -104,6 +104,24 @@ import UniformTypeIdentifiers
 
     }
 
+    func testReviewerChoicesFollowAssignmentEvenWhenTheCurrentReviewerIsStale() throws {
+        let data = try fixture("ticket-full")
+        let owner = Principal(kind: "owner", id: "owner")
+        let chief = Principal(kind: "chief", id: "chief")
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: data)
+        let manager = Principal(kind: "manager", id: try XCTUnwrap(ticket.managerId))
+        XCTAssertEqual(ticket.holders, [owner, manager])
+
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        record["manager"] = ["kind": "chief", "id": "chief"]
+        record["manager_id"] = nil
+        record["manager_title"] = nil
+        record["ceiling_holder"] = ["kind": "manager", "id": manager.id]
+        let moved = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: record))
+        XCTAssertEqual(moved.holders, [owner, chief])
+        XCTAssertEqual(moved.holderLabel(moved.ceilingHolder), "Manager · \(manager.id)")
+    }
+
     func testScopeChoiceAndReviewerOnlyChangeReadBackWithoutApprovingProposal() async throws {
         let (decision, api, _) = try await setupDecision()
         let ticket = try XCTUnwrap(decision.ticket)
@@ -118,15 +136,13 @@ import UniformTypeIdentifiers
         XCTAssertEqual(policy.approvalStages(after: "waiting").map(\.id), ["next", "done"], "The approve sheet offers only stages that approve the waiting proposal")
         decision.revisionDraft = "Keep this proposal note"
         let readCount = ReviewStub.state.scopeTicketReads.count
-        let chief = Principal(kind: "chief", id: "chief")
-        let current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ticket.stage, holder: chief)
+        // Saving the scope with the same reviewer keeps the proposal number.
+        let current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ticket.stage, holder: ticket.ceilingHolder)
         decision.acceptScopeRead(current)
         XCTAssertEqual(current.ceiling, ticket.stage)
-        XCTAssertEqual(current.ceilingHolder, chief)
         XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
-        XCTAssertEqual(decision.revisionDraft, "Keep this proposal note")
-        XCTAssertFalse(decision.resolved)
-        XCTAssertTrue(decision.ready)
+        let captured = try XCTUnwrap(decision.captureApproval(api: api))
+        let guidance = try XCTUnwrap(captured.guidance)
         XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, readCount + 1)
         let readRequest = try XCTUnwrap(ReviewStub.state.scopeTicketReads.last)
         XCTAssertEqual(readRequest.cachePolicy, .reloadIgnoringLocalCacheData)
@@ -135,9 +151,23 @@ import UniformTypeIdentifiers
         XCTAssertEqual(scopeWrite.httpMethod, "PATCH")
         let scopeBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(scopeWrite.httpBody)) as? [String: Any])
         XCTAssertEqual(Set(scopeBody.keys), Set(["ceiling", "ceiling_holder"]))
-        // Changing only the reviewer omits the ceiling.
-        let reviewerOnly = try await decision.scopeChange.save(api: api, ticket: current, ceiling: nil, holder: Principal(kind: "owner", id: "owner"))
+
+        // A handoff keeps the proposal open under a new number and invalidates the old approval.
+        let reviewerOnly = try await decision.scopeChange.save(api: api, ticket: current, ceiling: nil, holder: ticket.manager)
         XCTAssertEqual(reviewerOnly.ceiling, current.ceiling)
+        XCTAssertEqual(reviewerOnly.ceilingHolder, ticket.manager)
+        let handedOff = try XCTUnwrap(reviewerOnly.pendingProposal)
+        XCTAssertEqual(handedOff.proposalID, proposal.proposalID + 1)
+        XCTAssertEqual(handedOff.body, proposal.body)
+        decision.acceptScopeRead(reviewerOnly)
+        XCTAssertTrue(decision.changed)
+        XCTAssertFalse(decision.ready)
+        XCTAssertFalse(decision.resolved)
+        let approved = await decision.approve(captured, api: api, ceiling: "needs_implementation", holder: ticket.ceilingHolder)
+        XCTAssertFalse(approved)
+        XCTAssertEqual(decision.revisionDraft, "Keep this proposal note")
+        XCTAssertEqual(LocalStore.shared.draft(server: guidance.server, id: guidance.draftID), decision.revisionDraft)
+
         let reviewerWrite = try XCTUnwrap(ReviewStub.state.writes.last)
         let reviewerBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(reviewerWrite.httpBody)) as? [String: Any])
         XCTAssertNil(reviewerBody["ceiling"])
@@ -593,11 +623,14 @@ private final class ReviewStubState: @unchecked Sendable {
     func bumpProposalID() {
         lock.withLock {
             var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
-            var proposal = object["pending_proposal"] as! [String: Any]
-            proposal["proposal_id"] = (proposal["proposal_id"] as! Int) + 1
-            object["pending_proposal"] = proposal
+            bumpProposalID(in: &object)
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
+    }
+    private func bumpProposalID(in object: inout [String: Any]) {
+        guard var proposal = object["pending_proposal"] as? [String: Any] else { return }
+        proposal["proposal_id"] = (proposal["proposal_id"] as! Int) + 1
+        object["pending_proposal"] = proposal
     }
     func response(_ input: URLRequest) -> (Int, Data) {
         lock.withLock {
@@ -615,7 +648,11 @@ private final class ReviewStubState: @unchecked Sendable {
                 let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
                 var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
                 if let ceiling = body["ceiling"] { object["ceiling"] = ceiling }
-                object["ceiling_holder"] = body["ceiling_holder"]
+                if let holder = body["ceiling_holder"] as? [String: String],
+                   holder != (object["ceiling_holder"] as? [String: String]) {
+                    object["ceiling_holder"] = holder
+                    bumpProposalID(in: &object)
+                }
                 ticket = try! JSONSerialization.data(withJSONObject: object)
                 return (200, Data("{}".utf8))
             }

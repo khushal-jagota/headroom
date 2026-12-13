@@ -171,11 +171,13 @@ Review adds Skip to that row and keeps dictation; its Open ticket
 sits in Review's top bar. An empty Return note focuses the field. Approval captures the displayed note
 for that exact server and proposal. Notes retain the existing durable draft keys.
 Approve opens a standard grouped Form sheet. Approved until lists only the stages
-after the waiting one, and Then reviews is a segmented control. Done is listed
+after the waiting one. Then reviews uses the same checkmark rows. Done is listed
 when the Worker type's ceiling range includes it, as on the web. When the next
 stage is Done, Approve takes one tap. The approver
 in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
-Review and the Ticket page (`DecisionSheets.swift`). Approval shows progress during
+Review and the Ticket page (`DecisionSheets.swift`). Both offer User and the
+Ticket’s direct Manager or Chief. The card still names the current reviewer
+even if that reviewer no longer qualifies. Approval shows progress during
 the local save and the Outbox handles delivery. The Reviewer sheet waits for the
 existing PATCH route. Both sheets show failures inline.
 It never enters the Outbox and has no operation receipt. The approval limit of a
@@ -772,8 +774,7 @@ content height, as do orchestrator headers.
 
 The app includes main release `7379896f`, merged from the iOS branch's common
 ancestor `ff1a4e5b`. Review and ticket approval keep their existing request shapes;
-reviewer pickers offer only the owner, current parent orchestrator and Chief,
-matching the server's stricter authority checks. Send-back, artifacts, native push
+reviewer choices follow the server's authority checks. Send-back, artifacts, native push
 registration and the payload-free change stream retain their existing contracts.
 The server now derives notification attention from current external requests and
 suppresses obsolete internal review notices; iOS continues to read those facts.
