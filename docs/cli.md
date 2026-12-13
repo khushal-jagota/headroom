@@ -33,7 +33,7 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
 
-**Review is one read.** `review` returns the cards that wait on the owner, oldest first, from the same source as the browser and iPhone [Review](review.md). Each card says why it waits: a proposal, a message, or a question. If the source is not yet trustworthy, the command says Review is unavailable rather than showing an empty queue.
+**Review is one read.** `review` lists one row per [web Review card](review.md), oldest first. The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
 **A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. With `--previous` it reads the conversation before the current one, such as the one a restart replaced. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 

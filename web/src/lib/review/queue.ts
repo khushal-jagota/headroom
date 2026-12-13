@@ -6,6 +6,7 @@
  * masks (decided proposals, read messages, answered asks, unsent skips), and keeps summary counts
  * consistent before the server refresh arrives.
  */
+import { orderedReviewCards } from '../../../../server/navigation/logic/review_cards.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueEntry,
@@ -206,50 +207,27 @@ function applyLocalMasks(card: WebReviewCard, masks: LocalReviewMasks): WebRevie
 }
 
 function rawCards(entries: readonly ReviewQueueEntry[], pendingSkips: Readonly<Record<string, ReviewSkipEntry>>): WebReviewCard[] {
-  const cards: WebReviewCard[] = [];
-  for (const entry of entries) {
-    if (entry.kind === 'ticket') {
-      const item: NavigationReviewTicketItem = {
-        review_item_type: 'ticket',
-        ticket_id: entry.id,
-        title: entry.title,
-        waiting_since: entry.waiting_since,
-        proposal: entry.proposal ? toProposalItem(entry.proposal) : null,
-        messages: entry.messages.map(toMessageItem),
-        ask: entry.ask ? toAskItem(entry.ask) : null,
-      };
-      cards.push({
-        key: itemKey(item),
-        item,
-        skipped: entry.skipped || entryPendingSkipped('ticket', entry.id, entry.skip_mark, pendingSkips),
-        skipTarget: { kind: 'ticket', id: entry.id, marks: entry.skip_mark },
-      });
-    } else {
-      if (entry.message) {
-        const item = toMessageItem(entry.message);
-        cards.push({
-          key: itemKey(item),
-          item,
-          skipped:
-            entry.message.skipped ||
-            entryPendingSkipped('conversation', entry.id, entry.message.skip_mark, pendingSkips),
-          skipTarget: { kind: 'conversation', id: entry.id, marks: entry.message.skip_mark },
-        });
-      }
-      if (entry.ask) {
-        const item = toAskItem(entry.ask);
-        cards.push({
-          key: itemKey(item),
-          item,
-          skipped:
-            entry.ask.skipped ||
-            entryPendingSkipped('conversation', entry.id, entry.ask.skip_mark, pendingSkips),
-          skipTarget: { kind: 'conversation', id: entry.id, marks: entry.ask.skip_mark },
-        });
-      }
-    }
-  }
-  return cards;
+  return orderedReviewCards(entries).map(({ kind, part }) => {
+    const item: NavigationReviewItem = kind === 'ticket'
+      ? {
+          review_item_type: 'ticket',
+          ticket_id: part.id,
+          title: part.title,
+          waiting_since: part.waiting_since,
+          proposal: part.proposal ? toProposalItem(part.proposal) : null,
+          messages: part.messages.map(toMessageItem),
+          ask: part.ask ? toAskItem(part.ask) : null,
+        }
+      : kind === 'message' ? toMessageItem(part) : toAskItem(part);
+    const targetKind = kind === 'ticket' ? 'ticket' : 'conversation';
+    const id = kind === 'ticket' ? part.id : part.conversation_id;
+    return {
+      key: itemKey(item),
+      item,
+      skipped: part.skipped || entryPendingSkipped(targetKind, id, part.skip_mark, pendingSkips),
+      skipTarget: { kind: targetKind, id, marks: part.skip_mark },
+    };
+  });
 }
 
 export interface WebReviewProjection {
