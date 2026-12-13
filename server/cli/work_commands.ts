@@ -20,6 +20,7 @@ import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
   WorkMoveRequest,
@@ -233,6 +234,7 @@ const TICKET_HEADER_KEYS = [
   'ceiling',
   'ceiling_holder',
   'needs',
+  'awaiting_answer',
 ];
 /** The human header leads with the work summary; JSON keeps its raw fields. */
 function ticket_headers(data: Body): [Body, Body] {
@@ -249,14 +251,13 @@ function ticket_headers(data: Body): [Body, Body] {
   if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder?.kind);
   if ('ceiling' in data) human.ceiling = data.ceiling;
   if ('ceiling_holder' in data) human.ceiling_holder = principal_text(data.ceiling_holder);
-  const blockers: Body[] = (data.blocker_summary?.blocked_by ?? []).filter(
-    (blocker: Body) => blocker.active,
-  );
+  if (data.awaiting_answer && data.needs !== 'owner_answer') human.awaiting_answer = true;
+  const blockers: Body[] = data.blocker_summary?.blocked_by ?? [];
   if (blockers.length)
     human.blocked_by = blockers
       .map((b) => `${scalar(b.title)} (${scalar(b.ticket_id)}, ${scalar(b.stage)})`)
       .join('; ');
-  const hidden = ['needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
+  const hidden = ['awaiting_answer', 'needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
   for (const [key, value] of Object.entries(header))
     if (!(key in human) && !hidden.includes(key)) human[key] = value;
   return [header, human];
@@ -377,12 +378,11 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   const next_holder = final_approval ? null : approval_holder(inv, detail, v.holder ?? null);
-  if (v.kickoff_title != null)
-    await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
+    ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
     ...(!final_approval ? drop_none({ next_ceiling: v.ceiling, next_holder }) : {}),
   });
   return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
@@ -617,13 +617,34 @@ function message_text(payload: Body): string {
     )
     .join('\n');
 }
-const MESSAGE_KINDS = ['prompt', 'agent_message', 'message_to_owner'];
-function history_text(tid: string, events: Body[], has_more: boolean, after: unknown): string {
+function history_note(kind: HistoryMessageRows[string], payload: Body): string {
+  switch (kind) {
+    case 'prompt_refused':
+      return ` [Not delivered · ${payload.refusal_detail ?? payload.refusal_reason.replaceAll('_', ' ')}]`;
+    case 'prompt_uncertain':
+      return ' [Delivery unconfirmed]';
+    case 'prompt_discarded':
+      return ' [Not delivered · no longer applicable]';
+    case 'prompt':
+    case 'agent_message':
+      return '';
+  }
+}
+function history_text(
+  tid: string,
+  events: Body[],
+  rows: HistoryMessageRows,
+  has_more: boolean,
+  after: unknown,
+): string {
   const ordered = [...events].sort(
     (a, b) => (numeric_value(a.sequence) ?? 0) - (numeric_value(b.sequence) ?? 0),
   );
-  const messages = ordered.filter((event) => MESSAGE_KINDS.includes(event.kind));
-  const output = messages.map((event) => {
+  const output: string[] = [];
+  for (const event of ordered) {
+    const sequence = scalar(event.sequence);
+    const kind = rows[sequence];
+    if (!kind) continue;
     const time = new Date((numeric_value(event.created_at) ?? 0) * 1000)
       .toISOString()
       .slice(0, 16)
@@ -631,10 +652,11 @@ function history_text(tid: string, events: Body[], has_more: boolean, after: unk
     const sender =
       event.kind === 'agent_message' ? 'Worker' : scalar(event.payload.sender_label ?? 'unknown');
     const body = message_text(event.payload).replace(/\n/g, '\n  ');
-    return `#${scalar(event.sequence)} ${time} ${sender}: ${body}`;
-  });
+    const note = history_note(kind, event.payload);
+    output.push(`#${sequence} ${time} ${sender}${note}: ${body}`);
+  }
+  const others = ordered.length - output.length;
   if (!output.length) output.push(`${tid} has no messages on this page.`);
-  const others = ordered.length - messages.length;
   if (others) output.push(`plus ${others} other events; use --json`);
   if (has_more && ordered.length)
     output.push(
@@ -1033,10 +1055,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ? { after: v.after, limit: v.limit }
           : drop_none({ limit: v.limit, before: v.before });
       const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/events`, {
-        params,
+        params: as_json ? params : { ...params, message_rows: 1 },
       });
-      data = { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more };
-      return emit(data, as_json, history_text(tid, page.events, !!page.has_more, v.after));
+      if (as_json)
+        return emit(
+          { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more },
+          true,
+          '',
+        );
+      const rows = response_field(inv, page, 'message_rows');
+      return raw(history_text(tid, page.events, rows, !!page.has_more, v.after) + '\n');
     }
     case 'ticket recheck-worker-cleanup':
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/recheck-worker-cleanup`, {

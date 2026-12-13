@@ -1,16 +1,10 @@
-"use strict";
-
 const FALLBACK_ROUTE = "/#/workspace";
-const CHIEF_ROUTE = "/#/agents/chief-of-staff";
 const ICON = "/static/icon-192.png";
 
-// A Ticket now opens on the Workspace. Notifications stored before that change still
-// carry the old Ticket route, and the app redirects it, so both stay supported.
 function isSupportedRoute(route) {
-  return (
-    route.startsWith("/#/workspace/") ||
-    route.startsWith("/#/ticket/") ||
-    route === CHIEF_ROUTE
+  return typeof route === "string" && (
+    Object.values(destinations.exact).includes(route) ||
+    Object.values(destinations.prefixes).some((prefix) => route.startsWith(prefix))
   );
 }
 
@@ -21,7 +15,6 @@ function notificationPayload(event) {
       value &&
       typeof value.title === "string" &&
       typeof value.body === "string" &&
-      typeof value.route === "string" &&
       isSupportedRoute(value.route) &&
       typeof value.tag === "string"
     ) {
@@ -54,10 +47,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const route =
-    typeof event.notification.data?.route === "string"
-      ? event.notification.data.route
-      : FALLBACK_ROUTE;
+  const destination = event.notification.data?.route;
+  const route = isSupportedRoute(destination) ? destination : FALLBACK_ROUTE;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);

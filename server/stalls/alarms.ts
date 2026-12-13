@@ -1,3 +1,7 @@
+import {
+  NOTIFICATION_DESTINATIONS,
+  ticket_destination,
+} from '../notifications/logic/destinations.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type {
   APNsAdapter,
@@ -77,7 +81,9 @@ export function push_intent(alarms: readonly StallAlarm[]): NotificationIntent {
   let body = first.text;
   if (alarms.length > 1) body += ` And ${alarms.length - 1} more.`;
   const route =
-    alarms.length === 1 && first.ticket_id !== null ? `/#/workspace/${first.ticket_id}` : '/#/';
+    alarms.length === 1 && first.ticket_id !== null
+      ? ticket_destination(first.ticket_id)
+      : NOTIFICATION_DESTINATIONS.exact.home;
   return { title: 'Panels: work stalled', body, route, tag: STALL_ALARM_PUSH_TAG, reply: null };
 }
 export async function send_push(

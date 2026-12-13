@@ -1,4 +1,5 @@
 /** One push to the owner's devices when an update fails. It has no preference switch. */
+import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import type { ReadAccess } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';
 import type {
@@ -14,7 +15,7 @@ export function update_failure_intent(attempt: UpdateAttempt): NotificationInten
   return {
     title: 'Panels: update failed',
     body: attempt.detail ?? 'The update failed. Panels recorded no reason.',
-    route: '/#/',
+    route: NOTIFICATION_DESTINATIONS.exact.home,
     tag: 'panels-update-failed',
     reply: null,
   };

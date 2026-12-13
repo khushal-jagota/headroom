@@ -22,6 +22,12 @@
         }[native.step] };
       case "late":
         return { phase: "late", ...words.late };
+      case "check_issue":
+        return {
+          phase: native.status?.state === "updating" && !native.retry ? "settled" : "failed",
+          title: "Check for Updates", lead: native.detail,
+          retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
+        };
       case "failed":
         return {
           phase: "failed", title: native.mac ? "The Mac app did not update" : words.failed.title,
@@ -62,6 +68,6 @@
 </script>
 
 <UpdateConfirm bind:this={confirmation} mac={native?.phase === "offer" && native.mac === "available"}
-  macCheckFailed={native?.phase === "offer" && native.mac === "check_failed"}
+  checkWarning={native?.phase === "offer" ? native.warning : null}
   onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />
 <UpdateCover view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />

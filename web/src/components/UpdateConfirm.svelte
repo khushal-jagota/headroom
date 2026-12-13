@@ -4,11 +4,11 @@
   import { updateWords } from "../lib/updates/logic/presentation";
   import type { UpdateStatus } from "../lib/updates/contracts";
 
-  let { onconfirm, oncancel, mac = false, macCheckFailed = false }: {
+  let { onconfirm, oncancel, mac = false, checkWarning = null }: {
     onconfirm: (status: UpdateStatus | undefined) => void;
     oncancel?: () => void;
     mac?: boolean;
-    macCheckFailed?: boolean;
+    checkWarning?: string | null;
   } = $props();
   let dialog: HTMLDialogElement;
   let status = $state.raw<UpdateStatus>();
@@ -43,8 +43,8 @@
   <form onsubmit={confirm}>
     <h2 id={heading}>{words.title}</h2>
     <p>{mac ? "The Mac app restarts after the update." : words.lead}{status?.interruption?.stops_agents ? " " + words.interruption : ""}</p>
-    {#if macCheckFailed}
-      <p class="warning">The Mac app could not check for updates.</p>
+    {#if checkWarning}
+      <p class="warning">{checkWarning}</p>
     {/if}
     {#each status?.card?.warnings ?? [] as warning (warning)}
       <p class="warning">{warning}</p>

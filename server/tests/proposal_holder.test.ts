@@ -173,6 +173,7 @@ test('the_holder_moves_while_a_proposal_is_parked', () => {
   const handed = edit(db, t, { ceiling_holder: OWNER }, CHIEF, 12);
   expect(handed.ceiling_holder).toEqual(OWNER);
   expect(handed.ceiling).toBe(t.ceiling);
+  expect(handed.proposal_id).toBe(t.proposal_id + 1);
   expect(handed.pending_proposal).toEqual(t.pending_proposal);
 });
 test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
@@ -212,6 +213,7 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     const moved = read(db, t.id);
     expect(moved.ceiling_holder).toEqual(OWNER);
     expect(moved.pending_proposal).toEqual(t.pending_proposal);
+    expect(moved.proposal_id).toBe(t.proposal_id + 1);
     expect(moved.updated_at).toBe(30);
     expect(moved.ceiling).toBe(t.ceiling);
     expect(
@@ -224,6 +226,8 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     ).toBe(1);
     expect(review(db)).toEqual([t.id]);
     expect(guidanceDigest(db, t.id)).toBe(before);
+    // The owner keeps the review on the return trip.
+    expect(edit(db, moved, { manager_id: t.manager_id }).proposal_id).toBe(moved.proposal_id);
   }
 });
 test('a_backlogged_ticket_is_excluded_from_the_review_queue', () => {

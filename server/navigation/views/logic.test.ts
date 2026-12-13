@@ -2,7 +2,7 @@
 // under the wrong heading everywhere at once. The rule is pure, so a table proves it. The rows
 // marked "was split" are the overlaps where the server, web and iPhone copies disagreed.
 import { expect, test } from 'vitest';
-import { messageOwnerIsLive, ticket_presentation } from './logic.ts';
+import { reviewPartIsLive, ticket_presentation } from './logic.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 const chief = { kind: 'chief', id: 'chief' };
@@ -169,6 +169,9 @@ test('active blockers take precedence in lists, CLI needs and owner assignments'
       group: 'blocked',
       needs: 'blocked',
       assigned: false,
+      awaiting_approval: false,
+      awaiting_reply: false,
+      awaiting_answer: attention === asking,
     });
   }
 });
@@ -200,17 +203,15 @@ test('the approval flags name who holds a parked proposal, and only while it wai
 
 // Distinct risk: Review message and ask liveness must use the workflow's terminal flag (not a
 // hardcoded "done" string) and must drop child Tickets of a settled Manager.
-test('messageOwnerIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
-  expect(messageOwnerIsLive('ticket', { ...live }, false)).toBe(true);
-  expect(messageOwnerIsLive('ticket', { ...live }, true)).toBe(false);
-  expect(messageOwnerIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
+test('reviewPartIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
+  expect(reviewPartIsLive('ticket', { ...live }, false)).toBe(true);
+  expect(reviewPartIsLive('ticket', { ...live }, true)).toBe(false);
+  expect(reviewPartIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
     false,
   );
-  expect(messageOwnerIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
-  expect(messageOwnerIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(
-    false,
-  );
-  expect(messageOwnerIsLive('manager', { settled: false })).toBe(true);
-  expect(messageOwnerIsLive('manager', { settled: true })).toBe(false);
-  expect(messageOwnerIsLive('chief', {})).toBe(true);
+  expect(reviewPartIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
+  expect(reviewPartIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(false);
+  expect(reviewPartIsLive('manager', { settled: false })).toBe(true);
+  expect(reviewPartIsLive('manager', { settled: true })).toBe(false);
+  expect(reviewPartIsLive('chief', {})).toBe(true);
 });

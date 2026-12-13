@@ -1,6 +1,7 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact, Key, ReviewMessage } from './contracts.ts';
-import { messageOwnerIsLive, sectionKey } from './logic.ts';
+import { ticket_actions } from '../../tickets/logic/status_presentation.ts';
+import { reviewPartIsLive, sectionKey } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 export interface ReviewSkipTarget {
   kind: 'ticket' | 'conversation';
@@ -18,13 +19,14 @@ export function parentManagerSettled(sql: ReadSql, ticket: Fact): boolean {
   if (ticket.manager_kind !== 'manager' || !ticket.manager_id) return false;
   return Boolean(record(sql, ['manager', String(ticket.manager_id)])?.settled);
 }
-/** Single server rule for whether a message or ask owner is live in Review. */
-export function reviewOwnerIsLive(sql: ReadSql, kind: string, owner: Fact): boolean {
-  return messageOwnerIsLive(
-    kind,
-    owner,
-    kind === 'ticket' ? parentManagerSettled(sql, owner) : false,
-  );
+/** Only messages are deferred while a Ticket is blocked. */
+export function reviewOwnerIsLive(
+  sql: ReadSql,
+  kind: string,
+  owner: Fact,
+  part: 'message' | 'request' = 'message',
+): boolean {
+  return reviewPartIsLive(kind, owner, kind === 'ticket' && parentManagerSettled(sql, owner), part);
 }
 export function messageWaitingSince(conversation: Fact): number | null {
   return conversation.attention?.durable?.message_for_owner &&
@@ -82,7 +84,7 @@ export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null)
 }
 
 /**
- * The Review row that holds a Ticket or a conversation, or null when it is not in Review. A
+ * The row that can hold a skip, including work temporarily held by a blocker. A
  * conversation is held by its Ticket's row, or by its own address. `locale` null accepts any locale.
  */
 export function reviewQueueKey(
@@ -109,5 +111,18 @@ export function reviewQueueKey(
     `SELECT 1 FROM navigation_view_memberships WHERE section_key=? AND profile='current' AND kind=? AND id=?${locale === null ? '' : ' AND locale=?'}`,
     [sectionKey('review', null), ...key, ...(locale === null ? [] : [locale])],
   );
-  return member ? key : null;
+  if (member) return key;
+  // A block can temporarily hide the entire card. Keep its marks through other skip writes.
+  if (key[0] !== 'ticket') return null;
+  const ticket = record(sql, key);
+  if (!ticket) return null;
+  const actions = ticket_actions(ticket, parentManagerSettled(sql, ticket));
+  if (actions.deferred_proposal) return key;
+  return actions.deferred_messages &&
+    sql.get(
+      "SELECT 1 FROM navigation_view_index WHERE kind='address' AND owner_kind='ticket' AND owner_id=? AND unread=1 LIMIT 1",
+      [key[1]],
+    )
+    ? key
+    : null;
 }
