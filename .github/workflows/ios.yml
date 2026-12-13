@@ -47,3 +47,67 @@ jobs:
           git diff --exit-code -- ios/Panels.xcodeproj/project.pbxproj
       - name: Build
         run: xcodebuild -project ios/Panels.xcodeproj -scheme Panels -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/panels-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build
+  simulator-approval-comparison:
+    name: Simulator approval comparison (${{ matrix.version }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'before' && 'ae39edb192def274f8b222237f9293a66cf307e9' || github.sha }}
+          persist-credentials: false
+      - name: Run existing approval fixture
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/approval-comparison"
+          mkdir -p "$evidence"
+          runtime=$(xcrun simctl list runtimes available -j | jq -er '[.runtimes[] | select(.isAvailable and (.identifier|contains(".iOS-"))) ] | sort_by(.version|split(".")|map(tonumber)) | last.identifier')
+          model=$(xcrun simctl list devicetypes -j | jq -er '.devicetypes[] | select(.name == "iPhone 17") | .identifier')
+          device=$(xcrun simctl create PanelsApprovalReview "$model" "$runtime")
+          fixture_pid=''
+          cleanup() {
+            if [ -n "$fixture_pid" ]; then kill "$fixture_pid" 2>/dev/null || true; fi
+            xcrun simctl shutdown "$device" 2>/dev/null || true
+            xcrun simctl delete "$device"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          export PANELS_OFFLINE_DEVICE="$device"
+          export PANELS_OFFLINE_OUTPUT="$RUNNER_TEMP/approval-fixture"
+          export PANELS_APPROVAL_FEEDBACK=1 PANELS_OFFLINE_RECORD_CLIPS=0
+          mkdir -p "$PANELS_OFFLINE_OUTPUT"
+          xcode=(xcodebuild -project ios/Panels.xcodeproj -scheme PanelsReview -configuration Debug
+            -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/PanelsBuild" -jobs 4
+            -parallel-testing-enabled NO -collect-test-diagnostics never
+            PANELS_APP_BUNDLE_IDENTIFIER=app.panels.ios.pios-test-review CODE_SIGNING_ALLOWED=NO)
+          "${xcode[@]}" build-for-testing 2>&1 | tee "$evidence/build.log"
+          python3 ios/scripts/test-offline-simulator.py --server-only > "$evidence/fixture.log" 2>&1 &
+          fixture_pid=$!
+          for i in {1..30}; do
+            test -f "$PANELS_OFFLINE_OUTPUT/fixture-ready.json" && break
+            kill -0 "$fixture_pid" || break
+            sleep 1
+          done
+          endpoint=$(jq -er '.PANELS_OFFLINE_STUB_URL' "$PANELS_OFFLINE_OUTPUT/fixture-ready.json")
+          result="$RUNNER_TEMP/approval.xcresult"
+          status=0
+          TEST_RUNNER_PANELS_OFFLINE_STUB_URL="$endpoint" "${xcode[@]}" \
+            -only-testing:PanelsReviewUITests/ReviewFinalPageTests/testFirstTapApprovalFeedback \
+            -resultBundlePath "$result" test-without-building 2>&1 | tee "$evidence/screen.log" || status=1
+          xcrun xcresulttool get test-results summary --path "$result" > "$evidence/summary.json"
+          xcrun xcresulttool export attachments --path "$result" --output-path "$evidence/screens"
+          jq -e '.totalTestCount == 1 and .passedTests == 1' "$evidence/summary.json"
+          exit "$status"
+      - name: Preserve approval proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-approval-${{ matrix.version }}
+          path: ${{ runner.temp }}/approval-comparison
+          retention-days: 7
