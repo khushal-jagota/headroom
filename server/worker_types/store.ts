@@ -10,7 +10,7 @@ import type {
   TicketWorkflowDefinition,
 } from './contracts.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
-import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
+import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
@@ -167,13 +167,13 @@ export function write_definition(
 ): void {
   validate_definition(
     definition,
+    'new',
     new Set(
       tx
         .all<{ skill_name: string }>('SELECT skill_name FROM managed_skills ORDER BY skill_name')
         .map((r) => r.skill_name),
     ),
   );
-  validate_completion_stage(definition);
   const position = tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM worker_types',
   )!.next;
@@ -247,9 +247,8 @@ function workflow_from_dict(
     fields: p.fields.map(field),
     specialist_skill,
   };
-  validate_workflow(result);
+  validate_workflow(result, saved ? 'saved' : 'new');
   if (!saved) {
-    validate_completion_stage(result);
     const manifest = workflow_manifest(result, worker_type, profile);
     if (record(raw))
       for (const key of derived) {

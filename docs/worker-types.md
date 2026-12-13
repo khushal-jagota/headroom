@@ -4,7 +4,7 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 
 ## What a type declares
 
-- **The ladder.** The shipped types start at Brief and end with Consequences, then Done. A new type can omit Consequences. Consequences is where the follow-through happens: merge, follow-up Tickets, bookkeeping, and a report. The final decision authorizes this follow-through. The ceiling holder reviews its verified report before the Ticket reaches Done. Deployment stays a separate owner action. The stages between are the type's own argument for how that kind of work should unfold.
+- **The ladder.** Every new or revised preset must put the Brief Stage and its result first. The shipped types end with Consequences, then Done. A new type can omit Consequences. Consequences is where the follow-through happens: merge, follow-up Tickets, bookkeeping, and a report. The final decision authorizes this follow-through. The ceiling holder reviews its verified report before the Ticket reaches Done. Deployment stays a separate owner action. The stages between are the type's own argument for how that kind of work should unfold.
 - **Stage ownership.** A worker-owned stage is the Worker's to draft. A user-owned stage is collaborative: the Worker gets one automatic opening turn, then the person and the Worker continue in the same conversation until the gate is filled. Ownership does not decide whether a proposal waits. The [ceiling](tickets.md) does.
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. The owner can change them in Settings. A change affects future Tickets only.
@@ -40,7 +40,7 @@ Removing a type stops new Tickets of it. Existing Tickets keep running on their 
 
 Preset instructions sit beside their stages as structured data. Panels assembles that record into the specialist skill, so the stage editor and skill share one source. Instructions remain ordinary prose, with room for guidance across the workflow.
 
-The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. During the last review, the owner or Chief reviews and saves the approved record. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 

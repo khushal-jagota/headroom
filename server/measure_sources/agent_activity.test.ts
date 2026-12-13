@@ -18,7 +18,7 @@ import { create_dataset } from '../datasets/data/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { page_readings_snapshot, write_page } from '../managers/pages.ts';
 import { configure_page_documents } from '../pages/manager_documents.ts';
-import { create, fixture, fixture_path, manager } from '../tests/ticket_fixture.ts';
+import { create, edit, fixture, fixture_path, manager } from '../tests/ticket_fixture.ts';
 import { create_source, submit_script } from './actions.ts';
 import { read_run_detail, read_source } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
@@ -264,11 +264,17 @@ test('a source reads Wednesday activity and an open page table sees revised reta
         notice: expect.stringContaining('Some work turns have no recorded duration.'),
       },
     });
+    edit(database, ticket, { manager_id: supervisor });
     event('chief', '2026-10-09T03:00:00Z', finish());
     await run('collection');
     const corrected = view();
     expect(corrected.page.tables).toMatchObject({
-      activity: { rows: expect.arrayContaining([['2026-10-07', 'All projects', '7', '3', '6']]) },
+      activity: {
+        rows: expect.arrayContaining([
+          ['2026-10-07', 'All projects', '7', '3', '6'],
+          ['2026-10-07', 'Vylo', '5', '2', '5'],
+        ]),
+      },
     });
     expect(corrected.page.tables).not.toMatchObject({
       activity: { notice: expect.stringContaining('Some work turns have no recorded duration.') },

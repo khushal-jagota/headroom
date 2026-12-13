@@ -7,9 +7,12 @@ import { decide_ticket_presentation } from '../../../../server/tickets/logic/sta
 function withServerDecision(records: NavigationPublication['records']): NavigationPublication['records'] {
   const attention = new Map(records.flatMap(record => record.kind === 'conversation'
     ? [[record.id, (record.value.attention?.current ?? null) as unknown as Record<string, unknown> | null] as const] : []));
+  const settledManagers = new Set(records.flatMap(record =>
+    record.kind === 'manager' && record.value.settled ? [record.id] : []));
   return records.map(record => record.kind === 'ticket'
     ? { ...record, value: { ...record.value, ...decide_ticket_presentation(record.value as unknown as Record<string, unknown>,
-      record.value.conversation_id ? attention.get(record.value.conversation_id) ?? null : null) } } as typeof record
+      record.value.conversation_id ? attention.get(record.value.conversation_id) ?? null : null,
+      record.value.manager_id !== null && settledManagers.has(record.value.manager_id)) } } as typeof record
     : record);
 }
 

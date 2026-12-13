@@ -1,4 +1,6 @@
 /** Incremental memberships and aggregates, inside the canonical source transaction. */
+import { notice_after_commit } from '../../core/database/index.ts';
+import { ATTENTION_CHANGED } from '../../core/changes/index.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type {
   NavigationRecord,
@@ -34,7 +36,7 @@ function attention(sql: ReadSql, conversation: string | null | undefined): Fact 
 }
 /**
  * When the owner's running turn began to wait on an ask, or null if it is not waiting. Only an
- * owner's current conversation can be running, and the owners that hold messages hold asks.
+ * owner's current conversation can ask, even when a block defers its messages.
  */
 export function askWaitingSince(
   sql: ReadSql,
@@ -45,7 +47,7 @@ export function askWaitingSince(
   if (
     !conversationId ||
     owner.conversation_id !== conversationId ||
-    !reviewOwnerIsLive(sql, kind, owner)
+    !reviewOwnerIsLive(sql, kind, owner, 'request')
   )
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
@@ -59,8 +61,7 @@ export function askWaitingSince(
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const waiting = reviewMessageItems(sql, id).map((message) => Number(message.waiting_since));
-    if (!('integrity_error' in value) && eligibleForOwnerReview(value))
-      waiting.push(Number(value.proposal_created_at));
+    if (eligibleForOwnerReview(value)) waiting.push(Number(value.proposal_created_at));
     const ask = askWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);
     return waiting.length ? [Math.min(...waiting)] : [];
@@ -158,7 +159,8 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
       );
     } else if (kind === 'ticket') {
       const broken = 'integrity_error' in value;
-      const childGroup = ticket_presentation(value, signal).group;
+      const parentValue = record(sql, parent);
+      const childGroup = ticket_presentation(value, signal, !!parentValue?.settled).group;
       const childFilter =
         childGroup === 'done' ? 'done' : childGroup === 'backlog' ? 'backlogged' : 'active';
       const rank = parent[0] === 'chief' ? Number(value.created_at) : -Number(value.updated_at);
@@ -181,7 +183,6 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
             );
           }
       }
-      const parentValue = record(sql, parent);
       const eligible =
         childGroup !== 'blocked' && (broken || (childFilter === 'active' && !parentValue?.settled));
       if (eligible) {
@@ -401,8 +402,12 @@ export function updateProjection(
       [...oldMembers.values(), ...newMembers.values()].some(
         (row) => row.section_key === reviewSection,
       )
-    )
+    ) {
       sections.add(reviewSection);
+      // A blocker can change the Live Activity's cards without a new message or alert.
+      if (!initializing && key[0] === 'ticket' && changed.has(keyString(key)))
+        notice_after_commit(tx, ATTENTION_CHANGED);
+    }
     for (const [identity, row] of oldMembers)
       if (!newMembers.has(identity)) {
         tx.run(
