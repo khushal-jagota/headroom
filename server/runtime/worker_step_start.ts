@@ -100,6 +100,8 @@ function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutco
   if (fate instanceof PromptDeliverySuppressed)
     return { kind: 'discarded', reason: fate.reason ?? null };
   if (fate instanceof PromptDeliveryUncertain) return { kind: 'uncertain' };
+  if (fate instanceof PromptDeliveryStarted || fate instanceof PromptDeliveryInjected)
+    return { kind: 'delivered' };
   return { kind: 'accepted' };
 }
 export async function start_ready_worker_step(
@@ -143,12 +145,11 @@ async function _admitted_start_ready_worker_step(
           () => system.is_running(conversation_id!),
           options.signal,
         ));
-      // A step opener never waits behind a running turn: it would arrive stale, after the
-      // Worker has moved on. The turn's end wakes the loop again.
-      if (conversation_is_running) {
-        starts?.finish_unbound(`worker-preparation:${ticket.id}`);
-        return new WorkerStepStartResult({ started: false });
-      }
+      // Only a send-back reopens work in a turn that is already running.
+      const ready: typeof worker_step_readiness.is_ready_for_worker_step = (sql, current, o) =>
+        worker_step_readiness.is_ready_for_worker_step(sql, current, o) &&
+        (!conversation_is_running || step_attempts.opener_carries_send_back(sql, current));
+      if (conversation_is_running) starts?.finish_unbound(`worker-preparation:${ticket.id}`);
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
@@ -159,13 +160,13 @@ async function _admitted_start_ready_worker_step(
       }
       if (
         !database.read((sql) =>
-          worker_step_readiness.is_ready_for_worker_step(sql, ticket, {
+          ready(sql, ticket, {
             worker_type_definition: ticket.workflow,
           }),
         )
       )
         return new WorkerStepStartResult({ started: false });
-      if (starts) {
+      if (starts && !conversation_is_running) {
         automatic_identity = `worker-preparation:${ticket.id}`;
         if (
           !starts.try_start({
@@ -180,7 +181,7 @@ async function _admitted_start_ready_worker_step(
       }
       const started = database.write((sql) =>
         apply(sql, 'start_step', ticket_id, {
-          readiness_check: worker_step_readiness.is_ready_for_worker_step,
+          readiness_check: ready,
           now: options.now(),
         }),
       );
@@ -191,13 +192,18 @@ async function _admitted_start_ready_worker_step(
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
         'user';
       const sender_message_id = started.opener_message_id;
+      const request = {
+        identity: sender_message_id,
+        work_class: 'worker' as const,
+        destination: claimed.machine_id,
+      };
       let dispatch_admitted = true;
-      if (starts && automatic_identity !== null) {
-        dispatch_admitted = starts.transfer(automatic_identity, {
-          identity: sender_message_id,
-          work_class: 'worker',
-          destination: claimed.machine_id,
-        });
+      if (starts && conversation_is_running) {
+        // A steer needs no new start slot. If it queues, the opener still uses launch admission.
+        starts.register_queued(request);
+        automatic_identity = sender_message_id;
+      } else if (starts && automatic_identity !== null) {
+        dispatch_admitted = starts.transfer(automatic_identity, request);
         automatic_identity = sender_message_id;
       }
       const opener_not_sent = () =>
@@ -217,6 +223,7 @@ async function _admitted_start_ready_worker_step(
           return compose_worker_step_prompt(current_ticket, {
             worker_type_definition: claimed.workflow,
             resume_reason: step_attempts.resume_reason(sql, attempt_id),
+            read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
           });
         });
         database.write((sql) => {
@@ -273,7 +280,7 @@ async function _admitted_start_ready_worker_step(
             conversation_id: claimed.conversation_id,
             created_conversation_id: conversation_start.new_conversation_id(),
             sender_label: LOOP_SENDER_LABEL,
-            mode: 'queue',
+            mode: conversation_is_running ? 'steer' : 'queue',
             sender_message_id,
             recording_receipt: {
               sender_id: '',

@@ -204,10 +204,12 @@ function transition(
   };
 }
 /** Responses of decisions that this call made, as opposed to a replay of a saved receipt. */
-const decided_now = new WeakSet<DecisionOperationResponse>();
+const decided_now = new WeakMap<DecisionOperationResponse, DecisionCommand>();
 /** The response comes from a decision made in this call, not from a replayed receipt. */
-export function decided_in_this_call(result: DecisionOperationResponse): boolean {
-  return decided_now.has(result);
+export function decided_in_this_call(
+  result: DecisionOperationResponse,
+): DecisionCommand | undefined {
+  return decided_now.get(result);
 }
 export function apply(
   tx: TransactionSql,
@@ -292,6 +294,6 @@ export function apply(
     [ticket_id, operation_id, actor.kind, actor.id, command_json, receipt_json, now],
   );
   const result = response(receipt_json);
-  decided_now.add(result);
+  decided_now.set(result, command);
   return result;
 }

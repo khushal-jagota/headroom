@@ -10,6 +10,7 @@ import * as tickets from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import {
+  accept,
   create,
   edit,
   fail_step,
@@ -131,36 +132,41 @@ function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixtu
   );
   return ticket;
 }
-const send_back = (_id: string, proposal_id: number, operation_id: string, message: string) => ({
+const send_back = (proposal_id: number, operation_id: string, message: string | null) => ({
   operation_id,
   command: { decision: 'send_back', field: 'what_changes', proposal_id, message },
 });
 
-test('a note whose attempt closed before its opener went rides the next attempt', () => {
+test('a stranded send-back reason does not follow a Ticket past its approved stage', () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const first = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, first.proposal_id, 'op-x', 'Note X.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
-  // The Worker files again before the opener that carries Note X goes out.
-  const second = propose(db, read(db, ticket.id), 'Second.');
-  const y = send_back(ticket.id, second.proposal_id, 'op-y', 'Note Y.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, y.operation_id, y.command, OWNER, now));
-  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
-  // The kickoff approval never reached a Worker in this fixture either, so it rides along first.
+  const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
+  db.write((tx) => {
+    apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
+    // The old server let a replacement park while that reason was still waiting.
+    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
+      JSON.stringify(first.pending_proposal),
+      ticket.id,
+    ]);
+    step_attempts.close_open_attempt(tx, ticket.id, now);
+  });
+  const parked = read(db, ticket.id);
+  expect(db.read((sql) => step_attempts.current_send_back(sql, parked))?.delivery).toBe('waiting');
+  const next = accept(db, parked, 'what_changes', 'needs_implementation');
+  expect(db.read((sql) => step_attempts.current_send_back(sql, next))).toBeNull();
   expect(
     db
-      .read((sql) => step_attempts.decision_notes(sql, attempt_id))
-      .map((note) => note.text)
-      .slice(-2),
-  ).toEqual([expect.stringContaining('Note X.'), expect.stringContaining('Note Y.')]);
+      .read((sql) => step_attempts.decision_notes(sql, next.step_attempt!.attempt_id))
+      .map((note) => note.operation_id),
+  ).not.toContain(reason.operation_id);
 });
 
-test('a replayed send back stops no turn', () => {
+test('a send-back without guidance stops the turn once across retries', () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const proposed = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, proposed.proposal_id, 'op-replayed', 'Note.');
+  const x = send_back(proposed.proposal_id, 'op-replayed', null);
   const decide = () =>
     db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
   const stopping = () =>
