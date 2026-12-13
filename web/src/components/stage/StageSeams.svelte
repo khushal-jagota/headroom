@@ -2,22 +2,21 @@
   /** The seams' colour (lib/stage/seams.ts): a layer inside the Stage's ground, under every card
    *  and the page, so it shows only in the gaps. Four layers, bottom to top:
    *    - the tint that stays on the place you are on;
-   *    - Review's final page: full blue while new cards wait, dimmed when nothing is new;
-   *    - the faded glow round a hovered sidebar card;
-   *    - the one pulse, full colour, on every move.
-   *  Hover never pulses. A move pulses, then settles to the tint. */
+   *    - Review's final page: its blue, stronger while new cards wait;
+   *    - the glow round a hovered sidebar card;
+   *    - Review's pulse as each card lands.
+   *  The tint and the glow are each one solid colour, mixed into the ground, so a layer on top
+   *  replaces the colour under it and never mixes a third. A move crossfades and never pulses. */
   import { onMount, untrack } from "svelte";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
-  import { pulseKeyframes, pulseTiming, receiveSeamMoments, reducedMotion, SEAM_REVIEW, tokenMilliseconds, type FinalSeams, type SeamPlace } from "../../lib/stage/seams";
+  import { pulseKeyframes, pulseTiming, receiveSeamMoments, reducedMotion, SEAM_REVIEW, tokenMilliseconds, type FinalSeams } from "../../lib/stage/seams";
 
-  let { place, placeOwner, rail, cardColour }: {
-    /** Where you are; null for a page that leaves the ground as it is. */
-    place: SeamPlace | null;
-    /** The sidebar card the place belongs to ("chief" or a Manager id): its hover adds nothing. */
-    placeOwner: string | null;
+  let { colour, rail, cardColour }: {
+    /** The colour of where you are; null for a page that leaves the ground as it is. */
+    colour: string | null;
     rail: HTMLElement | null;
-    /** A sidebar card's owner and colour. */
-    cardColour: (card: HTMLElement) => { owner: string; colour: string } | null;
+    /** A sidebar card's colour. */
+    cardColour: (card: HTMLElement) => string | null;
   } = $props();
 
   let host = $state<HTMLDivElement | null>(null);
@@ -31,95 +30,51 @@
     return Number.isFinite(value) ? value : 0;
   }
 
-  function sheet(layer: HTMLElement, colour: string, opacity: number): HTMLDivElement {
+  /** A colour mixed into the ground by a mix token: one solid colour. */
+  function mixed(colour: string, mixToken: string): string {
+    return `color-mix(in srgb, ${colour} var(${mixToken}), var(--stage-ground))`;
+  }
+
+  function sheet(layer: HTMLElement, background: string, opacity: number, underneath = false): HTMLDivElement {
     const node = document.createElement("div");
     node.className = "stage-seam-sheet";
-    node.style.backgroundColor = colour;
+    node.style.backgroundColor = background;
     node.style.opacity = String(opacity);
-    layer.append(node);
+    if (underneath) layer.prepend(node); else layer.append(node);
     return node;
   }
 
-  /** Take a sheet away over the pulse's out, or at once. */
-  function fadeAway(node: HTMLElement, motion: boolean): void {
+  /** Take a sheet away over a duration token, or at once. A sheet already part faded goes in the
+   *  same share of the time, so it never slows down. */
+  function fadeAway(node: HTMLElement, durationToken: string, motion: boolean): void {
     if (!motion) { node.remove(); return; }
-    const from = getComputedStyle(node).opacity;
+    const from = Number(getComputedStyle(node).opacity);
     node.getAnimations().forEach((animation) => animation.cancel());
-    node.animate([{ opacity: from }, { opacity: 0 }], { duration: pulseTiming(host!).out, easing: "ease-in-out", fill: "forwards" })
+    node.style.opacity = "0";
+    node.animate([{ opacity: from }, { opacity: 0 }], { duration: tokenMilliseconds(durationToken, host!) * from, easing: "ease-in-out" })
       .finished.then(() => node.remove(), () => node.remove());
   }
 
-  // The newest pulse, and the sheets that go at its peak, so two colours never show at once.
-  let pulseSheets: HTMLElement[] = [];
-  let lastPulse = { at: -Infinity, peak: 0 };
-  const finalLeaving = new Set<HTMLElement>();
-
-  /** The one pulse: every seam in full colour, in fast, a short hold, out slowly over the tint.
-   *  An earlier pulse, and a final page that is leaving, go at this one's peak. */
-  function pulse(colour: string, delayMs: number): void {
-    if (!pulseLayer || reducedMotion()) return;
-    const timing = pulseTiming(host!);
-    const peakIn = delayMs + timing.in;
-    for (const old of [...pulseSheets, ...finalLeaving]) setTimeout(() => old.remove(), peakIn);
-    finalLeaving.clear();
-    const node = sheet(pulseLayer, colour, 0);
-    pulseSheets = [node];
-    lastPulse = { at: performance.now(), peak: performance.now() + peakIn };
-    const done = () => { node.remove(); pulseSheets = pulseSheets.filter((sheet) => sheet !== node); };
-    node.animate(pulseKeyframes(timing), { duration: timing.total, delay: delayMs, fill: "both" }).finished.then(done, done);
-  }
-
-  /** Take a sheet away: at the peak of a pulse that has just started, or else by fading. */
-  function goUnderPulse(node: HTMLElement, motion: boolean): void {
-    const now = performance.now();
-    if (motion && now - lastPulse.at < 100) setTimeout(() => node.remove(), Math.max(0, lastPulse.peak - now));
-    else fadeAway(node, motion);
-  }
-
   // ---------------------------------------------------------------- the tint that stays
-  let settled: { colour: string; node: HTMLElement } | null = null;
-  let shownKey: string | null | undefined = undefined;
-  // When the place last changed, and whether its pulse has run: a colour that arrives soon
-  // after a move (its data was still loading) still gets the move's pulse.
-  let movedAt = -Infinity;
-  let pulsedKey: string | null = null;
-  const LATE_COLOUR_MS = 1500;
-  function settle(next: SeamPlace | null): void {
+  let settled: { colour: string | null; node: HTMLElement } | null = null;
+  /** A move: the new tint goes underneath, fully there, and the old one fades off the top. A
+   *  tint still fading from an earlier move stays above and finishes on its own. */
+  function settle(next: string | null): void {
     if (!baseLayer) return;
-    const first = shownKey === undefined;
-    const moved = !first && (next?.key ?? null) !== shownKey;
-    shownKey = next?.key ?? null;
-    const colour = next?.colour ?? null;
-    const motion = !first && !reducedMotion();
-    const timing = pulseTiming(host!);
-    const now = performance.now();
-    if (moved) movedAt = now;
-    const late = !moved && colour !== null && pulsedKey !== shownKey && now - movedAt < LATE_COLOUR_MS;
-    const pulsing = (moved || late) && colour !== null;
-    if (pulsing) { pulse(colour!, 0); pulsedKey = shownKey; }
-    if (hovered && hovered.owner === placeOwner) unhover(true);
-    if (settled?.colour === colour) return;
+    if (settled && settled.colour === next) return;
     const previous = settled?.node ?? null;
-    settled = null;
-    if (colour) {
-      const tint = strength("--seam-tint");
-      const node = sheet(baseLayer, colour, tint);
-      settled = { colour, node };
-      // A move: the tint comes in under the pulse as it fades. A colour that changes in place fades in.
-      const settleMs = timing.total * 0.7;
-      if (motion && pulsing) node.animate([{ opacity: 0 }, { opacity: 0, offset: timing.in / settleMs }, { opacity: tint }], { duration: settleMs, easing: "ease-in-out", fill: "backwards" });
-      else if (motion) node.animate([{ opacity: 0 }, { opacity: tint }], { duration: timing.out, easing: "ease-in-out", fill: "backwards" });
-    }
-    if (previous) goUnderPulse(previous, motion);
+    const node = sheet(baseLayer, next ? mixed(next, "--seam-tint") : "var(--stage-ground)", 1, true);
+    settled = { colour: next, node };
+    if (previous) fadeAway(previous, "--seam-crossfade", !reducedMotion());
   }
   $effect(() => {
-    const next = place;
+    const next = colour;
     if (!baseLayer) return;
     untrack(() => settle(next));
   });
 
   // ---------------------------------------------------------------- the glow round a hovered card
-  let hovered: { card: HTMLElement; owner: string; node: HTMLElement } | null = null;
+  let hovered: { card: HTMLElement; node: HTMLElement } | null = null;
   let hoverRelease = 0;
   let followFrame = 0;
   function glowMask(card: HTMLElement): string {
@@ -141,18 +96,18 @@
     if (hovered?.card === card) return;
     const colour = cardColour(card);
     unhover(true);
-    if (!colour || colour.owner === placeOwner || !hoverLayer) return;
-    const node = sheet(hoverLayer, colour.colour, strength("--seam-hover"));
-    hovered = { card, owner: colour.owner, node };
+    if (!colour || !hoverLayer) return;
+    const node = sheet(hoverLayer, mixed(colour, "--seam-hover-mix"), 1);
+    hovered = { card, node };
     // A hover is no moment: it fades in on the ordinary entrance, and never pulses.
-    if (!reducedMotion()) node.animate([{ opacity: 0 }, { opacity: node.style.opacity }], { duration: tokenMilliseconds("--motion-slow", host!), easing: "cubic-bezier(0.2, 0.7, 0.3, 1)", fill: "backwards" });
+    if (!reducedMotion()) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tokenMilliseconds("--motion-slow", host!), easing: "cubic-bezier(0.2, 0.7, 0.3, 1)", fill: "backwards" });
     if (!followFrame) follow();
   }
   function unhover(now = false): void {
     clearTimeout(hoverRelease);
     if (!now) { hoverRelease = window.setTimeout(() => unhover(true), 90); return; }
     if (!hovered) return;
-    fadeAway(hovered.node, !reducedMotion());
+    fadeAway(hovered.node, "--motion-enter", !reducedMotion());
     hovered = null;
   }
   $effect(() => {
@@ -173,22 +128,30 @@
     };
   });
 
-  // ---------------------------------------------------------------- Review's final page and moves
+  // ---------------------------------------------------------------- Review: its pulse and final page
+  let pulseSheets: HTMLElement[] = [];
+  /** Review's pulse: every seam up to --seam-pulse-peak, in fast, a short hold, out slowly. An
+   *  earlier pulse goes at this one's peak, so two never stack. */
+  function pulse(colour: string, delayMs: number): void {
+    if (!pulseLayer || reducedMotion()) return;
+    const timing = pulseTiming(host!);
+    for (const old of pulseSheets) setTimeout(() => old.remove(), delayMs + timing.in);
+    const node = sheet(pulseLayer, colour, 0);
+    pulseSheets = [node];
+    const done = () => { node.remove(); pulseSheets = pulseSheets.filter((sheet) => sheet !== node); };
+    node.animate(pulseKeyframes(timing, strength("--seam-pulse-peak")), { duration: timing.total, delay: delayMs, fill: "both" }).finished.then(done, done);
+  }
+
   let finalSheet: HTMLElement | null = null;
   function finalPage(state: FinalSeams, animate: boolean): void {
     if (!finalLayer) return;
     const motion = animate && !reducedMotion();
     if (!state) {
-      const leaving = finalSheet;
+      if (finalSheet) fadeAway(finalSheet, "--seam-crossfade", motion);
       finalSheet = null;
-      if (!leaving) return;
-      // Leaving for a place that pulses: the blue goes at the pulse's peak, however the two arrive.
-      finalLeaving.add(leaving);
-      goUnderPulse(leaving, motion);
       return;
     }
-    // Full blue while new cards wait; dimmed when there is nothing new.
-    const opacity = state === "new" ? 1 : strength("--seam-final-idle");
+    const opacity = strength(state === "new" ? "--seam-final-new" : "--seam-final-idle");
     if (finalSheet) {
       // New cards arriving, or the last one going: an ease, never a flash.
       const from = getComputedStyle(finalSheet).opacity;

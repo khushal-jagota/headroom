@@ -269,17 +269,23 @@
   --motion-enter: 320ms;
 
   /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
-   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Seams, Review's count and
-   * the Focus switch all read these three, and nothing writes its own timing. */
-  --pulse-in: 120ms;
-  --pulse-hold: 140ms;
-  --pulse-out: 740ms;
-  /* The seams' strengths: the tint that stays on the page you are on, the glow round a
-   * hovered sidebar card, and Review's final page with nothing new (with new cards it is full).
-   * A pulse is the full colour. */
-  --seam-tint: .24;
-  --seam-hover: .4;
-  --seam-final-idle: .6;
+   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams, Review's
+   * count and the Focus switch all read these three, and nothing writes its own timing. */
+  --pulse-in: 160ms;
+  --pulse-hold: 80ms;
+  --pulse-out: 600ms;
+  /* The seams. The tint that stays on the page you are on, and the glow round a hovered sidebar
+   * card, are each one solid colour: the place's colour mixed this much into --stage-ground. A
+   * glow replaces the colour under it, so it never mixes a third colour. A move crossfades from
+   * one tint to the next over --seam-crossfade and never pulses. Only Review pulses, up to
+   * --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
+   * wait and --seam-final-idle when nothing is new. */
+  --seam-tint: 24%;
+  --seam-hover-mix: 39%;
+  --seam-crossfade: 480ms;
+  --seam-pulse-peak: .45;
+  --seam-final-new: .75;
+  --seam-final-idle: .45;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
    * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),

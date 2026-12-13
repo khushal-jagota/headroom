@@ -100,21 +100,26 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Seam colour is the place's project.** A Manager's page takes its project's colour, a Ticket its
   Manager's project, the Chief of Staff its own yellow, and Review the needs-you accent. Projects
   take the seven `--seam-project-*` colours in the order they were made; the eighth starts again.
-- **One pulse.** Every colour moment comes in over `--pulse-in` (120ms), holds `--pulse-hold`
-  (140ms) and goes over `--pulse-out` (740ms). Nothing writes its own timing.
-- **Hover never pulses; a move does.** Hover is a faded glow round the hovered sidebar card. A
-  move pulses every seam in full colour, then settles to a tint (`--seam-tint`) that stays.
-- **Reward on action.** In Review each move flashes the seams full blue and the count of cards
-  left, which then rests grey. The final page holds blue seams, full while new cards wait and
-  dimmed (`--seam-final-idle`) when nothing is new, and a cut-out square in one of five designed
-  spots, the next each visit.
+- **One solid colour.** The tint that stays (`--seam-tint`) and the glow round a hovered sidebar
+  card (`--seam-hover-mix`) are each the colour mixed into the ground. A layer on top replaces the
+  colour beneath it, so the frame never shows a muddy third colour.
+- **A move crossfades; it never pulses.** The new tint is drawn underneath and the old one fades
+  off the top over `--seam-crossfade`, never darker or brighter on the way. The glow fades in on
+  `--motion-slow` and out on `--motion-enter`, and shows on the card you are on too.
+- **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
+  comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
+  (600ms). Nothing writes its own timing.
+- **Reward on action.** In Review each move pulses the seams blue up to `--seam-pulse-peak`, and
+  the count of cards left flashes, then rests grey. The final page holds blue seams,
+  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, and a
+  cut-out square in one of five designed spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve and Send it back cobalt. A dim Send stays grey.
-- **Reduced motion** keeps the colours and drops the pulses.
+- **Reduced motion** keeps the colours and drops every animation.
 
 ## Applied so far
 
