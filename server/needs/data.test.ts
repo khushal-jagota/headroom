@@ -78,8 +78,15 @@ test('a queued review that returns to the same holder names the latest mover', (
     'notice_occasion_ended',
   );
   const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
-  expect(current.message).toContain('You now hold the review of Test ticket.');
+  // The owner's takeover still reaches the Chief, before the newer review in the same batch.
+  expect(current.message).toContain(
+    `The user took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
+  );
   expect(current.message).not.toContain('The user moved the review');
+
+  // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
+  edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
+  expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
 });
 
 test('automatic work for new Tickets only offers their notices', () => {

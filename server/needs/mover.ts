@@ -17,11 +17,10 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  *
  * Notices: every open notice for one recipient goes in one message, under one submission id. A
  * start that admission refuses returns the notices to open, and the next pass offers them again.
- * The owner's notice goes in the Ticket conversation and needs no agent start.
  */
-import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import { OWNER, PlannerError } from '../core/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import {
   PromptDeliveryRefused,
@@ -128,54 +127,6 @@ async function deliver_notices(
   });
   const recipient = submission.recipient;
   const content = text_message_content(submission.message);
-  if (recipient.kind === 'owner') {
-    const ticket_id = recipient.id;
-    const settle = (tx: TransactionSql) =>
-      needs.settle_submission(tx, submission.submission_id, 'delivered', now());
-    return observe_conversation_operation(
-      () =>
-        conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
-          check();
-          try {
-            if (
-              database.write((tx) =>
-                needs.admit_notice_submission(tx, submission.submission_id, now()),
-              ) !== null
-            )
-              return false;
-            const ticket = database.read((sql) => tickets_data.read_ticket(sql, ticket_id));
-            const conversation_id =
-              ticket.conversation_id ??
-              (
-                await conversation_start.start_ticket_conversation(
-                  conversation_system,
-                  database,
-                  ticket,
-                  conversation_start.worker_resolve(database, ticket),
-                  { conversation_id: conversation_start.new_conversation_id(), now: now(), signal },
-                )
-              ).conversation_id;
-            check();
-            await conversation_system.record_message_to_owner(conversation_id, content, {
-              sender_label: NOTICE_SENDER_LABEL,
-              sender: { kind: 'ticket', id: ticket_id },
-              recipient: OWNER,
-              sender_message_id: submission.submission_id,
-              recording_receipt: {
-                sender_id: ticket_id,
-                submission_id: submission.submission_id,
-                in_commit: settle,
-              },
-            });
-            return true;
-          } catch (error) {
-            if (!signal.aborted) give_back(true);
-            throw error;
-          }
-        }, signal),
-      signal,
-    );
-  }
   const common = {
     sender_label: NOTICE_SENDER_LABEL,
     mode: 'steer' as const,
@@ -552,22 +503,19 @@ export class Mover {
         this.options.workspace_context.automatic_tickets_created_after,
     };
     const starts = conversation_system.start_admission;
-    const sending = [...this.in_flight.keys()].filter(
-      (key) => !key.startsWith('ticket:') && !key.startsWith('owner:'),
-    ).length;
+    const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
     let remaining_starts = (starts?.limit ?? Infinity) - sending;
     const submissions: needs.NoticeSubmission[] = [];
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {
-      if (this.stopped) break;
+      if (this.stopped || remaining_starts <= 0) break;
       if (this.in_flight.has(recipient_key(recipient))) continue;
-      if (recipient.kind !== 'owner' && remaining_starts <= 0) continue;
       const submission = database.write(
         (tx) => needs.claim_notice_submission(tx, recipient, read_options),
         { changeSignal: 'silent' },
       );
       if (submission === null) continue;
       submissions.push(submission);
-      if (recipient.kind !== 'owner') remaining_starts -= 1;
+      remaining_starts -= 1;
     }
     starts?.retain_deferred(
       NOTICE_SUBMISSION_PREFIX,

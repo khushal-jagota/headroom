@@ -2,12 +2,26 @@
 import { expect, test } from 'vitest';
 import { open_world } from './driver.ts';
 
-test('a proposal below the ceiling approves itself and the next step opens at once', async () => {
+test('the Chief hears an early review move before the current stage auto-approves', async () => {
   const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_implementation' });
+  const ticket = await world.create({ ceiling: 'needs_implementation', holder: 'chief' });
   await world.settle();
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
+  ]);
+  // The Chief expects to review Implementation, even though the Worker is still on What Changes.
+  expect(
+    (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
+  ).toBe(200);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    {
+      to: 'chief',
+      kind: 'notice',
+      text: expect.stringContaining(
+        `The user took over the Implementation review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+      ),
+    },
   ]);
   await world.work(ticket, 'What changes.');
   await world.settle();
@@ -224,12 +238,20 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('The user moved the review of Behavior Ticket to you.');
   expect(notice!.text).toContain('filed a proposal for');
-  // Back to the owner: the Manager hears nothing more, and the review list shows it.
+  // The owner takes the review. The Manager hears who decides it now.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
   ).toBe(200);
   await world.settle();
-  expect(world.take()).toEqual([]);
+  expect(world.take()).toMatchObject([
+    {
+      to: `manager:${manager}`,
+      kind: 'notice',
+      text: expect.stringContaining(
+        `The user took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+      ),
+    },
+  ]);
   const review = await world.review();
   expect(JSON.stringify(review.cards)).toContain(ticket);
 
@@ -245,9 +267,7 @@ test('a holder move hands the parked proposal to the new holder', async () => {
       text: expect.stringContaining('The Chief moved the review of Behavior Ticket to you.'),
     },
   ]);
-  expect(await world.owner_messages(ticket)).toEqual([
-    'The Chief moved the review of Behavior Ticket to Procurement.',
-  ]);
+  expect(await world.owner_messages(ticket)).toEqual([]);
 });
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
@@ -292,7 +312,9 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
       expect.objectContaining({
         to: `manager:${first}`,
         kind: 'notice',
-        text: expect.stringContaining('The Chief moved the review of Behavior Ticket to the user.'),
+        text: expect.stringContaining(
+          `The Chief moved the What Changes review of Ticket \`${ticket}\` (Behavior Ticket) to the user. You no longer decide whether to approve this stage.`,
+        ),
       }),
     ]),
   );
