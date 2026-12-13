@@ -79,7 +79,9 @@ const no_handlers = {
   },
 };
 
-test('official ACP SDK pin, consumed internals, and imports preserve the parent environment', async () => {
+// client.ts imports SDK internals that the package does not export, so the manifest pins
+// the exact installed version rather than a range. Type checking covers the internal names.
+test('official ACP SDK pin and imports preserve the parent environment', () => {
   const metadata = JSON.parse(
     readFileSync(
       new URL('../../../package.json', import.meta.resolve('@agentclientprotocol/sdk/unstable')),
@@ -91,40 +93,8 @@ test('official ACP SDK pin, consumed internals, and imports preserve the parent 
   ) as {
     dependencies: Record<string, string>;
   };
-  expect(metadata.version).toBe('2.6.0');
-  expect(manifest.dependencies['@agentclientprotocol/sdk']).toBe('2.6.0');
+  expect(manifest.dependencies['@agentclientprotocol/sdk']).toBe(metadata.version);
   expect(after_import).toEqual(before_import);
-  const root = import.meta.resolve('@agentclientprotocol/sdk/unstable');
-  const rpc = await import(new URL('../../core/jsonrpc.js', root).href);
-  const schemas = await import(new URL('./schema/zod.gen.js', root).href);
-  const builder = rpc.Connection.builder();
-  expect(typeof builder.withHandler).toBe('function');
-  expect(typeof builder.connect).toBe('function');
-  expect(builder.withHandler({ handleMessage: () => rpc.Handled.yes() })).toBe(builder);
-  for (const symbol of ['sendRequest', 'sendNotification', 'close']) {
-    expect(typeof rpc.Connection.prototype[symbol]).toBe('function');
-  }
-  for (const symbol of ['isRequestMessage', 'isNotificationMessage']) {
-    expect(typeof rpc[symbol]).toBe('function');
-  }
-  expect(rpc.Handled.yes()).toEqual({ handled: true });
-  expect(typeof sdk.ndJsonStream).toBe('function');
-  expect(typeof sdk.RequestError.methodNotFound).toBe('function');
-  for (const symbol of [
-    'zSessionNotification',
-    'zRequestPermissionRequest',
-    'zInitializeResponse',
-    'zNewSessionResponse',
-    'zLoadSessionResponse',
-    'zSetSessionModeResponse',
-    'zSetSessionConfigOptionResponse',
-    'zPromptResponse',
-  ])
-    expect(typeof schemas[symbol].parse).toBe('function');
-  const { client } = wire(no_handlers); // Connection accepts our typed handleMessage contract.
-  expect(client.signal).toBeInstanceOf(AbortSignal);
-  expect(client.closed).toBeInstanceOf(Promise);
-  await client.stop();
 });
 
 test('a slow split notification preserves wire and response order beyond fifteen seconds', async () => {

@@ -23,17 +23,17 @@ describe('dock unread reply', () => {
 
 describe('the dock edge', () => {
   it('fades over 180ms: out at the start of opening, in over the end of the return', () => {
-    expect(DOCK_EDGE_FADE_MS).toBe(180);
     const at = (ms: number) => ms / CONVERSATION_CARD_MS;
-    // Opening: gone 180ms in, half gone at 90ms.
+    const half = DOCK_EDGE_FADE_MS / 2;
+    // Opening: gone a fade in, half gone halfway through it.
     expect(dockEdgeOpacity(1, 0, 0)).toBe(1);
-    expect(dockEdgeOpacity(1, 0, at(90))).toBeCloseTo(0.5);
-    expect(dockEdgeOpacity(1, 0, at(180))).toBe(0);
+    expect(dockEdgeOpacity(1, 0, at(half))).toBeCloseTo(0.5);
+    expect(dockEdgeOpacity(1, 0, at(DOCK_EDGE_FADE_MS))).toBe(0);
     expect(dockEdgeOpacity(1, 0, 1)).toBe(0);
     // Returning: nothing while the layer is still tall, fully there as the dock lands.
-    const start = CONVERSATION_CARD_MS - 180;
+    const start = CONVERSATION_CARD_MS - DOCK_EDGE_FADE_MS;
     expect(dockEdgeOpacity(0, 1, at(start))).toBe(0);
-    expect(dockEdgeOpacity(0, 1, at(start + 90))).toBeCloseTo(0.5);
+    expect(dockEdgeOpacity(0, 1, at(start + half))).toBeCloseTo(0.5);
     expect(dockEdgeOpacity(0, 1, 1)).toBe(1);
   });
 });

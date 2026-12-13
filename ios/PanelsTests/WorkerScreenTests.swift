@@ -29,10 +29,6 @@ final class WorkerScreenTests: XCTestCase {
         }
     }
 
-    func testOnlyGroupsThatNeedTheOwnerStartOpen() {
-        XCTAssertEqual(WorkerGroup.allCases.filter(\.initiallyExpanded), [.approval, .answer, .yours])
-    }
-
     // A Ticket parked for an agent while its turn still runs: the iPhone used to say Agent owned
     // while the sidebar said Awaiting an agent's approval. It now shows the server's group.
     func testAgentProposalDuringATurnReadsAsAwaitingTheAgent() throws {

@@ -54,9 +54,15 @@ REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 # a proposal and a message that link artifacts, and a long conversation with block Markdown.
 ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
 FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
+# The permanent split-cards walk changes its fixture, so it runs alone on a fresh stub.
+# Selecting it alone turns on its split gate and the Review message fixture.
+REVIEW_SPLIT = (
+    os.environ.get("PANELS_REVIEW_SPLIT") == "1"
+    or os.environ.get("PANELS_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
+)
 REVIEW_MESSAGES = (
     os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or PAGES_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
-    or ARTIFACT_DOCK_SMOKE or REVIEW_LONG
+    or ARTIFACT_DOCK_SMOKE or REVIEW_LONG or REVIEW_SPLIT
 )
 DOCK_MARKDOWN = (
     "## Evidence table\n\n"
@@ -2652,7 +2658,7 @@ def main() -> int:
     env = os.environ.copy()
     env["TEST_RUNNER_PANELS_OFFLINE_STUB_URL"] = url
     env["TEST_RUNNER_PANELS_REVIEW_COMPLETION"] = "1" if REVIEW_COMPLETION else "0"
-    env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = os.environ.get("PANELS_REVIEW_SPLIT", "0")
+    env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = "1" if REVIEW_SPLIT else "0"
     env["TEST_RUNNER_PANELS_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
     env["TEST_RUNNER_PANELS_REVIEW_LONG"] = "1" if REVIEW_LONG else "0"
     control = None
@@ -2732,7 +2738,13 @@ def main() -> int:
                 )
                 + (
                     os.environ.get("PANELS_OFFLINE_TEST")
-                    or ("ReviewMessagesTests" if REVIEW_MESSAGES else "OfflineOperationTests")
+                    or (
+                        "ReviewMessagesTests/testSplitCardsSkipAndReturn"
+                        if REVIEW_SPLIT
+                        else "ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation"
+                        if REVIEW_MESSAGES
+                        else "OfflineOperationTests"
+                    )
                 ),
                 "test",
             ],

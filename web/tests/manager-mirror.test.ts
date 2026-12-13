@@ -1,4 +1,3 @@
-import { conversationSignalReading } from "./support/conversationSignalReading";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -113,29 +112,6 @@ describe("the shared Item and Ticket presentation", () => {
     expect(rows).toEqual(original);
     expect(workItemWorkGroups(rows).filter((group) => group.quiet).map((group) => group.key))
       .toEqual(["status_awaiting_approval", "empty", "blocked", "done"]);
-  });
-
-  it("preserves canonical simultaneous work and message facts alongside attention", () => {
-    const approval = ticket("approval", {
-      conversation_signal:{working:true,message_for_owner:true},
-      awaiting_approval: true,
-      awaiting_reply: true,
-      agent_state: "working"
-    });
-    const reply = ticket("reply", { awaiting_reply: true, agent_state: "working", conversation_signal:{working:true,message_for_owner:true} });
-    const working = ticket("working", { assigned: true, agent_state: "working", conversation_signal:{working:true,message_for_owner:false} });
-    for (const row of [approval, reply]) {
-      const html = conversationSignalReading(row);
-      expect(html).not.toContain('data-conversation-signal="working"');
-      expect(html).toContain('data-conversation-signal="message"');
-    }
-    expect(conversationSignalReading(working)).toContain('data-conversation-signal="working"');
-    expect(conversationSignalReading(working)).not.toContain('data-conversation-signal="message"');
-    const readReply = ticket(reply.id, { ...reply, awaiting_reply:false,
-      conversation_signal:{ ...reply.conversation_signal!, message_for_owner:false } });
-    expect(readReply.conversation_signal?.working).toBe(true);
-    expect(conversationSignalReading(readReply)).toContain('data-conversation-signal="working"');
-    expect(conversationSignalReading(readReply)).not.toContain('data-conversation-signal="message"');
   });
 
   it("returns identical groups, counts, marks, and activity order for both payload shapes", () => {

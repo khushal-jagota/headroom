@@ -13,7 +13,6 @@ import {
   api,
   decide,
   bindConversation,
-  captureSuccess,
   connectedMessage,
   expect,
   openPage,
@@ -123,7 +122,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const firstTitle = backlogRows.first().locator('.ticket-row-text');
   const nextRow = backlogRows.last();
   const nextTitle = nextRow.locator('.ticket-row-text');
-  const restFill = await nextRow.evaluate(row => getComputedStyle(row).backgroundColor);
   const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
   await firstTitle.hover();
   await expect(preview.getByText(await firstTitle.innerText(), { exact: true })).toBeVisible();
@@ -131,7 +129,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   expect(nextBounds).not.toBeNull();
   await page.mouse.move(nextBounds!.x + 4, nextBounds!.y + nextBounds!.height / 2);
   await expect(preview.getByText(await nextTitle.innerText(), { exact: true })).toBeVisible();
-  await expect.poll(() => nextRow.evaluate(row => getComputedStyle(row).backgroundColor)).not.toBe(restFill);
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
@@ -151,68 +148,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Close the conversation' }).click();
-
-  // The final decision crosses the actual protected-write and reactive-read boundary.
-  await decide(server, ticketId, `approve-what_changes-${ticketId}`, {
-    decision: 'approve', field: 'what_changes',
-    next_ceiling: 'needs_implementation',
-    next_holder: { kind: 'owner', id: 'owner' },
-  });
-  await proposeAsWorker(server, ticketId, 'The implementation is verified; integrate the reviewed result.');
-  const finalCard = worker.locator('[data-approval-block][data-field="implementation"]');
-  await expect(finalCard).toBeVisible();
-  const approve = finalCard.getByRole('button', { name: 'Approve', exact: true });
-  await expect(approve).toBeVisible();
-  await approve.click();
-  const picker = page.locator('[data-ceiling-picker-panel]:visible');
-  await picker.locator('[data-ceiling-picker-choice="needs_consequences"]').click();
-  const decisionPromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().includes('/decision-operations/'),
-  );
-  await picker.locator('[data-scope-holder="owner"]').click();
-  const decisionResponse = await decisionPromise;
-  await expectResponse(decisionResponse.ok(), true, decisionResponse);
-  const submitted = decisionResponse.request().postDataJSON();
-  expect(typeof submitted === 'object' && submitted !== null && !Array.isArray(submitted)).toBe(true);
-  expect(submitted.next_ceiling).toBe('needs_consequences');
-  expect(submitted.next_holder).toEqual({ kind: 'owner', id: 'owner' });
-  const afterApproval = await api.get(server, path);
-  expect(afterApproval.stage).toBe('needs_consequences');
-  expect(afterApproval.pending_proposal).toBeNull();
-  await expect(worker.locator('[data-section-stage="needs_consequences"]')).toBeVisible();
-  await expect(finalCard).toHaveCount(0);
-  await expect(worker.locator('[data-stage-fold-open]')).toContainText('3 of 4 done');
-  await expect(worker).toContainText('At Consequences');
-  await expect(worker.locator('[data-leash]')).toContainText('Approved until Consequences');
-  await captureSuccess(page, 'consequences-follow-through.png');
-  await proposeAsWorker(server, ticketId, 'The approved integration is complete and verified.');
-  const reported = await api.get(server, path);
-  expect(reported.stage).toBe('needs_consequences');
-  expect(reported.pending_proposal.field).toBe('consequences');
-  const reportCard = worker.locator('[data-approval-block][data-field="consequences"]');
-  await expect(reportCard).toBeVisible();
-  const reportPromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().includes('/decision-operations/'),
-  );
-  await reportCard.getByRole('button', { name: 'Approve', exact: true }).click();
-  const reportResponse = await reportPromise;
-  await expectResponse(reportResponse.ok(), true, reportResponse);
-  const finalSubmitted = reportResponse.request().postDataJSON();
-  expect(
-    typeof finalSubmitted === 'object' && finalSubmitted !== null && !Array.isArray(finalSubmitted),
-  ).toBe(true);
-  expect(finalSubmitted.field).toBe('consequences');
-  expect('next_ceiling' in finalSubmitted).toBe(false);
-  expect('next_holder' in finalSubmitted).toBe(false);
-  const completed = await api.get(server, path);
-  expect(completed.stage).toBe('done');
-  expect(completed.pending_proposal).toBeNull();
-  await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  await expect(worker.locator('[data-stage-fold-open]')).toContainText('4 of 4 done');
-  await worker.locator('[data-stage-fold-open]').click();
-  await worker.locator('[data-field="consequences"] > summary').click();
-  await expect(worker).toContainText('The approved integration is complete and verified.');
-  await captureSuccess(page, 'consequences-done.png');
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');

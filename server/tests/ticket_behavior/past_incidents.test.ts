@@ -41,21 +41,8 @@ test('#18: a send back during a running turn leaves the newer proposal as filed'
     needs: 'owner_approval',
     pending_proposal: { field: 'what_changes', proposal_id: 2, body: 'Second.' },
   });
-});
-
-test('a send back during a running turn reaches the Worker (found by this suite)', async () => {
-  // No incident number. A send back stops the running turn, and the new attempt's opener
+  // Found by this suite: the send back stops the running turn, and the new attempt's opener
   // carries the note ("Derive needs and run the mover").
-  const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
-  await world.settle();
-  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
-  await world.settle();
-  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
-  await world.settle();
-  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
-  await world.end_turn(ticket);
-  await world.settle();
   expect(
     world.deliveries.some(
       (delivery) => delivery.to === `ticket:${ticket}` && delivery.text.includes('Note one.'),

@@ -1013,8 +1013,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(body, ["through_sequence": 8])
     }
 
+    // backend_did_not_start's copy is proved through the outbox and the model in OfflineTests.
+    // This is the only check that a steer refusal says what to do instead of its raw code.
     func testRefusalReasonUsesReadableCopy() {
-        XCTAssertEqual(ConversationDelivery.refusalText("backend_did_not_start"), "agent could not start")
         XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "try Queue instead")
     }
 
@@ -1349,34 +1350,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(history.count, 20)
     }
 
-    func testRetentionHostCostAtTheReaderBudget() throws {
-        func measure(_ label: String, count: Int, characters: Int) throws {
-            let body = try APIClient.decoder().decode(ConversationBody.self, from: JSONSerialization.data(withJSONObject:
-                ["kind": "agent_message", "content": [["piece": "text", "text": String(repeating: "x", count: characters)]]]))
-            let rows = (0..<count).map { index in ConversationItem(kind: "row", key: "cost-\(index)", senderMessageId: nil,
-                turnKey: nil, sourceSequence: index, body: .init(kind: "inline", value: body, reference: nil)) }
-            let encoder = JSONEncoder()
-            var cold: [Double] = [], warm: [Double] = []
-            for _ in 0..<30 {
-                var sizes: [String: Int] = [:]
-                let start = ContinuousClock.now
-                _ = ConversationRetention.retain(rows, bodies: [:], visible: ["cost-0"], preferOlder: false) { key, value in
-                    let count = (try? encoder.encode(value).count) ?? 0; sizes[key] = count; return count
-                }
-                cold.append(Self.milliseconds(start.duration(to: .now)))
-                let next = ContinuousClock.now
-                _ = ConversationRetention.retain(rows, bodies: [:], visible: ["cost-0"], preferOlder: false) { key, _ in sizes[key] ?? 0 }
-                warm.append(Self.milliseconds(next.duration(to: .now)))
-            }
-            func report(_ phase: String, _ values: [Double]) {
-                let sorted = values.sorted()
-                print("RETENTION_HOST_COST \(label) \(phase) samples=\(sorted.count) p50_ms=\(sorted[15]) p95_ms=\(sorted[28]) max_ms=\(sorted[29])")
-            }
-            report("cold-admission", cold); report("unchanged-tail", warm)
-        }
-        try measure("300-items-480KB", count: 300, characters: 1_600)
-        try measure("4-large-bodies-520KB", count: 4, characters: 130_000)
-    }
     // The old projection discarded every bodyless head and had no scoped reads.
     // These cases cover the wire-to-display boundary in the existing Foundation host.
     func testFocusFoldExpansionKeepsToolAndNarrationRowsOut() async throws {
@@ -1505,10 +1478,6 @@ import UniformTypeIdentifiers
         let second = row("call-2", sequence: 5, kind: "tool_call", body: ["kind": "tool_call", "title": "Check files", "status": "completed"], group: "group")
         let latest = row("latest", sequence: 8, kind: "agent_message", body: ["kind": "agent_message", "to_owner": true, "content": [["piece": "text", "text": "Final result"]]])
         return ([head, earlier, latest], [narration, group], [first, second])
-    }
-
-    private static func milliseconds(_ duration: Duration) -> Double {
-        Double(duration.components.seconds) * 1_000 + Double(duration.components.attoseconds) / 1_000_000_000_000_000
     }
 
     private static func item(_ id: String, kind: String, text: String, sender: String? = nil) -> [String: Any] {

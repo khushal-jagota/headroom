@@ -26,14 +26,14 @@ final class ConversationLatestTests: XCTestCase {
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.7)).press(forDuration: 0.8)
         let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 24)), withVelocity: .slow, thenHoldForDuration: 0.2)
-        try await Task.sleep(for: .seconds(1))
-        if !baseline { XCTAssertFalse(latest.exists, "A tiny scroll should not show Latest") }
+        let appeared = latest.waitForExistence(timeout: 1)
+        if !baseline { XCTAssertFalse(appeared, "A tiny scroll should not show Latest") }
         thread.swipeDown(velocity: .slow)
         XCTAssertTrue(latest.waitForExistence(timeout: 3))
         XCTAssertLessThan(latest.frame.maxY, composer.frame.minY, "Latest overlaps the composer")
         latest.tap()
-        try await Task.sleep(for: .seconds(2))
-        if !baseline { XCTAssertFalse(latest.exists, "Latest did not land") }
+        let landed = latest.waitForNonExistence(timeout: 2)
+        if !baseline { XCTAssertTrue(landed, "Latest did not land") }
         try await proof(base, "stop")
 
         try await proof(base, "start/latest-stream")
@@ -42,15 +42,16 @@ final class ConversationLatestTests: XCTestCase {
         let anchor = try XCTUnwrap(app.readableTexts.matching(NSPredicate(format: "label BEGINSWITH 'Review ' OR value BEGINSWITH 'Review '")).allElementsBoundByIndex.first(where: { $0.isHittable }))
         let before = anchor.frame.minY
         try await proof(base, "stream")
+        // Hold through several streamed chunks: a later chunk must not move the reader either.
         try await Task.sleep(for: .seconds(3))
         XCTAssertEqual(anchor.frame.minY, before, accuracy: 3, "Streaming moved the reader")
         if !baseline { XCTAssertEqual(latest.value as? String, "New output") }
         latest.tap()
-        try await Task.sleep(for: .seconds(3))
-        if !baseline { XCTAssertFalse(latest.exists, "Streaming lost the return to Latest") }
+        let returned = latest.waitForNonExistence(timeout: 3)
+        if !baseline { XCTAssertTrue(returned, "Streaming lost the return to Latest") }
         try await proof(base, "finish")
-        try await Task.sleep(for: .seconds(2))
         if !baseline {
+            await waitForLastLine(app, above: composer)
             XCTAssertFalse(latest.exists, "Completion lost bottom following")
             try assertLastLineVisible(app, above: composer)
         }
@@ -64,10 +65,11 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(latest.waitForExistence(timeout: 3))
         XCTAssertLessThan(latest.frame.maxY, composer.frame.minY)
         latest.tap()
-        try await Task.sleep(for: .seconds(2))
+        let landedWithKeyboard = latest.waitForNonExistence(timeout: 2)
+        if !baseline { await waitForLastLine(app, above: composer) }
         XCTAssertTrue(app.keyboards.firstMatch.exists, "Latest dismissed the keyboard")
         XCTAssertEqual(input.value as? String, "Keep my draft")
-        if !baseline { XCTAssertFalse(latest.exists, "Latest failed with the keyboard open") }
+        if !baseline { XCTAssertTrue(landedWithKeyboard, "Latest failed with the keyboard open") }
         if !baseline { try assertLastLineVisible(app, above: composer) }
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
@@ -75,18 +77,34 @@ final class ConversationLatestTests: XCTestCase {
     }
 
     @MainActor private func assertLastLineVisible(_ app: XCUIApplication, above composer: XCUIElement) throws {
+        let bottom = try XCTUnwrap(lastLineBottom(app), "The final line is not visible")
+        XCTAssertLessThan(bottom, composer.frame.minY, "Latest text is below the viewport")
+        XCTAssertGreaterThan(bottom, composer.frame.minY - 60, "Latest landed with excess empty space")
+    }
+
+    /// Waits until the final line rests in the place `assertLastLineVisible` checks.
+    @MainActor private func waitForLastLine(_ app: XCUIApplication, above composer: XCUIElement) async {
+        let settled = NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                guard let bottom = try? self.lastLineBottom(app) else { return false }
+                return bottom < composer.frame.minY && bottom > composer.frame.minY - 60
+            }
+        }
+        await fulfillment(of: [expectation(for: settled, evaluatedWith: nil)], timeout: 2)
+    }
+
+    /// The bottom edge of the visible final streamed line, or nil when it is not on screen.
+    @MainActor private func lastLineBottom(_ app: XCUIApplication) throws -> CGFloat? {
         // SwiftUI's single multiline accessibility frame can extend beyond its
         // rendered text. Measure the visible final glyphs in the screenshot.
         let capture = app.screenshot()
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         try VNImageRequestHandler(cgImage: XCTUnwrap(capture.image.cgImage)).perform([request])
-        let last = try XCTUnwrap(request.results?.first {
+        guard let last = request.results?.first(where: {
             $0.topCandidates(1).first?.string.contains("End of streamed reply.") == true
-        }, "The final line is not visible")
-        let bottom = app.frame.height * (1 - last.boundingBox.minY)
-        XCTAssertLessThan(bottom, composer.frame.minY, "Latest text is below the viewport")
-        XCTAssertGreaterThan(bottom, composer.frame.minY - 60, "Latest landed with excess empty space")
+        }) else { return nil }
+        return app.frame.height * (1 - last.boundingBox.minY)
     }
 
     @MainActor private func proof(_ base: String, _ operation: String) async throws {

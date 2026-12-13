@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { once } from 'node:events';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import { fixture } from './ticket_fixture.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -213,15 +213,16 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
 
   client.socket.close();
   expect(await client.closed).toBe(1005);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(closes.at(-1)).toMatchObject({
-    route: '/api/live',
-    client_kind: 'browser',
-    device_id: 'tab-one',
-    closed_by: 'peer',
-    close_code: 1005,
-    last_sequence: 4,
-  });
+  await vi.waitFor(() =>
+    expect(closes.at(-1)).toMatchObject({
+      route: '/api/live',
+      client_kind: 'browser',
+      device_id: 'tab-one',
+      closed_by: 'peer',
+      close_code: 1005,
+      last_sequence: 4,
+    }),
+  );
 });
 
 test('a stopping server closes its sockets with "server restarting"', async () => {

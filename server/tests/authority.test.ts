@@ -12,7 +12,6 @@ import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
-import { conversation_routes } from '../tickets/conversation_routes.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { DESKTOP_APP_ORIGIN, installMiddleware } from '../core/http/middleware.ts';
@@ -54,7 +53,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/datasets/read', async () => ({ ok: true }));
         scope.post('/messages/send', async (request) => services.identity(request));
         scope.get('/updates/identity-proof', async (request) => services.identity(request));
-        await scope.register(conversation_routes, services);
         await scope.register(decision_routes, services);
       },
     },
@@ -302,18 +300,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(owner_malformed.statusCode).toBe(422);
     expect(owner_malformed.json().detail[0].type).toBe('json_invalid');
-    // Register the real conversation plugin: the retired endpoint must stay absent.
-    for (const headers of [{}, { 'x-plan-actor': 'worker', 'x-plan-ticket-id': 't' }])
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/api/tickets/t/request-help',
-            headers,
-            payload: {},
-          })
-        ).statusCode,
-      ).toBe(404);
     // Review skips are the owner's own: an agent cannot skip cards for them.
     for (const url of ['/api/projects', '/api/review-skips'])
       expect(

@@ -14,8 +14,32 @@
  */
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { bindConversation, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
+import { bindConversation, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
 import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
+
+/** How far the thread stands above its end. */
+function belowTheView(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+    return thread.scrollHeight - thread.clientHeight - thread.scrollTop;
+  });
+}
+
+/**
+ * Wait until the thread holds `replies` answers, no turn runs, and the thread has come to its
+ * end. A send starts from there, as one after a finished turn does.
+ */
+async function settledHistory(page: Page, replies: number): Promise<void> {
+  await expect(page.locator('[data-conversation-row="agent_message"]')).toHaveCount(replies, { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-stop]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(1);
+  await settleAnimations(page);
+}
+
+/** Wait for the frame reader started on the page to reach the end of its window. */
+async function framesRead(page: Page): Promise<void> {
+  await page.evaluate(() => (window as any).__framesDone);
+}
 
 type Frame = { time: number; count: number; lastTop: number; beforeLastTop: number; composerHeight: number };
 
@@ -33,15 +57,14 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
     await send(`History message number ${turn}`);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
-    await page.waitForTimeout(700);
+    // The last send leaves its answer room under it. The next send must start from there.
+    await settledHistory(page, turn);
   }
-  // The last send leaves its answer room under it. The next send must start from there.
-  await page.waitForTimeout(1000);
   await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
   await field.click();
   await field.fill('Okay, I will do that.');
   // Let the draft finish resizing the composer before measuring the send itself.
-  await page.waitForTimeout(600);
+  await settleAnimations(page);
   await page.evaluate(() => new Promise<void>((ready) => {
     const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
     const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
@@ -59,18 +82,22 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
     const { scheduler } = window as typeof window & {
       scheduler: { postTask: (callback: () => void, options: { priority: 'user-blocking' }) => Promise<void> };
     };
+    let finished = () => {};
+    (window as any).__framesDone = new Promise<void>((done) => { finished = done; });
     let latestFrame = 0;
     const read = (frameTime: number) => {
       latestFrame = frameTime;
-      if (frameTime - start < 2500) requestAnimationFrame(read);
+      const last = frameTime - start >= 2500;
+      if (!last) requestAnimationFrame(read);
       void scheduler.postTask(() => {
         if (latestFrame === frameTime) capture(frameTime);
+        if (last) finished();
       }, { priority: 'user-blocking' });
     };
     requestAnimationFrame(read);
   }));
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(2800 + answerAfterMs);
+  await framesRead(page);
   const { frames: all, responseEnd } = await page.evaluate(() => {
     const send = performance.getEntriesByType('resource')
       .filter((entry) => entry.name.endsWith('/conversation/send')).at(-1) as PerformanceResourceTiming | undefined;
@@ -115,6 +142,8 @@ async function startReadingFrames(page: Page): Promise<void> {
     const frames: DockedFrame[] = [];
     (window as any).__dockedFrames = frames;
     const start = performance.now();
+    let finished = () => {};
+    (window as any).__framesDone = new Promise<void>((done) => { finished = done; });
     // Earlier sends can still carry the outgoing mark, and a taller composer can show one of them.
     const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
     // Read after the frame is painted. In the frame itself, this reader can run before the page's
@@ -123,8 +152,12 @@ async function startReadingFrames(page: Page): Promise<void> {
     let latestFrame = 0;
     const read = (frameTime: number) => {
       latestFrame = frameTime;
-      if (frameTime - start < 3000) requestAnimationFrame(read);
-      setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
+      const last = frameTime - start >= 3000;
+      if (!last) requestAnimationFrame(read);
+      setTimeout(() => {
+        if (latestFrame === frameTime) capture(frameTime);
+        if (last) finished();
+      }, 0);
     };
     const capture = (time: number) => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
@@ -151,6 +184,7 @@ async function startReadingFrames(page: Page): Promise<void> {
 }
 
 async function readFrames(page: Page, testInfo: any): Promise<DockedFrame[]> {
+  await framesRead(page);
   const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
   // Written beside the test's other output, so a run keeps the trace whether it passes or fails.
   writeFileSync(testInfo.outputPath('frames.json'), JSON.stringify(all));
@@ -179,18 +213,20 @@ async function sendAndReadFrames(
     await send(`History message number ${turn}`);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion docked', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
-    await page.waitForTimeout(700);
+    await settledHistory(page, turn);
   }
-  await page.waitForTimeout(1000);
   if (pane === 'docked') {
     // Hold the conversation at rest, so that the send opens the pane.
     await page.locator('[data-conversation-collapse]').click();
     await page.locator('[data-conversation-state="rest"]').waitFor();
-    await page.waitForTimeout(800);
+    await expect(page.locator('[data-conversation-dock-transition]')).toHaveCount(0, { timeout: WAIT_MS });
+    await settleAnimations(page);
   }
   if (steer) {
     await post(signalServer, `/api/test/signals/${id}/start`);
-    await page.waitForTimeout(1200);
+    // The page knows the turn runs once it offers Stop.
+    await expect(page.locator('[data-conversation-stop]').first()).toBeAttached({ timeout: WAIT_MS });
+    await settleAnimations(page);
   }
   // A draft of several lines is cleared by the send, and the composer shrinks to one line
   // while the message slides. The thread grows by the same height.
@@ -204,13 +240,12 @@ async function sendAndReadFrames(
     await page.locator('[data-conversation-send-mode-choice="steer"]').click();
     if (pane === 'docked') await expect(page.locator('[data-conversation-state="rest"]')).toBeVisible();
   }
-  // The composer takes a moment to grow to the draft's height before the send is read.
-  if (lines > 1) await page.waitForTimeout(600);
+  // The composer grows to the draft's height before the send is read.
+  await settleAnimations(page);
   await startReadingFrames(page);
   if (steer) await page.locator('[data-conversation-send]').click();
   else if (lines > 1) await page.keyboard.press('Enter');
   else await send('Okay, I will do that.');
-  await page.waitForTimeout(3200);
   const all = await readFrames(page, testInfo);
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
@@ -267,13 +302,14 @@ test('a send from a dock that was never opened starts at the newest line', async
     await post(signalServer, `/api/test/signals/${conversation}/finish`);
   }
   const page = await openPage(context, signalServer, '#/workspace/chief-of-staff', '[data-conversation-state="rest"]');
-  await page.waitForTimeout(1500);
+  // The resting dock has read the conversation: it previews the newest reply.
+  await expect(page.locator('[data-conversation-unread-preview]')).toContainText('Reply number 10.', { timeout: WAIT_MS });
+  await settleAnimations(page);
   await startReadingFrames(page);
   const field = page.locator('[data-conversation-input]');
   await field.click();
   await field.fill('Okay, I will do that.');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(3200);
   const all = await readFrames(page, testInfo);
   const firstVisible = all.findIndex((frame) => frame.visible);
   expect(firstVisible, 'the thread shows').toBeGreaterThanOrEqual(0);
@@ -301,32 +337,44 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   }
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
   await openConversationLayer(page);
-  await page.waitForTimeout(1000);
+  await settledHistory(page, 6);
   // A send whose answer has not come leaves room under it.
   const field = page.locator('[data-conversation-input]');
   await field.click();
   await field.fill('One more thing.');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(1500);
   // The room is drawn only while it has height.
   const room = () => page.evaluate(() => document.querySelector('[data-conversation-reserved-space]')?.getBoundingClientRect().height ?? 0);
-  await expect.poll(room).toBeGreaterThan(100);
+  await expect.poll(room, { timeout: WAIT_MS }).toBeGreaterThan(100);
+  // The send has slid into place once it stands at the thread's end, above its room.
+  await expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(1);
   await page.locator('[data-conversation-thread]').hover();
+  // The wheel's scroll has ended when the thread says so.
+  await page.evaluate(() => {
+    (window as any).__wheelScrolled = new Promise<void>((done) =>
+      document.querySelector('[data-conversation-thread]')!.addEventListener('scrollend', () => done(), { once: true }));
+  });
   await page.mouse.wheel(0, -2500);
-  await page.waitForTimeout(800);
+  await page.evaluate(() => Promise.race([
+    (window as any).__wheelScrolled,
+    new Promise((_, fail) => setTimeout(() => fail(new Error('The wheel scroll did not end.')), 5_000)),
+  ]));
   await page.locator('[data-conversation-jump]').click();
   await page.evaluate(() => {
     const frames: { scrollTop: number; max: number }[] = [];
     (window as any).__latestFrames = frames;
+    let finished = () => {};
+    (window as any).__framesDone = new Promise<void>((done) => { finished = done; });
     const start = performance.now();
     const read = (time: number) => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
       frames.push({ scrollTop: thread.scrollTop, max: thread.scrollHeight - thread.clientHeight });
       if (time - start < 1200) requestAnimationFrame(read);
+      else finished();
     };
     requestAnimationFrame(read);
   });
-  await page.waitForTimeout(1500);
+  await framesRead(page);
   const frames: { scrollTop: number; max: number }[] = await page.evaluate(() => (window as any).__latestFrames);
   writeFileSync(testInfo.outputPath('latest-frames.json'), JSON.stringify(frames));
   // Going down only: no frame stands higher than the one before.
@@ -356,23 +404,30 @@ test('a message taller than the thread settles once at its top (390 px)', async 
     await field.click(); await field.fill(`History message number ${turn}`); await page.keyboard.press('Enter');
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: `Reply number ${turn}. `.repeat(30) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
-    await page.waitForTimeout(700);
+    await settledHistory(page, turn);
   }
   const marker = 'Tall message first line';
   await field.click();
   await field.fill([marker, ...Array.from({ length: 14 }, (_, index) => `Line ${index + 2} of a long message that wraps on a narrow screen and keeps going.`)].join('\n'));
-  await page.waitForTimeout(600);
+  // The composer grows to the draft's height before the send is read.
+  await settleAnimations(page);
   // The server takes the send 3 s late, so "Sending…" shows, then the status changes.
   await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, 3000)); await route.continue(); });
   await page.evaluate((marker) => {
     const frames: { time: number; top: number; height: number; threadHeight: number; sending: boolean }[] = [];
     (window as any).__tallFrames = frames;
+    let finished = () => {};
+    (window as any).__framesDone = new Promise<void>((done) => { finished = done; });
     const start = performance.now();
     let latestFrame = 0;
     const read = (frameTime: number) => {
       latestFrame = frameTime;
-      if (frameTime - start < 4800) requestAnimationFrame(read);
-      setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
+      const last = frameTime - start >= 4800;
+      if (!last) requestAnimationFrame(read);
+      setTimeout(() => {
+        if (latestFrame === frameTime) capture(frameTime);
+        if (last) finished();
+      }, 0);
     };
     // The message is found by its words, so it is followed from the local bubble to the transcript row.
     const capture = (time: number) => {
@@ -385,7 +440,7 @@ test('a message taller than the thread settles once at its top (390 px)', async 
     requestAnimationFrame(read);
   }, marker);
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(5000);
+  await framesRead(page);
   const frames: { time: number; top: number; height: number; threadHeight: number; sending: boolean }[] = await page.evaluate(() => (window as any).__tallFrames);
   writeFileSync(testInfo.outputPath('frames.json'), JSON.stringify(frames));
   await testInfo.attach('frames.json', { path: testInfo.outputPath('frames.json'), contentType: 'application/json' });

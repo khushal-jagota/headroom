@@ -19,6 +19,7 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  settleAnimations,
   test,
   WAIT_MS,
   ticketPrincipal,
@@ -123,25 +124,31 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     await page.locator('a[href*="reply.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-reply]');
     await input.waitFor();
-    await page.waitForTimeout(500);
+    // The artifact layer opens with a slide. Its footer stands still only once that has ended.
+    await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in a reply.`).join('\n')));
     const button = page.locator('[data-artifact-bar] [data-review-mark-read]');
     const initial = await button.evaluate(el => el.getBoundingClientRect().bottom);
     await page.evaluate(() => {
-      const state = window as unknown as { replyBottoms: number[] };
+      const state = window as unknown as { replyBottoms: number[]; replyStop: boolean };
       state.replyBottoms = [];
-      const start = performance.now();
+      state.replyStop = false;
       const frame = () => {
         state.replyBottoms.push(document.querySelector('[data-artifact-bar] [data-review-mark-read]')!.getBoundingClientRect().bottom);
-        if (performance.now() - start < 350) requestAnimationFrame(frame);
+        if (!state.replyStop) requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
     });
     await page.keyboard.press('Control+V');
-    await page.waitForTimeout(400);
-    expect((await input.inputValue()).length).toBeGreaterThan(1000);
-    const bottoms = await page.evaluate(() => (window as unknown as { replyBottoms: number[] }).replyBottoms);
+    await expect.poll(async () => (await input.inputValue()).length).toBeGreaterThan(1000);
+    // Sample until the reply's change of rows has finished.
+    await settleAnimations(page);
+    const bottoms = await page.evaluate(() => {
+      const state = window as unknown as { replyBottoms: number[]; replyStop: boolean };
+      state.replyStop = true;
+      return state.replyBottoms;
+    });
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
   }
@@ -174,10 +181,15 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   page.setDefaultTimeout(WAIT_MS);
   await page.evaluate(() => { (window as unknown as { __shows: string[] }).__shows.length = 0; });
   await page.locator('[data-review-reply]').fill('Go ahead.');
+  const sent = page.waitForResponse(/\/conversation\/send$/);
   await page.locator('[data-review-send]').click();
-  // The newer message waits as new work: the end screen counts it and stays.
+  // The newer message waits as new work: the end screen counts it, so the queue read that carries
+  // it is in. The send's own answer is the last thing that could still move Review: wait for it to
+  // reach the page, then for any move it started to end.
   await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
-  await page.waitForTimeout(1500);
+  await (await sent).finished();
+  await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
+  await settleAnimations(page);
   const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
   expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
   // The newer message is not lost: Review new opens it.
