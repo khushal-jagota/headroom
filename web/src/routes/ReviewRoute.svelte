@@ -16,6 +16,7 @@
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
+  import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
   import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
@@ -553,6 +554,8 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <div class="review-root" data-review-root bind:this={rootElement}>
+  <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
+  {#if opened && showFinal}<ReviewFinalDots animate={moved} />{/if}
   <div class="review-character" aria-hidden="true">
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
     {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}

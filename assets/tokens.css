@@ -341,6 +341,18 @@
   --final-square-3: #f2b705; /* gold, resting on the composer */
   --final-square-4: #0f6b3a; /* green, cut by the right edge */
   --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
+  /* The halftone dots in the bottom-right corner of Review's final page, behind the square. They
+   * sit on a 45° diamond lattice --final-dots-pitch px apart. A dot's radius is
+   * --final-dots-radius px × f, and a dot under --final-dots-least px is not drawn.
+   * f = max(0, 1 − d / R): d is the distance from the page's bottom-right corner, and
+   * R = --final-dots-reach × min(width, --final-dots-reach-height × height). */
+  --final-dots-colour: var(--accent-bright);
+  --final-dots-alpha: .16;
+  --final-dots-pitch: 7;
+  --final-dots-radius: 2.6;
+  --final-dots-least: .18;
+  --final-dots-reach: .62;
+  --final-dots-reach-height: 1.4;
 
   /* The hidden rail grip starts at this vertical scale before its reveal. */
   --rail-grip-rest-scale: 0.6;
