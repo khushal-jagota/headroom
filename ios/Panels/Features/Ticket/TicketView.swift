@@ -20,7 +20,6 @@ struct TicketView: View {
     @State private var stepsOpen = false
     @State private var configurationOpen = false
     @State private var decision = TicketDecisionState()
-    @Environment(\.openRoute) private var openRoute
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
         guard let detail, let manifest else { return nil }
@@ -93,10 +92,7 @@ struct TicketView: View {
         .sheet(isPresented: $configurationOpen) {
             if let detail { TicketWorkerSetup(ticket: detail) { await load() } }
         }
-        .environment(\.openURL, OpenURLAction { url in
-            if let route = TicketArtifactRoute.linkedDestination(url, baseURL: store.baseURL, title: url.lastPathComponent, conversationOwner: .ticket(ticketID)) { textEntry.endEditingBeforeNavigation { openRoute(route) }; return .handled }
-            return .systemAction
-        })
+        .modifier(ProseLinkNavigation(conversationOwner: .ticket(ticketID)))
     }
 
     private var ticketMenu: some View {
