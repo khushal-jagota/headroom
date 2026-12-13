@@ -26,7 +26,7 @@ import {
 import { HttpError } from '../../core/http/errors.ts';
 import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
 import { approval_keeps_holder } from '../logic/rules/review.ts';
-import { validate_revision_guidance } from '../logic/admission.ts';
+import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',
@@ -121,10 +121,12 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
   for (const name of ['next_ceiling', 'message'])
     if (Object.hasOwn(raw, name) && raw[name] !== null && typeof raw[name] !== 'string')
       throw validation(`${name} must be text or null`);
-  if (typeof raw.message === 'string') validate_revision_guidance(raw.message);
   if (Object.hasOwn(raw, 'attachments')) attachments(raw.attachments);
   if (Object.hasOwn(raw, 'next_holder')) holder(raw.next_holder);
-  return { ...raw, proposal_id: revision } as DecisionCommand;
+  const command = { ...raw, proposal_id: revision } as DecisionCommand;
+  if (typeof command.message === 'string' && !has_revision_attachments(command))
+    validate_revision_guidance(command.message);
+  return command;
 }
 const encoded = (value: unknown): string =>
   stringify_python_json(value, { sort_keys: true, compact: true, ensure_ascii: false });
@@ -190,7 +192,9 @@ function transition(
     result = data.reject_proposal(tx, ticket.id, {
       principal: actor,
       now,
-      message: command.message ?? null,
+      // Preserve the submitted command for retries. An empty note adds no words to the prompt.
+      message: command.message || null,
+      has_attachments: has_revision_attachments(command),
       proposal_id: command.proposal_id,
       decision_id: operation_id,
     });
