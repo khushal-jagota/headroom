@@ -171,7 +171,7 @@ Review adds Skip to that row and keeps dictation; its Open ticket
 sits in Review's top bar. An empty Return note focuses the field. Approval captures the displayed note
 for that exact server and proposal. Notes retain the existing durable draft keys.
 Approve opens a standard grouped Form sheet. Approved until lists only the stages
-after the waiting one, and Then reviews is a segmented control. Done is listed
+after the waiting one. Then reviews uses the same checkmark rows. Done is listed
 when the Worker type's ceiling range includes it, as on the web. When the next
 stage is Done, Approve takes one tap. The approver
 in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
