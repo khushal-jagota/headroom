@@ -13,6 +13,8 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
 import { LocaleBackendChildFactory } from '../executor/routing.ts';
 
+// Risk: server startup used driver.create(), which created native agent and provider owners
+// even though recorded conversations were routed to machines.
 test('missing machine execution refuses every server factory without constructing a native driver', () => {
   const database = fixture();
   const bindings = create_production_backend_bindings();
@@ -27,6 +29,7 @@ test('missing machine execution refuses every server factory without constructin
     prepare_machine_backends(bindings.drivers),
     bindings,
   );
+  expect(composed.registry.list()).toHaveLength(bindings.drivers.length);
   for (const backend_key of composed.http.backend_ids) {
     expect(() =>
       composed.registry.require_live(backend_key).child_factory({

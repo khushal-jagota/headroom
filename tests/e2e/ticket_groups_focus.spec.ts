@@ -53,11 +53,14 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   await expect(sidebar.locator(`[data-bucket-key="agent"] [data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(sidebar.locator(`[data-bucket-key="status_awaiting_approval"] [data-ticket-id="${parked}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(sidebar.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
-  // The page card ignores Focus: its agent groups start closed, show their total, keep the
-  // Tickets with a message for the owner, and open on every Ticket.
+  // The page card ignores Focus: a closed agent group shows its total and keeps the Tickets with
+  // a message for the owner, and it opens on every Ticket. Which state a group arrives in is the
+  // product's default, so the test closes it itself.
   const card = page.locator(`[data-manager-children="manager:${item.id}"]`);
   const agent = card.locator('[data-workspace-group="agent"]');
   const head = agent.locator('.group-head');
+  await expect(head).toBeVisible({ timeout: WAIT_MS });
+  if ((await head.getAttribute('aria-expanded')) === 'true') await head.click();
   await expect(head).toHaveAttribute('aria-expanded', 'false', { timeout: WAIT_MS });
   await expect(agent.locator('[data-group-count]')).toHaveText('2', { timeout: WAIT_MS });
   await expect(agent.locator(`[data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
@@ -67,6 +70,9 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   await expect(agent.locator('[data-group-count]')).toHaveCount(0);
   await expect(agent.locator(`[data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(agent.locator(`[data-ticket-id="${quiet}"]`)).toBeVisible({ timeout: WAIT_MS });
-  await card.locator('[data-workspace-group="status_awaiting_approval"] .group-head').click();
+  const awaitingHead = card.locator('[data-workspace-group="status_awaiting_approval"] .group-head');
+  await expect(awaitingHead).toBeVisible({ timeout: WAIT_MS });
+  if ((await awaitingHead.getAttribute('aria-expanded')) !== 'true') await awaitingHead.click();
+  await expect(awaitingHead).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator(`[data-workspace-group="status_awaiting_approval"] [data-ticket-id="${parked}"]`)).toBeVisible({ timeout: WAIT_MS });
 });

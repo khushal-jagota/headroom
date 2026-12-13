@@ -115,10 +115,6 @@ describe("signInCaveat", () => {
     // may simply not have looked at running turns.
     expect(signInCaveat(snapshot(), { turnsInFlight: false })).toBeNull();
   });
-
-  it("says nothing for a backend that cannot be signed in at all", () => {
-    expect(signInCaveat(snapshot({ can_sign_in: false }))).toBeNull();
-  });
 });
 
 describe("signInOutcome", () => {
@@ -199,6 +195,7 @@ describe("signInCaveat and running turns", () => {
   });
 
   it("offers no caveat for a backend that cannot be signed in, running turn or not", () => {
+    expect(signInCaveat(snapshot({ can_sign_in: false }))).toBeNull();
     expect(signInCaveat(snapshot({ can_sign_in: false }), { turnsInFlight: true })).toBeNull();
     expect(
       signInCaveat(snapshot({ can_sign_in: false }), { turnsInFlight: "unknown" })

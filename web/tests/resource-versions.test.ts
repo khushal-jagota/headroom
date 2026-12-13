@@ -11,7 +11,7 @@ function client() {
   const result = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(result); return result;
 }
-afterEach(() => { clients.forEach(item => item.clear()); clients.length = 0; vi.unstubAllGlobals(); });
+afterEach(() => { clients.forEach(item => item.clear()); clients.length = 0; vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function response(body: unknown) { return new Response(JSON.stringify(body)); }
 function deferred<T>() {
@@ -186,6 +186,8 @@ describe('resource version reconciliation', () => {
   // Risk: a read that a round left in flight is read once more when it lands. If that
   // follow-up could start a round, three bodies with no revision would read without end.
   it('reads each body at most once more after a round found it in flight', async () => {
+    // A loop of reads fails here rather than running on.
+    vi.useFakeTimers({ loopLimit: 100 });
     const qc = client(); let reads = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       reads++;
@@ -194,15 +196,19 @@ describe('resource version reconciliation', () => {
     }));
     const observers = [1, 2, 3].map(n => new QueryObserver(qc, resourceQuery(['legacy', n], `/api/legacy/${n}`)));
     const stops = observers.map(observer => observer.subscribe(() => {}));
-    await Promise.all(observers.map(observer => observer.refetch()));
+    const first = Promise.all(observers.map(observer => observer.refetch()));
+    await vi.runAllTimersAsync(); await first;
     const coordinator = createResourceCoordinator(qc);
     void coordinator.refresh();
-    await vi.waitFor(() => expect(reads).toBe(6));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(6);
     // A second round arrives while all three reads are in flight.
     const second = coordinator.refresh();
-    await second;
+    await vi.runAllTimersAsync(); await second;
     expect(reads).toBe(9);
-    await new Promise(done => setTimeout(done, 150));
+    // Every timer a further read could wait on has run: there is none, and no tenth read.
+    await vi.runAllTimersAsync();
+    expect(vi.getTimerCount()).toBe(0);
     expect(reads).toBe(9);
     stops.forEach(stop => stop()); coordinator.stop();
   });

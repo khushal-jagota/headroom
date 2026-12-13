@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
@@ -115,12 +115,14 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);
 
-  // A second tab skips the card this tab is showing. This tab keeps the card on screen, and its count follows.
+  // A second tab skips the card this tab is showing. The skip also reaches this tab through the
+  // shared storage, unlike another device. This tab keeps the card on screen, and its count follows.
   const other = await context.newPage();
   await other.goto(`${server.base}/#/review`);
   await startReviewNew(other);
-  await other.locator(`${CARD} .review-ticket-title`).first().waitFor();
-  await other.waitForTimeout(500);
+  await other.locator('[data-review-card][data-review-loaded="true"]').first().waitFor();
+  // The card has arrived once its entry has finished, and only then takes the key.
+  await settleAnimations(other);
   await other.keyboard.press('s');
   await expect(other.locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
@@ -173,19 +175,27 @@ function latestSequence(queue: { entries?: { kind: string; messages?: { conversa
 /** A message arrives while the card stays on screen, and the page's queue read holds it. */
 async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: string, ticket: string, text: string): Promise<void> {
   const before = latestSequence(await api.get(server, '/api/review/queue'), conversation);
-  // The page reads the queue through `/api/resource-body?key=/api/review/queue`, which wraps it in `body`.
-  const read = page.waitForResponse(async (response) => {
-    const url = new URL(response.url());
-    const queueRead = url.pathname === '/api/review/queue' || (url.pathname === '/api/resource-body' && url.searchParams.get('key') === '/api/review/queue');
-    if (!queueRead || !response.ok()) return false;
-    const json = await response.json();
-    return latestSequence(json.body ?? json, conversation) > before;
+  // Watch the queue bodies the page itself receives. It reads the queue through
+  // `/api/resource-body?key=/api/review/queue`, which wraps it in `body`.
+  await page.evaluate(() => {
+    const state = window as unknown as { __queueBodies?: unknown[] };
+    if (state.__queueBodies) return;
+    const bodies: unknown[] = [];
+    state.__queueBodies = bodies;
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await original(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const queueRead = url.pathname === '/api/review/queue' || (url.pathname === '/api/resource-body' && url.searchParams.get('key') === '/api/review/queue');
+      if (queueRead && response.ok) void response.clone().json().then((json) => bodies.push(json.body ?? json), () => undefined);
+      return response;
+    };
   });
   await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
-  await (await read).finished();
-  // The response is in. Let the page's query take it before the test acts.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.waitForTimeout(300);
+  await expect.poll(async () => Math.max(0, ...(await page.evaluate(() => (window as unknown as { __queueBodies: unknown[] }).__queueBodies))
+    .map((body) => latestSequence(body as Parameters<typeof latestSequence>[0], conversation))), { timeout: WAIT_MS }).toBeGreaterThan(before);
+  // The page has the body. Let its query take it (the query library notifies on the next task) and draw.
+  await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
 }
 
 test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {

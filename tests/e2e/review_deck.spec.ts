@@ -14,6 +14,7 @@ import {
   expect,
   openReviewPass,
   proposeAsWorker,
+  settleAnimations,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -86,11 +87,12 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     return { left: box.left, top: box.top, width: box.width, height: box.height, titleTop: title.top, titleLeft: title.left };
   });
 
-  // Record every frame of the move, starting before the key is pressed.
+  // Record every frame of the move, starting before the key is pressed, until the test stops it.
   await page.evaluate(() => {
     const frames: Frame[] = [];
-    (window as unknown as { __deckFrames: Frame[] }).__deckFrames = frames;
-    const started = performance.now();
+    const state = window as unknown as { __deckFrames: Frame[]; __deckStop: boolean };
+    state.__deckFrames = frames;
+    state.__deckStop = false;
     const read = (node: Element) => {
       const box = node.getBoundingClientRect();
       // The card's own title: its place inside the leaving item must not change either.
@@ -105,14 +107,20 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
       const arriving = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
       frames.push({ leaving: leaving ? read(leaving) : null, arriving: arriving ? read(arriving) : null });
-      if (performance.now() - started < 900) requestAnimationFrame(tick);
+      if (!state.__deckStop) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
   await page.keyboard.press('s');
   await expect(title).not.toContainText(shownFirst);
-  await page.waitForTimeout(700);
-  const recorded = await page.evaluate(() => (window as unknown as { __deckFrames: Frame[] }).__deckFrames);
+  // The move has ended once the leaving card is gone and the arrival has finished.
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  await settleAnimations(page);
+  const recorded = await page.evaluate(() => {
+    const state = window as unknown as { __deckFrames: Frame[]; __deckStop: boolean };
+    state.__deckStop = true;
+    return state.__deckFrames;
+  });
   // The move starts at the first frame that has a card leaving. Frames before the key press are not part of it.
   const frames = recorded.slice(Math.max(0, recorded.findIndex((frame) => frame.leaving)));
 
@@ -151,23 +159,27 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   // For a person who prefers reduced motion every change is a fade, and nothing travels.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
-    const seen = { leaving: [] as number[], arriving: [] as number[] };
+    const seen = { leaving: [] as number[], arriving: [] as number[], stop: false };
     (window as unknown as { __reducedLefts: typeof seen }).__reducedLefts = seen;
-    const started = performance.now();
     const tick = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
       const arriving = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
       if (leaving) seen.leaving.push(Math.round(leaving.getBoundingClientRect().left * 10) / 10);
       // The sampler starts before the keypress. Track the final scene's arrival only.
       if (arriving?.querySelector('[data-review-empty]')) seen.arriving.push(Math.round(arriving.getBoundingClientRect().left * 10) / 10);
-      if (performance.now() - started < 600) requestAnimationFrame(tick);
+      if (!seen.stop) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
   await page.keyboard.press('s');
   await expect(page.locator('[data-review-return]')).toBeVisible();
-  await page.waitForTimeout(500);
-  const lefts = await page.evaluate(() => (window as unknown as { __reducedLefts: { leaving: number[]; arriving: number[] } }).__reducedLefts);
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  await settleAnimations(page);
+  const lefts = await page.evaluate(() => {
+    const seen = (window as unknown as { __reducedLefts: { leaving: number[]; arriving: number[]; stop: boolean } }).__reducedLefts;
+    seen.stop = true;
+    return seen;
+  });
   expect(lefts.leaving.length, 'the last card fades out over several frames').toBeGreaterThan(1);
   expect(new Set(lefts.leaving).size).toBe(1);
   expect(lefts.arriving.length, 'the final page fades in over several frames').toBeGreaterThan(1);
@@ -236,7 +248,8 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   });
   await part.locator('[data-review-mark-read]').click();
   await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
-  await page.waitForTimeout(300);
+  // The gap closes after the part has gone. Read the keys line once that has finished.
+  await settleAnimations(page);
   const frames = (await page.evaluate(() => (window as unknown as { __partFrames: unknown[] }).__partFrames)) as Array<{
     left: number; top: number; height: number; cardTop: number; cardLeft: number; opacity: number; keysTop: number;
   }>;
@@ -281,24 +294,30 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     await page.locator('a[href*="proof.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();
-    await page.waitForTimeout(500);
+    // The artifact layer opens with a slide. Its footer stands still only once that has ended.
+    await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in the note.`).join('\n')));
     const initial = await page.locator('[data-artifact-bar] [data-accept]').evaluate(el => el.getBoundingClientRect().bottom);
     await page.evaluate(() => {
-      const state = window as unknown as { pasteBottoms: number[] };
+      const state = window as unknown as { pasteBottoms: number[]; pasteStop: boolean };
       state.pasteBottoms = [];
-      const start = performance.now();
+      state.pasteStop = false;
       const frame = () => {
         state.pasteBottoms.push(document.querySelector('[data-artifact-bar] [data-accept]')!.getBoundingClientRect().bottom);
-        if (performance.now() - start < 350) requestAnimationFrame(frame);
+        if (!state.pasteStop) requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
     });
     await page.keyboard.press('Control+V');
-    await page.waitForTimeout(400);
-    expect((await input.inputValue()).length).toBeGreaterThan(1000);
-    const bottoms = await page.evaluate(() => (window as unknown as { pasteBottoms: number[] }).pasteBottoms);
+    await expect.poll(async () => (await input.inputValue()).length).toBeGreaterThan(1000);
+    // Sample until the note's change of rows has finished.
+    await settleAnimations(page);
+    const bottoms = await page.evaluate(() => {
+      const state = window as unknown as { pasteBottoms: number[]; pasteStop: boolean };
+      state.pasteStop = true;
+      return state.pasteBottoms;
+    });
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
   }

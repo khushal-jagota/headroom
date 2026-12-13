@@ -290,8 +290,9 @@ its Ticket's message are separate cards, Skip is per card, the top bar offers
 `Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
-stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and
-`PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn`.
+stub: `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn` or
+`PANELS_REVIEW_SPLIT=1` selects it and turns on its fixture. A run that shares a stub with another method fails it instead of skipping it.
+The runner's default Review messages run selects only the unread-reply method.
 `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` reaches
 Review through the Sidebar, replies through a refusal and follows the
 conversation route. `ReviewQueueScreensTests/testCardsNeverReadActOffline` runs alone

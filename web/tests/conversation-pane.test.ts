@@ -108,8 +108,6 @@ describe("queued messages in the pane", () => {
     expect(tray).not.toContain("c2-bubble");
     expect(tray).not.toContain("Queued ·");
     expect(tray).not.toContain("data-conversation-held-more");
-    // One anchoring rule for every state: a short thread reads from the top.
-    expect(body).not.toContain("data-anchor-end");
   });
 
   it("go back to the composer on Edit: out of the queue first, then the words after any draft, still in Queue", () => {

@@ -752,12 +752,14 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         defer { one.release(); two.release(); owner.stop() }
         try await until { await transport.count == 1 }
         XCTAssertTrue(one.entry === two.entry, "Two screens share the same accepted entry")
+        let firstRead = try XCTUnwrap(one.entry.task, "The held V1 read")
         await transport.setRevision("2")
         await owner.reconcile(waitForReads: false)
         await transport.finishFirst()
         await one.refresh()
         XCTAssertEqual(two.value, "2")
-        try await Task.sleep(for: .milliseconds(10))
+        // The released V1 read has run to its end, so a stale body would have landed by now.
+        await firstRead.value
         XCTAssertEqual(one.value, "2", "A canceled V1 body cannot replace the V2 body")
         let keys = await transport.readKeys
         XCTAssertEqual(keys, ["/api/example", "/api/example"])
@@ -816,11 +818,13 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let handle = owner.handle(ResourceRegistration<String>(key: "/api/example"))
         handle.acquire(); defer { handle.release(); owner.stop() }
         try await until { await transport.count == 1 }
+        let oldRead = try XCTUnwrap(handle.entry.task, "The held read from the first generation")
         owner.configure(api: APIClient(baseURL: URL(string: "https://other.invalid")!))
         owner.configure(api: APIClient(baseURL: URL(string: "https://owner.invalid")!))
         await transport.setRevision("3"); await handle.refresh()
         await transport.finishFirst()
-        try await Task.sleep(for: .milliseconds(10))
+        // The old generation's read has run to its end, so its callback would have landed by now.
+        await oldRead.value
         XCTAssertEqual(handle.value, "3", "A→B→A does not restore an old generation's authority")
         await transport.failReads(); await handle.refresh()
         XCTAssertEqual(handle.value, "3", "A failed refresh retains admitted live content")

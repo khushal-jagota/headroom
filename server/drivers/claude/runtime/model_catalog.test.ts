@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import { load_claude_sdk } from './sdk.ts';
+import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk } from './sdk.ts';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { claude_model_catalog_from_init, probe_claude_model_catalog } from './model_catalog.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -117,7 +117,7 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
     cwd: '/synthetic/workspace',
     env: expect.objectContaining({
       CLAUDE_CODE_ENTRYPOINT: 'panels',
-      CLAUDE_AGENT_SDK_VERSION: '0.3.334',
+      CLAUDE_AGENT_SDK_VERSION,
     }),
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',

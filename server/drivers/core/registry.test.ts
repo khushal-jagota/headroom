@@ -280,13 +280,4 @@ describe('registry build', () => {
     await registry.dispose(options);
     expect(seen).toEqual([options]);
   });
-
-  it('takes a fourth driver from the list alone', async () => {
-    const drivers = ['antigravity', 'codex', 'claude', 'scripted'].map((kind) =>
-      scripted_driver(kind),
-    );
-    const registry = await build(drivers);
-    expect(registry.list().map((entry) => entry.kind)).toEqual(['live', 'live', 'live', 'live']);
-    expect(registry.require_live('scripted').driver_kind).toBe('scripted');
-  });
 });

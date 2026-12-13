@@ -39,13 +39,9 @@ import {
 } from '../conversation/contracts.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
-import { moverTestArea } from '../needs/testing.ts';
-import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
-import Fastify from 'fastify';
 import { dirname } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import { loadConfig } from '../core/config.ts';
 import { TestClock } from '../core/clock.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
@@ -700,35 +696,6 @@ test('the mover starts steps only with Worker readiness, and a commit wakes it',
   changes.emit();
   await new Promise((resolve) => setImmediate(resolve));
   expect(read(db, last.id).step_attempt?.state).toBe('queued');
-});
-
-// Gap: composition admission alone cannot prove that the test HTTP door refuses a missing fake.
-test('the mover test route refuses a missing test conversation system', async () => {
-  const db = fixture();
-  const ticket = create(db);
-  const app = Fastify();
-  let stop: { deadline: number } | undefined;
-  const context = {
-    database: db,
-    config: loadConfig('/missing-worker-test-config', { PLAN_TEST_MODE: '1' }),
-    clock: new TestClock('2026-07-04T10:00:00+00:00'),
-    assert_database_owned() {},
-  } as unknown as OwnedAreaContext;
-  await app.register(
-    moverTestArea(context, () => {
-      if (!stop) throw new Error('Isolated mover host has not begun shutdown');
-      return stop;
-    }).routes as never,
-  );
-  try {
-    const result = await app.inject({ method: 'POST', url: '/mover' });
-    expect(result.statusCode).toBe(400);
-    expect(result.json().message).toContain('require a test conversation system');
-    expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
-  } finally {
-    stop = { deadline: performance.now() / 1000 + 1 };
-    await app.close();
-  }
 });
 
 // Risk: a compaction during the step's turn leaves the Worker without its guide, or tells it

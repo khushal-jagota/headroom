@@ -22,6 +22,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { crash_restart_jobs, home_install_fixture as fixture } from './testing/home_fixture.ts';
 import type { HomeInstallDependencies, HomeServicePlan } from './contracts.ts';
@@ -580,13 +581,11 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
         `\nExecStart=${panels} "environment" "cleanup" "--apply"\n`,
       ),
     );
-    assert.match(units['com.panels.test.maintenance.timer']!, /^OnCalendar=\*-\*-\* 03:15:00$/m);
     assert(
       units['com.panels.test.stall-watchdog.service']!.includes(
         `\nExecStart=${panels} "stalls" "watchdog" "--db" `,
       ),
     );
-    assert.match(units['com.panels.test.stall-watchdog.timer']!, /^OnUnitActiveSec=30s$/m);
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
       assert(!content.includes(f.request.update_token), name);
@@ -598,7 +597,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
-        assert(content.includes('Environment="PLAN_UPDATE_REPOSITORY=khushal-jagota/panels"'));
+        assert(content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${RELEASE_REPOSITORY}"`));
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }

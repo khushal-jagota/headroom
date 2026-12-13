@@ -1,14 +1,15 @@
 /**
  * Agent text in the conversation reads the way the agent laid it out.
  *
- * The rules that rewrite agent text are unit tested in web/tests/agent-text.test.ts. This test
- * proves what only the whole app in a real browser shows: that a message an agent sent reaches
- * the pane through the agent-text path and not the strict one, that the conversation stylesheet
- * draws it (line height, short table cells, quiet Ticket ids), that a bare file path stays a
- * plain link and never a preview, even to a picture that is not there, that a file link in a
- * sentence adds no space before the full stop after it, and that in Full a message to the owner keeps
- * its full colour while its turn is still running. It reuses the scripted Ticket conversation
- * host of the shared conversation tests: one host, one message, both lenses.
+ * The rules that rewrite agent text (lines, lists, links, Ticket ids, bare paths) are unit tested
+ * in web/tests/agent-text.test.ts. This test proves what only the whole app in a real browser
+ * shows: that a message an agent sent reaches the pane through the agent-text path and not the
+ * strict one, that the conversation stylesheet draws it (line height, short table cells), that
+ * only the written file link becomes a preview, even beside a bare path to a picture that is not
+ * there, that a file link in a sentence adds no space before the full stop after it, and that in
+ * Full a message to the owner keeps its full colour while its turn is still running. It reuses the
+ * scripted Ticket conversation host of the shared conversation tests: one host, one message, both
+ * lenses.
  */
 import { WAIT_MS, captureSuccess, expect, test } from './support/fixtures.ts';
 import { createTicketConversation, openTicketConversation, post } from './support/conversation.ts';
@@ -50,23 +51,9 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
     const message = page.locator('[data-conversation-to-owner]').last();
     const text = message.locator('.markdown-block');
 
-    // Lines: a finished sentence starts a paragraph, a label keeps its rows.
+    // The agent-text path drew it: a finished sentence starts its own paragraph.
     await expect(text.locator(':scope > p').first()).toHaveText('Made: the video Ticket. It finds the video and proves the cause.', { timeout: WAIT_MS });
-    await expect(text.locator(':scope > p').nth(2).locator('br')).toHaveCount(2);
-    // Lists: the start number, bullets nested under their item, and a closing line outside the list.
-    await expect(text.locator(':scope > ol').first()).toHaveAttribute('start', '5');
-    const numbered = text.locator(':scope > ol').nth(1);
-    await expect(numbered.locator(':scope > li')).toHaveCount(2);
-    await expect(numbered.locator(':scope > li').first().locator('ul > li')).toHaveCount(2);
-    await expect(text.locator(':scope > p', { hasText: /^Which\?$/ })).toHaveCount(1);
-    // Links: a Ticket address and a Ticket id open the Ticket; the id is quiet.
-    await expect(text.locator('a', { hasText: 'the brief' })).toHaveAttribute('href', '#/workspace/t_k8hwjfv9');
-    await expect(text.locator('a.cv-ticket-ref')).toHaveText('t_k8hwjfv9');
-    // A bare path is a plain link in its line, even to a picture that is not there; only the
-    // written link to the design becomes a file preview.
-    for (const path of ['/files/tickets/t_dr3z8y22/artifacts/frames.html', '/files/tickets/t_dr3z8y22/artifacts/kite.png']) {
-      await expect(text.locator('a', { hasText: path })).toHaveAttribute('href', /^#\/preview\?source=ticket&/);
-    }
+    // Only the written link to the design becomes a file preview, not the bare paths.
     await expect(text.locator('.file-preview-slot')).toHaveCount(1);
 
     const drawn = await text.evaluate((root) => ({

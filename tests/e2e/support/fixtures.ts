@@ -148,6 +148,28 @@ export async function captureSuccess(page: Page, name: string): Promise<void> {
 }
 
 /**
+ * Wait until every running finite animation on the page has finished, then one more frame.
+ * A finished animation can start the next one, so this repeats until none is running.
+ */
+export async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(async (timeout) => {
+    const deadline = performance.now() + timeout;
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    for (;;) {
+      const running = document.getAnimations().filter((animation) =>
+        animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      if (running.length === 0) break;
+      if (performance.now() > deadline) throw new Error(`${running.length} animations were still running.`);
+      const finished = Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+      const late = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - performance.now())));
+      await Promise.race([finished, late]);
+      await frame();
+    }
+    await frame();
+  }, WAIT_MS);
+}
+
+/**
  * Python's `assert actual == expected, response.text()`: the body is read only when the
  * check fails. A browser response body can be gone once the page moves on, so reading it
  * on success would fail a passing check.

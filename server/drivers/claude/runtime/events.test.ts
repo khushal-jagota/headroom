@@ -4,7 +4,6 @@ import { expect, it } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
 import { ClaudeEvents, validate_message } from './events.ts';
 import { TurnInFlight } from './turn.ts';
-import { normalized_failure_summary } from '../../../conversation/backends/failure_summary.ts';
 
 function fixture() {
   const events: { turn: B.TurnToken | null; event: B.BackendEventValue }[] = [];
@@ -150,16 +149,6 @@ it('rejects missing consumed fields before native facts can reach the sink', () 
     }),
   ).toThrow("Missing required field in assistant message: 'id'");
 });
-it('redacts native failure secrets and preserves the authentication policy', () => {
-  expect(normalized_failure_summary({ api_key: 'private', Authorization: 'Bearer secret' })).toBe(
-    '{"api_key":[redacted],"Authorization":[redacted]}',
-  );
-  expect(normalized_failure_summary('untrusted provider text', 401)).toBe(
-    'authentication was rejected (HTTP 401)',
-  );
-  expect(Array.from(normalized_failure_summary('😀'.repeat(241))).length).toBe(240);
-});
-
 it('uses all Claude input categories for context size and skips incomplete counts', async () => {
   const { mapper, turn, events } = fixture();
   await mapper.usage(turn, {

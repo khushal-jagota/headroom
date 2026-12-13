@@ -2,6 +2,7 @@
  * and for the generic agent request alike.
  * Exercise the existing gateway without starting its socket or native children.
  */
+import { setTimeout as retry_wait } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
 import { executor_response } from '../../../cli/http.ts';
 import { CliFailure } from '../../../cli/errors.ts';
@@ -19,6 +20,12 @@ import type {
   AcceptanceReceipt,
   IpcResponse,
 } from '../../wire.generated.ts';
+
+// The read retry waits through timers/promises, which fake timers do not reach.
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:timers/promises')>();
+  return { ...real, setTimeout: vi.fn(real.setTimeout) };
+});
 
 test('unavailable, unsupported and forbidden Home capabilities never enter the outbox', async () => {
   const child = {
@@ -198,6 +205,8 @@ test('reads and write capability probes wait through a temporary server failure'
     capability: 'capability',
     payload,
   });
+  // Each retry's one-second wait ends at once.
+  vi.mocked(retry_wait).mockResolvedValueOnce(undefined);
   read
     .mockRejectedValueOnce(Object.assign(new Error('server down'), { code: 'ECONNREFUSED' }))
     .mockResolvedValueOnce({ answer: true });
@@ -207,6 +216,7 @@ test('reads and write capability probes wait through a temporary server failure'
   });
   expect(read).toHaveBeenCalledTimes(2);
   read.mockReset();
+  vi.mocked(retry_wait).mockResolvedValueOnce(undefined);
   read
     .mockRejectedValueOnce(new ExecutorHttpError(503, 'retry_later'))
     .mockResolvedValueOnce({ cli_request: true });

@@ -4,7 +4,7 @@ import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
-import { turnEndingStatus, turnFailureSentence, TURN_STOPPED_STATUS, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
 import type { ConversationViewItem, ConversationViewStatus } from "../src/lib/conversation/view/contracts";
@@ -40,7 +40,6 @@ describe("what a status says", () => {
     expect(turnEndingStatus("interrupted", null)).toEqual({ tone: "stopped", title: "Stopped before it finished", detail: null });
     // With its turn's length known, the stopped turn's one line says it (its head is not drawn).
     expect(turnEndingStatus("interrupted", null, 525)).toEqual({ tone: "stopped", title: "Stopped after 8m 45s", detail: null });
-    expect(TURN_STOPPED_STATUS.title).toBe("Stopped before it finished");
     expect(turnEndingStatus("completed", null)).toBeNull();
   });
 });
@@ -58,22 +57,13 @@ describe("a turn's status line", () => {
     expect(html).toMatch(/class="c2-backend-words[^"]*"[^>]*\bhidden\b/);
     expect(html.indexOf("data-conversation-status-copy")).toBeGreaterThan(html.indexOf("data-conversation-status-detail"));
     // No card, no pill buttons.
-    expect(html).not.toMatch(/callout|c2-status-main|c2-status-second|cv-button/);
+    expect(html).not.toMatch(/callout|cv-button/);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
     expect(html).toMatch(/aria-expanded="true"/);
     expect(html).toMatch(/<div class="c2-backend-words[^"]*"(?![^>]*\bhidden\b)[^>]*>/);
-  });
-
-  it("the turn head is the same line: 'Worked for', and 'Working · timer' with the spinner", () => {
-    const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 110 } }).body;
-    expect(settled).toContain('data-conversation-system-line="start"');
-    expect(settled).not.toContain("data-conversation-system-mark");
-    const running = render(TurnAnchor, { props: { settled: false, startedAtUnixMilliseconds: Date.now() - 62_000 } }).body;
-    expect(running).toContain('data-conversation-system-mark="spinner"');
-    expect(running).toContain('data-conversation-alive-word="">Working</span>');
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:

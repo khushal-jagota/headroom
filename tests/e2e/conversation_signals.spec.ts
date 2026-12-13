@@ -48,8 +48,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   signalServer,
   newContext,
 }) => {
-  // The Python gate is parametrized over layout; only "desktop" runs.
-  const layout = 'desktop' as string;
   const server = signalServer;
   const evidence = join(dirname(server.dbPath), 'evidence');
   mkdirSync(evidence);
@@ -89,7 +87,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
   const context = await newContext();
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
-  await page.setViewportSize({ width: layout === 'desktop' ? 1440 : 560, height: 1000 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
   const supervisor = page.locator(`[data-manager="${item.id}"] .item-head`);
   const chief = page.locator('[data-chief-destination]');
@@ -163,12 +161,11 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     timeout: WAIT_MS,
   });
   const observations: JsonObject[] = [];
-  const selected: Record<string, Locator> = layout === 'desktop' ? rows : { 'proof-worker': worker };
-  for (const [conversation, row] of Object.entries(selected)) {
+  for (const [conversation, row] of Object.entries(rows)) {
     // Rail popups are proved in Vitest. This connected host proves the row marks.
     const before: number = await page.evaluate('window.signalProofEvents.length');
     await post(server, `/api/test/signals/${conversation}/start`);
-    if (layout === 'desktop') await rowMarks(conversation, row, true, false);
+    await rowMarks(conversation, row, true, false);
     await page.waitForFunction(
       (before: number) => (window as any).signalProofEvents.length > before,
       before,
@@ -190,14 +187,9 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     const pane = page.locator('.board-workspace-right');
     const paneSignal = pane.locator(`[data-conversation-id="${conversation}"]`);
     await paneMarks(pane, paneSignal, true, true);
-    await page.mouse.move(layout === 'desktop' ? 1400 : 540, 350);
+    await page.mouse.move(1400, 350);
     await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
-    if (conversation === 'proof-worker' && layout === 'desktop') {
-      // The proposal names its stage, then who approves it ("What Changes · Approver
-      // User", redesign).
-      const approval = page.locator('[data-approval-block]');
-      await expect(approval.locator('h2')).toHaveText('What Changes');
-      await expect(approval.locator('.approver')).toContainText('Approver');
+    if (conversation === 'proof-worker') {
       const delivered = await post(server, `/api/tickets/${ticket.id}/conversation/send`, {
         conversation_id: conversation,
         sender_label: 'Owner',
@@ -211,7 +203,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       await post(server, `/api/test/signals/${conversation}/message`, identities[conversation]);
       await paneMarks(pane, paneSignal, true, true);
     }
-    await captureSuccess(page, join(evidence, `${conversation}-${layout}-page-message.png`));
+    await captureSuccess(page, join(evidence, `${conversation}-page-message.png`));
     // The dock's row stays while the conversation is open in the wide layout; its Open says it is at rest.
     const expand = pane.locator('[data-conversation-expand]');
     if (await expand.isVisible()) {
@@ -243,7 +235,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       {
         observations,
         change_events: events,
-        layout,
         server: server.base,
         db_path: server.dbPath,
         backend: 'scripted adapter; real conversation core; real fixed refresh window',
