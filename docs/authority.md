@@ -37,7 +37,7 @@ Ticket ─── nothing
 
 A Manager stands above a Ticket because the Ticket is assigned to it. Move the Ticket and the old Manager no longer stands above it. A Ticket stands above nothing, so its Worker cannot decide its own proposal. That is the rule answering, not an extra ban. (A Worker type could declare something its Tickets stand above. No current type does.)
 
-The same rule covers owner-level configuration: skills, Worker types, and projects sit at the top, so only the owner and Chief stand above them.
+Only the owner and the Chief stand above skills, Worker types and projects. Before a [skill change](skills.md), the Chief must get the owner's explicit approval in chat for the exact change. The server checks the caller's role. The Chief checks consent.
 
 ## Your own record
 
