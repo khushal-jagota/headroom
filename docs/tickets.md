@@ -39,7 +39,7 @@ Approvals name the next ceiling and holder. A custom workflow or Worker type can
 
 Every new workflow puts Brief first in both the Stage list and the result fields. The creator can supply the text. If the creator omits it or leaves it blank, the Worker drafts the Brief.
 
-The same review rule applies to both authors. By default, the ceiling is Brief and the creator reviews the proposal. If the creator sets a later ceiling, Panels accepts the Brief automatically and advances to the next Stage. The creator can choose any Stage before Done as the initial ceiling.
+The same review rule applies to both authors. With the default ceiling at Brief, the proposal waits for the selected reviewer. If the creator sets a later ceiling, Panels accepts the Brief automatically and advances to the next Stage. The creator can choose any Stage before Done as the initial ceiling.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
