@@ -5,7 +5,10 @@ import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
-import { derive_ticket_status } from '../tickets/logic/status_presentation.ts';
+import {
+  decide_ticket_presentation,
+  derive_ticket_status,
+} from '../tickets/logic/status_presentation.ts';
 import type { EdgeKey } from './contracts.ts';
 // Task alerts describe a current obligation; message and error edges remain facts.
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
@@ -489,31 +492,34 @@ export type TicketAttentionFlags = Record<
   'awaiting_reply' | 'awaiting_answer' | 'awaiting_approval' | 'assigned' | 'errored',
   boolean
 >;
-/**
- * The one rule for a Ticket's attention flags. A proposal waits for approval when the Ticket's
- * status says so and the owner holds the review: a proposal parked with the owner, or a review
- * moved to the owner. That is attention, not work for a runner.
- */
+/** Assignment and approval follow the same decision as the Ticket and its work lists. */
 export function ticket_attention_flags(
   row: TicketAttentionRow,
   conversation: ConversationAttention,
 ): TicketAttentionFlags {
+  const stage = workflow_from_row(row).stages.find((s) => s.id === row.stage);
+  const ticket_status = derive_ticket_status({
+    has_pending_proposal: row.pending_proposal !== null,
+    step_attempt_state: row.step_attempt_state,
+    stage_ownership_mode: stage?.ownership_mode,
+    has_live_blocker: !!row.has_live_blocker,
+  });
+  const { awaiting_approval, assigned } = decide_ticket_presentation(
+    {
+      stage: row.stage,
+      terminal: stage?.is_terminal,
+      stage_ownership: stage?.ownership_mode,
+      ticket_status,
+      ceiling_holder: ticket_status === 'awaiting_approval' ? JSON.parse(row.ceiling_holder) : null,
+      is_backlogged: !!row.is_backlogged,
+    },
+    null,
+  );
   return {
     awaiting_reply: conversation.unread_message,
     awaiting_answer: conversation.pending_ask && !row.is_backlogged,
-    awaiting_approval:
-      derive_ticket_status({
-        has_pending_proposal: row.pending_proposal !== null,
-        step_attempt_state: row.step_attempt_state,
-        stage_ownership_mode: workflow_from_row(row).stages.find((s) => s.id === row.stage)
-          ?.ownership_mode,
-        has_live_blocker: !!row.has_live_blocker,
-      }) === 'awaiting_approval' &&
-      JSON.parse(row.ceiling_holder).kind === 'owner' &&
-      !row.is_backlogged,
-    assigned:
-      !row.is_backlogged &&
-      workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
+    awaiting_approval,
+    assigned,
     errored: row.step_attempt_state === 'errored' || conversation.errored,
   };
 }

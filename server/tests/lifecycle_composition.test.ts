@@ -17,7 +17,7 @@ import {
   read,
   propose,
 } from './ticket_fixture.ts';
-import { OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { SCHEMA_VERSION } from '../navigation/contracts.ts';
@@ -207,9 +207,21 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   const began = performance.now();
   const { context, database } = setup(),
     time = context.clock.nowUnix();
-  const tickets = ['current', 'inactive', 'superseded'].map((body) =>
-    propose(database, create(database, { now: time }), body, time),
-  );
+  const current = propose(database, create(database, { now: time }), 'current', time);
+  const superseded = propose(database, create(database, { now: time }), 'superseded', time);
+  const assigned = create(database, {
+    now: time,
+    brief: null,
+    settle_kickoff: false,
+    stated_holder: CHIEF,
+    workflow: {
+      ...current.workflow,
+      specialist_skill: null,
+      stages: current.workflow.stages.map((stage) =>
+        stage.gating_field === 'brief' ? { ...stage, ownership_mode: 'user' } : stage,
+      ),
+    },
+  });
   database.write((sql) => {
     notificationData.initialize_notifications(sql, time);
     notificationData.register_subscription(sql, {
@@ -232,18 +244,14 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
         (rows) => rows.map((row) => row.edge.subject_id).sort(),
       ),
     );
-  expect(pending(time + 299)).toEqual([
-    tickets.map((t) => t.id).sort(),
-    tickets.map((t) => t.id).sort(),
-  ]);
+  const all = [current.id, assigned.id, superseded.id].sort();
+  expect(pending(time + 299)).toEqual([all, all]);
+  // The Chief now holds the Brief. Both queues must drop the owner's assignment.
+  propose(database, assigned, 'For Chief review', time + 299);
   database.write((sql) => {
     sql.run(
-      "UPDATE notification_attention_state SET active=0 WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [tickets[1]!.id],
-    );
-    sql.run(
       "UPDATE notification_attention_state SET generation=generation+1 WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [tickets[2]!.id],
+      [superseded.id],
     );
   });
   const sources = () =>
@@ -256,13 +264,13 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
       ),
     ]);
   const before = sources();
-  expect(pending(time + 299)).toEqual([[tickets[0]!.id], [tickets[0]!.id]]);
+  expect(pending(time + 299)).toEqual([[current.id], [current.id]]);
   // Renew the retry itself: the original edge still expires at the inclusive boundary.
   database.write((sql) => {
     for (const table of ['notification_deliveries', 'notification_apns_deliveries'])
       sql.run(`UPDATE ${table} SET created_at=?,status='retry' WHERE subject_id=?`, [
         time + 299,
-        tickets[0]!.id,
+        current.id,
       ]);
   });
   expect(pending(time + 300)).toEqual([[], []]);
@@ -271,12 +279,12 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   database.write((sql) => {
     sql.run(
       "UPDATE notification_attention_edges SET occurred_at=? WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [time + 300, tickets[0]!.id],
+      [time + 300, current.id],
     );
     for (const table of ['notification_deliveries', 'notification_apns_deliveries'])
       sql.run(`UPDATE ${table} SET created_at=?,status='retry' WHERE subject_id=?`, [
         time,
-        tickets[0]!.id,
+        current.id,
       ]);
   });
   expect(pending(time + 300)).toEqual([[], []]);
