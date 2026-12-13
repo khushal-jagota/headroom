@@ -23,7 +23,7 @@ import {
   agent_resolve,
   manager_resolve,
 } from '../runtime/conversation_start.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_manager } from '../managers/data.ts';
 import {

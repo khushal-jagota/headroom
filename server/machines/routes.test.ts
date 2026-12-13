@@ -1,6 +1,7 @@
 /** New boundary: Settings must not issue credentials before owner/config admission.
  * Reuse the synthetic Ticket database and Fastify injection, with no listener or provider.
  */
+import { seed_machine_lease } from './fixture.ts';
 import Fastify from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { advance, create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -141,6 +142,7 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
+  database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID, 0));
   const live = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const done = advance(database, create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID }));
   const backlogged = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });

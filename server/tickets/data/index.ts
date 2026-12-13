@@ -346,13 +346,9 @@ export function resolve_ticket_draft_context(
     configured_worker_type_registry().require(o.worker_type);
   }
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
-  const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null);
-  require_usable_model(
-    sql,
-    require_conversation_backend_key(launch_configuration.employee_backend),
-    launch_configuration.employee_launch_model!,
-    machine_id,
-  );
+  const backend = require_conversation_backend_key(launch_configuration.employee_backend);
+  const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
+  require_usable_model(sql, backend, launch_configuration.employee_launch_model!, machine_id);
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
   if (m !== null && p === null)

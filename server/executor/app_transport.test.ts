@@ -434,6 +434,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     working_turns: [],
     admission_stopped: false,
     cleanup_uncertainties: [],
+    driver_kinds: ['codex'],
     ticket_previews: true,
   };
   const tickets_root = join(dirname(path), 'machine-tickets');

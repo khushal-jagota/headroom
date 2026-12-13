@@ -67,12 +67,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
       [manager_id, 'Manager', project.id, now, now],
     );
   });
-  const ticket = create(database, {
-    machine_id: ORIGINAL_MAC_MACHINE_ID,
-    manager_id,
-    project_id: null,
-    starting_branch: 'feature/shared',
-  });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
     'https://github.com/khushal-jagota/Wren.git',
   );
@@ -105,6 +99,12 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     driver_kinds: ['codex'],
   });
   try {
+    const ticket = create(database, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      manager_id,
+      project_id: null,
+      starting_branch: 'feature/shared',
+    });
     const values = worker_resolve(database, ticket);
     const start = new ConversationStartRequest({
       conversation_id: 'conv_remote_repo',

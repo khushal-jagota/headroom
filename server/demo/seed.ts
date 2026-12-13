@@ -1,3 +1,5 @@
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { readFileSync } from 'node:fs';
 import { RealClock } from '../core/clock.ts';
 import { OWNER } from '../core/contracts.ts';
@@ -29,9 +31,10 @@ export function seedDemo(databasePath: string): void {
   const schema = JSON.parse(
     readFileSync(new URL('../core/database/application_schema.json', import.meta.url), 'utf8'),
   ) as ApplicationSchemaSeed;
-  const database = createDatabaseFromSeed(databasePath, schema, (tx) =>
-    bootstrap_application(tx, now),
-  );
+  const database = createDatabaseFromSeed(databasePath, schema, (tx) => {
+    bootstrap_application(tx, now);
+    seed_machine_lease(tx, HOME_MACHINE_ID, 0);
+  });
   try {
     database.write((tx) => {
       for (const { skill_name } of read_skill_source_rows(tx)) {

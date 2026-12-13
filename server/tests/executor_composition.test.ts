@@ -1,3 +1,4 @@
+import { machine_lease_request } from '../machines/fixture.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -56,6 +57,12 @@ function retained_fixture() {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
+    accept_lease_in_transaction(
+      tx,
+      machine_lease_request(),
+      Date.now() - 120000,
+      ORIGINAL_MAC_MACHINE_ID,
+    );
   });
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const initial = new ConversationStore(database, { integer_now: () => 100 });
@@ -88,10 +95,6 @@ function retained_fixture() {
     },
   ]);
   database.write((tx) => {
-    tx.run(
-      'INSERT INTO executor_incarnations(executor_incarnation,machine_id,first_leased_at_ms) VALUES(?,?,?)',
-      [incarnation, ORIGINAL_MAC_MACHINE_ID, Date.now() - 120000],
-    );
     apply(tx, 'conversation_started', ticket.id, {
       conversation_id: 'kept',
       backend: 'codex',
@@ -99,20 +102,6 @@ function retained_fixture() {
       reasoning_effort: null,
       now: 100,
     });
-    tx.run(
-      'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
-      [
-        ORIGINAL_MAC_MACHINE_ID,
-        incarnation,
-        JSON.stringify({
-          protocol_version: PROTOCOL_VERSION,
-          application_revision: 'synthetic',
-          spool_format_version: 5,
-          executor_incarnation: incarnation,
-        }),
-        Date.now() - 120000,
-      ],
-    );
   });
   new ExecutorStore(database).register_child(
     { executor_incarnation: incarnation, child_id: 'retained', conversation_id: 'kept' },
@@ -234,32 +223,6 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     expect(bound.http.machine_catalog(named_machine)).toBe(named.catalog);
     expect(bound.http.machine_backends?.(named_machine)).toBe(named.backend_controls);
     expect(bound.http.machine_backends?.(named_machine)).not.toBe(endpoint.backend_controls);
-    // The Mac's last lease, from before this home started, lists the drivers it runs.
-    context.database.write((tx) =>
-      accept_lease_in_transaction(
-        tx,
-        {
-          identity: {
-            protocol_version: PROTOCOL_VERSION,
-            application_revision: 'synthetic',
-            spool_format_version: 5,
-            executor_incarnation: incarnation,
-          },
-          process_id: 4242,
-          mac_wall_clock_ms: 0,
-          queue_depth: 0,
-          oldest_item_age_ms: null,
-          waiting_conversations: [],
-          waiting_conversations_truncated: false,
-          working_turns: [],
-          admission_stopped: false,
-          cleanup_uncertainties: [],
-          driver_kinds: ['codex', 'claude'],
-        },
-        0,
-        ORIGINAL_MAC_MACHINE_ID,
-      ),
-    );
     const away_ticket = create(context.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const away = new ResolvedConversationStart({
       ...start,
@@ -527,11 +490,32 @@ test('production constructs its real executor and reconciles that executor inven
   }
 });
 
-// Gap: a remote Ticket naming a backend kind its machine cannot run must be refused before any mailbox write.
-test("a remote Ticket start follows its machine's advertised driver kinds, or the legacy set without them", () => {
+// Launch coverage alone missed creation accepting an enabled model without provider support.
+test('Ticket creation and launch require the provider in the latest machine report', () => {
   const database = fixture();
   try {
-    const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+    const machine_id = ORIGINAL_MAC_MACHINE_ID;
+    const store_lease = (driver_kinds?: string[]) =>
+      database.write((tx) =>
+        accept_lease_in_transaction(
+          tx,
+          { ...machine_lease_request(), driver_kinds },
+          0,
+          machine_id,
+        ),
+      );
+    const create_claude = () =>
+      create(database, {
+        machine_id,
+        employee_backend: 'claude',
+        employee_launch_model: 'sonnet',
+      });
+    expect(create_claude).toThrow(/Mac.*claude/);
+    store_lease([]);
+    expect(create_claude).toThrow(/Mac.*claude/);
+    store_lease(['codex']);
+    expect(create_claude).toThrow(/Mac.*claude/);
+    const ticket = create(database, { machine_id });
     const materials = new ConversationRoleMaterials({
       role_text: 'Synthetic Worker',
       identity_environment_variables: [
@@ -575,32 +559,6 @@ test("a remote Ticket start follows its machine's advertised driver kinds, or th
         event_sink: { async report() {} },
         message_files: {} as never,
       });
-    const store_lease = (driver_kinds?: string[]) =>
-      database.write((tx) =>
-        accept_lease_in_transaction(
-          tx,
-          {
-            identity: {
-              protocol_version: PROTOCOL_VERSION,
-              application_revision: 'synthetic',
-              spool_format_version: 5,
-              executor_incarnation: incarnation,
-            },
-            process_id: 4242,
-            mac_wall_clock_ms: 0,
-            queue_depth: 0,
-            oldest_item_age_ms: null,
-            waiting_conversations: [],
-            waiting_conversations_truncated: false,
-            working_turns: [],
-            admission_stopped: false,
-            cleanup_uncertainties: [],
-            ...(driver_kinds === undefined ? {} : { driver_kinds }),
-          },
-          0,
-          ticket.machine_id,
-        ),
-      );
     expect(() => start_remote('scripted')).toThrow(BackendSpawnFailed);
     store_lease(['hermes']);
     expect(() => start_remote('codex')).toThrow(BackendSpawnFailed);

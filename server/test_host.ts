@@ -21,7 +21,7 @@ import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
 import { makeUsageService } from './conversation/usage/composition.ts';
 import { BackendStateStore } from './conversation/backend_state.ts';
-import { seed_machine_lease } from './machines/testing/lease.ts';
+import { seed_machine_lease } from './machines/fixture.ts';
 import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
