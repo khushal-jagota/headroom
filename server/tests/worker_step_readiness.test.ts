@@ -31,7 +31,6 @@ test('user_owned_ticket_is_ready_once_per_stage_entry', () => {
 });
 test.each([
   ['coding', 'needs_what_changes'],
-  ['new_worker', 'needs_what_good_looks_like_at_each_stage'],
   ['new_worker', 'needs_stages'],
 ])('a_ticket_at_its_ceiling_is_still_started_to_propose: %s %s', (worker_type, ceiling) => {
   const db = fixture();

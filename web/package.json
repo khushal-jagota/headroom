@@ -6,8 +6,8 @@
     "check": "./node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
     "build": "./node_modules/.bin/vite build",
     "preview": "./node_modules/.bin/vite preview --host 127.0.0.1",
-    "test:vitest": "./node_modules/.bin/vitest run --typecheck",
-    "test": "./node_modules/.bin/vitest run --typecheck"
+    "test:vitest": "npm run test --",
+    "test": "tsc --noEmit -p tests/tsconfig.json && vitest run"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.2.1",

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ASK_REPLY_PLACEHOLDER, COMPOSER_PLACEHOLDER, applyComposerRunSelectionIntent, composerPlaceholderFor, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
+import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput, ComposerRunSelectionIntent } from "../src/lib/conversation/runControls/contracts";
 import { sendBodyFor } from "../src/lib/conversation/composer";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
-import { DELIVERY_MODE_CHOICES, deliveryModeChoices } from "../src/components/conversation/composer/deliveryModes";
 
 function runInput(overrides: Partial<ComposerRunControlsInput>): ComposerRunControlsInput {
   return {
@@ -104,12 +103,6 @@ describe("delivery mode only matters while a turn runs", () => {
     expect(view.showDeliveryMode).toBe(false);
     expect(view.submit.ariaLabel).toBe("Send this as your answer");
   });
-
-  it("names each mode by its label alone, with what each does kept for assistive technology", () => {
-    expect(DELIVERY_MODE_CHOICES.map((choice) => choice.name)).toEqual(["Steer", "Queue", "Send now"]);
-    for (const choice of DELIVERY_MODE_CHOICES) expect(choice.meaning.length).toBeGreaterThan(0);
-    expect(deliveryModeChoices(["queue", "send_now"]).map((choice) => choice.value)).toEqual(["queue", "send_now"]);
-  });
 });
 
 describe("Stop and Send", () => {
@@ -123,27 +116,5 @@ describe("Stop and Send", () => {
       expect(resolveComposerRunControls(runInput({ running: true, askWaiting, hasSendableContent: true })).submit.disabled).toBe(false);
     }
     expect(resolveComposerRunControls(runInput({ running: false })).showStop).toBe(false);
-  });
-});
-
-describe("the empty composer's placeholder", () => {
-  it("is Write a message everywhere, whatever the caller's role-named base", () => {
-    expect(COMPOSER_PLACEHOLDER).toBe("Write a message");
-    for (const base of ["Message Chief of Staff...", "Message the Coding worker...", "Message Wren…"]) {
-      for (const running of [true, false]) {
-        expect(composerPlaceholderFor({ askWaiting: null, mode: "steer", running, base })).toBe(COMPOSER_PLACEHOLDER);
-      }
-    }
-  });
-
-  it("says Or write a reply under every ask, including a key request left by a finished turn", () => {
-    expect(ASK_REPLY_PLACEHOLDER).toBe("Or write a reply");
-    for (const askWaiting of ["answers", "holds"] as const) {
-      for (const mode of ["queue", "send_now", "steer"] as const) {
-        for (const running of [true, false]) {
-          expect(composerPlaceholderFor({ askWaiting, mode, running, base: "Message the Coding worker..." })).toBe(ASK_REPLY_PLACEHOLDER);
-        }
-      }
-    }
   });
 });

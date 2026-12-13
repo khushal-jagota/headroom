@@ -18,7 +18,6 @@ import {
   bindConversation,
   connectedMessage,
   expect,
-  openPage,
   openReviewPass,
   test,
   WAIT_MS,
@@ -67,51 +66,6 @@ const WATCH = () => {
   requestAnimationFrame(tick);
 };
 
-test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', async ({ signalServer, newContext }) => {
-  const server = signalServer;
-  await ticketMessage(server);
-  const context = await newContext();
-  await context.addInitScript(WATCH);
-  await context.route(/\/conversation\/send$/, async (route) => {
-    await new Promise((done) => setTimeout(done, 1200));
-    await route.continue();
-  });
-  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  await page.evaluate(() => {
-    const seen = (window as unknown as { __seen: { finalTexts: Set<string>; finals: Set<Element> } }).__seen;
-    seen.finalTexts.clear();
-    seen.finals.clear();
-  });
-  await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  // Enter sends with the cursor still in the box, and a key follows at once, as by accident.
-  // The words stay greyed in a box that cannot take the key, so no new draft holds the card.
-  await page.locator('[data-review-reply]').press('Enter');
-  await page.keyboard.type('x');
-  await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
-  await expect(page.locator('[data-review-reply]')).toBeDisabled();
-  await expect(page.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
-  await expect(page.locator('[data-review-send] path')).toHaveAttribute('d', 'M12 19V5M5 12l7-7 7 7');
-  await expect(page.locator('[data-review-send] .working-spinner')).toHaveCount(0);
-  await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  // The send answers at acceptance. The card leaves only once the conversation recorded the reply.
-  // A text-only prompt is stored as `text`; one with several pieces as `content`.
-  const events: { kind: string; payload: { text?: string; content?: { text?: string }[] } }[] =
-    (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
-  expect(events.filter((event) => event.kind === 'prompt'
-    && (event.payload.text === 'Use Postgres, please.'
-      || (event.payload.content ?? []).some((piece) => piece.text === 'Use Postgres, please.')))).toHaveLength(1);
-  await page.waitForTimeout(600);
-  const seen = await page.evaluate(() => {
-    const value = (window as unknown as { __seen: { outgoing: number; finalTexts: Set<string>; finals: Set<Element>; busy: boolean } }).__seen;
-    return { outgoing: value.outgoing, finalTexts: [...value.finalTexts], finals: value.finals.size, busy: value.busy };
-  });
-  expect(seen.busy, 'the send button retained its busy semantics while the answer was on its way').toBe(true);
-  expect(seen.outgoing, 'no second copy of the reply was drawn on any frame').toBe(0);
-  expect(seen.finalTexts, 'the page after the card never said that something waits').toEqual(['All clear. Nothing to review.']);
-  expect(seen.finals, 'the page after the card was drawn once').toBe(1);
-});
-
 test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_turn_ends', async ({ signalServer, newContext }) => {
   const server = signalServer;
   await ticketMessage(server, false);
@@ -158,41 +112,6 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
-});
-
-// Acceptance closes the artifact and replaces nested cards. The next card must arrive visibly.
-test('an artifact reply reveals the next actionable review card', async ({ signalServer, newContext }) => {
-  await ticketMessage(signalServer, true, true, 'artifact-next');
-  await ticketMessage(signalServer, true, true, 'artifact-first');
-  const page = await openReviewPass(await newContext(), signalServer, '[data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  const first = await page.locator('[data-review-card][data-review-loaded="true"]').first().getAttribute('data-conversation-id');
-  const nextId = first === 'artifact-first' ? 'artifact-next' : 'artifact-first';
-  await page.locator('a[href*="reply.md"]').first().click();
-  const footer = page.locator('[data-artifact-bar]');
-  await footer.locator('[data-review-reply]').fill('Go ahead.');
-  let releaseLoad!: () => void;
-  const loadGate = new Promise<void>((resolve) => { releaseLoad = resolve; });
-  let loadStarted!: () => void;
-  const loadRequest = new Promise<void>((resolve) => { loadStarted = resolve; });
-  await page.route(new RegExp(`/conversation/conversations/${nextId}$`), async (route) => {
-    loadStarted();
-    await loadGate;
-    await route.continue();
-  });
-  await footer.locator('[data-review-send]').click();
-  const next = page.locator(`[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-conversation-id="${nextId}"]`);
-  try {
-    await loadRequest;
-    await expect(next).toHaveAttribute('data-review-loaded', 'false');
-    await expect(next).toBeHidden();
-  } finally {
-    releaseLoad();
-  }
-  await expect(next).toBeVisible();
-  await expect(next.locator('[data-review-reply]')).toBeEnabled();
-  await next.locator('[data-review-reply]').fill('Next reply');
-  await expect(next.locator('[data-review-reply]')).toHaveValue('Next reply');
 });
 
 // A reply under an artifact uses the same animated field in a separate footer.

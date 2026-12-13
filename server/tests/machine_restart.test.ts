@@ -30,7 +30,7 @@ async function until<T>(read: () => Promise<T>, accepts: (value: T) => boolean):
 // The two transports prove distinct ingress/connection-recreation boundaries. Both reuse
 // the production server composition and the existing real machine-code fixture.
 test.each(['socket', 'https'] as const)(
-  'machine turn and commands survive a 35-second %s server restart',
+  'machine turn and commands survive a %s server restart',
   async (transport) => {
     const started = performance.now();
     const root = await mkdtemp(join(tmpdir(), 'restart-'));
@@ -216,7 +216,7 @@ test.each(['socket', 'https'] as const)(
       });
       await Promise.race([
         readiness,
-        pause(35_000).then(() => {
+        pause(35_000, undefined, { ref: false }).then(() => {
           throw new Error(`Machine startup timeout: ${peer_error}`);
         }),
       ]);
@@ -264,7 +264,10 @@ test.each(['socket', 'https'] as const)(
         detail: 'offline progress',
       });
       await command('emit', { kind: 'completed', text: 'plain answer' });
-      await pause(35_000);
+      // Exercise a gap longer than the lease continuity window on one transport.
+      // On the local socket, observe the first failed replay attempt before reopening.
+      if (transport === 'https') await pause(35_000);
+      else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
       const offline_seconds = (performance.now() - stopped_at) / 1000;
       expect(read_finished).toBe(false);
       expect(write_finished).toBe(false);

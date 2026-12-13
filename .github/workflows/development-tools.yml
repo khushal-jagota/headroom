@@ -19,6 +19,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -29,6 +30,13 @@ jobs:
       - name: Check frontend tools
         run: |
           scripts/dev npm --prefix web run check
-          scripts/dev npm --prefix web run test:vitest
+          scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
+      - name: Check web test ceiling
+        if: github.event_name == 'pull_request'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA" --vitest web "$RUNNER_TEMP/web-vitest.json"
       - name: Check script types
         run: node server/node_modules/typescript/bin/tsc --noEmit -p scripts/tsconfig.json
