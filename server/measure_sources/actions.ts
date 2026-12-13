@@ -10,6 +10,7 @@ import type {
   SourceScheduleBody,
   SourceScriptBody,
 } from './contracts.ts';
+import { parse_local_time } from './logic/local_time.ts';
 import { set_responsible as transfer_responsibility } from './responsibility.ts';
 type ActorTime = { principal: Principal; now: number };
 function revision(source: MeasureSource, expected: number): void {
@@ -65,10 +66,10 @@ export function set_schedule(
   if (typeof body.enabled !== 'boolean')
     throw new PlannerError('validation', 'enabled must be a boolean');
   const time = body.local_time;
-  if (time !== null && !/^(?:[01]\p{Nd}|2[0-3]):[0-5]\p{Nd}$/u.test(time))
-    throw new PlannerError('validation', 'local_time must be an exact 24-hour HH:MM value', {
-      local_time: time,
-    });
+  if (time !== null) {
+    const parsed = parse_local_time(time);
+    if ('error' in parsed) throw new PlannerError('validation', parsed.error, { local_time: time });
+  }
   const source = data.read_source(sql, id);
   revision(source, body.expected_revision);
   if (body.enabled && (!source.active_script || time === null))

@@ -199,7 +199,11 @@ test('CLI validates missing native values and skips an absent optional page cont
       ticket_status: 'agent_owned',
       agent_state: 'idle',
       stage: 'needs_implementation',
-      needs: 'working',
+      needs: 'blocked',
+      awaiting_answer: true,
+      blocker_summary: {
+        blocked_by: [{ title: 'Dependency', ticket_id: 't_dependency', stage: 'plan' }],
+      },
       workflow: { fields: [] },
       field_values: {},
     });
@@ -207,9 +211,13 @@ test('CLI validates missing native values and skips an absent optional page cont
     expect(held.stdout).toContain(
       `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
     );
+    expect(held.stdout).toContain('  awaiting_answer: true');
+    expect(held.stdout).toContain('  blocked_by: Dependency (t_dependency, plan)');
     expect(held.stdout).toContain('  machine_id: mac\n  blocked: true');
     const wire = await run(['ticket', 'show', 't_held', '--json'], SERVER);
     expect(JSON.parse(wire.stdout).header).toMatchObject({
+      awaiting_answer: true,
+      needs: 'blocked',
       machine_id: 'mac',
       blocked: true,
       ticket_status: 'agent_owned',
@@ -393,7 +401,7 @@ test('recap writes the caller record for each role and refuses without an identi
 
 // Risk: an approval with no --holder names someone other than the caller, the old word
 // "me" (which meant the owner) changes meaning without notice, and the final approval sends
-// onward scope. Both decide the proposal they read, under a named operation.
+// onward scope. A separate title edit would survive a refused Brief approval.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
 test('approve defaults the holder to the caller, refuses me, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
@@ -417,18 +425,27 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
     expect(refused.stderr).toContain('Use --holder owner, --holder chief, or --holder MANAGER_ID');
     request.mockReset();
     request
-      .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
+      .mockResolvedValueOnce(detail('needs_brief', 'brief', 'needs_what_changes'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
+      [
+        'ticket',
+        'approve',
+        't_cli',
+        '--ceiling',
+        'needs_consequences',
+        '--kickoff-title',
+        'New title',
+      ],
       manager,
     );
-    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
+    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved brief\n' });
     const post = () => request.mock.calls.findLast((call) => call[1] === 'POST')!;
-    expect((post()[3]?.json_body as { next_holder?: unknown })?.next_holder).toEqual({
-      kind: 'manager',
-      id: 'si_me',
+    expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
+    expect(post()[3]?.json_body).toMatchObject({
+      kickoff_title: 'New title',
+      next_holder: { kind: 'manager', id: 'si_me' },
     });
     request.mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'x'));
     const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
@@ -730,8 +747,19 @@ test('manager create and configure send complete launch choices and reject parti
   }
 });
 
-// Risk: after a restart, --previous reads the new conversation, or nothing at all.
-test('ticket history --previous reads the conversation before the current one', async () => {
+// A refusal in the previous conversation must not disappear or look delivered.
+test('ticket history --previous shows a refused message once in the old conversation', async () => {
+  const refusal = {
+    sequence: 7,
+    created_at: 100,
+    kind: 'prompt_delivery_refused',
+    payload: {
+      sender_label: 'owner',
+      text: 'Check the file',
+      refusal_reason: 'model_resolution_failed',
+      refusal_detail: 'The model is disabled',
+    },
+  };
   const request = vi
     .spyOn(http, 'send')
     .mockResolvedValueOnce({
@@ -740,12 +768,19 @@ test('ticket history --previous reads the conversation before the current one', 
         conversation_id,
       })),
     })
-    .mockResolvedValueOnce({ events: [], has_more: false });
+    .mockResolvedValueOnce({
+      events: [refusal],
+      message_rows: { 7: 'prompt_refused' },
+      has_more: false,
+    });
   try {
-    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+    const result = await run(['ticket', 'history', 't_1', '--previous'], SERVER);
+    expect(result).toMatchObject({
       exit_code: 0,
+      stdout: '#7 1970-01-01 00:01 owner [Not delivered · The model is disabled]: Check the file\n',
     });
     expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+    expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
   } finally {
     request.mockRestore();
   }

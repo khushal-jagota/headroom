@@ -63,7 +63,7 @@ import {
 } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
-import type { ConversationViewRuntime } from './views/routes.ts';
+import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
 import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
@@ -475,7 +475,8 @@ export function createConversationRoutes(
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/events',
       async (request) => {
-        const { after, before, limit } = integer_queries(request.query, [
+        const { after, before, limit, message_rows } = integer_queries(request.query, [
+          'message_rows',
           'after',
           'before',
           'limit',
@@ -509,6 +510,9 @@ export function createConversationRoutes(
         }
         return {
           events: events.map((event) => public_event(event, record.backend_key)),
+          ...(message_rows === 1
+            ? { message_rows: history_message_rows(runtime.record, id, events) }
+            : {}),
           has_more,
           diagnostics_expired: runtime.record.store.diagnostics_expired(id),
         };

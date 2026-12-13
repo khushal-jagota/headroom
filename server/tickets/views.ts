@@ -1,6 +1,7 @@
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
@@ -19,7 +20,9 @@ export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    'SELECT t.*, CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END AS effective_project_id, p.name AS project_name, m.title AS manager_title FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END WHERE t.id=?',
+    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
+     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
+     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -183,7 +186,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push('CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END=?');
+    clauses.push(`${TICKET_PROJECT_ID}=?`);
     params.push(project_id);
   }
   if (manager_id !== null) {

@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { advance, create, fixture, manager, now, propose } from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { set_manager_settled } from '../managers/data.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -422,7 +423,7 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
 // that a parked proposal on a Ticket behind an unfinished blocker is left out of the queue and its
 // count, and that finishing the blocker brings it in again. Reuses this fixture: no browser or
 // second host. The Ticket read, the notification flag and the Review member share one blocker rule.
-test('a parked proposal on a blocked Ticket joins Review only when its blocker is done', async () => {
+test('a blocker holds proposals, messages and assignments until it is done', async () => {
   const f = await setup();
   try {
     const blocker = create(f.database, { title: 'Blocker' });
@@ -453,6 +454,16 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
             : stage,
         ),
       },
+    });
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES('react','codex','fixture','/synthetic','full',0)",
+      );
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('react',1,'message_to_owner',?,10)",
+        [JSON.stringify({ text: 'Progress' })],
+      );
+      start_conversation(tx, reaction.id, 'react');
     });
     const chief = { kind: 'chief', id: 'chief' };
     const window = (owner: typeof parent, section: string, group: string) => ({
@@ -495,15 +506,17 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
-    const flag = () =>
+    const flag = (id: string, type: string) =>
       f.database.read(
         (sql) =>
           sql.get<{ active: number }>(
-            "SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type='awaiting_approval'",
-            [blocked.id],
+            'SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type=?',
+            [id, type],
           )?.active,
       );
-    expect(flag()).toBe(0);
+    expect(flag(blocked.id, 'awaiting_approval')).toBe(0);
+    expect(flag(reaction.id, 'assigned')).toBe(0);
+    expect(flag(reaction.id, 'awaiting_reply')).toBe(1);
     advance(f.database, blocker);
     const after = await memberships();
     expect(after.slice(2)).toMatchObject([reactionRow, empty, reactionRow, reactionRow]);
@@ -512,10 +525,31 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     expect(after[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toMatchObject({
       available: true,
-      total: 1,
-      cards: [{ kind: 'ticket', id: blocked.id, waits: ['proposal'] }],
+      total: 2,
+      cards: expect.arrayContaining([
+        expect.objectContaining({ id: blocked.id, waits: ['proposal'] }),
+        expect.objectContaining({ id: reaction.id, waits: ['message'] }),
+      ]),
     });
-    expect(flag()).toBe(1);
+    expect(flag(blocked.id, 'awaiting_approval')).toBe(1);
+    expect(flag(reaction.id, 'assigned')).toBe(1);
+
+    // Writing skips elsewhere must not discard a skipped message during a temporary block.
+    const queue = f.database.read(read_review_queue);
+    if (!queue.available) throw new Error('Review unavailable');
+    const card = queue.entries.find((entry) => entry.id === reaction.id)!;
+    f.database.write((tx) =>
+      write_review_skips(tx, [
+        { kind: 'ticket', id: reaction.id, marks: card.skip_mark, whole: true, at: 1 },
+      ]),
+    );
+    f.database.write((tx) => apply(tx, 'block', blocked.id, reaction.id, now));
+    f.database.write((tx) => write_review_skips(tx, []));
+    f.database.write((tx) => apply(tx, 'unblock', blocked.id, reaction.id, now));
+    const restored = f.database.read(read_review_queue);
+    expect(
+      restored.available && restored.entries.find((entry) => entry.id === reaction.id)?.skipped,
+    ).toBe(true);
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -774,8 +808,35 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
     expect(await reviewCount()).toBe(3); // Chief ask + 2 child Tickets
 
+    // A block hides the message even if a permission keeps the same Ticket in Review.
+    f.database.write((tx) => apply(tx, 'block', childProp.id, childMsg.id, now));
+    expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
+      messages: [],
+      ask: { conversation_id: 'conv-child-msg' },
+    });
+    expect(liveCardKeys()).toContain(`ticket:${childMsg.id}:question`);
+    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
+    const answerAlert = () =>
+      f.database.read(
+        (sql) =>
+          sql.get<{ active: number }>(
+            "SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type='awaiting_answer'",
+            [childMsg.id],
+          )?.active,
+      );
+    expect(answerAlert()).toBe(1);
+    f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
     // Settle the Manager: childMsg leaves Review completely; childProp keeps only its parked proposal.
-    f.database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE id='m-settled'"));
+    const settle = (settled: boolean) =>
+      f.database.write((tx) =>
+        set_manager_settled(tx, 'm-settled', {
+          settled,
+          principal: OWNER,
+          clock: buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+        }),
+      );
+    settle(true);
+    expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     expect(ticketEntries()[0]).toMatchObject({
       id: childProp.id,
@@ -785,10 +846,10 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
     expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
     expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);
-    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:`);
+    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
     expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:question`);
     expect(liveCardKeys()).toContain(`ticket:${childProp.id}:proposal`);
-    expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:`);
+    expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:conv-child-prop`);
 
     // Moving childMsg to a live Manager restores its unread message and ask in Review.
     f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
@@ -800,7 +861,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     // Moving childMsg back into the settled Manager drops it again, and reopening the Manager restores both.
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
-    f.database.write((tx) => tx.run("UPDATE managers SET settled=0 WHERE id='m-settled'"));
+    settle(false);
+    expect(answerAlert()).toBe(1);
     expect(
       ticketEntries()
         .map((entry) => entry.id)

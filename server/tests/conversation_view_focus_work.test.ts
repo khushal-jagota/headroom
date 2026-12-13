@@ -10,7 +10,7 @@ import { ConversationStorePrimitives } from '../conversation/record/data/store.t
 import { append_projection } from '../conversation/views/data/writer.ts';
 import { read_status } from '../conversation/views/status.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
-import { conversation_view_changes } from '../conversation/views/routes.ts';
+import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
 import { fixture as database_fixture } from './ticket_fixture.ts';
@@ -263,6 +263,9 @@ test('a resend folds the refused message it sends again away, in both lenses', (
     ],
     ['prompt', { ...words, mode: 'queue', sender_message_id: 'b', reconciles_sequence: 1 }],
   ]);
+  // A history page can end before the retry. Only the later page shows a message.
+  expect(history_message_rows({ database }, 'c', [{ sequence: 1 }])).toEqual({});
+  expect(history_message_rows({ database }, 'c', [{ sequence: 2 }])).toEqual({ 2: 'prompt' });
   database.read((sql) => {
     for (const lens of ['focus', 'full'] as const) {
       const kinds = read_page(sql, 'c', lens).items.flatMap((item) =>

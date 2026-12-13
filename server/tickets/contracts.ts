@@ -15,6 +15,7 @@ export interface DecisionCommand {
   decision: 'approve' | 'send_back';
   field: string;
   proposal_id: ProposalId;
+  kickoff_title?: string;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;

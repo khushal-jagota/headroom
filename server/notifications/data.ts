@@ -17,6 +17,7 @@ import {
   notification_preference_is_valid,
 } from './contracts.ts';
 import {
+  agent_attention_flags,
   conversation_attention,
   keep_attention_checkpoint,
   NOTHING_WAITING,
@@ -186,11 +187,12 @@ export function reconcile_attention(sql: TransactionSql): void {
      WHERE a.agent_key='chief_of_staff' OR i.id IS NOT NULL ORDER BY a.agent_key`,
   )) {
     const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
-    for (const [notification_type, active] of [
-      ['awaiting_reply', conversation.unread_message],
-      ['awaiting_answer', conversation.pending_ask],
-      ['errored', conversation.errored],
-    ] as const)
+    for (const [notification_type, active] of agent_attention_flags(
+      sql,
+      row.agent_key,
+      row.conversation_id,
+      conversation,
+    ))
       desired.push({
         subject_kind: row.item_id ? 'manager' : 'agent',
         subject_id: row.item_id ?? row.agent_key,

@@ -10,7 +10,7 @@ import { compact } from '../logic/json.ts';
 import {
   TICKET_GROUPS,
   decide_ticket_presentation,
-  ticket_group,
+  ticket_actions,
   ticketIsTerminal,
   type TicketGroup,
   type TicketPresentation as SharedTicketPresentation,
@@ -92,7 +92,11 @@ export function projectRecap(
   return { recap, recap_reference: null };
 }
 /** The server's decision about a Ticket, with the one word for what it needs next. */
-export type TicketPresentation = SharedTicketPresentation & { needs: TicketNeed };
+export type TicketPresentation = SharedTicketPresentation & {
+  needs: TicketNeed;
+  awaiting_reply: boolean;
+  awaiting_answer: boolean;
+};
 export { ticketIsTerminal };
 const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
   awaiting_approval: 'owner_approval',
@@ -112,26 +116,33 @@ const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
  * Backlog and done win over every waiting word, so a caller may pass null for those Tickets.
  */
 export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
-  return NEED_BY_GROUP[ticket_group(value, attention, { lists: false })];
+  return ticket_presentation(value, attention).needs;
 }
-export function ticket_presentation(value: Fact, attention: Fact | null): TicketPresentation {
-  return { ...decide_ticket_presentation(value, attention), needs: ticket_need(value, attention) };
+export function ticket_presentation(
+  value: Fact,
+  attention: Fact | null,
+  parentSettled = false,
+): TicketPresentation {
+  const { need, ...presentation } = decide_ticket_presentation(value, attention, parentSettled);
+  return { ...presentation, needs: NEED_BY_GROUP[need] };
 }
 export function eligibleForOwnerReview(value: Fact): boolean {
   return (
-    ticket_presentation(value, null).awaiting_approval &&
+    ticket_actions(value, false).awaiting_approval &&
     value.gating_field != null &&
     value.proposal_field != null &&
     value.proposal_created_at != null
   );
 }
-export function messageOwnerIsLive(kind: string, owner: Fact, parentSettled = false): boolean {
-  if (kind === 'ticket')
-    return (
-      !('integrity_error' in owner) &&
-      !ticketIsTerminal(owner) &&
-      !owner.is_backlogged &&
-      !parentSettled
-    );
+export function reviewPartIsLive(
+  kind: string,
+  owner: Fact,
+  parentSettled = false,
+  part: 'message' | 'request' = 'message',
+): boolean {
+  if (kind === 'ticket') {
+    const actions = ticket_actions(owner, parentSettled);
+    return part === 'message' ? actions.review_messages : actions.review_requests;
+  }
   return kind !== 'manager' || !owner.settled;
 }

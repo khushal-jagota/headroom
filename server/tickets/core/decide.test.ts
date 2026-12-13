@@ -158,6 +158,10 @@ test('command admission preserves integer digits and holder kinds', () => {
   expect(() => parse_command({ ...base, edited_body: 'Edited proposal' })).toThrow(
     'unknown decision command fields',
   );
+  expect(() => parse_command({ ...base, kickoff_title: 'Other Stage' })).toThrow('Brief approval');
+  expect(() =>
+    parse_command({ ...command(1, 'send_back'), field: 'brief', kickoff_title: 'Sent back' }),
+  ).toThrow('unknown decision command fields');
   const revision = 900719925474099312345n;
   const db = fixture(),
     original = propose(db, create(db), 'Original');
