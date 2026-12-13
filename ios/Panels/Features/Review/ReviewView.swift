@@ -6,7 +6,10 @@ import UIKit
 struct ReviewView: View {
     let savedWork: ReviewSavedWork
     let session: ReviewSession
-    var isActive = true
+    let isActive: Bool
+    // A linked Review starts at the summary without resetting the shared pass.
+    @State private var showsSummary: Bool
+    private var shown: ReviewItem? { showsSummary ? nil : session.shown }
     @State private var appeared = false
     private var active: Bool { isActive && appeared && scenePhase == .active && !store.contentCovered }
     /// How many cards are read before they reach the screen, the shown one included.
@@ -17,6 +20,13 @@ struct ReviewView: View {
     @State private var cardHeight: CGFloat = 180
     private var server: String { LocalStore.server(store.baseURL) }
     private var snapshotCurrent: Bool { savedWork.key == ReviewSavedWork.Key(server: server, revision: LocalStore.shared.outgoingRevision(server)) }
+
+    init(savedWork: ReviewSavedWork, session: ReviewSession, isActive: Bool = true, startsOnSummary: Bool = false) {
+        self.savedWork = savedWork
+        self.session = session
+        self.isActive = isActive
+        _showsSummary = State(initialValue: startsOnSummary)
+    }
 
     var body: some View {
         ScreenTextEntryScope { textEntry in
@@ -40,7 +50,7 @@ struct ReviewView: View {
 
     @ViewBuilder private var content: some View {
         if savedWork.key?.server != server { Color.clear }
-        else if let item = session.shown {
+        else if let item = shown {
             ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight)
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
@@ -48,6 +58,7 @@ struct ReviewView: View {
                               unavailable: session.unavailable) { pass in
                 Haptics.selection()
                 session.startPass(pass)
+                showsSummary = false
             }
         } else {
             ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
@@ -82,12 +93,12 @@ struct ReviewView: View {
     }
     /// "Review skipped (n)" in the new pass, "Review new" in the skipped pass.
     private var passAction: (pass: ReviewPass, title: String, shortTitle: String)? {
-        guard savedWork.key?.server == server, session.shown != nil else { return nil }
+        guard savedWork.key?.server == server, shown != nil else { return nil }
         return session.summary.otherPass(from: session.pass)
     }
     private var barRoute: (title: String, route: AppRoute, identifier: String)? {
         guard savedWork.key?.server == server else { return nil }
-        guard let item = session.shown else {
+        guard let item = shown else {
             return (session.loaded || session.unavailable) ? ("Open Chief", .chief, "review.openChief") : nil
         }
         if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }

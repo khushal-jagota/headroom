@@ -21,7 +21,7 @@ struct HolderContent: View {
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
             .task(id: "\(store.baseURL):\(holderStamp)") { await pageSession?.refresh() }
-            .modifier(PageArtifactNavigation(holder: holder))
+            .modifier(ProseLinkNavigation(conversationOwner: holder.conversationOwner))
     }
     private func follow() async {
         let session = editOwner.holder(holder, api: store.client, resources: store.resources); pageSession = session
@@ -29,24 +29,5 @@ struct HolderContent: View {
         defer { session.release() }
         await session.refresh()
         do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
-    }
-}
-
-/// Keep ordinary managed links in the native reader, with the document holder's conversation.
-struct PageArtifactNavigation: ViewModifier {
-    let holder: PageHolder?
-    @Environment(AppStore.self) private var store
-    @Environment(\.openRoute) private var openRoute
-    @Environment(\.screenTextEntry) private var textEntry
-    func body(content: Content) -> some View {
-        content.environment(\.openURL, OpenURLAction { url in
-            if let target = ArtifactTarget.from(url, baseURL: store.baseURL) {
-                let route = AppRoute.artifact(target, dock: .conversation(holder?.conversationOwner ?? target.owner.conversationOwner))
-                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
-                else { openRoute(route) }
-                return .handled
-            }
-            return .systemAction
-        })
     }
 }
