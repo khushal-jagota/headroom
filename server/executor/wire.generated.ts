@@ -14,7 +14,7 @@ export type AcceptanceReceipt = {
 };
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
-export type AgentTurnStarted = { reason: string };
+export type AgentTurnStarted = { native_timer?: boolean; reason: string };
 export type AnswerApplication = { answer_id: string; applied_at_mac_ms: number; ask: AskReference };
 export type AnswerPermission = {
   answer?: DurableAnswer | null;
@@ -62,6 +62,7 @@ export type BackendEventMethod =
   | 'composer_catalog_reported'
   | 'background_task_started'
   | 'background_task_ended'
+  | 'native_timers_reported'
   | 'backend_stream_ended';
 export type BackendIdentity = {
   account_label?: string | null;
@@ -293,6 +294,7 @@ export type LeaseReply = {
   agent_started_turns?: boolean;
   away_after_seconds: number;
   mailbox_high_sequence: number;
+  native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
   update: MacUpdateCheck;
 };
@@ -417,6 +419,7 @@ export type MessagePiece = MessageText | MessageImage | MessageFile;
 export type MessageText = { text: string };
 export type ModelListRequest = { backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
+export type NativeTimersReported = { timers_can_fire: boolean };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
 export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
@@ -613,6 +616,7 @@ export interface WireTypes {
   BackendStreamEnded: BackendStreamEnded;
   BackgroundTaskEnded: BackgroundTaskEnded;
   BackgroundTaskStarted: BackgroundTaskStarted;
+  NativeTimersReported: NativeTimersReported;
   CancelTurn: CancelTurn;
   CanonicalSkillSnapshot: CanonicalSkillSnapshot;
   CanonicalSkillSource: CanonicalSkillSource;

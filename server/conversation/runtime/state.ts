@@ -100,6 +100,8 @@ export class ConversationState {
   late_steer_generation = 0;
   readonly late_steers = new Set<Promise<void>>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
+  /** The child whose agent heard that its native timer has no slot. */
+  told_native_timer_unprotected: BackendChild | null = null;
   child_is_quarantined = false;
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */

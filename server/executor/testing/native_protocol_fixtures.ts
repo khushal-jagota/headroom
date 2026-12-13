@@ -462,6 +462,7 @@ export function native_wire_fixtures(): WireTypes {
     },
     BackgroundTaskStarted: { task_id: 'task', task_description: 'Work' },
     BackgroundTaskEnded: { task_id: 'task', task_status: 'completed' },
+    NativeTimersReported: { timers_can_fire: true },
     BackendStreamEnded: {},
     SystemNoticeReported: { notice_text: 'Claude could not save conversation history.' },
   };

@@ -54,6 +54,7 @@ import {
   conversation_event_payload_to_canonical_json,
 } from '../codec.ts';
 import { ConversationRecord, ConversationRecordMissing } from '../contracts.ts';
+import type { NativeTimerSlotReservation } from '../contracts.ts';
 import type {
   ConversationRecordValues,
   SessionUpdate,
@@ -1546,6 +1547,73 @@ export class ConversationStore
 
   conversation_ids_with_live_background_tasks(): ReadonlySet<string> {
     return new Set(this.read_live_background_task_ids().keys());
+  }
+
+  /** Why the Ticket rule refuses Panels' own work here, such as a timer turn, or null. */
+  native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null {
+    return this.#participants.may_start_turn?.(tx, conversation_id, null, 'native_timer') ?? null;
+  }
+
+  /**
+   * Keep this conversation's live child past the idle stop. One slot serves every timer in the
+   * child. The machine's slots are counted and taken in this one transaction.
+   */
+  reserve_native_timer_slot_in_transaction(
+    tx: TransactionSql,
+    conversation_id: string,
+    slots_per_machine: number,
+  ): NativeTimerSlotReservation {
+    if (
+      tx.get('SELECT 1 FROM conversation_native_timer_slots WHERE conversation_id=?', [
+        conversation_id,
+      ]) !== undefined
+    )
+      return 'held';
+    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return 'not_permitted';
+    const machine_id = tx.get<{ machine_id: string }>(
+      'SELECT machine_id FROM conversations WHERE conversation_id=?',
+      [conversation_id],
+    )!.machine_id;
+    const taken = tx.get<{ taken: number }>(
+      'SELECT COUNT(*) AS taken FROM conversation_native_timer_slots WHERE machine_id=?',
+      [machine_id],
+    )!.taken;
+    if (taken >= slots_per_machine) return 'machine_full';
+    tx.run(
+      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) VALUES (?,?,?)',
+      [conversation_id, machine_id, this.integer_now()],
+    );
+    return 'reserved';
+  }
+
+  release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
+    tx.run('DELETE FROM conversation_native_timer_slots WHERE conversation_id=?', [
+      conversation_id,
+    ]);
+  }
+
+  release_native_timer_slot(conversation_id: string): void {
+    this.#write((tx) => {
+      this.release_native_timer_slot_in_transaction(tx, conversation_id);
+      return { value: undefined, payloads: [] };
+    });
+  }
+
+  /** Each slot, with the Ticket rule's refusal of timer turns there, or null. */
+  read_native_timer_slots(): ReadonlyMap<string, string | null> {
+    return this.database.read(
+      (sql) =>
+        new Map(
+          sql
+            .all<{ conversation_id: string }>(
+              'SELECT conversation_id FROM conversation_native_timer_slots ORDER BY conversation_id',
+            )
+            .map(({ conversation_id }) => [
+              conversation_id,
+              this.native_timer_turn_refusal(sql, conversation_id),
+            ]),
+        ),
+    );
   }
 
   attention_facts(

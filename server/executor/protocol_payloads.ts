@@ -31,6 +31,7 @@ export interface EventArgumentPayloads {
   agent_turn_started: Wire.AgentTurnStarted;
   background_task_started: Wire.BackgroundTaskStarted;
   background_task_ended: Wire.BackgroundTaskEnded;
+  native_timers_reported: Wire.NativeTimersReported;
   backend_stream_ended: Wire.BackendStreamEnded;
 }
 /** Python accepts additional keys and extensible error/reason text in these dictionaries. */

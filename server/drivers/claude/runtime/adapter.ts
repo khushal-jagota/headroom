@@ -54,6 +54,7 @@ import type {
   ClaudeSdkOptions,
 } from './query_contracts.ts';
 import {
+  CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
   CLAUDE_PERMISSION_MODE,
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
@@ -67,6 +68,7 @@ import {
   is_background_result,
 } from './events.ts';
 import { ClaudeAsks } from './asks.ts';
+import { native_timer_hooks, timer_turn_reason } from './native_timers.ts';
 import { system_notice } from './notices.ts';
 import {
   CLAUDE_CAPABILITIES,
@@ -131,6 +133,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     task_id: string;
     run_id: string | null;
   } | null = null;
+  // A timer command that Panels refused, until its terminal lifecycle frame.
+  private refused_timer_command: { command_uuid: string; settled: Deferred<void> } | null = null;
   private last_ended_turn: TurnInFlight | null = null;
   private reader: Promise<void> | null = null;
   private stopping: Promise<void> | null = null;
@@ -254,8 +258,44 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       env: environment,
       includePartialMessages: true,
       canUseTool: this.asks.can_use_tool,
+      hooks: native_timer_hooks((timers_can_fire) => this.report_native_timers(timers_can_fire)),
       stderr: (line) => this.note_standard_error(line),
     };
+  }
+  /** A hook waits for this answer, so never make Claude wait on the core. */
+  private report_native_timers(timers_can_fire: boolean): void {
+    void this.sink
+      .report(null, new B.NativeTimersReported({ timers_can_fire }))
+      .catch((error: unknown) =>
+        console.error(
+          `conversation ${this.resolved_start.conversation_id}: Claude timer report failed`,
+          error,
+        ),
+      );
+  }
+  /**
+   * Panels did not admit a timer turn, so the run must not go on unrecorded. Stop that command
+   * only; a prompt queued behind it stays queued and waits for the stop to settle.
+   */
+  private async refuse_timer_command(command_uuid: string): Promise<void> {
+    const refused = { command_uuid, settled: new Deferred<void>() };
+    this.refused_timer_command = refused;
+    await this.sink.report(
+      null,
+      new B.SystemNoticeReported({
+        notice_text:
+          'A timer that the agent scheduled fired, but Panels did not start a turn for it, so Panels stopped that run.',
+      }),
+    );
+    try {
+      await this.connected_client().interrupt_running_command();
+    } catch (error) {
+      this.break_wire(error_text(error), error);
+    }
+  }
+  private settle_refused_timer_command(): void {
+    this.refused_timer_command?.settled.resolve();
+    this.refused_timer_command = null;
   }
   private connected_client(): ClaudeSdkClient {
     if (!this.client) throw new B.PromptWriteFailed('this child has no bound session');
@@ -276,6 +316,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private break_wire(why: string, cause: unknown = null): void {
     this.wire_broken = true;
     this.agent_turn_activation = null;
+    // No further frame can settle a refused timer run.
+    this.settle_refused_timer_command();
     this.wire_failure ??= { why, cause };
   }
   /** The live effort this prompt applies, or null. The core asks `claude_selection_transition`
@@ -388,6 +430,19 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     options: PromptOptions,
   ): Promise<B.BackendPromptAccepted> {
     if (this.agent_turn_activation !== null) await this.agent_turn_activation.promise;
+    const refused = this.refused_timer_command;
+    if (refused !== null) {
+      // The interrupt's own receipt comes first, then the run's end.
+      const settled = await observe_promise(
+        refused.settled.promise,
+        (CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS + CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS) * 1000,
+      );
+      if (!settled.completed) {
+        const why = 'claude did not settle the timer run that Panels stopped';
+        this.break_wire(why);
+        throw new B.PromptWriteFailed(why);
+      }
+    }
     const reasoning_effort = this.effort_to_apply(options);
     const client = this.connected_client();
     this.require_live_wire();
@@ -728,21 +783,42 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
           return;
       }
     }
-    const wake_reason = this.events.agent_turn_reason(message);
+    const refused = this.refused_timer_command;
+    if (
+      refused !== null &&
+      message.type === 'command_lifecycle' &&
+      message.command_uuid === refused.command_uuid &&
+      typeof message.state === 'string' &&
+      ['completed', 'cancelled', 'discarded', 'refused'].includes(message.state)
+    )
+      this.settle_refused_timer_command();
+    const timer_reason = timer_turn_reason(message);
+    const wake_reason = timer_reason ?? this.events.agent_turn_reason(message);
     if (this.turn === null && this.agent_turn_activation === null && wake_reason !== null) {
       const pending = (async () => {
-        const token = await this.sink.start_agent_turn?.(wake_reason, this.reader_cancel?.signal);
+        const token = await this.sink.start_agent_turn?.(wake_reason, this.reader_cancel?.signal, {
+          native_timer: timer_reason !== null,
+        });
         if (token !== null && token !== undefined && !this.wire_broken && this.turn === null)
           this.turn = new TurnInFlight(token);
       })();
+      // A timer command's own result carries no origin. Its lifecycle frame names it.
       const activation = {
         promise: pending,
-        task_id: String(message.task_id),
+        task_id: String(timer_reason === null ? message.task_id : message.command_uuid),
         run_id: typeof message.run_id === 'string' ? message.run_id : null,
       };
       this.agent_turn_activation = activation;
       try {
         await pending;
+        if (
+          timer_reason !== null &&
+          this.turn === null &&
+          !this.wire_broken &&
+          !this.reader_cancel?.signal.aborted &&
+          this.sink.admits_native_timers?.() === true
+        )
+          await this.refuse_timer_command(String(message.command_uuid));
       } catch (error) {
         if (this.agent_turn_activation === activation) this.agent_turn_activation = null;
         throw error;
@@ -757,7 +833,12 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (await this.events.take_background(message)) return;
     const turn = this.turn;
     if (!turn) {
-      if (message.type === 'assistant' && this.last_ended_turn)
+      // A refused timer run's output is not late output of the turn before it.
+      if (
+        message.type === 'assistant' &&
+        this.last_ended_turn &&
+        this.refused_timer_command === null
+      )
         await this.events.assistant_message(this.last_ended_turn, message, true);
       return;
     }

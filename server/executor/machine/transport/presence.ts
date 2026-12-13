@@ -75,6 +75,7 @@ export class MachinePresence {
   going_to_sleep = false;
   private accepted_lease = false;
   agent_started_turns = false;
+  native_timers = false;
   constructor(
     identity: ExecutorIdentity,
     now = Date.now,
@@ -89,8 +90,9 @@ export class MachinePresence {
   leased(): boolean {
     return this.accepted_lease;
   }
-  accepted(agent_started_turns = false): void {
+  accepted(agent_started_turns = false, native_timers = false): void {
     this.agent_started_turns = agent_started_turns;
+    this.native_timers = native_timers;
     this.accepted_lease = true;
     this.lease_accepted_at_mac_ms = this.now();
     this.last_lease_failure = null;
@@ -99,6 +101,7 @@ export class MachinePresence {
   failed(failure: string, refusal: ExecutorRefusal | null = null): void {
     this.accepted_lease = false;
     this.agent_started_turns = false;
+    this.native_timers = false;
     this.last_lease_failure = failure;
     if (refusal !== null) this.refusal = refusal;
   }
@@ -229,7 +232,7 @@ export class MachineLeaseLoop {
       if (reply.update !== null) updates.offer(reply.update);
       return true;
     }
-    presence.accepted(reply.agent_started_turns === true);
+    presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
     this.options.after_lease?.();
     this.options.server_move?.notice(reply.server_move ?? null);

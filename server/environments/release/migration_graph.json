@@ -240,6 +240,9 @@
     "ts_20261219_turn_cancellations": [
       "ts_20261219_interrupted_resume_attempt"
     ],
+    "ts_20261220_native_timer_slots": [
+      "ts_20261219_turn_cancellations"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -1046,19 +1046,20 @@ export function restart_worker_step(
  * The `may_start_turn` hook that the server gives the conversation record: may this sender start
  * a turn in this conversation, and if not, why. It reads the door's turn rule for the Ticket that
  * owns the conversation. Panels itself, such as an idle compaction, has no sender and is not the
- * owner. A conversation that a Ticket replaced takes no idle compaction. Read-only.
+ * owner. A conversation that a Ticket replaced takes no idle compaction and no native timer
+ * turn. Read-only.
  */
 export function may_start_turn(
   sql: ReadSql,
   conversation_id: string,
   sender: Principal | null,
-  reason: 'message' | 'idle_compaction',
+  reason: 'message' | 'idle_compaction' | 'native_timer',
 ): string | null {
   const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
     conversation_id,
   ]);
   if (ticket === undefined)
-    return reason === 'idle_compaction' &&
+    return reason !== 'message' &&
       sql.get('SELECT 1 FROM ticket_conversations WHERE conversation_id=?', [conversation_id]) !==
         undefined
       ? 'worker_conversation_replaced'

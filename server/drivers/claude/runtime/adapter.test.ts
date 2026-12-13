@@ -22,6 +22,7 @@ import {
   TurnEnded,
   SystemNoticeReported,
   ToolCallStarted,
+  NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
@@ -48,6 +49,7 @@ it('clears a failed reader and disconnects once across repeated stop calls', asy
     user_message_is_settled: () => true,
     wait_for_user_message_settlement: async () => {},
     interrupt_and_cancel_queued: async () => [new Set(), new Set()],
+    interrupt_running_command: async () => {},
     apply_reasoning_effort: async () => {},
     disconnect,
     settled: () => native_settled.promise,
@@ -153,6 +155,7 @@ it('classifies only the native SDK initialization-timeout discriminator before r
         user_message_is_settled: () => true,
         wait_for_user_message_settlement: unexpected,
         interrupt_and_cancel_queued: unexpected,
+        interrupt_running_command: unexpected,
         apply_reasoning_effort: unexpected,
         disconnect,
         settled: async () => {},
@@ -196,6 +199,7 @@ async function live_child(
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
+    admits_native_timers?: boolean;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -226,6 +230,7 @@ async function live_child(
     user_message_is_settled: () => true,
     wait_for_user_message_settlement: async () => {},
     interrupt_and_cancel_queued: async () => [new Set(), new Set()],
+    interrupt_running_command: async () => {},
     apply_reasoning_effort: async () => {},
     disconnect: async () => {},
     ...options.client,
@@ -258,6 +263,7 @@ async function live_child(
     },
     event_sink: {
       start_agent_turn: options.start_agent_turn,
+      admits_native_timers: () => options.admits_native_timers ?? false,
       report: async (turn, event) => {
         reported.push(event);
         await options.report?.(turn, event);
@@ -286,6 +292,7 @@ async function live_child(
   return {
     child,
     can_use_tool: sdk_options.canUseTool!,
+    hooks: sdk_options.hooks!,
     content,
     prompt,
     deliver,
@@ -584,6 +591,7 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',
       expect.any(AbortSignal),
+      { native_timer: false },
     );
     expect(turn_endings.map((event) => event.ending)).toEqual(['completed', 'completed']);
     const after_first_end = reported.slice(reported.indexOf(turn_endings[0]!) + 1);
@@ -1190,5 +1198,99 @@ it('preserves system notices before and after a turn without a second ending', a
     expect(state.turn_endings[0]!.ending).toBe('completed');
   } finally {
     await state.child.stop();
+  }
+});
+
+// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Panels turn,
+// and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
+// recorded: the lifecycle frame names the scheduler before any other frame of the command.
+it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {
+  const fire = (command_uuid: string, text: string): ClaudeSdkMessage[] => [
+    { type: 'command_lifecycle', command_uuid, state: 'started', wakeup_source: 'schedule_wakeup' },
+    { type: 'system', subtype: 'init', session_id: 'session' },
+    {
+      type: 'assistant',
+      message: {
+        model: 'haiku',
+        content: [{ type: 'tool_use', id: `${command_uuid}-bash`, name: 'Bash', input: {} }],
+      },
+    },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: `${command_uuid}-bash` }] },
+    },
+    { type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      session_id: 'session',
+      uuid: `${command_uuid}-result`,
+    },
+    { type: 'command_lifecycle', command_uuid, state: 'completed' },
+  ];
+  let admit = true;
+  const start_agent_turn = vi.fn(
+    async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) =>
+      admit ? { conversation_id: 'timer', turn_number: 2 } : null,
+  );
+  const interrupt_running_command = vi.fn(async () => {});
+  const { child, deliver, reported, turn_endings, prompt, hooks } = await live_child('timer', {
+    vendor_session_cursor: 'session',
+    start_agent_turn,
+    admits_native_timers: true,
+    client: { interrupt_running_command },
+  });
+  try {
+    for (const frame of fire('first', 'Fired')) deliver({ value: frame, done: false });
+    await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
+    expect(turn_endings[0]!.ending).toBe('completed');
+    expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
+      'A timer that the agent scheduled fired',
+      expect.any(AbortSignal),
+      { native_timer: true },
+    );
+    const first = reported.slice();
+    expect(first.some((event) => event instanceof ToolCallStarted)).toBe(true);
+    expect(first.some((event) => event instanceof AgentMessageCompleted)).toBe(true);
+
+    admit = false;
+    const [started, ...rest] = fire('second', 'Not admitted');
+    deliver({ value: started!, done: false });
+    await vi.waitFor(() => expect(interrupt_running_command).toHaveBeenCalledOnce());
+    // A prompt waits until the stopped run settles, so their frames cannot mix.
+    let prompted = false;
+    const prompting = prompt(3, 'low').then(() => (prompted = true));
+    for (const frame of rest) deliver({ value: frame, done: false });
+    await prompting;
+    expect(prompted).toBe(true);
+    const second = reported.slice(first.length);
+    expect(second.filter((event) => event instanceof SystemNoticeReported)).toHaveLength(1);
+    expect(second.some((event) => event instanceof AgentMessageCompleted)).toBe(false);
+    expect(turn_endings).toHaveLength(1);
+
+    // Claude's hooks report what can still fire: a scheduling call, then each turn's list.
+    const signal = new AbortController().signal;
+    const timers = () =>
+      reported
+        .filter((event) => event instanceof NativeTimersReported)
+        .map((e) => e.timers_can_fire);
+    await hooks.PostToolUse![0]!.hooks[0]!(
+      { hook_event_name: 'PostToolUse', tool_name: 'CronCreate' } as never,
+      undefined,
+      { signal },
+    );
+    await hooks.Stop![0]!.hooks[0]!({ hook_event_name: 'Stop' } as never, undefined, { signal });
+    await hooks.Stop![0]!.hooks[0]!(
+      { hook_event_name: 'Stop', session_crons: [] } as never,
+      undefined,
+      { signal },
+    );
+    await vi.waitFor(() => expect(timers()).toEqual([true, false]));
+  } finally {
+    await child.stop();
   }
 });

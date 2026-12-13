@@ -24,6 +24,7 @@ import {
   IDLE_CHILD_STOP_AFTER_SECONDS,
   IDLE_CHILD_SWEEP_INTERVAL_SECONDS,
   LOST_BACKGROUND_TASK_SENDER_LABEL,
+  PANELS_NOTICE_SENDER_LABEL,
 } from './configuration.ts';
 
 /** The saved record's rule, asked again for one conversation once its lock is held. */
@@ -120,6 +121,18 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
       }
     }
     const with_background_tasks = host.options.store.conversation_ids_with_live_background_tasks();
+    const native_timer_slots = host.options.store.read_native_timer_slots();
+    // A slot whose child is gone, such as one left by the previous process, cannot keep anything.
+    for (const conversation_id of native_timer_slots.keys()) {
+      const state = host.conversation_state(conversation_id);
+      if (state === null || state.child !== null || state.lock.locked) continue;
+      await state.lock.run(async () => {
+        if (state.child === null)
+          await host.persist(state, () =>
+            host.options.store.release_native_timer_slot(conversation_id),
+          );
+      });
+    }
     const recovered: ConversationState[] = [];
     for (const state of host.conversations.values()) {
       if (state.child === null || state.lock.locked) continue;
@@ -129,6 +142,15 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
         const was_quarantined = state.child_is_quarantined;
         if (!was_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;
+          const conversation_id = state.record.conversation_id;
+          if (native_timer_slots.has(conversation_id)) {
+            // A timer can still fire here. Once the Ticket rule refuses timer turns, the
+            // slot goes and the ordinary idle stop applies.
+            if (native_timer_slots.get(conversation_id) === null) return;
+            await host.persist(state, () =>
+              host.options.store.release_native_timer_slot(conversation_id),
+            );
+          }
           // The saved record's last agent activity is the one idle clock.
           const activity_at = state.record.latest_agent_activity_at;
           const idle_for =
@@ -247,24 +269,55 @@ export async function detach_children(
     );
 }
 
-/** One scanner retains deferred notices and their admission identities. */
-export class BackgroundTaskNotices {
+export const UNPROTECTED_NATIVE_TIMER_NOTICE =
+  'Panels cannot keep this session alive for the timer that you scheduled, because every timer ' +
+  'slot on this machine is in use. The timer can still fire while this session stays active. ' +
+  'After 30 minutes without activity, Panels stops this session, and the timer cannot fire. ' +
+  'If you need the timer, schedule it again later.';
+
+export const TIMER_RUN_STOPPED_NOTICE =
+  'A timer that you scheduled fired while Panels was starting another turn. Panels did not ' +
+  'record that run, and the run can have stopped before it finished. A recurring timer stays ' +
+  'scheduled. If it was a one-time timer, check its work, then do the work again or schedule ' +
+  'the timer again.';
+
+/** One scanner retains Panels' deferred notices to agents and their admission identities. */
+export class AgentNotices {
   readonly #host: SqliteProcessConversationSystem;
   readonly #pending = new Map<
     string,
-    { state: ConversationState; description: string; completed: boolean }
+    { state: ConversationState; text: string; sender_label: string }
   >();
   #drain_task: Promise<void> | null = null;
   constructor(host: SqliteProcessConversationSystem) {
     this.#host = host;
   }
-  enqueue(state: ConversationState, descriptions: readonly string[], completed = false): void {
+  enqueue_background_tasks(
+    state: ConversationState,
+    descriptions: readonly string[],
+    completed = false,
+  ): void {
+    for (const description of descriptions)
+      this.enqueue(
+        state,
+        `${completed ? 'completed' : 'lost'}-background`,
+        completed
+          ? `Your background task "${description}" finished. Read its result.`
+          : `Your background task "${description}" stopped because your session ended. ` +
+              'It did not finish. Read its output, then start it again or report what happened.',
+        completed ? 'Background task completed' : LOST_BACKGROUND_TASK_SENDER_LABEL,
+      );
+  }
+  enqueue(
+    state: ConversationState,
+    kind: string,
+    text: string,
+    sender_label = PANELS_NOTICE_SENDER_LABEL,
+  ): void {
     if (this.#host.shutting_down) return;
-    for (const description of descriptions) {
-      const identity = `${completed ? 'completed' : 'lost'}-background:${state.record.conversation_id}:${randomUUID().replaceAll('-', '')}`;
-      this.#pending.set(identity, { state, description, completed });
-    }
-    if (this.#pending.size && this.#drain_task === null) this.#start(state);
+    const identity = `${kind}:${state.record.conversation_id}:${randomUUID().replaceAll('-', '')}`;
+    this.#pending.set(identity, { state, text, sender_label });
+    if (this.#drain_task === null) this.#start(state);
   }
   #start(state: ConversationState): void {
     // Publish actual ownership before the scanner can admit its first effect.
@@ -283,7 +336,7 @@ export class BackgroundTaskNotices {
       (error: unknown) => {
         if (this.#drain_task === task) this.#drain_task = null;
         if (!this.#host.shutting_down || !is_shutdown_business_cancellation(error))
-          console.error('The lost background task notice scanner failed', error);
+          console.error('The Panels agent notice scanner failed', error);
       },
     );
   }
@@ -295,7 +348,7 @@ export class BackgroundTaskNotices {
   async #drain(): Promise<void> {
     const host = this.#host;
     while (this.#pending.size) {
-      for (const [identity, { state, description, completed }] of [...this.#pending]) {
+      for (const [identity, { state, text, sender_label }] of [...this.#pending]) {
         if (state.being_killed || host.shutting_down) {
           this.#pending.delete(identity);
           host.start_admission.finish_unbound(identity);
@@ -306,29 +359,18 @@ export class BackgroundTaskNotices {
         if (!host.start_admission.try_start(request)) continue;
         this.#pending.delete(identity);
         try {
-          const fate = await host.send(
-            conversation_id,
-            text_message_content(
-              completed
-                ? `Your background task "${description}" finished. Read its result.`
-                : `Your background task "${description}" stopped because your session ended. ` +
-                    'It did not finish. Read its output, then start it again or report what happened.',
-            ),
-            {
-              sender_label: completed
-                ? 'Background task completed'
-                : LOST_BACKGROUND_TASK_SENDER_LABEL,
-              mode: PromptDeliveryMode.queue,
-              sender_message_id: identity,
-            },
-          );
+          const fate = await host.send(conversation_id, text_message_content(text), {
+            sender_label,
+            mode: PromptDeliveryMode.queue,
+            sender_message_id: identity,
+          });
           if (fate instanceof PromptDeliveryRefused || fate instanceof PromptDeliverySuppressed)
             host.start_admission.finish(identity);
           else if (fate instanceof PromptDeliveryUncertain)
             host.start_admission.uncertain(identity);
         } catch (error) {
           if (is_shutdown_business_cancellation(error)) throw error;
-          console.error(`Lost background task notice failed: ${conversation_id}`, error);
+          console.error(`A Panels notice to the agent failed: ${conversation_id}`, error);
           host.start_admission.finish_unbound(identity);
         }
       }
@@ -377,16 +419,20 @@ export function tell_agent_about_lost_background_tasks(
   state: ConversationState,
   descriptions: readonly string[],
 ): void {
-  host.background_task_notices.enqueue(state, descriptions);
+  host.agent_notices.enqueue_background_tasks(state, descriptions);
 }
 
-export async function background_tasks_ended_with_child(
+/** A stopped child takes its background tasks and its timer slot with it. */
+export async function session_ended_with_child(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
   if (host.shutting_down) return;
   const stopped = [...state.background_tasks_stopped_since_the_agent_last_acted.values()];
   state.background_tasks_stopped_since_the_agent_last_acted.clear();
+  await host.persist(state, () =>
+    host.options.store.release_native_timer_slot(state.record.conversation_id),
+  );
   const lost = await host.persist(state, () =>
     host.options.store.take_background_tasks(state.record.conversation_id),
   );
