@@ -74,8 +74,8 @@
   });
 
   // The words ("to review", or "All clear") stay while the card has room for them beside the
-  // count and the icon; the count and the icon always stay. The count's width varies, so the
-  // card measures rather than keeping a breakpoint.
+  // count and the icon. When they go, the count and the icon come together in the middle of the
+  // card. The count's width varies, so the card measures rather than keeping a breakpoint.
   let review = $state<HTMLElement | null>(null);
   let reviewNumber = $state<HTMLElement | null>(null);
   let reviewWords = $state<HTMLElement | null>(null);
@@ -88,7 +88,7 @@
     const measure = () => {
       const style = getComputedStyle(card);
       const room = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const icon = card.querySelector("svg")?.getBoundingClientRect().width ?? 0;
+      const icon = card.querySelector(".stage-review-icon")?.getBoundingClientRect().width ?? 0;
       wordsWidth = words.scrollWidth;
       wordsFit = (number ? number.offsetWidth + WORDS_GAP : 0) + wordsWidth + ICON_GAP + icon <= room;
     };
@@ -126,14 +126,17 @@
   </div>
   <div class="stage-bottom-row" data-stage-bottom-row>
     <a href="#/review" class="stage-review stage-card" data-screen="review" onclick={selectReview} aria-current={onReview ? "page" : undefined}
-      bind:this={review} {...shortcutAttributes("review", "Review")}>
+      class:stage-review--together={!wordsFit} bind:this={review} {...shortcutAttributes("review", "Review")}>
+      <span class="stage-review-space stage-review-space--lead"></span>
       {#if reviewCount > 0}
         <span class="stage-review-count" data-review-badge bind:this={reviewNumber}>{reviewCount}</span>
         <span class="stage-review-words" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>to review</span>
       {:else}
         <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>All clear</span>
       {/if}
-      <DestinationIcon name="review" />
+      <span class="stage-review-space stage-review-space--mid"></span>
+      <span class="stage-review-icon"><DestinationIcon name="review" /></span>
+      <span class="stage-review-space stage-review-space--tail"></span>
     </a>
     <div class="stage-places stage-card">
       <button type="button" class="stage-place" aria-label="Settled" title="Settled" aria-expanded={drawer === "settled"} data-stage-place="settled"
@@ -166,23 +169,35 @@
   .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
   .stage-drawer :global(.stage-drawer-head small) { font-size:inherit; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   .stage-bottom-row { display:flex; gap:var(--stage-gap); height:44px; }
-  /* Review: the whole card is the link. While items wait it reads "128 to review"; the words go
-     first as the sidebar narrows, and the count and the icon never go. */
+  /* Review: the whole card is the link. It reads "128 to review" with its icon at the right
+     edge. When the words no longer fit they go, and the count and the icon come together in the
+     middle of the card. Three spacers carry the move: lead, mid and tail. Their grow moves
+     between 0.0001 and 1, never 0, so the change eases rather than jumps. */
   .stage-review { flex:1; min-width:0; display:flex; align-items:center; padding:0 13px 0 14px; color:var(--tone-secondary); font-size:var(--type-row); font-weight:500; text-decoration:none; white-space:nowrap; overflow:hidden;
     transition:color var(--motion-fast) var(--motion-ease); }
-  .stage-review:hover { color:var(--tone-strong); }
-  .stage-review:hover::before { background-color:var(--surface-hover); }
-  .stage-review:active::before, .stage-review[aria-current="page"]::before { background-color:var(--surface-selected); }
-  .stage-review[aria-current="page"] { color:var(--tone-strong); }
+  .stage-review-space { flex:0.0001 1 0px; min-width:0; transition:flex-grow var(--motion-slow) var(--motion-ease); }
+  .stage-review-space--mid { flex-grow:1; }
+  .stage-review--together .stage-review-space--lead, .stage-review--together .stage-review-space--tail { flex-grow:1; }
+  .stage-review--together .stage-review-space--mid { flex-grow:0.0001; }
   .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; color:var(--accent-bright); }
-  .stage-review:hover .stage-review-count { color:var(--accent-text); }
   .stage-review-words { flex:none; display:inline-block; overflow:hidden; max-width:var(--words-width); margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
     transition:max-width var(--motion-slow) var(--motion-ease), margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-review-words--gone { max-width:0; margin-left:0; opacity:0; }
   .stage-review-clear { margin-left:0; }
-  .stage-review:hover .stage-review-words:not(.stage-review-clear) { color:var(--tone-primary); }
-  .stage-review :global(svg) { flex:none; width:18px; height:18px; margin-left:auto; color:var(--tone-tertiary); transition:color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-  .stage-review:hover :global(svg) { color:var(--tone-secondary); }
+  /* The icon sits in this card's own element, so the card's fade reaches it. */
+  .stage-review-icon { flex:none; display:block; width:18px; height:18px; margin-left:8px; color:var(--tone-tertiary);
+    transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), color var(--motion-fast) var(--motion-ease), margin var(--motion-slow) var(--motion-ease); }
+  .stage-review-icon :global(svg) { display:block; width:18px; height:18px; }
+  /* Nothing waiting and no room for "All clear": the icon alone, in the middle. */
+  .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
+  /* Showing the sidebar: the count and the icon come back first, the words after them. Hiding:
+     the words and the icon fade with everything else the card holds. */
+  .stage-card > .stage-review-words { transition:max-width var(--motion-slow) var(--motion-ease), margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
+  :global(.board-workspace-shell--rail-hidden) .stage-card > :is(.stage-review-words, .stage-review-icon) { transition:opacity var(--motion-fast) var(--motion-ease); }
+  /* The Review page: the card keeps its own fill. Its words, count and icon step up. */
+  .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
+  .stage-review[aria-current="page"] .stage-review-count { color:var(--accent-text); }
+  .stage-review[aria-current="page"] .stage-review-icon { color:var(--tone-secondary); }
   /* Settled, Usage and Settings: the card hugs its icons. */
   .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
@@ -193,13 +208,13 @@
      "Character in the frame"). After the rules above, so it shows on the page you are on too. */
   .stage-review:hover { color:var(--place-tile-review-ink); }
   .stage-review:hover::before { background-color:var(--place-tile-review); }
-  .stage-review:hover :is(.stage-review-count, .stage-review-words, .stage-review-words:not(.stage-review-clear)) { color:var(--place-tile-review-ink); }
-  .stage-review:hover :global(svg) { color:var(--place-tile-review-glyph); }
+  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+  .stage-review:hover .stage-review-icon { color:var(--place-tile-review-glyph); }
   .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review :global(svg), .stage-place, .stage-card::before, .stage-card > * { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card::before, .stage-card > *, .stage-card > .stage-review-words, :global(.board-workspace-shell--rail-hidden) .stage-card > :is(.stage-review-words, .stage-review-icon) { transition:none; } }
   /* A phone reaches Review, Usage and Settings from its bottom bar: the bar keeps Settled. */
   @media (max-width: 720px) {
     .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }
