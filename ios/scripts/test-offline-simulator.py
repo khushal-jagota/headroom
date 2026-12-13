@@ -594,6 +594,8 @@ def main() -> int:
 
     approval_gates: dict[str, dict[str, Any]] = {}
     approval_checkpoints: list[dict[str, Any]] = []
+    reviewer_template = copy.deepcopy(tickets["offline-1"])
+    reviewer_requests = []
     approval_requests: list[dict[str, Any]] = []
     approval_template = copy.deepcopy(tickets.get("offline-1")) if APPROVAL_FEEDBACK else None
     approval_revision = 10
@@ -871,8 +873,8 @@ def main() -> int:
                 "worker_step_claim_out": False,
                 "deadline": None,
                 "project_id": None,
-                "manager_kind": "chief",
-                "manager_id": None,
+                "manager_kind": ticket["manager"]["kind"],
+                "manager_id": ticket["manager_id"],
                 "conversation_id": ticket["conversation_id"],
                 "is_backlogged": ticket.get("is_backlogged", False) if DESIGN_REVIEW else False,
                 "ceiling": ticket["ceiling"] if DESIGN_REVIEW else ticket["stage"],
@@ -925,7 +927,7 @@ def main() -> int:
         }
         if DESIGN_REVIEW:
             for key, project, title in [
-                ("design-panels", "Panels", "Get Panels ready for the phone"),
+                ("design-panels", "Panels", "Atlas"),
                 ("design-wren", "Wren", "Ship Wren to the App Store"),
                 ("design-write", "Write", "Write 1,000 words a day"),
             ]:
@@ -1492,6 +1494,22 @@ def main() -> int:
                 return
             if path.startswith("/proof/"):
                 name = path.removeprefix("/proof/")
+                if name.startswith("reviewer/"):
+                    _, kind, number = name.split("/")
+                    with lock:
+                        tickets.clear()
+                        ticket = copy.deepcopy(reviewer_template)
+                        manager_id = "design-panels" if kind == "manager" else None
+                        ticket.update(id=f"offline-{number}", manager_id=manager_id, manager_title="Atlas" if manager_id else None,
+                            manager=dict(kind=kind, id=manager_id or "chief"), recap="Private reviewer check",
+                            title=("Atlas" if manager_id else "Chief") + " · Review the draft", proof_revision=int(number))
+                        ticket["pending_proposal"].update(created_at=int(number), proposal_id=int(number), body="Approve the draft for the next stage.")
+                        tickets[ticket["id"]] = ticket
+                    self.respond({})
+                    return
+                if name == "reviewer-writes":
+                    self.respond(reviewer_requests)
+                    return
                 if APPROVAL_FEEDBACK and name.startswith("approval/"):
                     nonlocal approval_revision
                     action, key = name.removeprefix("approval/").split("/", 1)
@@ -2355,6 +2373,9 @@ def main() -> int:
                 with lock:
                     ticket = tickets[path.split("/")[3]]
                     assert set(body) <= {"ceiling", "ceiling_holder"}
+                    assert set(body) == {"ceiling_holder"} and body["ceiling_holder"] == ticket["manager"]
+                    reviewer_requests.append(dict(ticket=ticket["id"], change=body))
+                    (output / "requests.json").write_text(json.dumps(reviewer_requests, indent=2))
                     ticket.update(body)
                     state.setdefault("scope_writes", []).append(dict(path=path, body=body))
                     self.respond(ticket)
@@ -2615,6 +2636,10 @@ def main() -> int:
                             else None
                         ),
                     )
+                    print("REVIEWER approval", body, "assigned", ticket["manager"], "refused", refused, flush=True)
+                    assert not refused and body["decision"] == "approve" and body["next_holder"] == ticket["manager"]
+                    reviewer_requests.append(dict(ticket=ticket["id"], approval=body))
+                    (output / "requests.json").write_text(json.dumps(reviewer_requests, indent=2))
                     decision_receipts[path] = receipt
                     committed = True
                     if not refused:

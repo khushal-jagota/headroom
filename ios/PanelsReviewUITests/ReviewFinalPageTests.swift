@@ -11,6 +11,75 @@ final class ReviewFinalPageTests: XCTestCase {
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
+        if ProcessInfo.processInfo.environment["PANELS_REVIEWER_WALK"] == "1" {
+            app.launchArguments = ["--conversation-stub", base]
+            defer { if app.state != .notRunning { app.terminate() } }
+            var number = 7
+            for screen in ["Ticket"] {
+                for kind in ["chief"] {
+                    for action in ["approve"] {
+                        number += 1
+                        let name = "Reviewer-\(screen)-\(kind)-\(action)"
+                        print("REVIEWER \(name)")
+                        try await proof(base, "reviewer/\(kind)/\(number)")
+                        app.launch()
+                        app.openReviewCards()
+                        if screen == "Ticket" {
+                            let open = app.buttons["review.openTicket"]
+                            XCTAssertTrue(open.waitForExistence(timeout: 10))
+                            open.tap()
+                            XCTAssertTrue(open.waitForNonExistence(timeout: 10))
+                        }
+                        let reviewer = app.buttons["decision.reviewer"].firstMatch
+                        XCTAssertTrue(reviewer.waitForExistence(timeout: 12))
+                        XCTAssertTrue(reviewer.label.contains(screen == "Review" ? "You" : "User"))
+                        if action == "change" {
+                            reviewer.tap()
+                            let other = app.buttons["decision.reviewer." + kind].firstMatch
+                            XCTAssertTrue(other.waitForExistence(timeout: 8))
+                            XCTAssertTrue(app.buttons["decision.reviewer.owner"].exists)
+                            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'decision.reviewer.'")).count, 2)
+                            capture(app, name)
+                            other.tap()
+                            XCTAssertTrue(other.waitForNonExistence(timeout: 10))
+                        } else {
+                            let approveButton = app.buttons["review.approve"].firstMatch
+                            XCTAssertTrue(approveButton.waitForExistence(timeout: 8))
+                            approveButton.tap()
+                            let picker = app.segmentedControls.firstMatch
+                            XCTAssertTrue(picker.waitForExistence(timeout: 8))
+                            if !picker.isHittable { app.collectionViews.firstMatch.swipeUp() }
+                            XCTAssertEqual(picker.buttons.allElementsBoundByIndex.map { $0.label }, ["User", kind.capitalized])
+                            let segment = picker.buttons["Chief"].firstMatch
+                            XCTAssertTrue(waitForDecisionStage(segment))
+                            print("REVIEWER before tap", picker.debugDescription)
+                            XCTAssertTrue(picker.buttons["User"].isSelected)
+                            segment.tap()
+                            let tapped = segment.wait(for: \.isSelected, toEqual: true, timeout: 3)
+                            print("REVIEWER selected on button tap", tapped, picker.debugDescription)
+                            if !tapped {
+                                capture(app, "Before-coordinate")
+                                picker.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+                                print("REVIEWER after coordinate tap", picker.debugDescription)
+                            }
+                            XCTAssertTrue(segment.wait(for: \.isSelected, toEqual: true, timeout: 4))
+                            capture(app, name)
+                            app.buttons["sheet-confirm"].firstMatch.tap()
+                        }
+                        var recorded = false
+                        for _ in 0..<50 {
+                            let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/reviewer-writes")!)
+                            if (try JSONSerialization.jsonObject(with: data) as? [Any])?.count == 1 { recorded = true; break }
+                            try await Task.sleep(for: .milliseconds(200))
+                        }
+                        XCTAssertTrue(recorded, name)
+                        print("VERIFIED \(name)")
+                        app.terminate()
+                    }
+                }
+            }
+            return
+        }
         app.launchArguments = ["--conversation-stub", base, "--approval-fixture"]
         defer { app.terminate() }
         let approve = app.buttons["review.approve"]
