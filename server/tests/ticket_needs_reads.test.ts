@@ -18,7 +18,8 @@ async function setup() {
   manager(database, 'Settled work');
   database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE title='Settled work'"));
   const facts: Record<string, Record<string, unknown>> = {
-    approve: { blocked: true, ticket_status: 'awaiting_approval', updated_at: 100 },
+    approve: { machine_id: 'other', ticket_status: 'awaiting_approval', updated_at: 90 },
+    parked: { blocked: true, ticket_status: 'awaiting_approval', updated_at: 100 },
     working: { machine_id: 'other', ticket_status: 'agent_owned', updated_at: 300 },
     ready_old: { ticket_status: 'empty', updated_at: 200 },
     ready_new: { blocked: undefined, ticket_status: 'empty', updated_at: 400 },
@@ -75,15 +76,16 @@ test('the live list orders by need, pages after need filtering, and counts what 
       'working:working',
       'ready_new:ready',
       'ready_old:ready',
+      'parked:blocked',
     ]);
-    expect(live.tickets[0]).toMatchObject({ ceiling_holder: owner, blocked: true });
+    expect(live.tickets.at(-1)).toMatchObject({ ceiling_holder: owner, blocked: true });
 
-    // An owner wait can hide a blocker. Missing blocker data must not qualify either.
+    // The unblocked filter excludes both a parked proposal and missing blocker data.
     const mac = '/tickets?detail=summary&scope=live&machine_id=mac';
     expect(f.names(await f.get(mac))).toEqual([
-      'approve:owner_approval',
       'ready_new:ready',
       'ready_old:ready',
+      'parked:blocked',
     ]);
     const available = await f.get(`${mac}&unblocked=true&limit=1`);
     expect(f.names(available)).toEqual(['ready_old:ready']);
@@ -153,6 +155,7 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     const active = await f.get(`${base}&is_backlogged=false&${holder}`);
     expect(f.names(active)).toEqual([
       'approve:owner_approval',
+      'parked:blocked',
       'ready_old:ready',
       'working:working',
       'ready_new:ready',
@@ -167,16 +170,19 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
       'approve:owner_approval',
+      'parked:blocked',
       'ready_old:ready',
       'working:working',
       'ready_new:ready',
     ]);
     expect(f.names(await f.get(`${base}&ticket_status=awaiting_approval`))).toEqual([
       'approve:owner_approval',
+      'parked:blocked',
       'backlog:backlog',
     ]);
     expect(f.names(await f.get(`${base}&exclude_ticket_status=agent_owned`))).toEqual([
       'approve:owner_approval',
+      'parked:blocked',
       'ready_old:ready',
       'ready_new:ready',
       'backlog:backlog',
@@ -195,6 +201,7 @@ test('Manager reads count needs over every Ticket and leave done and backlog out
     expect(list.managers).toHaveLength(1);
     expect(list.managers[0].ticket_needs).toEqual({
       owner_approval: 1,
+      blocked: 1,
       working: 1,
       ready: 2,
       backlog: 2,
