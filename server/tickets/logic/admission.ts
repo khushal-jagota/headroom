@@ -1,5 +1,6 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { RETIRED_WORKER_TYPES, type WorkflowDefinition } from '../../worker_types/contracts.ts';
+import type { DecisionCommand } from '../contracts.ts';
 export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
   'title',
   'project_id',
@@ -74,6 +75,11 @@ export function validate_deadline(deadline: string | null): void {
 }
 export function validate_body(body: string, what: string): void {
   if (!body) throw new PlannerError('validation', `${what} must be non-empty`);
+}
+export function has_revision_attachments(command: DecisionCommand): boolean {
+  return (
+    command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
+  );
 }
 export function validate_revision_guidance(message: string): void {
   validate_body(message, 'revision guidance');

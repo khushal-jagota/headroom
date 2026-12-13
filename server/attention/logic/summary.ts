@@ -132,7 +132,8 @@ function figures(
     active
       .filter(
         (e) =>
-          e.destination.kind === 'ticket' && ['owner_message', 'owner_approval'].includes(e.kind),
+          e.destination.kind === 'ticket' &&
+          ['owner_message', 'owner_approval', 'owner_answer'].includes(e.kind),
       )
       .map((e) => e.destination.id),
   );

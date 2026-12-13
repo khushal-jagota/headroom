@@ -16,11 +16,16 @@ import {
   eligibleForOwnerReview,
   project,
   sectionKey,
-  ticketIsTerminal,
   ticket_presentation,
 } from './logic.ts';
 import { binaryCompare, sortKey } from './ordering.ts';
-import { canonicalReviewAddress, record, reviewMessageItems, reviewOwnerIsLive } from './review.ts';
+import {
+  canonicalReviewAddress,
+  messageWaitingSince,
+  record,
+  reviewMessageItems,
+  reviewOwnerIsLive,
+} from './review.ts';
 export { record } from './review.ts';
 import { reorderGroup } from './ordered.ts';
 import type { OrderedGroup } from './ordered.ts';
@@ -52,7 +57,35 @@ export function askWaitingSince(
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;
 }
-function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): ProjectionMetadata {
+/** One index row per Ticket or conversation, one badge count per web card. */
+function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
+  if (kind === 'ticket') {
+    const waiting = reviewMessageItems(sql, id).map((message) => Number(message.waiting_since));
+    if (eligibleForOwnerReview(value)) waiting.push(Number(value.proposal_created_at));
+    const ask = askWaitingSince(sql, kind, value, value.conversation_id);
+    if (ask !== null) waiting.push(ask);
+    return waiting.length ? [Math.min(...waiting)] : [];
+  }
+  if (kind !== 'address' || value.owner_kind === 'ticket') return [];
+  const conversationId = String(value.conversation_id);
+  const owner = record(sql, [value.owner_kind, value.owner_id]);
+  if (
+    !owner ||
+    !reviewOwnerIsLive(sql, value.owner_kind, owner) ||
+    canonicalReviewAddress(sql, conversationId) !== id
+  )
+    return [];
+  const conversation = record(sql, ['conversation', conversationId]);
+  if (!conversation) throw new Error('navigation conversation is absent');
+  const times: number[] = [];
+  const messageTime = messageWaitingSince(conversation);
+  if (messageTime !== null) times.push(messageTime);
+  const ask = askWaitingSince(sql, value.owner_kind, owner, conversationId);
+  if (ask !== null) times.push(ask);
+  return times;
+}
+type FreshMetadata = ProjectionMetadata & { reviewRank: number | null };
+function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): FreshMetadata {
   const [kind, id] = key;
   const conversation_id = value.conversation_id ?? null;
   const parent: readonly [string | null, string | null] =
@@ -61,6 +94,7 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Pr
         ? ['chief', 'chief']
         : ['manager', value.manager_id]
       : [value.parent_kind ?? null, value.parent_id ?? null];
+  const times = reviewCardTimes(sql, key, value);
   const knowledge = kind === 'conversation' ? value.attention : attention(sql, conversation_id);
   return {
     kind,
@@ -74,7 +108,8 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Pr
     project_id: value.project_id ?? null,
     working: Number(!!knowledge?.current?.signal.working),
     out_claim: Number(!!value.worker_step_claim_out),
-    review: Number(kind === 'ticket' && eligibleForOwnerReview(value)),
+    review: times.length,
+    reviewRank: times.length ? Math.min(...times) : null,
     unread: Number(
       kind === 'address' &&
         !!knowledge?.durable.message_for_owner &&
@@ -83,12 +118,11 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Pr
     settled: Number(!!value.settled),
   };
 }
-function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetadata): Membership[] {
+function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
   const result = new Map<string, Membership>();
   const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
   const knowledge = attention(sql, value.conversation_id);
-  const messages = kind === 'ticket' ? reviewMessageItems(sql, id) : [];
   const signal = knowledge?.current ?? null;
   for (const locale of VIEW_CONFIG.locales) {
     const title = sortKey(String(value.title ?? ''), 'base');
@@ -125,15 +159,10 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       );
     } else if (kind === 'ticket') {
       const broken = 'integrity_error' in value;
-      const childFilter = broken
-        ? 'active'
-        : ticketIsTerminal(value)
-          ? 'done'
-          : value.is_backlogged
-            ? 'backlogged'
-            : 'active';
       const parentValue = record(sql, parent);
       const childGroup = ticket_presentation(value, signal, !!parentValue?.settled).group;
+      const childFilter =
+        childGroup === 'done' ? 'done' : childGroup === 'backlog' ? 'backlogged' : 'active';
       const rank = parent[0] === 'chief' ? Number(value.created_at) : -Number(value.updated_at);
       const childTitle = parent[0] === 'chief' ? sortKey('', 'binary') : title;
       const childId = parent[0] === 'chief' ? sortKey(id, 'binary') : identityKey;
@@ -155,8 +184,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
           }
       }
       const eligible =
-        childGroup !== 'blocked' &&
-        (broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled));
+        childGroup !== 'blocked' && (broken || (childFilter === 'active' && !parentValue?.settled));
       if (eligible) {
         for (const grouping of ['all', childGroup]) {
           add(
@@ -169,63 +197,30 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
           );
         }
       }
-      const askWaiting = askWaitingSince(sql, 'ticket', value, value.conversation_id);
-      if (metadata.review || messages.length || askWaiting !== null) {
-        const waiting = messages.map((message) => Number(message.waiting_since));
-        if (metadata.review) waiting.push(Number(value.proposal_created_at));
-        if (askWaiting !== null) waiting.push(askWaiting);
-        add(
-          'review',
-          null,
-          'all',
-          'all',
-          Math.min(...waiting),
-          sortKey('ticket', 'binary'),
-          sortKey(id, 'binary'),
-        );
-      }
-    } else if (kind === 'address' && (metadata.unread || value.owner_kind !== 'ticket')) {
-      const conversationId = String(value.conversation_id);
-      const ownerValue = record(sql, [value.owner_kind, value.owner_id]);
+    } else if (kind === 'address' && metadata.unread) {
+      add('unread', null, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
+      const owner: Key = [value.owner_kind, value.owner_id];
+      if (owner[0] === 'ticket')
+        add('unread', owner, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
+      const ownerRecord = record(sql, owner);
       if (
-        ownerValue &&
-        value.owner_kind !== 'ticket' &&
-        reviewOwnerIsLive(sql, value.owner_kind, ownerValue) &&
-        canonicalReviewAddress(sql, conversationId) === id
+        value.parent_kind != null &&
+        keyString(parent) !== keyString(owner) &&
+        !ownerRecord?.is_backlogged
       ) {
-        const conversation = record(sql, ['conversation', conversationId]);
-        if (!conversation) throw new Error('navigation conversation is absent');
-        // A Manager or Chief card holds its unread messages and its ask. Either one admits it.
-        const waiting = [
-          metadata.unread ? Number(conversation.first_unread_owner_message_at) : null,
-          askWaitingSince(sql, value.owner_kind, ownerValue, conversationId),
-        ].filter((time): time is number => time !== null);
-        if (waiting.length)
-          add(
-            'review',
-            null,
-            'all',
-            'all',
-            Math.min(...waiting),
-            sortKey('message', 'binary'),
-            sortKey(conversationId, 'binary'),
-          );
-      }
-      if (metadata.unread) {
-        add('unread', null, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
-        const owner: Key = [value.owner_kind, value.owner_id];
-        if (owner[0] === 'ticket')
-          add('unread', owner, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
-        const ownerRecord = record(sql, owner);
-        if (
-          value.parent_kind != null &&
-          keyString(parent) !== keyString(owner) &&
-          !ownerRecord?.is_backlogged
-        ) {
-          add('unread', parent, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
-        }
+        add('unread', parent, 'all', 'all', -Number(!!value.current), sortKey('', 'binary'));
       }
     }
+    if (metadata.reviewRank !== null)
+      add(
+        'review',
+        null,
+        'all',
+        'all',
+        metadata.reviewRank,
+        sortKey(kind === 'ticket' ? 'ticket' : 'message', 'binary'),
+        sortKey(kind === 'ticket' ? id : String(value.conversation_id), 'binary'),
+      );
   }
   return [...result.values()];
 }
@@ -442,6 +437,7 @@ export function updateProjection(
     for (const [name, field] of [
       ['out_claims', 'out_claim'],
       ['settled', 'settled'],
+      ['review', 'review'],
     ] as const) {
       const difference = (fresh?.[field] ?? 0) - (old?.[field] ?? 0);
       globalDelta(tx, name, difference);
@@ -509,16 +505,6 @@ export function updateProjection(
       ]);
     else tx.run('DELETE FROM navigation_view_current_conversations WHERE conversation_id=?', [id]);
   }
-  const review =
-    tx.get<{ value: number }>(
-      "SELECT value FROM navigation_view_counts WHERE section_key=? AND profile='current' AND locale=?",
-      [sectionKey('review', null), VIEW_CONFIG.locales[0]],
-    )?.value ?? 0;
-  const oldReview = tx.get<{ value: number }>(
-    "SELECT value FROM navigation_view_globals WHERE name='review'",
-  );
-  globalsChanged ||= oldReview === undefined || oldReview.value !== review;
-  tx.run("INSERT OR REPLACE INTO navigation_view_globals VALUES('review',?)", [review]);
   tx.run('INSERT OR REPLACE INTO navigation_view_changes VALUES(?,?)', [
     continuity.revision,
     compact({

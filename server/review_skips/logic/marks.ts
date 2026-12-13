@@ -23,7 +23,7 @@ export function shows_newer(marks: ReviewSkipMarks, card: ReviewSkipMarks): bool
     if (!(conversation in marks.messages) || later(sequence, marks.messages[conversation]!))
       return true;
   return Object.entries(card.asks).some(
-    ([conversation, raised]) => !(conversation in marks.asks) || raised > marks.asks[conversation]!,
+    ([identity, raised]) => !(identity in marks.asks) || raised > marks.asks[identity]!,
   );
 }
 
@@ -36,8 +36,8 @@ export function merge_marks(left: ReviewSkipMarks, right: ReviewSkipMarks): Revi
         ? messages[conversation]!
         : sequence;
   const asks = { ...left.asks };
-  for (const [conversation, raised] of Object.entries(right.asks))
-    asks[conversation] = Math.max(raised, asks[conversation] ?? raised);
+  for (const [identity, raised] of Object.entries(right.asks))
+    asks[identity] = Math.max(raised, asks[identity] ?? raised);
   const proposal = !left.proposal
     ? right.proposal
     : !right.proposal

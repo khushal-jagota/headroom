@@ -10,7 +10,9 @@ For a date range, Panels groups three things by Project, Manager, or Ticket, and
 - **Owner approvals.** Explicit acceptances by the owner. Automatic acceptance and agent approval do not count.
 - **Approval waits.** Elapsed time that a Ticket sat at an open gate.
 
-Backlog closes an approval wait. Resume opens a new interval if the owner still holds the proposal. Earlier recorded activity stays in history. Active Tickets here means Tickets with activity in the selected period, not the current active-work list.
+Backlog closes an approval wait. Resume opens a new interval if the owner still holds the proposal. Earlier recorded activity stays in history.
+
+Panels counts each Ticket with activity in the selected period once. An owner message, proposal approval, answer to a Review question, or permission decision counts as owner involvement in that period. Answers and permission decisions leave the message and proposal approval totals unchanged.
 
 Each group also shows the preceding period of equal length, the difference, its share of the total, and the share of active Tickets with no owner involvement. Dates are inclusive and follow the time zone selected at home installation. Homes without a saved choice use Europe/Berlin. Today is partial.
 
@@ -19,7 +21,7 @@ Each group also shows the preceding period of equal length, the difference, its 
 ```
  owner accepts a proposal ───────► approval event ──┐
  a Ticket opens or leaves a gate ► gate interval ───┼─► calculator ─► summary
- prompt events, with their sender ─────────────────┘
+ prompts with senders and owner answers ────────────┘
 ```
 
 Approval events and gate intervals are written when they happen, in the same transaction as the action. Messages are read from conversation events, where the authenticated sender decides whether a prompt is the owner's. Agent prompts and replays are not.
@@ -38,4 +40,4 @@ Only through `panels attention summary` and `GET /api/attention/summary`. No scr
 
 `server/attention/`: history capture, the calculator in `logic/`, the CLI, and the collection setup.
 
-_Last verified: 2026-11-04._
+_Last verified: 2026-12-13._

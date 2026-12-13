@@ -8,7 +8,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
-- **A ceiling and a holder.** The ceiling is the stage at which the Worker's proposals start waiting for a person. The holder is who that person is.
+- **A ceiling and a holder.** Choose the current stage or a later stage from the Ticket’s workflow. At that stage, the next proposal waits for the holder to review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
 - **A conversation**, the Worker's only input. Workers send ordinary messages to an explicit recipient, separate from the ceiling holder. See [Conversations](conversations.md).
 - **A launch setup**: backend, model, and reasoning, copied from a selected preset or explicitly chosen for custom work, and fixed once the conversation exists.
@@ -41,7 +41,9 @@ By default a new Ticket's ceiling is on Brief and its holder is whoever created 
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
 
-Every stage, a collaborative one too, settles through a Worker proposal. A reply typed into the conversation never decides a proposal. Approve and Send back are one `decide` command. It names the parked proposal by its proposal id, and the core refuses it if that proposal is no longer parked. Filing a proposal, or moving a parked one to a new holder, gives it a new id. Each decide call has an operation id. The `api_operations` table keeps its exact command and outcome for the Ticket's lifetime, so a repeat returns the saved result, even after the Ticket advances. The browser, the iPhone and the CLI all decide this way.
+Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
+
+The browser, iPhone and CLI use one `decide` command for approval and send-back. The server rejects stale proposal IDs. Each new proposal or holder change gets a new ID. The `api_operations` table keeps each command and outcome for the Ticket's lifetime. A retry with the same operation ID returns the saved result even after the Ticket advances.
 
 Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
@@ -65,7 +67,11 @@ Moving a Ticket to another Manager can make the old holder illegal. Then the hol
 
 A Ticket stores one control fact, its open Step Attempt: queued, active, waiting, errored, or none. [Worker steps](worker-steps.md) owns it. Everything a person calls status is derived on read, in this order: awaiting approval (never while an unfinished blocker is open), errored, agent owned (an attempt is active), blocked (at rest behind an unfinished blocker), and empty (ready for the next step). A Ticket with a parked proposal and an unfinished blocker reads blocked. The proposal stays on the Ticket and returns to Review, the sidebar and notifications when the last blocker is Done. Ticket reads show the name and recap first, then status, live Worker state, stage, and any gate or unanswered question. The API value `agent_owned` and the human label “Agent owned” mean that an attempt is active. Native and desktop clients must update before this server release. Updated clients also accept the former value `agent` during rollout and in historical decision receipts. The conversation supplies the live state, so an attempt can stay active while its Worker is idle. Consequences uses these same activity and status facts. It has no separate waiting group.
 
-The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again. Backlog and Done stay separate. A broken record counts as active. For active Tickets, the server checks blockers first, then record errors, owner proposals, questions, user-owned Stages, agent proposals, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
+The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
+
+A completed Ticket counts once under Done, even if it still has a pause. Only unfinished Tickets count as Backlogged. A broken record counts as active.
+
+For active Tickets, the server checks blockers first, then record errors, owner proposals, questions, user-owned Stages, agent proposals, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
 When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
 
@@ -73,7 +79,7 @@ The Manager and Chief pages show active Tickets with unfinished blockers under *
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 
-Lists and the command line also give each Ticket one need word: what it waits on, and from whom. It maps the browser's group for the Ticket, except that backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. See [the command line](cli.md).
+Lists and the command line also give each Ticket one need word: what it waits on, and from whom. A paused or completed Ticket never counts as waiting on anyone. See [the command line](cli.md).
 
 A parked proposal remains actionable even if an older attempt is errored. An errored attempt stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, opens a new attempt, and starts a fresh step. The attempt does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.
 

@@ -69,6 +69,12 @@ type Facts = Record<string, any>;
 export function ticketIsTerminal(value: Facts): boolean {
   return !!value.terminal || value.stage === 'done';
 }
+// Final approval can leave the pause in place. Broken records stay active for repair.
+export function settled_ticket_group(value: Facts): 'done' | 'backlog' | null {
+  if ('integrity_error' in value) return null;
+  if (ticketIsTerminal(value)) return 'done';
+  return value.is_backlogged ? 'backlog' : null;
+}
 function ownerHolds(value: Facts): boolean {
   return value.ceiling_holder?.kind === 'owner' && value.ceiling_holder?.id === 'owner';
 }
@@ -78,7 +84,7 @@ function ownerHolds(value: Facts): boolean {
  * This applies to every conversation of the Ticket, including messages from history.
  */
 export function ticket_actions(value: Facts, parentSettled: boolean) {
-  const active = !('integrity_error' in value) && !ticketIsTerminal(value) && !value.is_backlogged;
+  const active = !('integrity_error' in value) && settled_ticket_group(value) === null;
   const available = active && !value.blocked;
   const deferred = active && !!value.blocked;
   const parked = available && value.ticket_status === 'awaiting_approval';
@@ -101,12 +107,10 @@ function ticket_group(
   awaiting_answer: boolean,
   state: AgentState,
 ): TicketGroup {
-  // Navigation treats integrity errors as active even when the Stage cannot be read.
-  const broken = 'integrity_error' in value;
-  if (!broken && value.is_backlogged) return 'backlog';
-  if (!broken && ticketIsTerminal(value)) return 'done';
+  const settled = settled_ticket_group(value);
+  if (settled) return settled;
   if (value.blocked) return 'blocked';
-  if (broken) return 'errored';
+  if ('integrity_error' in value) return 'errored';
   if (actions.awaiting_approval) return 'awaiting_approval';
   if (awaiting_answer) return 'awaiting_answer';
   if (actions.assigned) return 'assigned';

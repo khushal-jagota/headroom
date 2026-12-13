@@ -12,13 +12,12 @@ struct TicketApprovalLimitSheet: View {
     init(presentation: TicketPresentation, save: @escaping (String?, Principal) async throws -> Void) {
         self.presentation = presentation
         self.save = save
-        let current = presentation.ticket.ceiling
-        _ceiling = State(initialValue: presentation.ceilingOptions.contains { $0.id == current } || current == "none" ? current : presentation.ceilingOptions.first?.id ?? "done")
+        _ceiling = State(initialValue: presentation.ticket.ceiling)
         _holder = State(initialValue: presentation.holders.contains(presentation.ticket.ceilingHolder) ? presentation.ticket.ceilingHolder : Principal(kind: "owner", id: "owner"))
     }
 
     private var choices: [CeilingChoice] {
-        [CeilingChoice(id: "none", label: "No further")] + presentation.ceilingOptions.map { CeilingChoice(id: $0.id, label: $0.label) }
+        presentation.ceilingOptions.map { CeilingChoice(id: $0.id, label: $0.label) }
     }
     private var unchanged: Bool { ceiling == presentation.ticket.ceiling && holder == presentation.ticket.ceilingHolder }
 

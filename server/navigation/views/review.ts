@@ -28,6 +28,12 @@ export function reviewOwnerIsLive(
 ): boolean {
   return reviewPartIsLive(kind, owner, kind === 'ticket' && parentManagerSettled(sql, owner), part);
 }
+export function messageWaitingSince(conversation: Fact): number | null {
+  return conversation.attention?.durable?.message_for_owner &&
+    conversation.first_unread_owner_message_at != null
+    ? Number(conversation.first_unread_owner_message_at)
+    : null;
+}
 export function canonicalReviewAddress(sql: ReadSql, conversationId: string): string | null {
   return (
     sql.get<{ id: string }>(

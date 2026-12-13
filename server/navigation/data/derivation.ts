@@ -233,9 +233,7 @@ export function derive(
         stage_label: stage.label,
         workflow_label: workflow.label,
         ceiling_label:
-          t.ceiling === 'none'
-            ? 'No further'
-            : (workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling)),
+          workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling),
       });
     if (version >= 3)
       Object.assign(value, {
@@ -336,12 +334,6 @@ export function derive(
         "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' AND sequence>? ORDER BY sequence LIMIT 1",
         [id, c.owner_read_through_sequence],
       )?.created_at ?? null;
-    // The newest ask is the one a running turn is stopped on, so its time is when it began to wait.
-    value.latest_ask_at =
-      sql.get<{ created_at: number }>(
-        "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
-        [id],
-      )?.created_at ?? null;
     // The newest message to the owner bounds a Mark read from a card that never read its run.
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
@@ -357,15 +349,16 @@ export function derive(
     if (version === 4 || version === SCHEMA_VERSION) {
       dep('navigation_signal_publications', id);
       value.attention = currentAttention(sql, id);
-      value.pending_ask = value.attention.current.awaiting_answer ? pendingAsk(sql, id) : null;
-      // A key request waits from when it was made. Review orders its card by that, and a key
-      // request after an ask answered on screen is a new card, not the answered one.
-      if (value.pending_ask?.kind === 'credential_request')
-        value.latest_ask_at = sql.get<{ created_at: number }>(
-          'SELECT created_at FROM credential_requests WHERE request_id=?',
-          [value.pending_ask.request.request_id],
-        )!.created_at;
+      const ask = value.attention.current.awaiting_answer ? pendingAsk(sql, id) : null;
+      value.pending_ask = ask?.body ?? null;
+      value.pending_ask_identity = ask?.identity ?? null;
+      value.latest_ask_at = ask?.created_at;
     }
+    value.latest_ask_at ??=
+      sql.get<{ created_at: number }>(
+        "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
+        [id],
+      )?.created_at ?? null;
     records.push(record(kind, id, value));
     const addresses = new Map<string, { key: NavigationKey; value: Row }>();
     const owners = context.ticketOwners
