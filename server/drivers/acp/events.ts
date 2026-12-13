@@ -135,8 +135,11 @@ export class AcpEvents {
       this.native_timer_calls.add(id);
       this.scheduled_native_timer = true;
       await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+      // A new schedule call is the current activity's own tool call.
+      return false;
     }
-    return known && !(this.turn?.open_tool_calls.has(id) ?? false);
+    // agy can repeat a finished call's update. Only the turn that opened the call records it.
+    return !(this.turn?.open_tool_calls.has(id) ?? false);
   }
   /** Background completion is a session fact, not evidence that the agent began another turn. */
   async take_background_update(update: SessionNotification['update']): Promise<boolean> {

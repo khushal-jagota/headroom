@@ -636,10 +636,13 @@ test('an open schedule call keeps a timer, idle activity asks as a timer, and it
   );
 
   // The schedule ends outside any turn. That frees the slot and starts no turn.
+  // agy can send that end twice.
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   await vi.waitFor(() => expect(timers()).toEqual([true, true, false]));
   await tick();
   expect(start_agent_turn).toHaveBeenCalledTimes(2);
+  expect(timers()).toEqual([true, true, false]);
   await peer.child.stop();
 });
 
