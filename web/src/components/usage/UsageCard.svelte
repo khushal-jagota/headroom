@@ -8,7 +8,7 @@
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
-  import { refreshUsageAccounts, resetsIn } from "../../lib/usage/usageAccounts";
+  import { failureNote, refreshUsageAccounts, resetsIn } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
@@ -19,7 +19,7 @@
   let starting = $state(false);
   let refreshError = $state<string | null>(null);
   const busy = $derived(starting || limits.data?.refresh.running === true);
-  // The reset times count down while the card is open.
+  // Keep the reset countdowns and the age of saved figures current while the card is open.
   let now = $state(Date.now());
   onMount(() => { const timer = setInterval(() => now = Date.now(), 30_000); return () => clearInterval(timer); });
 
@@ -45,12 +45,16 @@
   {#if limits.data}
     {#each limits.data.accounts as account (account.account_key)}
       {@const icon = driverFor(account.backend_key, drivers.data?.drivers)?.icon}
+      {@const failure = account.checking ? null : failureNote(account, now)}
       <section class="usage-card-account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers.data?.drivers)} data-usage-card-account={account.backend_key} aria-busy={account.checking}>
         <div class="usage-card-name">
           {#if icon}<img class="usage-card-mark" src={icon.url} alt="" />{/if}
           <span class="usage-card-provider">{usageSourceLabel(account.backend_key, drivers.data?.drivers)}</span>
           {#if account.account_label}<span class="usage-card-who" title={account.account_label}>{account.account_label}</span>{/if}
         </div>
+        {#if failure}
+          <p class="usage-card-note is-failed">{failure}</p>
+        {/if}
         {#if account.observed_at === null || !account.windows.length}
           <p class="usage-card-note">{account.checking ? "Reading…" : "No figures yet."}</p>
         {:else}
@@ -111,5 +115,6 @@
   @keyframes usage-card-sweep { from { transform:translateX(-100%); } to { transform:translateX(280%); } }
   .usage-card-note { margin:0; padding:2px var(--rail-pad) var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   .usage-card-account .usage-card-note { padding:0; line-height:24px; }
+  .usage-card-note.is-failed { color:var(--accent-error); line-height:var(--leading-body); }
   @media (prefers-reduced-motion: reduce) { .is-reading .usage-card-meter::after { animation:none; } }
 </style>
