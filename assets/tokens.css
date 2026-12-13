@@ -279,13 +279,16 @@
    * glow replaces the colour under it, so it never mixes a third colour. A move crossfades from
    * one tint to the next over --seam-crossfade and never pulses. Only Review pulses, up to
    * --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
-   * wait and --seam-final-idle when nothing is new. */
+   * wait and --seam-final-idle when nothing is new. Its blue comes in over --seam-final-enter and
+   * eases between those strengths over --seam-final-ease. */
   --seam-tint: 24%;
   --seam-hover-mix: 39%;
   --seam-crossfade: 480ms;
   --seam-pulse-peak: .45;
   --seam-final-new: .75;
   --seam-final-idle: .45;
+  --seam-final-enter: 120ms;
+  --seam-final-ease: 740ms;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
    * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),

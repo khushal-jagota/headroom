@@ -157,12 +157,12 @@
       const from = getComputedStyle(finalSheet).opacity;
       finalSheet.getAnimations().forEach((animation) => animation.cancel());
       finalSheet.style.opacity = String(opacity);
-      if (!reducedMotion()) finalSheet.animate([{ opacity: from }, { opacity }], { duration: pulseTiming(host!).out, easing: "ease-in-out" });
+      if (!reducedMotion()) finalSheet.animate([{ opacity: from }, { opacity }], { duration: tokenMilliseconds("--seam-final-ease", host!), easing: "ease-in-out" });
       return;
     }
     finalSheet = sheet(finalLayer, SEAM_REVIEW, opacity);
-    // In like the pulse comes in, landing with the page; then it stays.
-    if (motion) finalSheet.animate([{ opacity: 0 }, { opacity }], { duration: pulseTiming(host!).in, delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
+    // In quickly, landing with the page; then it stays.
+    if (motion) finalSheet.animate([{ opacity: 0 }, { opacity }], { duration: tokenMilliseconds("--seam-final-enter", host!), delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
   }
 
   onMount(() => {
