@@ -84,7 +84,7 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
 
 // A target can change after insertion and before the next machine poll.
 // The real fetch transaction must withhold that exact stale native attempt.
-test('machine fetch withdraws an obsolete recipient attempt before the machine can act', async () => {
+test('the mailbox withdraws obsolete delivery and retains the exact cancellation results', async () => {
   const database = fixture();
   const incarnation = '11111111-1111-4111-8111-111111111111';
   const child = { executor_incarnation: incarnation, child_id: 'child', conversation_id: 'core' };
@@ -140,29 +140,15 @@ test('machine fetch withdraws an obsolete recipient attempt before the machine c
   expect(
     database.read((sql) => settled_row(sql, 'stale-command'))?.result?.child_outcome,
   ).toMatchObject({ disposition: 'refused', result: { reason: 'delivery_withdrawn' } });
-});
 
-// A real mailbox can receive duplicate, uncertain, and mismatched results after home admission.
-// The diagnostic must retain each exact attempt and use the accepted result only.
-test('a cancel diagnostic follows the durable result for its exact command', () => {
-  const database = fixture();
-  const incarnation = '11111111-1111-4111-8111-111111111111';
-  const child = { executor_incarnation: incarnation, child_id: 'child', conversation_id: 'core' };
-  const turn = { conversation_id: 'core', turn_number: 1 };
-  database.write((tx) => {
-    tx.run(
-      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
-      [incarnation, ORIGINAL_MAC_MACHINE_ID],
-    );
-    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
-      ORIGINAL_MAC_MACHINE_ID,
-      incarnation,
-    ]);
+  // Use the same mailbox and child to check which later cancellation results it accepts.
+  const turn = command.child_command.turn;
+  database.write((tx) =>
     tx.run(
       "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,'chief','chief',0)",
       [incarnation, child.child_id, child.conversation_id],
-    );
-  });
+    ),
+  );
   const a = record_cancellation(
     database,
     turn,

@@ -469,8 +469,9 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   db.write((tx) =>
-    apply_decision(
+    apply(
       tx,
+      'decide',
       ticket.id,
       'op-with-picture',
       {
@@ -486,41 +487,9 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
       now,
     ),
   );
-  system.complete_running_turn(id);
-  await start_ready_worker_step(ticket.id, files);
-  const held = system.backend_prompt_writes(id).at(-1)!.content;
-  expect(held).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ text: expect.stringContaining('See the screenshot.') }),
-      expect.objectContaining({ media_type: 'image/png', file_name: 'shot.png' }),
-    ]),
-  );
-});
-// The stored reason and actor must reach the interrupt when the mover handles a decision.
-test('a deferred Worker interrupt retains the approving principal and decision reason', async () => {
-  const { db, system, options } = setup();
-  const ticket = create_ticket(db);
-  await start_ready_worker_step(ticket.id, options);
-  const id = read(db, ticket.id).conversation_id!;
-  const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
-  db.write((tx) =>
-    apply(
-      tx,
-      'decide',
-      ticket.id,
-      'op-deferred-cancel',
-      {
-        decision: 'send_back',
-        field: 'what_changes',
-        proposal_id: proposed.proposal_id,
-        message: 'Revise.',
-      },
-      OWNER,
-      now,
-    ),
-  );
+  // Let the mover process the stop. This fixture starts the next opener explicitly.
   const interrupt = vi.spyOn(system, 'interrupt');
-  const loop = mover(db, system, options);
+  const loop = mover(db, system, files, { automatic_tickets_created_after: now + 1 });
   try {
     await loop.poll_once();
     expect(interrupt).toHaveBeenCalledExactlyOnceWith(id, {
@@ -531,6 +500,14 @@ test('a deferred Worker interrupt retains the approving principal and decision r
   } finally {
     await loop.stop({ deadline: performance.now() / 1000 + 1 });
   }
+  await start_ready_worker_step(ticket.id, files);
+  const held = system.backend_prompt_writes(id).at(-1)!.content;
+  expect(held).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ text: expect.stringContaining('See the screenshot.') }),
+      expect.objectContaining({ media_type: 'image/png', file_name: 'shot.png' }),
+    ]),
+  );
 });
 // Multiple decisions can accumulate before a step is eligible. All must share its
 // actual prompt without violating the unique decision receipt identities.
