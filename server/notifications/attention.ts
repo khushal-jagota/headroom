@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
@@ -545,6 +546,24 @@ export function capture_ticket_attention(
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
     record_attention(sql, 'ticket', id, kind, active, now);
 }
+/** Chief and Manager alerts use the same flags on a conversation write and at startup. */
+export function agent_attention_flags(
+  sql: ReadSql,
+  agent_key: string,
+  conversation_id: string | null,
+  attention: ConversationAttention,
+) {
+  const awaiting_answer =
+    agent_key === 'chief_of_staff' && conversation_id !== null
+      ? conversation_awaiting_answer(sql, conversation_id, attention.pending_ask)
+      : attention.pending_ask;
+  return [
+    ['awaiting_reply', attention.unread_message],
+    ['awaiting_answer', awaiting_answer],
+    ['errored', attention.errored],
+  ] as const;
+}
+
 export function capture_conversation_attention(
   sql: TransactionSql,
   conversation_id: string,
@@ -559,19 +578,20 @@ export function capture_conversation_attention(
     [conversation_id],
   ))
     capture_ticket_attention(sql, row.id, now, attention);
-  for (const row of sql.all<{ subject_kind: string; subject_id: string }>(
-    `SELECT CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
+  for (const row of sql.all<{ agent_key: string; subject_kind: string; subject_id: string }>(
+    `SELECT a.agent_key, CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
        COALESCE(i.id,a.agent_key) subject_id FROM agents a
      LEFT JOIN managers i ON a.agent_key='manager_' || i.id
      WHERE a.conversation_id=? AND (a.agent_key='chief_of_staff' OR i.id IS NOT NULL)
      ORDER BY subject_kind,subject_id`,
     [conversation_id],
   )) {
-    for (const [kind, active] of [
-      ['awaiting_reply', attention.unread_message],
-      ['awaiting_answer', attention.pending_ask],
-      ['errored', attention.errored],
-    ] as const)
+    for (const [kind, active] of agent_attention_flags(
+      sql,
+      row.agent_key,
+      conversation_id,
+      attention,
+    ))
       record_attention(sql, row.subject_kind, row.subject_id, kind, active, now);
   }
 }
