@@ -328,7 +328,8 @@ describe('canonical navigation workspace presentation',()=>{
       const parent=sourceRecords.find(record=>record.kind==='manager')!;
       expect(first.managers[0].recap).toBe(parent.value.recap);
       expect(first.managers[0].updated_at).toBe(11);
-      expect(first.tickets[0]).toMatchObject({blocked:true,assigned:false,awaiting_approval:true,awaiting_agent_approval:false,
+      // A block defers approval while the live turn and unread conversation mark remain visible.
+      expect(first.tickets[0]).toMatchObject({blocked:true,assigned:false,awaiting_approval:false,awaiting_agent_approval:false,
         agent_state:'working',awaiting_reply:true,conversation_signal:{working:true,message_for_owner:true}});
       expect(buildWorkspaceRail(first.tickets,first.managers).items[0].groups.map(group=>group.key)).toEqual(['blocked']);
       // A lost live link keeps the server's last decision; only the conversation facts become unknown.

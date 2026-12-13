@@ -60,13 +60,14 @@ function decided(facts: TicketFacts) {
   const stage = MANIFEST.stages.find((entry) => entry.id === facts.stage)!;
   return decide_ticket_presentation(
     { ...facts, gating_field: stage.gating_field, terminal: stage.is_terminal },
-    { signal: { working: facts.working, message_for_owner: false }, awaiting_answer: facts.awaiting_answer, last_turn_failed: facts.last_turn_failed }
+    { signal: { working: facts.working, message_for_owner: false }, awaiting_answer: facts.awaiting_answer, last_turn_failed: facts.last_turn_failed },
+    false
   );
 }
 
 function row(facts: TicketFacts): WorkItemTicketFacts {
   return { id: "t_reading", title: "One Ticket", stage: facts.stage, ticket_status: facts.ticket_status,
-    awaiting_reply: false, awaiting_answer: facts.awaiting_answer, ...decided(facts) };
+    ...decided(facts) };
 }
 
 /** The heading the Ticket sits under in the sidebar. */
