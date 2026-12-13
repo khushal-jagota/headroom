@@ -5,13 +5,15 @@ import { proposal_reviewer } from '../../tickets/logic/rules/review.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import { render_workflow_guide } from '../../worker_types/guidance.ts';
 export const READ_YOUR_TICKET_COMMAND = 'panels ticket show brief';
+export const READ_SEND_BACK =
+  'Read the current send-back reason with panels ticket show --send-back.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
 export const MEMORY_LOSS_NOTICE =
   'Your context was compacted, so the conversation you were working from is gone. ' +
   `Re-read your Ticket with ${READ_YOUR_TICKET_COMMAND}, re-load the panels-worker skill, ` +
-  'follow this Ticket’s workflow guide, then continue this step.';
+  `follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}`;
 export interface WorkerStepInput {
   name: string;
   text: string;
@@ -32,6 +34,7 @@ export function compose_worker_step_prompt(
     worker_type_definition: WorkflowDefinition;
     /** The attempt resumes a step whose last turn was cut off, for this reason. */
     resume_reason?: string | null;
+    read_send_back?: boolean;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -74,6 +77,7 @@ export function compose_worker_step_prompt(
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
   instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
   return new WorkerStepPrompt({

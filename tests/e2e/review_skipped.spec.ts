@@ -76,8 +76,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(page.locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(page.locator('[data-review-return="new"]')).toHaveCount(0);
-  // Only skipped cards: the final page's blue is dimmed.
-  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.6, 2);
+  // Only skipped cards: the final page's blue is dimmed (--seam-final-idle).
+  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.45, 2);
   await shot('2-final-only-skipped');
 
   // The skipped pass holds the three, and "Review new" is not offered while nothing is new.
@@ -109,8 +109,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
   await expect(page.locator('[data-review-return="new"]')).toHaveText('Review new');
   await expect(page.locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
-  // A new card waits: the blue is full.
-  await expect.poll(() => finalBlue(page)).toBe(1);
+  // A new card waits: the blue is stronger (--seam-final-new).
+  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.75, 2);
   await shot('6-final-both-buttons');
   await page.locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);

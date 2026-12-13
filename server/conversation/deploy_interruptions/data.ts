@@ -16,7 +16,7 @@ import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
 import { apply } from '../../tickets/core/apply.ts';
-import { decision_notes, read_resume_attempt } from '../../tickets/data/step_attempts.ts';
+import { has_undelivered_notes, read_resume_attempt } from '../../tickets/data/step_attempts.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { interruption_identity } from './identity.ts';
@@ -562,7 +562,7 @@ export function recovery_blocker(
     const carries_opener =
       attempt.opener_message_id !== null &&
       options.sender_message_ids?.includes(attempt.opener_message_id);
-    if (!carries_opener && decision_notes(sql, Number(attempt.attempt_id)).length > 0)
+    if (!carries_opener && has_undelivered_notes(sql, attempt.ticket_id))
       return 'the resume opener carries undelivered decision notes';
   }
   return null;

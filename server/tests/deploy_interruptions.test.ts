@@ -308,6 +308,12 @@ test('the automatic opener carries its notice and notes after an intervening nat
       f.resume_attempt_id,
     ]);
   });
+  expect(await f.message('status', 'What is the status?')).toBeInstanceOf(PromptDeliveryStarted);
+  expect(f.attempt().state).toBe('queued');
+  expect(f.interruption().recovery_state).toBe('awaiting_action');
+  expect((await f.child.inspect()).delivered_text.at(-1)).not.toContain('interruption context');
+  await f.child.finish();
+
   const unsent = f.start_opener(false);
   f.database.write((tx) => apply(tx, 'opener_not_sent', unsent.attempt_id, now));
   const opener = f.start_opener();
@@ -318,7 +324,7 @@ test('the automatic opener carries its notice and notes after an intervening nat
   expect(f.attempt()).toMatchObject({
     attempt_id: opener.attempt_id,
     state: 'active',
-    turn_number: 3,
+    turn_number: 4,
   });
   expect((await f.child.inspect()).delivered_text.at(-1)).toMatch(
     /interruption context[\s\S]*Keep these decision notes/,

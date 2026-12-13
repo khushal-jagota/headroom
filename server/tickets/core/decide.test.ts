@@ -4,7 +4,17 @@ import { JsonNumber, stringify_numeric_json } from '../../core/http/numeric_json
 import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.ts';
 import * as data from '../data/index.ts';
 import { apply, lookup, parse_command } from './decide.ts';
-import { fixture, create, propose, read, dump, now, worker } from '../../tests/ticket_fixture.ts';
+import {
+  fixture,
+  create,
+  propose,
+  read,
+  dump,
+  now,
+  worker,
+  start_step,
+} from '../../tests/ticket_fixture.ts';
+import { apply as apply_ticket } from './apply.ts';
 
 afterEach(() => vi.restoreAllMocks());
 const state = (db: ReturnType<typeof fixture>) =>
@@ -37,6 +47,13 @@ test.each(['approve', 'send_back'] as const)(
     const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
     expect(result.receipt?.outcome).toBe('applied');
+    if (decision === 'send_back') {
+      const step = start_step(db, original.id)!.step_attempt!;
+      db.write((tx) => {
+        apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
+        apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
+      });
+    }
     const next = propose(db, read(db, original.id), 'A later proposal');
     const saved = state(db);
     expect(db.read((sql) => lookup(sql, original.id, 'lost-response', OWNER))).toEqual(result);

@@ -34,7 +34,10 @@ import { configured_worker_type_registry } from '../../worker_types/configuratio
 import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
-import { BackendPromptRejected } from '../../conversation/backends/contracts.ts';
+import { BackendPromptRejected, ContextCompacted } from '../../conversation/backends/contracts.ts';
+import type { BackendChild } from '../../conversation/backends/contracts.ts';
+import { run as run_cli } from '../../cli/main.ts';
+import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
@@ -96,7 +99,7 @@ export interface Actor {
     ticket: string,
     options?: { ceiling?: string; holder?: Holder; note?: string },
   ): Promise<Response>;
-  send_back(ticket: string, note: string): Promise<Response>;
+  send_back(ticket: string, note: string | null, attachments?: SentPiece[]): Promise<Response>;
   edit(ticket: string, body: Body): Promise<Response>;
   move(ticket: string, to: Supervisor): Promise<Response>;
   block(ticket: string, blocker: string): Promise<Response>;
@@ -161,6 +164,13 @@ export interface World {
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  compact(ticket: string): Promise<void>;
+  hold_next_steer(ticket: string): Promise<{
+    entered(): Promise<void>;
+    prompt_content(): Promise<unknown>;
+    release(): Promise<void>;
+  }>;
+  show_send_back(ticket: string): Promise<any>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;
   machine_offline(): void;
@@ -503,7 +513,7 @@ export async function open_world(): Promise<World> {
               }),
         });
       },
-      async send_back(ticket, note) {
+      async send_back(ticket, note, attachments) {
         // The CLI's `ticket send-back`.
         const detail = await read_ticket(ticket);
         const proposal = detail.pending_proposal;
@@ -513,6 +523,7 @@ export async function open_world(): Promise<World> {
           field: proposal.field,
           proposal_id: proposal.proposal_id,
           message: note,
+          ...(attachments === undefined ? {} : { attachments }),
         });
       },
       edit: (ticket, body) => as('PATCH', `/tickets/${ticket}`, body),
@@ -694,6 +705,38 @@ export async function open_world(): Promise<World> {
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
+    async compact(ticket) {
+      await current.registry.child(ticket_conversation(ticket)!).emit(new ContextCompacted());
+    },
+    async hold_next_steer(ticket) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      // The scripted child records native input pieces. Enable the file-ready seam used by
+      // capable backends so this case crosses the server's real attachment path before the steer.
+      const backend: BackendChild = child;
+      backend.supports_steer_file_preparation = () => true;
+      backend.prepare_steer_files = async () => ({ kind: 'ready', command_id: 'fixture-files' });
+      const name = 'send-back-receipt';
+      await child.configure('steer', { barrier: name });
+      return {
+        entered: () => child.wait_for_barrier(name),
+        async prompt_content() {
+          return (await child.inspect()).calls.findLast((call) => call.command === 'steer')
+            ?.arguments.sender_content;
+        },
+        release: () => child.release(name),
+      };
+    },
+    async show_send_back(ticket) {
+      const credential = token(ticket_conversation(ticket), 'the Worker').slice('Bearer '.length);
+      const result = await run_cli(['ticket', 'show', '--send-back', '--json'], {
+        PLAN_SERVER_URL: current.server.address,
+        PLAN_ACTOR: 'worker',
+        PLAN_TICKET_ID: ticket,
+        PLAN_LAUNCH_TOKEN: credential,
+      });
+      expect(result.exit_code, result.stderr).toBe(0);
+      return JSON.parse(result.stdout).parts.send_back.value;
+    },
     async restart(options = {}) {
       await stop(current);
       if (options.deploy)

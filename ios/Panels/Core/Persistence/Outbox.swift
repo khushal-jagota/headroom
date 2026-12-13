@@ -405,10 +405,13 @@ import os
     private func process(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
         let work: PendingWork
         do {
-            guard let saved = try store.outgoing.work(server: server, id: row.id) else { return }
+            guard let saved = try store.outgoing.work(server: server, id: row.id) else {
+                guard row.kind == PendingWork.Kind.message.rawValue else { return }
+                throw OutgoingStore.StoreError.missingWork
+            }
             work = saved
         } catch {
-            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: row.id, state: .failed, note: "This saved item could not be read.") }
+            await failUnreadableWork(row, server: server, note: "This saved item could not be read.")
             return
         }
         let complete: Bool
@@ -420,7 +423,7 @@ import os
         case .approval, .sendBack: complete = true
         }
         guard complete else {
-            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: row.id, state: .failed, note: "This saved item is incomplete.") }
+            await failUnreadableWork(row, server: server, note: "This saved item is incomplete.")
             return
         }
         switch work.kind {
@@ -429,6 +432,17 @@ import os
         case .voice: await processVoice(work, api: api, server: server)
         case .markRead: await processMarkRead(work, api: api, server: server)
         case .askAnswer: await processAskAnswer(row, work: work, api: api, server: server)
+        }
+    }
+
+    private func failUnreadableWork(_ row: OutgoingStore.Summary, server: String, note: String) async {
+        try? await store.writeOutgoing(server: server) { outgoing in
+            if row.kind == PendingWork.Kind.message.rawValue, row.attempted {
+                // The body cannot settle delivery. Keep the bytes and the original ID.
+                _ = try outgoing.countUnsettledAttempt(server: server, id: row.id, bound: 1, note: note)
+            } else {
+                try outgoing.settle(server: server, id: row.id, state: .failed, note: note)
+            }
         }
     }
 

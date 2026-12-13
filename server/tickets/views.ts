@@ -12,6 +12,7 @@ import type {
 import { ticket_need, ticketIsTerminal } from '../navigation/views/logic.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
+import { current_send_back } from './data/step_attempts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -157,6 +158,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
     summary = blocker_summary(sql, id);
   const result = {
     ...ticket_json(ticket, now),
+    send_back: current_send_back(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
     employee_configuration_editable: data.employee_configuration_editable(ticket),
