@@ -25,7 +25,13 @@ async function setup() {
     ready_new: { blocked: undefined, ticket_status: 'empty', updated_at: 400 },
     backlog: { ticket_status: 'awaiting_approval', is_backlogged: true, updated_at: 500 },
     done: { ticket_status: 'awaiting_approval', terminal: true, stage: 'done', updated_at: 600 },
-    both: { ticket_status: 'empty', is_backlogged: true, terminal: true, updated_at: 700 },
+    both: {
+      ticket_status: 'empty',
+      stage: 'done',
+      is_backlogged: true,
+      terminal: true,
+      updated_at: 700,
+    },
   };
   const ids: Record<string, string> = {};
   for (const [name, value] of Object.entries(facts)) {
@@ -90,7 +96,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
     const available = await f.get(`${mac}&unblocked=true&limit=1`);
     expect(f.names(available)).toEqual(['ready_old:ready']);
     expect(available.page.match_count).toBe(1);
-    expect(live.page.not_shown).toEqual({ backlog: 2, done: 1 });
+    expect(live.page.not_shown).toEqual({ backlog: 1, done: 2 });
 
     // The CLI self-read uses a separate route. Summary-only coverage cannot prove that
     // this boundary includes live state when a claim remains out after its turn stops.
@@ -115,21 +121,21 @@ test('the live list orders by need, pages after need filtering, and counts what 
     expect(f.names(ready)).toEqual(['ready_new:ready']);
     expect(ready.page).toMatchObject({ match_count: 2, next_offset: 1 });
 
-    // A hidden Ticket counts only when the needs filter would show it. Backlog wins over done.
+    // A hidden Ticket counts only when the needs filter would show it.
     const hidden = await f.get('/tickets?detail=summary&needs=backlog');
     expect(hidden.tickets).toEqual([]);
-    expect(hidden.page.not_shown).toEqual({ backlog: 2, done: 0 });
+    expect(hidden.page.not_shown).toEqual({ backlog: 1, done: 0 });
 
     const done = await f.get('/tickets?detail=summary&scope=done');
-    expect(f.names(done)).toEqual(['done:done']);
-    expect(done.tickets[0]).toMatchObject({ awaiting_approval: false });
+    expect(f.names(done)).toEqual(['both:done', 'done:done']);
+    expect(done.tickets).toMatchObject([{ is_backlogged: true }, { awaiting_approval: false }]);
     expect(done.page.not_shown).toBeUndefined();
     const backlog = await f.get('/tickets?detail=summary&scope=backlog');
-    expect(f.names(backlog)).toEqual(['both:backlog', 'backlog:backlog']);
+    expect(f.names(backlog)).toEqual(['backlog:backlog']);
 
     // Search reads the stored field values, here the brief every fixture Ticket shares.
     const found = await f.get('/tickets?detail=summary&scope=all&needs=done&search=agreed%20brief');
-    expect(f.names(found)).toEqual(['done:done']);
+    expect(f.names(found)).toEqual(['both:done', 'done:done']);
 
     const mixed = await f.app.inject('/api/tickets?detail=summary&scope=all&is_backlogged=true');
     expect(mixed.statusCode).toBe(400);
@@ -166,6 +172,7 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     ]);
     expect(f.names(await f.get(`${base}&include_terminal=true&stage=done&${holder}`))).toEqual([
       'done:done',
+      'both:done',
     ]);
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
@@ -204,8 +211,8 @@ test('Manager reads count needs over every Ticket and leave done and backlog out
       blocked: 1,
       working: 1,
       ready: 2,
-      backlog: 2,
-      done: 1,
+      backlog: 1,
+      done: 2,
     });
     expect(list.managers[0].ticket_rollup).toBeUndefined();
     expect(list.page.not_shown).toEqual({ settled: 1 });

@@ -42,11 +42,11 @@ test.each([
     'backlog',
   ],
   [
-    'backlog wins over done',
+    'done wins over a saved backlog pause',
     { ...live, is_backlogged: true, terminal: true },
     null,
-    'backlog',
-    'backlog',
+    'done',
+    'done',
   ],
   [
     'done wins over an owner proposal and a message',
