@@ -677,6 +677,7 @@ export function reject_proposal(
   id: string,
   o: {
     message: string | null;
+    has_attachments: boolean;
     principal: Principal;
     now: number;
     expected_proposal?: PendingTicketProposal | null;
@@ -686,7 +687,6 @@ export function reject_proposal(
     decision_id: string;
   },
 ): Ticket {
-  if (o.message !== null) admission.validate_revision_guidance(o.message);
   const t = load_ticket_for_write(tx, id);
   const field = t.workflow.stages[index(t.workflow, t.stage)]!.gating_field;
   decision_messages.validate_request(o.message, o.proposal_id);
@@ -698,7 +698,7 @@ export function reject_proposal(
     });
   const d = decisions.decide_reject(t, {
     principal: o.principal,
-    has_guidance: o.message !== null,
+    has_guidance: o.message !== null || o.has_attachments,
     worker_type_definition: t.workflow,
   });
   const note = decision_messages.note_text(tx, t, {

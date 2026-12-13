@@ -178,9 +178,12 @@ test('command admission preserves integer digits and holder kinds', () => {
 
 // The command body reads whole numbers as JsonNumber, so a video's size must still pass admission.
 test('command admission accepts an upload piece with a size and refuses a half size', () => {
-  const base = command(1, 'send_back');
+  const base = { ...command(1, 'send_back'), message: '' };
   const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
   const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
+  expect(() => parse_command({ ...base, attachments: [] })).toThrow(
+    'revision guidance must be non-empty',
+  );
   expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
   expect(() => parse_command({ ...base, attachments: [{ ...piece, width: size.width }] })).toThrow(
     'image or file piece',

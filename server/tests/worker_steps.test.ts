@@ -834,7 +834,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
 // streams video and binary bytes, pins the accepted decision beyond TTL, then reads the actual prompt files.
-test('an accepted decision retains streamed files through refusal, TTL, and a fresh Worker retry', async () => {
+test('an attachment-only send-back retains streamed files through refusal, TTL, and a fresh Worker retry', async () => {
   const { VideoUploadService } = await import('../conversation/video_uploads/service.ts');
   const { readFileSync } = await import('node:fs');
   const { db, system, options } = setup();
@@ -878,13 +878,14 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
     decision: 'send_back',
     field: 'what_changes',
     proposal_id: proposed.proposal_id,
-    message: 'Use these files.',
+    message: '',
     attachments: refs,
   };
   const first = db.write((tx) =>
     apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads),
   );
   expect(first.receipt?.outcome).toBe('applied');
+  expect(read(db, ticket.id).pending_proposal).toBeNull();
   expect(
     db.write((tx) => apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads)),
   ).toEqual(first);
@@ -911,9 +912,14 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
   await start_ready_worker_step(ticket.id, files);
   const retried_id = read(db, ticket.id).conversation_id!;
   expect(retried_id).not.toBe(id);
-  const prompt = system.backend_prompt_writes(retried_id).at(-1)!.content;
+  const prompt = system.backend_prompt_writes(retried_id).at(-1)!;
+  expect(prompt.text).toContain(
+    `User sent back the What Changes proposal #${proposed.proposal_id}`,
+  );
   for (const [filename, bytes] of expected) {
-    const piece = prompt.find((piece) => 'file_name' in piece && piece.file_name === filename)!;
+    const piece = prompt.content.find(
+      (piece) => 'file_name' in piece && piece.file_name === filename,
+    )!;
     expect(piece).toBeDefined();
     if (!('stored_file_id' in piece))
       throw new Error('Worker prompt omitted the managed file reference');

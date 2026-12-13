@@ -41,7 +41,9 @@ By default a new Ticket's ceiling is on Brief and its holder is whoever created 
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
 
-Every stage, a collaborative one too, settles through a Worker proposal. A reply typed into the conversation never decides a proposal. Approve and Send back are one `decide` command. It names the parked proposal by its proposal id, and the core refuses it if that proposal is no longer parked. Filing a proposal, or moving a parked one to a new holder, gives it a new id. Each decide call has an operation id. The `api_operations` table keeps its exact command and outcome for the Ticket's lifetime, so a repeat returns the saved result, even after the Ticket advances. The browser, the iPhone and the CLI all decide this way.
+Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
+
+The browser, iPhone and CLI use one `decide` command for approval and send-back. The server rejects stale proposal IDs. Each new proposal or holder change gets a new ID. The `api_operations` table keeps each command and outcome for the Ticket's lifetime. A retry with the same operation ID returns the saved result even after the Ticket advances.
 
 Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
