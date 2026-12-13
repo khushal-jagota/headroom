@@ -65,12 +65,13 @@ The write-pause proofs need live's real update press, installer, home trial and 
 - `copy_extra_state.py` copies, as real bytes, the stores that a start or update cleanup deletes (`executor-upload-archive`, `executor-uploads`, `cache/git-mirrors`, `mac-updates`) and every Ticket's `artifacts/` and `logs/`.
 - `watch_update.py` ignores the attempt that already ended before it started. Before, an earlier refusal ended the watch at once.
 - `release_feed.py` speaks HTTP/1.1. An HTTP/1.0 close-after-body feed crashed a copy home (live code) in Node's undici during a 1 GB asset download.
-- **Not covered on a copy:** the machine *service trial* (rewrite of the executor unit's ExecStart and restart). The copy machine runs in a transient scope whose name does not match `*.machine.service`, so `installed_machine_service` returns null and the supervisor swaps only its child. Production takes the service-trial path, and only that path calls `prune_runtimes`. The publish workflow's historical machine job covers it on CI.
+- The copy verifies a packaged executor child switch in its private machine root. After confirmation, the supervisor can prune old runtimes under that root. The transient copy unit name keeps it out of the installed service trial. The publish workflow's historical machine job verifies the installed unit rewrite and restart.
 
 ## Added for the 5 Dec rehearsal
 
 - Keep the copy under the Ticket worktree. The copy, credential and digest helpers allow that worktree while they reject other live paths.
 - If the Ticket path exceeds the Unix socket limit, use a unique temporary alias in the user service runtime directory. Keep the actual data in the worktree. Pass the alias database path in `extra_env` as `PLAN_DB_PATH`. Give the machine the matching socket as `REHEARSAL_EXECUTOR_SOCKET` and set `executor_socket` in the shim's config for restarts. Remove the alias after the home and machine stop. Set a valid `PLAN_WORKER_UNIT_PREFIX` in `extra_env` if the copy directory name contains punctuation.
+- For the hosted qualification feed with its private CA, set `REHEARSAL_HOME_ENTRYPOINT=panels` in the copy's extra environment. The packaged CLI retains the proxy and CA settings that the normal launcher clears.
 - `browser_check.mjs` accepts Manager targets with a title and no conversation ID. It checks their workspace title in the browser.
 - `post_update_browser.mjs` checks that an isolated Review skip produces a live change and a versioned queue reread. It then uses browser-local Update responses to check the candidate's confirmation, progress on reopen, and targeted machine retry. Run it after the real copy update. It presses no real second update.
 - `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
@@ -82,3 +83,20 @@ Pass `seed_ios_probe.mjs` as the fourth argument to `run_probe_server.mjs` to se
 ## Check several iPhone builds on one server
 
 Set `PROBE_NAVIGATION_PROJECTION=8` and `PROBE_COMPATIBILITY_BUILDS=19,20,21`. Set `PROBE_EXPECTED_FLOOR` to the floor expected on that server. Use a supported value for `INSTALLED_BUILD` to exercise the full probe. The matrix checks Review, Ticket reads, approval, owner sends, and the live socket for each build. It checks that an unsupported request creates no decision receipt or send outcome. Build 21 and later choose the decision key from the server's pending proposal.
+
+## Added for the 13 Dec rehearsal
+
+- The browser checks limit page requests and sockets to the private copy and block service workers. The browser target list includes Managers with workspaces and no conversation.
+- To keep the executor's directory checks on real paths, bind the copied data directory to a short private directory with `REHEARSAL_EXECUTOR_BIND_PATH`. Point the copy machine's saved socket address and `REHEARSAL_EXECUTOR_SOCKET` at that directory. The bind option also disables the copy machine's external network. Check that the home and machine see the same socket inode.
+- On a copy with a failed update attempt, `owner_send_outage.py PORT CANDIDATE CHIEF_CONVERSATION FAILED_ATTEMPT OUTPUT` presses Retry and measures the time to candidate health and the first accepted owner send.
+
+### Private Linux peer for an Apple Silicon executor rehearsal
+
+A Mac Ticket can rehearse the executor against a synthetic Linux home when the Darwin home cannot take the file upload. Use the existing native test composition through `mac_linux_fixture.mjs`.
+
+- Prepare a private fixture root with a migrated database at `data/planner.db` and the synthetic Manager and conversation. The script creates the original Mac credential in that database. Put the test TLS key at `tls-key.pem` and its certificate at `inputs/ca.pem`.
+- Use a loopback-only reverse SSH forward from Mac 1 to an available VPS loopback port. Write the HTTPS origin as seen by Mac 1 to `origin` in the fixture root.
+- Set `PLAN_DB_PATH` to the fixture database. Use the fixture root as `TMPDIR` and place Unix sockets under a short private path. Set `PLAN_EXECUTOR_ID=test-executor`, `PLAN_TEST_MODE=1`, `PLAN_DISPATCH_ENABLED=false`, and `PLAN_APP_SHA` to the exact candidate. Keep the remaining runtime paths private.
+- Run `node scripts/release-prep/mac_linux_fixture.mjs <fixture-root> <VPS-port> <managed-file-root>`. Record the PID from `pid`. The process writes `ready` after the listener opens.
+- Send only the fixture certificate and the mode-0600 `inputs/machine-credential.json` to the Mac Ticket. The fixture's HTTPS `GET /__fixture/status` returns the lease and completed upload responses.
+- After the Mac check, stop the fixture and SSH forward by their recorded PIDs. Check both listeners and remove the private fixture and its credential.

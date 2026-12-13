@@ -7,6 +7,7 @@
 // Usage: PLAYWRIGHT_FROM=<dir> node old_page_watch.mjs PORT DURATION_S OUT_DIR [STOP_FILE]
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 const [port, duration, out, stopFile] = process.argv.slice(2);
 if (port === '8767') throw new Error('never the live port');
@@ -15,7 +16,8 @@ const base = `http://127.0.0.1:${port}/`;
 const MASK = `*{color:transparent!important;text-shadow:none!important}img,video,canvas{visibility:hidden!important}
 [data-shell-status] *{color:revert!important}`;
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+await restrict_to_rehearsal_origin(context, base);
 await context.addInitScript(() => {
   const log = (window.__streams = []);
   const path = (url) => { try { return new URL(String(url), location.href).pathname; } catch { return String(url); } };
@@ -43,6 +45,7 @@ const read = () => page.evaluate(() => {
   return {
     boot_sha: document.querySelector('meta[name="panels-app-sha"]')?.content ?? null,
     route: location.hash,
+    chief_view: location.hash.includes('/chief-of-staff') && !!document.querySelector('[data-conversation-pane]'),
     card_open: !!slot?.hasAttribute('data-open'),
     connection_state: card?.getAttribute('data-connection-state') ?? null,
     status_state: card?.getAttribute('data-status-state') ?? null,

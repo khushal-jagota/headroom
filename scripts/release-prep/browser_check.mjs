@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 const [port, targets_file, out] = process.argv.slice(2);
 if (port === '8767') throw new Error('never the live port');
 mkdirSync(out + '/screenshots', { recursive: true });
@@ -16,7 +17,8 @@ const route = (t) => t.kind === 'chief' ? '#/workspace/chief-of-staff' : t.kind 
 const MASK = `*{color:transparent!important;text-shadow:none!important;caret-color:transparent!important}
 img,video,canvas,svg image,picture{visibility:hidden!important}`;
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+await restrict_to_rehearsal_origin(context, base);
 await context.addInitScript(() => {
   const log = (window.__streams = []);
   // The page's one live socket. `snapshots` holds the time of the latest conversation_view snapshot
