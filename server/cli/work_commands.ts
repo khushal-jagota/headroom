@@ -18,6 +18,7 @@ import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
   WorkMoveRequest,
@@ -616,13 +617,34 @@ function message_text(payload: Body): string {
     )
     .join('\n');
 }
-const MESSAGE_KINDS = ['prompt', 'agent_message', 'message_to_owner'];
-function history_text(tid: string, events: Body[], has_more: boolean, after: unknown): string {
+function history_note(kind: HistoryMessageRows[string], payload: Body): string {
+  switch (kind) {
+    case 'prompt_refused':
+      return ` [Not delivered · ${payload.refusal_detail ?? payload.refusal_reason.replaceAll('_', ' ')}]`;
+    case 'prompt_uncertain':
+      return ' [Delivery unconfirmed]';
+    case 'prompt_discarded':
+      return ' [Not delivered · no longer applicable]';
+    case 'prompt':
+    case 'agent_message':
+      return '';
+  }
+}
+function history_text(
+  tid: string,
+  events: Body[],
+  rows: HistoryMessageRows,
+  has_more: boolean,
+  after: unknown,
+): string {
   const ordered = [...events].sort(
     (a, b) => (numeric_value(a.sequence) ?? 0) - (numeric_value(b.sequence) ?? 0),
   );
-  const messages = ordered.filter((event) => MESSAGE_KINDS.includes(event.kind));
-  const output = messages.map((event) => {
+  const output: string[] = [];
+  for (const event of ordered) {
+    const sequence = scalar(event.sequence);
+    const kind = rows[sequence];
+    if (!kind) continue;
     const time = new Date((numeric_value(event.created_at) ?? 0) * 1000)
       .toISOString()
       .slice(0, 16)
@@ -630,10 +652,11 @@ function history_text(tid: string, events: Body[], has_more: boolean, after: unk
     const sender =
       event.kind === 'agent_message' ? 'Worker' : scalar(event.payload.sender_label ?? 'unknown');
     const body = message_text(event.payload).replace(/\n/g, '\n  ');
-    return `#${scalar(event.sequence)} ${time} ${sender}: ${body}`;
-  });
+    const note = history_note(kind, event.payload);
+    output.push(`#${sequence} ${time} ${sender}${note}: ${body}`);
+  }
+  const others = ordered.length - output.length;
   if (!output.length) output.push(`${tid} has no messages on this page.`);
-  const others = ordered.length - messages.length;
   if (others) output.push(`plus ${others} other events; use --json`);
   if (has_more && ordered.length)
     output.push(
@@ -1032,10 +1055,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ? { after: v.after, limit: v.limit }
           : drop_none({ limit: v.limit, before: v.before });
       const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/events`, {
-        params,
+        params: as_json ? params : { ...params, message_rows: 1 },
       });
-      data = { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more };
-      return emit(data, as_json, history_text(tid, page.events, !!page.has_more, v.after));
+      if (as_json)
+        return emit(
+          { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more },
+          true,
+          '',
+        );
+      const rows = response_field(inv, page, 'message_rows');
+      return raw(history_text(tid, page.events, rows, !!page.has_more, v.after) + '\n');
     }
     case 'ticket recheck-worker-cleanup':
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/recheck-worker-cleanup`, {

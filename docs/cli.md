@@ -35,7 +35,9 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Review is one read.** `review` lists one row per [web Review card](review.md), oldest first. The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
-**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. With `--previous` it reads the conversation before the current one, such as the one a restart replaced. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
+**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
+
+**Read Ticket history.** `ticket history` shows visible messages oldest first and counts other events. A refused message appears once with “Not delivered” and the reason. Discarded messages say “Not delivered · no longer applicable”. Uncertain messages say “Delivery unconfirmed”. Use `--previous` for the previous conversation or `--json` for all events on the page.
 
 **Inspect a turn cancellation.** The owner and Chief can run `panels conversation cancellations CONVERSATION_ID`. The output gives the initiator, reason, turn, child, command, and outcome where available. Use `--json` for the full record, and `--limit` and `--offset` to page through older attempts.
 

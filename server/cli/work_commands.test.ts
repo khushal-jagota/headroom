@@ -730,8 +730,19 @@ test('manager create and configure send complete launch choices and reject parti
   }
 });
 
-// Risk: after a restart, --previous reads the new conversation, or nothing at all.
-test('ticket history --previous reads the conversation before the current one', async () => {
+// A refusal in the previous conversation must not disappear or look delivered.
+test('ticket history --previous shows a refused message once in the old conversation', async () => {
+  const refusal = {
+    sequence: 7,
+    created_at: 100,
+    kind: 'prompt_delivery_refused',
+    payload: {
+      sender_label: 'owner',
+      text: 'Check the file',
+      refusal_reason: 'model_resolution_failed',
+      refusal_detail: 'The model is disabled',
+    },
+  };
   const request = vi
     .spyOn(http, 'send')
     .mockResolvedValueOnce({
@@ -740,12 +751,19 @@ test('ticket history --previous reads the conversation before the current one', 
         conversation_id,
       })),
     })
-    .mockResolvedValueOnce({ events: [], has_more: false });
+    .mockResolvedValueOnce({
+      events: [refusal],
+      message_rows: { 7: 'prompt_refused' },
+      has_more: false,
+    });
   try {
-    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+    const result = await run(['ticket', 'history', 't_1', '--previous'], SERVER);
+    expect(result).toMatchObject({
       exit_code: 0,
+      stdout: '#7 1970-01-01 00:01 owner [Not delivered · The model is disabled]: Check the file\n',
     });
     expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+    expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
   } finally {
     request.mockRestore();
   }
