@@ -144,13 +144,7 @@ export function admitCommand(
     if (id) {
       if (route.endsWith('/settled')) return;
       if (writing || protectedSuffix(route)) {
-        target = {
-          kind: 'manager',
-          id:
-            !writing && (route.endsWith('/workspace') || route.endsWith('/workspace-content'))
-              ? current_manager_id(sql, id)
-              : id,
-        };
+        target = { kind: 'manager', id };
         own = method === 'GET' || method === 'PATCH';
       }
     }
@@ -158,7 +152,7 @@ export function admitCommand(
     const kind = family === 'files' ? ('manager_id' in params ? 'manager' : 'ticket') : params.kind;
     const id = params.owner_id ?? params.manager_id;
     if (kind === 'manager' && id) {
-      target = { kind, id: family === 'conversation-history' ? id : current_manager_id(sql, id) };
+      target = { kind, id };
       own = true;
     }
   } else if (family === 'conversation' && route.endsWith('/backends') && body.ticket_id) {
@@ -271,6 +265,13 @@ export function requestAdmission(
 ): void {
   const route = request.url.split('?')[0]!,
     params = object(request.params) as Record<string, string>;
+  // Both admission and the handler use these same decoded route parameters.
+  if (params.item_id !== undefined && route.startsWith('/api/managers/'))
+    params.item_id = current_manager_id(sql, params.item_id);
+  else if (params.manager_id !== undefined && route.startsWith('/files/'))
+    params.manager_id = current_manager_id(sql, params.manager_id);
+  else if (params.kind === 'manager' && params.owner_id !== undefined)
+    params.owner_id = current_manager_id(sql, params.owner_id);
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     const protectedRead =
       ['/api/resource-body', '/api/resource-versions'].includes(route) ||

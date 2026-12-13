@@ -256,13 +256,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/workspace-content',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      return database.read((sql) =>
-        views.manager_workspace_document(sql, current_manager_id(sql, request.params.item_id)),
-      );
+      return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
     },
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
-    const id = database.read((sql) => current_manager_id(sql, request.params.item_id));
+    const id = request.params.item_id;
     const workspace = database.read((sql) => ({
       ...views.manager_detail(sql, id),
       ...views.manager_workspace_document(sql, id),

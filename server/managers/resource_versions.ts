@@ -39,7 +39,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     )
       return page_readings_snapshot(
         sql,
-        key.startsWith('/api/chief/') ? null : decodeURIComponent(readings[1]!),
+        readings[1] === undefined ? null : current_manager_id(sql, decodeURIComponent(readings[1])),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,
