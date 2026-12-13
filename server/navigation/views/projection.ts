@@ -14,7 +14,6 @@ import {
   eligibleForOwnerReview,
   project,
   sectionKey,
-  ticketIsTerminal,
   ticket_presentation,
 } from './logic.ts';
 import { binaryCompare, sortKey } from './ordering.ts';
@@ -125,14 +124,9 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       );
     } else if (kind === 'ticket') {
       const broken = 'integrity_error' in value;
-      const childFilter = broken
-        ? 'active'
-        : ticketIsTerminal(value)
-          ? 'done'
-          : value.is_backlogged
-            ? 'backlogged'
-            : 'active';
       const childGroup = ticket_presentation(value, signal).group;
+      const childFilter =
+        childGroup === 'done' ? 'done' : childGroup === 'backlog' ? 'backlogged' : 'active';
       const rank = parent[0] === 'chief' ? Number(value.created_at) : -Number(value.updated_at);
       const childTitle = parent[0] === 'chief' ? sortKey('', 'binary') : title;
       const childId = parent[0] === 'chief' ? sortKey(id, 'binary') : identityKey;
@@ -155,8 +149,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       }
       const parentValue = record(sql, parent);
       const eligible =
-        childGroup !== 'blocked' &&
-        (broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled));
+        childGroup !== 'blocked' && (broken || (childFilter === 'active' && !parentValue?.settled));
       if (eligible) {
         for (const grouping of ['all', childGroup]) {
           add(

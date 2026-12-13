@@ -6,10 +6,9 @@ import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
-  TicketListScope,
   TicketNeed,
 } from './contracts.ts';
-import { ticket_need, ticketIsTerminal } from '../navigation/views/logic.ts';
+import { settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_send_back } from './data/step_attempts.ts';
@@ -357,12 +356,8 @@ export function list_ticket_summaries(
       filters.excluded_stages.includes(String(v.stage))
     )
       continue;
-    const terminal = ticketIsTerminal(v),
-      backlogged = Boolean(v.is_backlogged);
-    // Scopes follow the need rule: backlog wins over done.
-    const bucket: TicketListScope = backlogged ? 'backlog' : terminal ? 'done' : 'live';
-    const in_scope = filters.scope === 'all' || filters.scope === bucket;
-    const settled_need = bucket === 'live' ? null : ticket_need(v, null);
+    const settled_need = settled_ticket_group(v);
+    const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
     if (filters.search) {
@@ -375,8 +370,8 @@ export function list_ticket_summaries(
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
-    if (!in_scope) {
-      not_shown![bucket as 'backlog' | 'done']++;
+    if (not_shown && settled_need !== null) {
+      not_shown[settled_need]++;
       continue;
     }
     matches.push({
