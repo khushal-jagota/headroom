@@ -267,9 +267,10 @@ function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   if (intent !== 'decide') return null;
   const response = result as DecisionOperationResponse;
   const receipt = response.receipt;
-  if (receipt === null || receipt.outcome !== 'applied' || !decide.decided_in_this_call(response))
-    return null;
-  if (receipt.decision === 'send_back') return 'send_back';
+  const command = decide.decided_in_this_call(response);
+  if (receipt === null || receipt.outcome !== 'applied' || command === undefined) return null;
+  if (receipt.decision === 'send_back')
+    return command.message != null || command.attachments?.length ? null : 'send_back';
   return receipt.transition?.stage === 'done' ? 'done' : 'accept';
 }
 

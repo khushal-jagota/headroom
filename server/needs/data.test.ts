@@ -4,16 +4,24 @@
  * notice that never reached delivery. The fixture writes Tickets without the door, so each case
  * derives its needs by hand, as `apply()` does after each write.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { TestClock } from '../core/clock.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { Mover } from './mover.ts';
 import { OWNER } from '../core/contracts.ts';
 import * as tickets from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import {
+  accept,
   create,
   edit,
   fail_step,
   fixture,
+  fixture_path,
   manager,
   now,
   propose,
@@ -131,36 +139,41 @@ function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixtu
   );
   return ticket;
 }
-const send_back = (_id: string, proposal_id: number, operation_id: string, message: string) => ({
+const send_back = (proposal_id: number, operation_id: string, message: string | null) => ({
   operation_id,
   command: { decision: 'send_back', field: 'what_changes', proposal_id, message },
 });
 
-test('a note whose attempt closed before its opener went rides the next attempt', () => {
+test('a stranded send-back reason does not follow a Ticket past its approved stage', () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const first = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, first.proposal_id, 'op-x', 'Note X.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
-  // The Worker files again before the opener that carries Note X goes out.
-  const second = propose(db, read(db, ticket.id), 'Second.');
-  const y = send_back(ticket.id, second.proposal_id, 'op-y', 'Note Y.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, y.operation_id, y.command, OWNER, now));
-  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
-  // The kickoff approval never reached a Worker in this fixture either, so it rides along first.
+  const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
+  db.write((tx) => {
+    apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
+    // The old server let a replacement park while that reason was still waiting.
+    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
+      JSON.stringify(first.pending_proposal),
+      ticket.id,
+    ]);
+    step_attempts.close_open_attempt(tx, ticket.id, now);
+  });
+  const parked = read(db, ticket.id);
+  expect(db.read((sql) => step_attempts.current_send_back(sql, parked))?.delivery).toBe('waiting');
+  const next = accept(db, parked, 'what_changes', 'needs_implementation');
+  expect(db.read((sql) => step_attempts.current_send_back(sql, next))).toBeNull();
   expect(
     db
-      .read((sql) => step_attempts.decision_notes(sql, attempt_id))
-      .map((note) => note.text)
-      .slice(-2),
-  ).toEqual([expect.stringContaining('Note X.'), expect.stringContaining('Note Y.')]);
+      .read((sql) => step_attempts.decision_notes(sql, next.step_attempt!.attempt_id))
+      .map((note) => note.operation_id),
+  ).not.toContain(reason.operation_id);
 });
 
-test('a replayed send back stops no turn', () => {
+test('a send-back without guidance stops the turn once across retries', async () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const proposed = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, proposed.proposal_id, 'op-replayed', 'Note.');
+  const x = send_back(proposed.proposal_id, 'op-replayed', null);
   const decide = () =>
     db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
   const stopping = () =>
@@ -173,8 +186,48 @@ test('a replayed send back stops no turn', () => {
   expect(stopping().map((row) => JSON.parse(row.turn_stop_origin))).toEqual([
     { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
   ]);
-  // The mover stopped the turn, then a client retried the same decision.
-  db.write((tx) => tx.run("DELETE FROM needs WHERE state='stopping'"));
-  decide();
-  expect(stopping()).toEqual([]);
+  const system = new InMemoryConversationSystem();
+  const conversation_id = 'c_' + ticket.id;
+  await system.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      model: 'fixture',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await system.send(conversation_id, text_message_content('Active turn'), {
+    sender_label: 'Owner',
+  });
+  const interrupt = vi.spyOn(system, 'interrupt');
+  const loop = new Mover({
+    database: db,
+    clock: new TestClock('2026-07-04T10:00:00+00:00'),
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: {
+      db_path: fixture_path(db),
+      workspace_root: null,
+      automatic_tickets_created_after: now + 1,
+    },
+    steps: {
+      connect_database: () => db,
+      conversation_system: system,
+      worker_type_registry: configured_worker_type_registry(),
+      now: () => now,
+    },
+  });
+  try {
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(conversation_id, {
+      reason: 'ticket_sent_back',
+      principal: OWNER,
+      subsystem: 'worker_mover',
+    });
+    decide();
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(stopping()).toEqual([]);
+  } finally {
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
 });

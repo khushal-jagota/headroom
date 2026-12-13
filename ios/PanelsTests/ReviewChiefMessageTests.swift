@@ -23,16 +23,18 @@ import XCTest
         XCTAssertEqual(page.composer.draft, "Words from Chief")
         let sent = await page.send()
         XCTAssertTrue(sent)
-        XCTAssertEqual(page.attempt?.state, .waiting)
+        XCTAssertEqual(page.attempt?.state, "waiting")
         XCTAssertNil(page.note, "A saved message shows no status")
-        XCTAssertNil(page.attempt?.message?.conversationId, "The server picks Chief's current conversation")
-        XCTAssertEqual(page.attempt?.message?.ownerReadThroughSequence, 0, "A send from this page marks no Chief message read")
+        let server = LocalStore.server(api.baseURL)
+        let saved = try LocalStore.shared.outgoing.work(server: server, id: XCTUnwrap(page.attempt?.id))
+        XCTAssertNil(saved?.message?.conversationId, "The server picks Chief's current conversation")
+        XCTAssertEqual(saved?.message?.ownerReadThroughSequence, 0, "A send from this page marks no Chief message read")
         XCTAssertTrue(page.composer.draft.isEmpty)
         XCTAssertTrue(page.composer.attachments.isEmpty)
-        XCTAssertFalse(page.blocked, "Another message can follow at once")
+        XCTAssertFalse(page.sendBlocked, "Another message can follow at once")
         await Outbox.shared.drain(api: api)
         page.refreshAttempt()
-        XCTAssertEqual(page.attempt?.state, .sent)
+        XCTAssertEqual(page.attempt?.state, "sent")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         XCTAssertEqual(ReviewChiefProtocol.state.pointerReads, 0)
         // A later identical edit belongs to the person, not the old message.
@@ -61,10 +63,10 @@ import XCTest
         await Outbox.shared.drain(api: api)
         page.refreshAttempt()
         let first = try XCTUnwrap(page.attempt?.id)
-        XCTAssertEqual(page.attempt?.state, .failed)
+        XCTAssertEqual(page.attempt?.state, "failed")
         XCTAssertTrue(page.attempt?.note.lowercased().contains("photo") == true)
         XCTAssertEqual(page.note, page.attempt?.note)
-        XCTAssertFalse(page.blocked)
+        XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
@@ -85,32 +87,133 @@ import XCTest
         XCTAssertTrue(restored.composer.attachments.isEmpty)
         await Outbox.shared.drain(api: api)
         restored.refreshAttempt()
-        XCTAssertEqual(restored.attempt?.state, .sent)
+        XCTAssertEqual(restored.attempt?.state, "sent")
         XCTAssertEqual(restored.attempt?.note, "", "An older home's queued answer is a plain delivery")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 2)
         let retried = try XCTUnwrap(ReviewChiefProtocol.state.posts.last?["content"] as? [[String: Any]])
         XCTAssertEqual(retried.first?["text"] as? String, "Corrected words")
     }
-    func testUnreadableAttemptBlocksAnotherSend() async throws {
+    func testUnreadableAttemptKeepsItsIdentityAndRemainingBytes() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
-        OfflineSwitch.offline = true
-        defer { clean(api); OfflineSwitch.offline = false }
-        let page = ReviewChiefMessageModel()
-        page.restore(api: api)
-        page.composer.draft = "Do not duplicate"
-        _ = await page.send()
-        let identity = try XCTUnwrap(page.attempt?.id)
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("phone.store")
+        let outbox = Outbox(store: LocalStore(url: url))
         let server = LocalStore.server(api.baseURL)
-        let storeURL = LocalStore.directory.appendingPathComponent("phone.store")
-        try replaceOutgoingPayload(Data("unreadable".utf8), storeURL: storeURL, server: server, id: identity)
-        let restored = ReviewChiefMessageModel()
-        restored.restore(api: api)
-        XCTAssertTrue(restored.blocked)
-        XCTAssertNotNil(restored.storageError)
-        let sent = await restored.send()
+        let id = "original-id"
+        let work = PendingWork(id: id, created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: nil, content: [.init(text: "Already submitted")], senderMessageId: id, sentAtUnixMilliseconds: 123),
+            draftID: ReviewChiefMessageModel.attemptDraftID)
+        try outbox.store.outgoing.enqueue(work, server: server)
+        try outbox.store.outgoing.beginAttempt(server: server, id: id)
+        let damaged = Data("unreadable".utf8)
+        try replaceOutgoingPayload(damaged, storeURL: url, server: server, id: id)
+
+        let page = ReviewChiefMessageModel(outbox: outbox)
+        page.restore(api: api)
+        XCTAssertEqual(page.attempt?.id, id)
+        XCTAssertNil(page.storageError, "Previous delivery status comes from the index")
+        await outbox.drain(api: api)
+        page.refreshAttempt()
+        XCTAssertTrue(page.canRetrySend)
+        page.composer.draft = "Newer words"
+        page.retrySend()
+        XCTAssertNotNil(page.error)
+        let sent = await page.send()
         XCTAssertFalse(sent)
+        XCTAssertEqual(page.composer.draft, "Newer words")
+        let reopened = LocalStore(url: url)
+        XCTAssertEqual(try reopened.outgoing.allSummaries(server: server).map(\.id), [id])
+        XCTAssertEqual(try reopened.record(server: server, kind: "outbox", id: id)?.payload, damaged)
         XCTAssertTrue(ReviewChiefProtocol.state.posts.isEmpty)
+    }
+
+    func testUnsettledRetryResendsOriginalAndLeavesNewerDraft() async throws {
+        let api = makeAPI()
+        ReviewChiefProtocol.state.reset(pointer: "original")
+        ReviewChiefProtocol.state.fate = "accepted"
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("phone.store")))
+        let server = LocalStore.server(api.baseURL)
+        let id = "original-id"
+        let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
+        let work = PendingWork(id: id, created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: nil, content: [.init(text: "Original words"), file], senderMessageId: id, sentAtUnixMilliseconds: 123),
+            draftID: ReviewChiefMessageModel.attemptDraftID)
+        try outbox.store.outgoing.enqueue(work, server: server)
+        try outbox.store.outgoing.beginAttempt(server: server, id: id)
+        _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1, note: "Reply lost")
+        let page = ReviewChiefMessageModel(outbox: outbox)
+        page.restore(api: api)
+        page.composer.draft = "Newer words"
+        XCTAssertTrue(page.canRetrySend)
+        page.retrySend()
+        await outbox.drain(api: api)
+        page.refreshAttempt()
+        XCTAssertEqual(page.attempt?.state, "sent")
+        XCTAssertEqual(page.composer.draft, "Newer words")
+        XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
+        let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
+        XCTAssertEqual(post["sender_message_id"] as? String, id)
+        let content = try XCTUnwrap(post["content"] as? [[String: Any]])
+        XCTAssertEqual(content.first?["text"] as? String, "Original words")
+        XCTAssertEqual(content.last?["data"] as? String, file.data)
+    }
+
+    func testFailedLocalSaveKeepsVisibleAndSavedDraft() async throws {
+        let api = makeAPI()
+        ReviewChiefProtocol.state.reset(pointer: "original")
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("phone.store")
+        let store = LocalStore(url: url, beforeSave: { throw CocoaError(.fileWriteUnknown) })
+        let page = ReviewChiefMessageModel(outbox: Outbox(store: store))
+        page.restore(api: api)
+        let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
+        page.composer.draft = "Keep these words"
+        page.composer.attachments = [file]
+
+        let sent = await page.send()
+        XCTAssertFalse(sent)
+        XCTAssertNotNil(page.error)
+        XCTAssertFalse(page.sendBlocked)
+        XCTAssertEqual(page.composer.draft, "Keep these words")
+        XCTAssertEqual(page.composer.attachments, [file])
+        let server = LocalStore.server(api.baseURL), reopened = LocalStore(url: url)
+        let draft = try reopened.outgoing.captureDraft(server: server, id: ReviewChiefMessageModel.chiefDraftID)
+        XCTAssertEqual(draft.text?.payload, Data("Keep these words".utf8))
+        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload)), [file])
+        XCTAssertTrue(try reopened.outgoing.allSummaries(server: server).isEmpty)
+        XCTAssertTrue(ReviewChiefProtocol.state.posts.isEmpty)
+    }
+
+    func testDeliveryReadFailureKeepsCurrentEditsAndChecksAgainBeforeSend() async throws {
+        let api = makeAPI()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let blocker = directory.appendingPathComponent("file")
+        try Data().write(to: blocker)
+        let store = LocalStore(url: blocker.appendingPathComponent("phone.store"))
+        let page = ReviewChiefMessageModel(outbox: Outbox(store: store))
+        page.restore(api: api)
+        XCTAssertNotNil(page.storageError)
+        page.composer.draft = "Current words"
+        let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
+        page.composer.attachments = [file]
+        page.refreshAttempt()
+        page.restore(api: api)
+        let sent = await page.send()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(page.composer.draft, "Current words")
+        XCTAssertEqual(page.composer.attachments, [file])
+    }
+
+    private func temporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
     }
     private func makeAPI() -> APIClient {
         let configuration = URLSessionConfiguration.ephemeral
@@ -129,9 +232,6 @@ import XCTest
     }
 }
 
-private enum OfflineSwitch {
-    nonisolated(unsafe) static var offline = false
-}
 private final class ReviewChiefState: @unchecked Sendable {
     private let lock = NSLock()
     private var current: String?
@@ -199,7 +299,6 @@ private final class ReviewChiefProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        if OfflineSwitch.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
         do {
             let data = try Self.state.response(request)
             if request.url?.path == "/api/chief/conversation", Self.state.delayPointer {

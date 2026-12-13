@@ -35,7 +35,7 @@ import UniformTypeIdentifiers
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
     private func saveDraft() {
         guard !restoring, let api = persistenceAPI else { return }
-        LocalStore.shared.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
+        outgoingStore.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
@@ -52,8 +52,8 @@ import UniformTypeIdentifiers
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
         displayByteSizes = [:]; attachments = []; lastDisplaySave = .distantPast; hasNewerHistory = false
-        draft = LocalStore.shared.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
-        if let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
+        draft = outgoingStore.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
+        if let data = try? outgoingStore.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
         }
         invalidateReader()
@@ -78,8 +78,8 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         // Assign only what changed: each assignment counts as a composer edit, and a
         // pending message refusal restores its draft only while no edit happened.
-        let storedDraft = LocalStore.shared.draft(server: server, id: draftKey) ?? ""
-        let storedAttachments = (try? LocalStore.shared.record(server: server, kind: "attachments", id: draftKey))
+        let storedDraft = outgoingStore.draft(server: server, id: draftKey) ?? ""
+        let storedAttachments = (try? outgoingStore.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
         if draft != storedDraft { draft = storedDraft }
         if attachments != storedAttachments { attachments = storedAttachments }
@@ -436,7 +436,7 @@ import UniformTypeIdentifiers
             composerRevision += 1
             guard !restoring, let api = persistenceAPI else { return }
             do {
-                try LocalStore.shared.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
+                try outgoingStore.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
             catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
         }
@@ -586,7 +586,7 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    func preparedContent() async throws -> [ConversationSend.Piece] {
+    func preparedContent(updateDraft: Bool = true) async throws -> [ConversationSend.Piece] {
         if let failedAttachment { throw NSError(domain: "AttachmentPreparation", code: 1, userInfo: [NSLocalizedDescriptionKey: failedAttachment]) }
         guard !preparingPhoto else { throw CancellationError() }
         let revision = composerRevision
@@ -604,8 +604,10 @@ import UniformTypeIdentifiers
             throw error
         }
         guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
-        if prepared != attachments { attachments = prepared }
-        preparedAttachments = prepared
+        if updateDraft {
+            if prepared != attachments { attachments = prepared }
+            preparedAttachments = prepared
+        }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return (text.isEmpty ? [] : [.init(text: text)]) + prepared
     }

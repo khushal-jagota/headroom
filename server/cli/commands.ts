@@ -1061,6 +1061,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       argument('part_names', '[PART_NAMES...]', text, {
         description: 'Parts to print. Separate them by spaces or commas.',
       }),
+      option('send_back', '--send-back', boolean, {
+        description: 'Read the current send-back reason and its delivery status.',
+      }),
       json_output(),
     ],
     { audience: 'everyone' },

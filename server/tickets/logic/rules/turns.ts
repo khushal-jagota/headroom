@@ -48,7 +48,7 @@ export type TicketChange =
   | 'holder_edit';
 
 /**
- * A change that replaces the turn's work stops it: a send back (its note supersedes the turn),
+ * A change that replaces the turn's work stops it: a send back without guidance,
  * Done, a restart, a move and a delete. Backlog, a block, an accept (an auto-accept runs inside
  * the Worker's own turn) and ceiling or holder edits let the turn finish.
  */
