@@ -229,12 +229,34 @@ test('one confirmed run waits for its server and selected machine, including acr
   run.stop();
 });
 
+test('a current Mac reports no update only after a successful check of the configured server', async () => {
+  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  let server = { status: async () => ({ state: 'check_unavailable', available: null }) };
+  const run = desktopUpdateRun({ server: () => server, checkMac: async () => false, changed: () => {} });
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'check_issue');
+  assert.match(run.view().detail, /server could not check/i);
+  assert.equal(run.view().retry, false);
+
+  server = { status: async () => { throw new UpdateConnectionError(); } };
+  await run.loadOffer();
+  assert.match(run.view().detail, /reach.*server/i);
+
+  server = { status: async () => ({ state: 'up_to_date', available: null }) };
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'unavailable');
+  server = null;
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'unavailable');
+});
+
 test('a Mac-only offer confirms and retries without a server write', async () => {
   const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   let installs = 0;
   const run = desktopUpdateRun({
     server: () => ({
-      status: async () => ({ available: null, allowed_actions: [] }),
+      status: async () => ({ state: 'check_unavailable', available: null, allowed_actions: [] }),
       install: async () => assert.fail('Mac-only updates do not start a server attempt'),
     }),
     checkMac: async () => true,
@@ -246,6 +268,7 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
   });
   await run.loadOffer();
   assert.equal(run.view().withServer, false);
+  assert.match(run.view().warning, /server could not check/i);
   run.confirm();
   await settle();
   assert.equal(run.view().phase, 'failed');
@@ -291,7 +314,8 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         if (mac === 'available') harness.releases('0.0.3', 1);
         if (mac === 'check_failed') harness.feedFails(true);
         await run.loadOffer();
-        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac });
+        const warning = mac === 'check_failed' ? 'The Mac app could not check for updates.' : null;
+        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac, warning });
         assert.equal(serverInstalls, 0);
         run.confirm();
         await settle();
