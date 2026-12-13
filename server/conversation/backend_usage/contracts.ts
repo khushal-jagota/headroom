@@ -35,6 +35,8 @@ export interface CachedBackendUsage extends BackendUsageAccount {
 }
 /** The latest refresh that did not succeed, kept beside the last good figures. */
 export interface FailedBackendUsage {
+  /** The account at the time of the attempt, independent of the last good figures. */
+  readonly account_label: string | null;
   readonly outcome: Exclude<BackendUsageOutcome, 'succeeded'>;
   readonly detail: string | null;
   readonly failed_at: Date;

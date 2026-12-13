@@ -155,7 +155,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       }
       const parentValue = record(sql, parent);
       const eligible =
-        !value.blocked &&
+        childGroup !== 'blocked' &&
         (broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled));
       if (eligible) {
         for (const grouping of ['all', childGroup]) {

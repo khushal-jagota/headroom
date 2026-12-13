@@ -359,48 +359,54 @@ describe('projectWebReviewQueue', () => {
     ]);
 
     // An unsent local skip marks the exact server-stamped entry skipped before the server accepts it.
-    const withPendingSkip = projectWebReviewQueue(
-      response,
-      emptyMasks({
-        pendingSkips: {
-          [skipKey({ kind: 'ticket', id: 't1' })]: skipEntry('t1', 1, ticketMark),
-        },
-      }),
-    );
+    const wholeSkip = skipEntry('t1', 1, ticketMark);
+    const pendingWhole = emptyMasks({ pendingSkips: { [skipKey(wholeSkip)]: wholeSkip } });
+    const withPendingSkip = projectWebReviewQueue(response, pendingWhole);
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
     // An accepted skip is still needed while the queue shows t1 new with the same marks, and not
     // once the server marks it skipped or it left Review.
-    const accepted = skipEntry('t1', 1, ticketMark);
-    expect(skipShownByQueue(response, accepted)).toBe(false);
-    const caughtUp = { ...response, entries: [{ ...response.entries[0], skipped: true }, response.entries[1]] };
-    expect(skipShownByQueue(caughtUp as typeof response, accepted)).toBe(true);
-    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, accepted)).toBe(true);
-
-    // If a newer message arrives on t1 while the older skip is unsent, t1 is new again.
-    const newerResponse: ReviewQueueResponse = {
-      ...response,
-      entries: [
-        {
-          ...response.entries[0] as Extract<ReviewQueueResponse['entries'][number], { kind: 'ticket' }>,
-          skip_mark: emptyMarks({
-            proposal: { identity: proposalIdentity, order: [100, 1] },
-            messages: { c1: 6 },
-          }),
-        },
-        response.entries[1],
-      ],
+    expect(skipShownByQueue(response, wholeSkip)).toBe(false);
+    const ticket = response.entries[0];
+    if (ticket.kind !== 'ticket' || !ticket.proposal) throw new Error('Expected a proposal');
+    const message = ticket.messages[0];
+    const skippedMessage = { ...message, skipped: true };
+    const caughtUp = {
+      ...ticket,
+      skipped: true,
+      proposal: { ...ticket.proposal, skipped: true },
+      messages: [skippedMessage],
     };
-    const withNewer = projectWebReviewQueue(
-      newerResponse,
-      emptyMasks({
-        pendingSkips: {
-          [skipKey({ kind: 'ticket', id: 't1' })]: skipEntry('t1', 1, ticketMark),
-        },
-      }),
-    );
-    expect(withNewer.cards[0].skipped).toBe(false);
-    expect(withNewer.summary).toEqual({ new: 1, skipped: 1 });
+    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip)).toBe(true);
+
+    // A new proposal brings back a skipped message. Deciding it leaves that message unread.
+    const mixed = { ...ticket, messages: [skippedMessage] };
+    const beforeRefresh = { ...response, entries: [mixed] };
+    const decidedProposals = { [proposalIdentity]: true };
+    expect(projectWebReviewQueue(beforeRefresh, emptyMasks()).summary).toEqual({ new: 1, skipped: 0 });
+    const decided = projectWebReviewQueue(beforeRefresh, emptyMasks({ decidedProposals }));
+    expect(decided.summary).toEqual({ new: 0, skipped: 1 });
+    expect(decided.cards[0]).toMatchObject({
+      key: 'ticket:t1', skipped: true, item: { proposal: null, messages: [{ latest_sequence: 5 }] },
+    });
+    const refreshed = { ...mixed, proposal: null, skipped: true, skip_mark: message.skip_mark };
+    expect(projectWebReviewQueue({ ...response, entries: [refreshed] }, emptyMasks()).summary)
+      .toEqual(decided.summary);
+
+    // The local skip covers the message alone, even while the server still shows both parts new.
+    const messageSkip = skipEntry('t1', 1, message.skip_mark);
+    const pending = emptyMasks({ decidedProposals, pendingSkips: { [skipKey(messageSkip)]: messageSkip } });
+    expect(skipShownByQueue(response, messageSkip)).toBe(false);
+    expect(skipShownByQueue(beforeRefresh, messageSkip)).toBe(true);
+    expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
+
+    // Advance the actual message and its skip mark together.
+    const newerMessage = { ...message, latest_sequence: 6, skip_mark: emptyMarks({ messages: { c1: 6 } }) };
+    const newer = { ...ticket, messages: [newerMessage], skip_mark: { ...ticketMark, messages: { c1: 6 } } };
+    const newerQueue = { ...response, entries: [newer] };
+    expect(projectWebReviewQueue(newerQueue, pendingWhole).summary).toEqual({ new: 1, skipped: 0 });
+    expect(projectWebReviewQueue(newerQueue, pending).summary).toEqual({ new: 1, skipped: 0 });
 
     // Local masks remove only the handled parts (and drop the whole card when all parts are handled).
     const locallyHandled = projectWebReviewQueue(

@@ -42,7 +42,9 @@ A skip goes into the device's unsent skips first, and the device sends them at o
 
 Review has two passes. "Review new" shows new cards. "Review skipped" shows skipped cards. The button stands in the top band of each card, with the count. In the skipped pass it reads "Review new". The final page offers both buttons when both kinds wait. Each pass keeps its order while the owner goes through it: a skip hides the card and moves nothing.
 
-A skip remembers the proposal, the newest message in each conversation and the exact request on the card. A new part brings the card back. A part that leaves does not. For example, a permission question can take priority over an earlier key request. If you skip the question, the unseen key request still appears as new when the turn ends.
+A skip remembers the proposal, the newest message in each conversation and the exact request on the card. Only a new proposal, message or request brings the card back. The server checks each part. After a decision, the browser and desktop app count only the parts that remain, even before the next refresh.
+
+A permission question can take priority over an earlier key request. If you skip the question, the unseen key request still appears as new when the turn ends.
 
 A skip also remembers whether it covered every card of its Ticket. The browser shows one card per Ticket, so its skips always do. The iPhone can skip one card of a Ticket and leave the others.
 
