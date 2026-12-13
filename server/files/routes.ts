@@ -31,7 +31,6 @@ import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
 import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
-import { current_manager_id } from '../managers/id_replacements.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
 /** Sends one resolved managed file with its validators and range support. */
 async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
@@ -111,10 +110,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const params = request.params as Record<string, string>;
           const missing = () => new PlannerError('not_found', `${label} file not found`, {});
           if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
-          const owner =
-            kind === 'manager'
-              ? services.database.read((sql) => current_manager_id(sql, params[parameter]!))
-              : params[parameter]!;
+          const owner = params[parameter]!;
           const key = `${kind}/${owner}/${params['*']!}`;
           let file: string;
           try {
@@ -137,9 +133,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         handler: async (request, reply) => {
           const params = request.params as Record<string, string>,
             path = params['*']!;
-          const owner = services.database.read((sql) =>
-            current_manager_id(sql, params[parameter]!),
-          );
+          const owner = params[parameter]!;
           if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!))
             throw new PlannerError('not_found', `${label} file not found`, {});
           if (method === 'PUT' && !dictionaryBody(request.body, reply)) return;
@@ -179,7 +173,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
   }
   app.get('/api/artifact-catalog/:kind/:owner_id', async (request) => {
-    const { kind, owner_id } = request.params as { kind: OwnerKind; owner_id: string };
+    const { kind, owner_id: owner } = request.params as { kind: OwnerKind; owner_id: string };
     if (!['ticket', 'manager'].includes(kind))
       throw new HttpError(422, [
         {
@@ -201,17 +195,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw error;
     }
     try {
-      safeId(owner_id);
+      safeId(owner);
       if (directory) safeRelative(directory);
     } catch {
       throw new PlannerError('validation', 'invalid artifact directory', {});
     }
     if (offset < 0 || limit < 1 || limit > PAGE_SIZE)
       throw new PlannerError('validation', 'invalid artifact page', {});
-    const owner =
-      kind === 'manager'
-        ? services.database.read((sql) => current_manager_id(sql, owner_id))
-        : owner_id;
     if (kind === 'ticket')
       services.database.read((sql) => {
         if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [owner]))
