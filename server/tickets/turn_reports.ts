@@ -22,6 +22,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { apply } from './core/apply.ts';
+import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
 interface OpenAttempt {
   readonly attempt_id: number;
@@ -106,7 +107,7 @@ export function report_ticket_turns(
   switch (turn.status) {
     case 'running': {
       if (!follows) {
-        if (opener_reached(tx, transition.conversation_id, attempt))
+        if (attempt.turn_number !== null || opener_reached(tx, transition.conversation_id, attempt))
           apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
         return;
       }
@@ -130,33 +131,31 @@ export function report_ticket_turns(
         );
       return;
     case 'interrupted':
+    case 'unavailable': {
       if (!follows) return;
       if (stop_was_asked(transition, turn.turn_number))
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
-      else
-        apply(
+      else {
+        const resume_attempt_id = apply(
           tx,
           'attempt_interrupted',
           attempt_id,
           turn.turn_number,
-          'the agent stopped before the turn ended',
+          turn.status === 'interrupted'
+            ? 'the agent stopped before the turn ended'
+            : 'Panels restarted while the turn ran',
           now,
         );
+        if (resume_attempt_id !== undefined)
+          record_resume_attempt(
+            tx,
+            transition.conversation_id,
+            turn.turn_number,
+            resume_attempt_id,
+          );
+      }
       return;
-    case 'unavailable':
-      if (!follows) return;
-      if (stop_was_asked(transition, turn.turn_number))
-        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
-      else
-        apply(
-          tx,
-          'attempt_interrupted',
-          attempt_id,
-          turn.turn_number,
-          'Panels restarted while the turn ran',
-          now,
-        );
-      return;
+    }
     default:
       return;
   }

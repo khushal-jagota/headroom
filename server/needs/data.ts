@@ -58,6 +58,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_state: string | null;
     error_reason: string | null;
     opener_message_id: string | null;
+    resumed_by_message: number | null;
     compacted_through_sequence: number | null;
     last_closed_attempt_id: number | null;
   }>(
@@ -66,6 +67,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
       'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,' +
+      '(a.turn_number IS NOT NULL AND a.opener_dispatch IS NULL) AS resumed_by_message,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
     [ticket_id],
@@ -94,6 +96,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             state: row.attempt_state!,
             error_reason: row.error_reason,
             opener_message_id: row.opener_message_id,
+            resumed_by_message: !!row.resumed_by_message,
             compacted_through_sequence:
               row.compacted_through_sequence === null
                 ? null
@@ -219,19 +222,19 @@ export function reconcile_ticket_needs(
       continue;
     }
     const running = attempt!.state === 'active';
-    const ran = attempt!.state === 'waiting';
+    const ran = attempt!.state === 'waiting' || attempt!.resumed_by_message;
     if (state === undefined)
       insert(
         tx,
         {
           ...need,
           ticket_id,
-          state: running ? 'in_flight' : ran ? 'done' : 'open',
-          submission_id: running ? attempt!.opener_message_id : null,
+          state: ran ? 'done' : running ? 'in_flight' : 'open',
+          submission_id: running && !ran ? attempt!.opener_message_id : null,
         },
         now,
       );
-    else if (running && state === 'open')
+    else if (running && !ran && state === 'open')
       tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
         attempt!.opener_message_id,
         now,
@@ -686,11 +689,12 @@ export function pre_dispatch_validate(
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
-  const opener = tx.get<{ state: string }>(
-    'SELECT state FROM ticket_step_attempts WHERE opener_message_id=?',
+  const opener = tx.get(
+    'SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=? AND ' +
+      "(state IN ('closed','errored') OR (turn_number IS NOT NULL AND opener_dispatch IS NULL))",
     [sender_message_id],
   );
-  return opener?.state === 'closed' ? 'need_ended' : null;
+  return opener === undefined ? null : 'need_ended';
 }
 
 /**

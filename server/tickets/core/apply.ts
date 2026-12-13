@@ -159,6 +159,10 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  resume_delivery_settled: intent(
+    step_attempts.settle_resume_attempt,
+    ([attempt_id, , , , now], sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
+  ),
   // Delivery proved that the old Worker stopped.
   worker_restarted: intent(data.restart_worker_step, ticket_and_options),
   // The Worker setup that a machine declares, and its end.

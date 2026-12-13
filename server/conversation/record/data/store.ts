@@ -66,12 +66,14 @@ import type {
   ConversationAttentionFacts,
   WorkerStepMemoryNote,
   PromptAdmission,
+  DeliveryEvidence,
 } from '../contracts.ts';
 import {
   LIFECYCLE_CONTRACT_VERSION,
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
 import { apply_facts, participate, read_facts } from './lifecycle.ts';
@@ -778,12 +780,20 @@ export class ConversationStore
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null = null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null = null,
+    sender_message_ids: readonly (string | null)[] = [],
   ): void {
     this.#write((tx) => {
       const bind = this.#participants.bind_interruption_delivery;
       if (bind !== undefined)
         synchronously(() =>
-          bind(tx, conversation_id, turn_number, references, recovery_sender_message_ids),
+          bind(
+            tx,
+            conversation_id,
+            turn_number,
+            references,
+            recovery_sender_message_ids,
+            sender_message_ids,
+          ),
         );
       return { value: undefined, payloads: [] };
     });
@@ -860,7 +870,7 @@ export class ConversationStore
     tx: TransactionSql,
     conversation_id: string,
     facts: readonly LifecycleFact[],
-    composed_content_delivered?: boolean,
+    options: DeliveryEvidence = {},
   ): void {
     const settle = this.#participants.settle_delivery;
     if (settle !== undefined) {
@@ -868,7 +878,7 @@ export class ConversationStore
         settle(tx, conversation_id, {
           facts,
           now: this.integer_now(),
-          ...(composed_content_delivered === undefined ? {} : { composed_content_delivered }),
+          ...options,
         }),
       );
     }
@@ -887,6 +897,13 @@ export class ConversationStore
         : [...payloads, ...synchronously(() => expand(tx, conversation_id, payloads))];
     const created_at = this.integer_now();
     const latest = this.#require_record(tx, conversation_id).latest_sequence;
+    const lifecycle = options.lifecycle ?? [];
+    // Release suppressed interruption reservations before a discarded opener can queue its retry.
+    this.#settle_delivery(
+      tx,
+      conversation_id,
+      lifecycle.filter((fact) => fact.status === S.suppressed),
+    );
     const operations = [
       ...(options.recording_receipt == null ? [] : [options.recording_receipt]),
       ...(options.extra_recording_receipts ?? []),
@@ -928,15 +945,20 @@ export class ConversationStore
       latest + all_payloads.length,
       conversation_id,
     ]);
-    const lifecycle = options.lifecycle ?? [];
     apply_facts(tx, conversation_id, lifecycle);
+    const refusal = payloads.find((payload) => payload.kind === 'prompt_delivery_refused');
+    const uncertain = payloads.find((payload) => payload.kind === 'prompt_delivery_uncertain');
     this.#settle_delivery(
       tx,
       conversation_id,
-      lifecycle.filter(
-        (fact) =>
-          fact.status === S.refused || fact.status === S.unknown || fact.status === S.suppressed,
-      ),
+      lifecycle.filter((fact) => fact.status === S.refused || fact.status === S.unknown),
+      {
+        failure_reason: refusal
+          ? recovery_refusal(refusal.refusal_reason, refusal.refusal_detail)
+          : uncertain?.failure_detail
+            ? `Recovery delivery is uncertain. ${uncertain.failure_detail}`
+            : null,
+      },
     );
     // While an old view replays, its events stay canonical. The rebuilder appends the
     // tail under the same write lock before it installs the complete projection.
@@ -1065,12 +1087,10 @@ export class ConversationStore
         extra_recording_receipts: options.extra_recording_receipts,
         native_message_admission: { fate: new PromptDeliveryStarted() },
       });
-      this.#settle_delivery(
-        tx,
-        conversation_id,
-        options.lifecycle ?? [],
-        options.composed_content_delivered ?? true,
-      );
+      this.#settle_delivery(tx, conversation_id, options.lifecycle ?? [], {
+        composed_content_delivered: options.composed_content_delivered ?? true,
+        sender_message_ids: prompts.map((prompt) => prompt.sender_message_id),
+      });
       if (options.model_change !== null) {
         tx.run('UPDATE conversations SET model=?,reasoning_effort=? WHERE conversation_id=?', [
           options.model_change.model,
@@ -1100,12 +1120,16 @@ export class ConversationStore
     });
   }
 
-  transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void {
+  transition_lifecycle(
+    conversation_id: string,
+    facts: readonly LifecycleFact[],
+    delivery?: DeliveryEvidence,
+  ): void {
     this.#write((tx) => {
       apply_facts(tx, conversation_id, facts);
-      this.#settle_delivery(tx, conversation_id, facts);
+      this.#settle_delivery(tx, conversation_id, facts, delivery);
       this.#participate(tx, conversation_id, []);
-      return { value: undefined, payloads: [] };
+      return { value: undefined, payloads: [], always_announce: delivery !== undefined };
     });
   }
 
@@ -1312,7 +1336,9 @@ export class ConversationStore
                         : [],
                     )
                   : null,
-                this.integer_now(),
+                messages.flatMap((message, index) =>
+                  decisions[index].suppression_reason === null ? [message.sender_message_id] : [],
+                ),
               ),
             );
       const lifecycle =
@@ -1579,7 +1605,6 @@ export class ConversationStore
   reconcile_in_transaction(tx: TransactionSql, open_runs: ReadonlyMap<string, OpenRunTurn>): void {
     if (this.#participants.local_child_custody !== undefined && !this.#reconciliation_prepared)
       throw new Error('Local custody proofs must be prepared before reconciliation');
-    apply(tx, 'unsent_openers_released', this.integer_now());
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>
         !open_runs.has(turn.conversation_id) &&
@@ -1606,6 +1631,7 @@ export class ConversationStore
     if (reconcile !== undefined) {
       synchronously(() =>
         reconcile(tx, this.integer_now(), {
+          open_runs,
           blocked: unresolved.filter((turn) =>
             this.blocked_local_conversations.has(turn.conversation_id),
           ),
@@ -1623,6 +1649,7 @@ export class ConversationStore
         [randomUUID().replaceAll('-', '')],
       );
     }
+    apply(tx, 'unsent_openers_released', this.integer_now());
     const ids = tx.all<{ conversation_id: string }>(
       'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
         "WHERE status IN ('intent','running','pending','answering') ORDER BY conversation_id",

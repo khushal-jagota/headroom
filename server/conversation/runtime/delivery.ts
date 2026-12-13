@@ -45,6 +45,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  recovery_refusal,
 } from '../record/lifecycle.ts';
 import type { RunningTurn, StoredConversationEvent } from '../record/contracts.ts';
 import type { PromptDeliveryFate } from '../contracts.ts';
@@ -299,6 +300,7 @@ export async function deliver_prompt(
         reservation.token.turn_number,
         references.length === 0 ? null : references,
         identities.size === 0 ? null : identities,
+        batch.map((message) => message.sender_message_id),
       ),
     );
     return refusal_or_throw(state, error);
@@ -884,6 +886,15 @@ async function deliver_and_record(
           host.note_written(state, rows);
         }
       });
+    } else if (!reservation.prompt_write_attempted) {
+      // An ordinary delivery can reserve interruption context before it writes a prompt.
+      // A failure before that write releases the reservation for another eligible prompt.
+      await host.persist(state, () =>
+        host.options.store.transition_lifecycle(state.record.conversation_id, [
+          turn_fact(reservation.token, S.unavailable),
+          prompt_fact(reservation.token, S.suppressed),
+        ]),
+      );
     }
     await state.lock.run(() => {
       if (queued) {
@@ -971,7 +982,9 @@ async function deliver_and_record(
           }
         } else {
           await host.persist(state, () =>
-            host.options.store.transition_lifecycle(state.record.conversation_id, lifecycle),
+            host.options.store.transition_lifecycle(state.record.conversation_id, lifecycle, {
+              failure_reason: recovery_refusal(delivery.refusal_reason!, delivery.refusal_detail),
+            }),
           );
         }
         await host.settle_automatic_ids(

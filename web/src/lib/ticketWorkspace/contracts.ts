@@ -66,6 +66,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
   employee_configuration_editable: boolean;
   stage: string;
   ticket_status: string;
+  worker_error_reason?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;
