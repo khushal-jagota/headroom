@@ -35,9 +35,9 @@ A proposal waits briefly for a busy database before it changes the record. If th
 
 Only the Ticket's own Worker files proposals. The owner, Chief, and Managers decide them, and never write them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
 
-Approvals name the next ceiling and holder. A custom workflow or Worker type can omit Consequences. Approval of its last stage completes the Ticket. When Consequences is present, the Worker performs authorized follow-through and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
+Approvals set the next ceiling and holder. A custom workflow or Worker type can omit Consequences. Approval of its last stage completes the Ticket. When Consequences is present, the Worker performs authorized follow-through and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
 
-By default a new Ticket's ceiling is on Brief and its holder is whoever created it. The Brief then waits for that person, and their approval sets the first real ceiling. A creator can set a later decision ceiling up front, including Consequences, but never Done.
+A new Ticket defaults to Brief. The creator can set a later ceiling through Consequences, but never Done. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
 

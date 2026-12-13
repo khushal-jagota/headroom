@@ -399,59 +399,93 @@ test('recap writes the caller record for each role and refuses without an identi
   }
 });
 
-// Risk: an approval with no --holder names someone other than the caller, the old word
-// "me" (which meant the owner) changes meaning without notice, and the final approval sends
-// onward scope. A separate title edit would survive a refused Brief approval.
+// A separate title edit would survive a refused Brief approval.
+// A Chief can approve a Manager's Ticket without being eligible to hold its next review.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
-test('approve defaults the holder to the caller, refuses me, and send-back sends its guidance', async () => {
+test('approve respects the review assignment, refuses me, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
-  const detail = (stage: string, field: string, target: string) => ({
+  const assigned = { kind: 'manager', id: 'si_me' };
+  const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
+  const detail = (field: string, supervisor = assigned) => ({
     id: 't_cli',
-    stage,
+    stage: 'needs_' + field,
+    manager: supervisor,
+    manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
+    ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
-    workflow: { stages: [{ id: stage, gating_field: field }], advance: { [stage]: target } },
+    workflow: {
+      stages: [
+        { id: 'needs_brief', gating_field: 'brief' },
+        { id: 'needs_what_changes', gating_field: 'what_changes' },
+        { id: 'needs_implementation', gating_field: 'implementation' },
+        { id: 'needs_consequences', gating_field: 'consequences' },
+        { id: 'done', is_terminal: true },
+      ],
+      advance: { needs_consequences: 'done' },
+    },
   });
   const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
   try {
-    request
-      .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
-      .mockResolvedValueOnce(APPLIED)
-      .mockResolvedValueOnce({ id: 't_cli' });
+    request.mockResolvedValueOnce(detail('implementation'));
     const refused = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--holder', 'me'],
       manager,
     );
     expect(refused.exit_code).toBe(1);
     expect(refused.stderr).toContain('Use --holder owner, --holder chief, or --holder MANAGER_ID');
-    request.mockReset();
     request
-      .mockResolvedValueOnce(detail('needs_brief', 'brief', 'needs_what_changes'))
+      .mockResolvedValueOnce(detail('implementation'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      [
-        'ticket',
-        'approve',
-        't_cli',
-        '--ceiling',
-        'needs_consequences',
-        '--kickoff-title',
-        'New title',
-      ],
-      manager,
+      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
+      chief,
     );
-    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved brief\n' });
+    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
     const post = () => request.mock.calls.findLast((call) => call[1] === 'POST')!;
-    expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
-    expect(post()[3]?.json_body).toMatchObject({
-      kickoff_title: 'New title',
-      next_holder: { kind: 'manager', id: 'si_me' },
+    expect(post()[3]?.json_body).toEqual({
+      decision: 'approve',
+      field: 'implementation',
+      proposal_id: 2,
+      next_ceiling: 'needs_consequences',
     });
-    request.mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'x'));
+    const onward = [
+      'ticket',
+      'approve',
+      't_cli',
+      '--ceiling',
+      'needs_implementation',
+      '--kickoff-title',
+      'New title',
+    ];
+    request.mockResolvedValueOnce(detail('brief'));
+    const missing = await run(onward, chief);
+    expect(missing.exit_code).toBe(1);
+    expect(missing.stderr).toContain('--holder owner or --holder si_me');
+    expect(request.mock.lastCall?.[1]).toBe('GET');
+    for (const [caller, supervisor] of [
+      [manager, assigned],
+      [chief, { kind: 'chief', id: 'chief' }],
+    ] as const) {
+      request
+        .mockResolvedValueOnce({
+          ...detail('brief', supervisor),
+          ceiling_holder: { kind: 'owner', id: 'owner' },
+        })
+        .mockResolvedValueOnce(APPLIED)
+        .mockResolvedValueOnce({ id: 't_cli' });
+      expect((await run(onward, caller)).exit_code).toBe(0);
+      expect(post()[3]?.json_body).toMatchObject({
+        kickoff_title: 'New title',
+        next_holder: supervisor,
+      });
+    }
+    expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
+    request.mockResolvedValueOnce(detail('brief'));
     const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
-    expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'x'], worker)).exit_code).toBe(1);
+    expect((await run(onward, worker)).exit_code).toBe(1);
     request
-      .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     expect((await run(['ticket', 'approve', 't_cli'], SERVER)).exit_code).toBe(0);
@@ -463,7 +497,7 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
       json_body: { decision: 'approve', field: 'consequences', proposal_id: 2 },
     });
     request
-      .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const sent_back = await run(

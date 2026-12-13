@@ -26,7 +26,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
   ceiling: 'The Stage where proposals start waiting for a person. Default: the brief.',
   ceiling_holder:
-    'Who decides at the ceiling: {"kind":"owner","id":"owner"}, the Chief, or a Manager. Default: the creator.',
+    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
 };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',

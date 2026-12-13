@@ -889,7 +889,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Who holds the next ceiling: owner, chief, or a Manager id. Default: the caller.',
+        'Choose owner or the direct supervisor (chief or the assigned Manager id). If Consequences comes next, the current eligible holder stays. Otherwise the caller is the default if eligible. If neither applies, name a holder.',
     }),
     option('kickoff_title', '--kickoff-title <TEXT>', text, {
       description: 'Retitle the Ticket while approving its brief.',

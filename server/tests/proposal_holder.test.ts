@@ -334,17 +334,19 @@ test('implicit_creator_holder_is_validated_against_assignment', () => {
         title: 'Invalid implicit holder',
         brief: 'Kickoff',
         principal: creator,
+        stated_ceiling: 'needs_what_changes',
         manager_id: assignment,
         now: 30,
         settle_kickoff: false,
       }),
-    ).toThrow('must be the user or');
+    ).toThrow('Set ceiling_holder');
     expect(dump(db)).toEqual(before);
   }
   const t = create(db, {
     title: 'Chief delegates to Manager',
     brief: 'Kickoff',
     principal: CHIEF,
+    stated_ceiling: 'needs_what_changes',
     manager_id: id,
     stated_holder: m,
     now: 31,
