@@ -8,6 +8,8 @@ import { DEFAULT_LIMITS } from '../measure_sources/configuration.ts';
 import type { RunAdmission } from '../measure_sources/contracts.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
 import { createReadAccess } from '../core/database/index.ts';
+import { read_summary } from './actions.ts';
+import { summary_request } from './contracts.ts';
 
 // Existing summary tests do not cross the generated module/child/private SQLite boundary.
 // Reuse the Ticket schema fixture and ordinary source Runtime, without another host.
@@ -29,9 +31,17 @@ test('generated collector runs in a real child with an explicit temporary read-o
       [resolve(tmpdir()), now - 86400 * 20],
     );
     sql.run(
-      `INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
- VALUES ('attention-child',1,'prompt',?,?)`,
+      "INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES ('attention-child',?)",
+      [ticket.id],
+    );
+    sql.run(
+      `INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES
+ ('attention-child',1,'user_input_answered','{"request_id":"q","answers":{"choice":{"answers":["A"]}}}',?),
+ ('attention-child',2,'permission_answered','{"ask_id":"ask","option_id":"deny"}',?),
+ ('attention-child',3,'prompt',?,?)`,
       [
+        now - 2 * 86400,
+        now - 86400,
         JSON.stringify({
           content: [],
           sender: { kind: 'owner', id: 'owner' },
@@ -155,6 +165,23 @@ test('generated collector runs in a real child with an explicit temporary read-o
   const reader = createReadAccess(path);
   try {
     reader.read((sql) => {
+      // Separate days isolate each answer. The combined period still has one Ticket.
+      for (const [first_date, last_date] of [
+        ['2026-11-03', '2026-11-03'],
+        ['2026-11-04', '2026-11-04'],
+        ['2026-11-03', '2026-11-04'],
+      ]) {
+        const request = summary_request({
+          first_date,
+          last_date,
+          scope: { kind: 'ticket', id: ticket.id },
+        });
+        const { current } = read_summary(sql, request, now).totals;
+        expect(current.active_ticket_count.value).toBe(1);
+        expect(current.tickets_without_owner_involvement.value).toBe(0);
+        expect(current.owner_messages.value).toBe(0);
+        expect(current.owner_approvals.value).toBe(0);
+      }
       expect('run' in sql).toBe(false);
       expect(() =>
         sql.get('UPDATE attention_history_metadata SET started_at=0 RETURNING started_at'),
