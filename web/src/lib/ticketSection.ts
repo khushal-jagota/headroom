@@ -63,6 +63,7 @@ export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigat
   const row=section.record.value,facts=ticketSectionFacts(section,view);
   switch(facts.group) {
     case 'awaiting_approval': case 'status_awaiting_approval': return 'Waiting at';
+    case 'awaiting_answer': return 'Waiting for your answer at';
     case 'blocked': return 'Blocked on';
     case 'errored': return 'Error working on';
     case 'assigned': return 'Your step:';

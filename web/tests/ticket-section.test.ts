@@ -61,17 +61,24 @@ describe('Ticket section presentation',()=>{
       expect(ticketSectionFacts(section,{...lost,conversations:new Map()}).conversation_signal).toEqual({});
     } finally {adapter.destroy();}
   });
-  it('describes a held Worker step as active only when its live state is working',()=>{
+  it('shows when a busy Worker needs an answer and when work resumes',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
       const section=ticketSection({...detail,ticket_status:'agent_owned',pending_proposal:null},configuration)!;
-      const held={...record,value:{...record.value,ticket_status:'agent_owned',proposal_field:null}};
+      const held={...record,value:{...record.value,ticket_status:'agent_owned',proposal_field:null,proposal_created_at:null,proposal_id:0}};
       const idle=conversation('conversation',0,false,false);
+      idle.value.attention.current!.activity='idle';
       idle.value.attention.current!.signal.working=false;
       idle.value.attention.current!.awaiting_answer=false;
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[held,idle]}),'held-idle');
       expect(ticketSectionHeading(section,knowledge.accept(adapter.getPublication()!))).toBe('At');
-      adapter.publishSnapshot(currentSnapshot({...continuity,revision:'1',records:[held,conversation('conversation',0,false,false)]}),'held-working');
+      const ask=conversation('conversation',0,false,false);
+      adapter.publishSnapshot(currentSnapshot({...continuity,revision:'1',records:[held,ask]}),'held-ask');
+      expect(ticketSectionHeading(section,knowledge.accept(adapter.getPublication()!))).toBe('Waiting for your answer at');
+      const resumed=conversation('conversation',0,false,false);
+      resumed.value.attention.current!.activity='working';
+      resumed.value.attention.current!.awaiting_answer=false;
+      adapter.publishSnapshot(currentSnapshot({...continuity,revision:'2',records:[held,resumed]}),'held-working');
       expect(ticketSectionHeading(section,knowledge.accept(adapter.getPublication()!))).toBe('Currently working on');
       // Until the live view holds the Ticket, the page shows it as resting.
       expect(ticketSectionHeading(section,null)).toBe('Waiting at');

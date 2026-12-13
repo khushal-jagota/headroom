@@ -8,7 +8,7 @@ export interface ReviewSkipMarks {
   proposal: { identity: string; order: [number, number] } | null;
   /** The newest message to the owner in each conversation. Null when the queue gives no sequence. */
   messages: Record<string, number | null>;
-  /** When the ask in each conversation was raised. */
+  /** Raise time by request identity. A conversation alone cannot identify a request. */
   asks: Record<string, number>;
 }
 

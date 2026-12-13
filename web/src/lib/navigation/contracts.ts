@@ -196,6 +196,8 @@ export interface ConversationValue {
   latest_owner_message_sequence?: number | null;
   /** The ask that waits on the owner, while it waits and fits the record. */
   pending_ask?: PendingAsk | null;
+  /** Review retains the request identity even when the body exceeds the record budget. */
+  pending_ask_identity?: string | null;
   latest_sequence: number;
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;

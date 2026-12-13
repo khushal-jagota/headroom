@@ -67,6 +67,8 @@ A Ticket stores one control fact, its open Step Attempt: queued, active, waiting
 
 The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again. Backlog and Done stay separate. A broken record counts as active. For active Tickets, the server checks blockers first, then record errors, owner proposals, questions, user-owned Stages, agent proposals, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
+When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
+
 The Manager and Chief pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. They keep their Stage owner but do not count as assigned to you. The sidebar omits the Blocked group and its count. When the last blocker reaches Done, the usual rules apply again.
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
