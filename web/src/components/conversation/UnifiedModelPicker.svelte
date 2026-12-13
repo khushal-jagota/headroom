@@ -34,6 +34,7 @@
     chevron = "typed",
     label = "Model",
     attributes = {},
+    onOpen,
     afterChoose,
     onChooseBackend,
     onChooseModel
@@ -59,6 +60,7 @@
     align?: "left" | "right";
     label?: string;
     attributes?: Record<string, string | undefined>;
+    onOpen?: () => void;
     afterChoose?: () => void;
     onChooseBackend: (
       backend: ConversationBackendKey,
@@ -119,6 +121,7 @@
   }
 
   function preparePanel(): void {
+    onOpen?.();
     showing = "models";
     pendingModel = null;
     feedback = null;

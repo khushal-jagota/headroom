@@ -1091,14 +1091,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
-  command('worker-type save', 'Declare or replace a Worker type from a JSON record.', [
-    json_input(),
-    json_output(),
-  ]);
-  command('worker-type show', 'Print one Worker type in the shape that save takes.', [
-    argument('worker_type', '<WORKER_TYPE>', text, {}),
-    json_output(),
-  ]);
+  command(
+    'worker-type save',
+    'Create a Worker type from JSON. For edits, include the original worker-type show record as edited_from.',
+    [json_input(), json_output()],
+  );
+  command(
+    'worker-type show',
+    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
+    [argument('worker_type', '<WORKER_TYPE>', text, {}), json_output()],
+  );
   command(
     'worker-type skill',
     "Change the description or Markdown body of a Worker type's skill.",

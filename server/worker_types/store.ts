@@ -148,13 +148,17 @@ export function read_definitions(sql: ReadSql): WorkerTypeDefinition[] {
     )
     .map((row) => definition_from_json(row.definition_json));
 }
-export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+export function find_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition | null {
   const row = sql.get<{ definition_json: string }>(
     'SELECT definition_json FROM worker_types WHERE worker_type = ?',
     [worker_type],
   );
-  if (!row) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
-  return definition_from_json(row.definition_json);
+  return row ? definition_from_json(row.definition_json) : null;
+}
+export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+  const definition = find_definition(sql, worker_type);
+  if (!definition) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
+  return definition;
 }
 export function write_definition(
   tx: TransactionSql,

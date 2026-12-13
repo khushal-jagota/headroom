@@ -8,7 +8,12 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
 export { validate_launch_defaults } from './logic/launch_defaults.ts';
-import type { WorkerProfile, WorkerTypeDefinition } from '../worker_types/contracts.ts';
+import {
+  change_launch_defaults,
+  launch_defaults,
+  resolve_preset_save,
+} from './logic/preset_save.ts';
+import type { WorkerTypeDefinition } from '../worker_types/contracts.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import {
   configured_worker_type_registry,
@@ -18,8 +23,7 @@ import {
   read_definition,
   write_definition,
   delete_definition,
-  definition_from_json,
-  definition_to_json,
+  find_definition,
 } from '../worker_types/store.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
@@ -58,13 +62,6 @@ export function resolve_launch_defaults(
     machine_id,
   );
   return defaults;
-}
-export function launch_defaults(profile: WorkerProfile): ManagedWorkerLaunchDefaults {
-  return {
-    employee_backend: profile.default_backend,
-    employee_launch_model: profile.default_model,
-    employee_launch_reasoning_effort: profile.default_reasoning_effort,
-  };
 }
 export function read_worker_settings(
   sql: ReadSql,
@@ -110,25 +107,14 @@ export function read_worker_launch_defaults_for_ticket_creation(
 export function update_worker_launch_defaults(
   database: Database,
   worker_type: string,
-  payload: unknown,
+  payload: Record<string, unknown>,
   now: number,
 ): ManagedWorkerSettings {
-  const defaults = validate_launch_defaults(payload);
+  const { edited_from, ...next } = payload;
   database.write((tx) => {
-    const definition = read_definition(tx, worker_type);
-    write_definition(
-      tx,
-      {
-        ...definition,
-        worker_profile: {
-          ...definition.worker_profile,
-          default_backend: defaults.employee_backend,
-          default_model: defaults.employee_launch_model,
-          default_reasoning_effort: defaults.employee_launch_reasoning_effort,
-        },
-      },
-      now,
-    );
+    const stored = read_definition(tx, worker_type);
+    const defaults = resolve_launch_defaults(tx, next);
+    write_definition(tx, change_launch_defaults(stored, edited_from, defaults), now);
   });
   database.read(load_worker_runtime_definitions);
   return database.read((sql) =>
@@ -216,15 +202,27 @@ export function update_chief_launch_defaults(
 }
 export function save_worker_type_definition(
   database: Database,
-  definition: WorkerTypeDefinition,
+  submitted: WorkerTypeDefinition,
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
-): void {
-  with_skill_publication_lock(options.database_parent, (root) => {
-    const name = definition.worker_profile.specialist_skill;
-    const rendered = database.write((tx) => {
-      if (edited_from) refuse_stale_worker_type_save(tx, definition.worker_type, edited_from);
+): WorkerTypeDefinition {
+  return with_skill_publication_lock(options.database_parent, (root) => {
+    const { definition, text } = database.write((tx) => {
+      const definition = resolve_preset_save(
+        find_definition(tx, submitted.worker_type),
+        edited_from,
+        submitted,
+        skill !== null,
+      );
+      const profile = definition.worker_profile;
+      require_usable_model(
+        tx,
+        require_conversation_backend_key(profile.default_backend),
+        profile.default_model,
+        HOME_MACHINE_ID,
+      );
+      const name = profile.specialist_skill;
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
@@ -246,11 +244,11 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, definition, options.now);
-      return text;
+      return { definition, text };
     });
     database.read(load_worker_runtime_definitions);
     try {
-      publish_skill(database, root, name, rendered);
+      publish_skill(database, root, definition.worker_profile.specialist_skill, text);
     } catch (error) {
       if (error instanceof PlannerError && error.code === 'skill_save_incomplete')
         throw new PlannerError(error.code, error.message, {
@@ -260,28 +258,8 @@ export function save_worker_type_definition(
         });
       throw error;
     }
+    return definition;
   });
-}
-/** A save made from an older read would write that read's stages over a newer save. */
-function refuse_stale_worker_type_save(
-  sql: ReadSql,
-  worker_type: string,
-  edited_from: WorkerTypeDefinition,
-): void {
-  const stored = sql.get<{ definition_json: string }>(
-    'SELECT definition_json FROM worker_types WHERE worker_type = ?',
-    [worker_type],
-  );
-  if (
-    !stored ||
-    definition_to_json(definition_from_json(stored.definition_json)) !==
-      definition_to_json(edited_from)
-  )
-    throw new PlannerError(
-      'revision_conflict',
-      'This workflow changed since you opened it. Reload it to see the saved version, then make your edit again.',
-      { worker_type },
-    );
 }
 export function delete_worker_type_definition(database: Database, worker_type: string): void {
   database.write((tx) => delete_definition(tx, worker_type));

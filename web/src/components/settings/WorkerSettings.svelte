@@ -47,8 +47,8 @@
   // Each Worker type's page opens with its generated skill hidden.
   $effect.pre(() => { void detail; skillOpen = false; });
 
-  function saveLaunchDefaults(workerType: string, next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    return mutateJson<WorkerManagementSettings>(`/api/workers/${encodeURIComponent(workerType)}/launch-defaults`, { method: "PUT", body: next })
+  function saveLaunchDefaults(workerType: string, next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
+    return mutateJson<WorkerManagementSettings>(`/api/workers/${encodeURIComponent(workerType)}/launch-defaults`, { method: "PUT", body: { ...next, edited_from: original } })
       .then((saved) => saved.launch_defaults);
   }
 </script>
@@ -85,7 +85,7 @@
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
           <SettingsSection first>
             <SettingsModelRow description="New Tickets of this type start with it." rowId={`workers:${settings.worker_type}:model`}
-              value={settings.launch_defaults} onSave={(next) => saveLaunchDefaults(settings.worker_type, next)} />
+              value={settings.launch_defaults} onSave={(next, original) => saveLaunchDefaults(settings.worker_type, next, original)} />
           </SettingsSection>
           <SettingsWorkflowSection workerType={settings.worker_type} {name} />
           <SettingsSection>
