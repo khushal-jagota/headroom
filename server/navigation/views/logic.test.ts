@@ -36,7 +36,7 @@ test.each([
   ],
   [
     'backlog wins over an owner proposal and a message',
-    { ...live, is_backlogged: true, ticket_status: 'awaiting_approval' },
+    { ...live, is_backlogged: true, blocked: true, ticket_status: 'awaiting_approval' },
     message,
     'backlog',
     'backlog',
@@ -50,7 +50,7 @@ test.each([
   ],
   [
     'done wins over an owner proposal and a message',
-    { ...live, terminal: true, ticket_status: 'awaiting_approval' },
+    { ...live, terminal: true, blocked: true, ticket_status: 'awaiting_approval' },
     message,
     'done',
     'done',
@@ -112,13 +112,6 @@ test.each([
     'status_awaiting_approval',
     'agent_approval',
   ],
-  [
-    'blocked outranks a live turn',
-    { ...live, ticket_status: 'blocked', blocked: true },
-    working,
-    'blocked',
-    'blocked',
-  ],
   ['errored claim', { ...live, ticket_status: 'errored' }, null, 'errored', 'errored'],
   ['failed last turn', { ...live, ticket_status: 'empty' }, failed, 'errored', 'errored'],
   [
@@ -159,6 +152,25 @@ test.each([
 ])('%s', (_name, value, attention, group, needs) => {
   const decided = ticket_presentation(value, attention);
   expect([decided.group, decided.needs]).toEqual([group, needs]);
+});
+
+// A blocker must also win when the Stage or conversation calls for the owner's attention.
+test('active blockers take precedence in lists, CLI needs and owner assignments', () => {
+  const reaction = { ...live, stage: 'needs_reaction', stage_ownership: 'user', blocked: true };
+  for (const [value, attention] of [
+    [reaction, quiet],
+    [{ ...reaction, stage: 'needs_brief' }, message],
+    [{ ...live, blocked: true }, asking],
+    [{ ...live, blocked: true, ticket_status: 'awaiting_approval' }, quiet],
+    [{ ...live, blocked: true, ticket_status: 'blocked' }, working],
+    [{ integrity_error: { reason: 'broken' }, blocked: true }, null],
+  ] as const) {
+    expect(ticket_presentation(value, attention)).toMatchObject({
+      group: 'blocked',
+      needs: 'blocked',
+      assigned: false,
+    });
+  }
 });
 
 test("a user-owned Stage is the owner's unless an agent holds its proposal, as its group says", () => {
