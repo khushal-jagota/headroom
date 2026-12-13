@@ -104,15 +104,17 @@ test('production limits with leases checker and watchdog stay within five minute
   expect([...worst.values()].every((seconds) => seconds <= 300)).toBe(true);
   expect(configuration.CHECKER_HEARTBEAT_STALE_SECONDS + watchdog).toBeLessThanOrEqual(300);
 });
-test.each(TRACKED_WAIT_KINDS)('each kind alarms at its limit and not before: %s', (kind) => {
+test('each tracked wait alarms at its configured limit', () => {
   const record = present(0, 0);
-  const limit_ms = configuration.stall_limit_seconds(kind) * S;
-  const item = wait(kind, 0);
-  const before = limit_ms - 1;
-  expect(overdue_waits([item], record, before, present_for(0, before))).toEqual([]);
-  expect(overdue_waits([item], record, limit_ms, present_for(0, limit_ms))).toEqual([
-    { wait: item, stalled_since_ms: 0 },
-  ]);
+  for (const kind of TRACKED_WAIT_KINDS) {
+    const limit_ms = configuration.stall_limit_seconds(kind) * S;
+    const item = wait(kind, 0);
+    const before = limit_ms - 1;
+    expect(overdue_waits([item], record, before, present_for(0, before)), kind).toEqual([]);
+    expect(overdue_waits([item], record, limit_ms, present_for(0, limit_ms)), kind).toEqual([
+      { wait: item, stalled_since_ms: 0 },
+    ]);
+  }
 });
 test('Mac kinds count only present time and VPS kinds do not pause', () => {
   const long_ago = -3600 * S;

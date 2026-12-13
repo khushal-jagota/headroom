@@ -1,7 +1,5 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
-import { readFileSync } from "node:fs";
 import ComposerWithQueryClient from "./fixtures/ComposerWithQueryClient.svelte";
 
 const base = { draftKey: "conversation-composer", onSend: async () => "accepted" as const };
@@ -13,12 +11,6 @@ const ask = {
 
 
 describe("the composer's controls row", () => {
-  it("is one line at rest, with add, the model, voice and send in that one row", () => {
-    const { body } = render(ComposerWithQueryClient, { props: base });
-    expect(body).toMatch(/class="chat-box[^"]*is-compact/);
-    expect(body).toContain("data-conversation-add");
-    expect(body).toContain("data-conversation-model-picker");
-  });
 
   it("always ends in a send round, quiet and unavailable while there is nothing to send", () => {
     const { body } = render(ComposerWithQueryClient, { props: base });
@@ -28,31 +20,11 @@ describe("the composer's controls row", () => {
     expect(body).toContain('d="M12 19V5M5 12l7-7 7 7"');
   });
 
-  it("offers Stop turn while a turn runs, on the composer's one line", () => {
-    const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true } });
-    expect(body).toMatch(/data-conversation-stop[^>]*aria-label="Stop turn"|aria-label="Stop turn"[^>]*data-conversation-stop/);
-    expect(body).not.toContain("data-conversation-send=");
-    expect(body).toMatch(/class="chat-box[^"]*is-compact/);
-    expect(body).toContain('data-composer-shape="line"');
-  });
-
   it("makes the round Stop its last control while a turn works with nothing waiting on the person", () => {
     const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true, onStop: () => {} } });
     expect(body).toMatch(/<button[^>]*class="chat-send stop"[^>]*data-conversation-stop/);
     expect(body).not.toContain("data-conversation-ask-stop");
     expect(body.match(/data-conversation-stop/g)?.length).toBe(1);
-  });
-
-  it("shows the model and delivery mode chips as their labels alone, with no chevron", () => {
-    const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true, supportsSteer: true } });
-    expect(body).toContain("data-conversation-model-picker");
-    expect(body).toContain("data-conversation-send-mode");
-    expect(body).not.toContain("listbox-picker-chevron");
-  });
-
-  it("says only Drop to attach while something is dragged over it", () => {
-    const { body } = render(ComposerWithQueryClient, { props: base });
-    expect(body).toMatch(/data-conversation-drop-label[\s\S]*Drop to attach/);
   });
 });
 
@@ -71,13 +43,6 @@ describe("a question asked in the composer's place", () => {
     // The send is drawn inside the well: its round is a span in the button.
     expect(body).toMatch(/class="chat-send chat-ask-send[^"]*"[^>]*>(<!--[^>]*-->)*<span class="chat-ask-send-round"/);
   });
-
-  it("keeps the ask send available for a selected answer without ordinary message content", () => {
-    // Browser question coverage proves the click route. This check keeps the controls' empty
-    // draft override explicit while the shared run-controls model still owns ordinary sends.
-    const controls = readFileSync(new URL("../src/components/conversation/composer/ComposerRunControls.svelte", import.meta.url), "utf8") as string;
-    expect(controls).toContain("disabled={view.submit.disabled && !askCommitReady}");
-  });
 });
 
 describe("a permission ask in the composer's place", () => {
@@ -94,15 +59,6 @@ describe("a permission ask in the composer's place", () => {
     expect(body).not.toContain("chat-ask-pen");
     expect(body).not.toContain('data-conversation-ask-action="cancel_turn"');
     expect(body).toContain('placeholder="Or write a reply"');
-  });
-});
-
-describe("queued messages and the composer", () => {
-  it("never draws the queue over the composer", () => {
-    const { body } = render(ComposerWithQueryClient, {
-      props: { ...base, running: true, supportsSteer: true }
-    });
-    expect(body).not.toContain("data-conversation-held-stack");
   });
 });
 

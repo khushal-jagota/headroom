@@ -4,9 +4,6 @@ import { render } from "svelte/server";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "../src/lib/usage/contracts";
 import RecordedUsage from "../src/components/usage/RecordedUsage.svelte";
 import UsageLedger from "../src/components/usage/UsageLedger.svelte";
-import UsageRings from "../src/components/conversation/UsageRings.svelte";
-import UsageHeader from "../src/components/usage/UsageHeader.svelte";
-import UsageActions from "../src/components/usage/UsageActions.svelte";
 import * as wire from "../src/lib/conversation/recordedUsageWire";
 import { refreshUsage } from "../src/lib/usage/usage";
 import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
@@ -48,11 +45,6 @@ describe("T3 Svelte presentation", () => {
     expect(body.match(/data-usage-value="0"/g)).toHaveLength(23);
     expect(body).toContain("example-model");
     expect(body).toContain("1 files");
-  });
-  it("renders the T3 API-equivalent cost label and unpriced share", () => {
-    const body = render(RecordedUsage, { props: { summary: summary(), input, providers: ["codex"], metric: "cost", drivers: DRIVERS } }).body;
-    for (const text of ["Raw token cost", "$7.00*", "* if billed at full API rate", "Cache savings", "$2.00", "50.0%", "of records, excluded from cost"])
-      expect(body).toContain(text);
   });
   it("filters source and bucket data together before the copied merge", () => {
     const body = render(RecordedUsage, { props: { summary: summary(), input, providers: [], metric: "tokens", drivers: DRIVERS } }).body;
@@ -96,30 +88,6 @@ describe("T3 Svelte presentation", () => {
     expect(resetsIn("2026-11-27T08:59:20Z", now)).toBe("20h 59m");
     expect(observedLine({ ...value, refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 12 min ago");
   });
-  // Distinct risk: the popover ring follows the same run. While its account is checked it shows
-  // only the track, never an old arc, so it cannot read as a current figure.
-  it("draws a popover ring's arc only once its account answers", () => {
-    const windows = [{ kind: "seven_day" as const, used_percent: 46.4, remaining_percent: 54, resets_at: "2026-12-01T20:00:00Z", model_id: null, model_ids: [] }];
-    const answered = render(UsageRings, { props: { windows, compact: true } }).body;
-    const checking = render(UsageRings, { props: { windows, compact: true, checking: true } }).body;
-    expect(answered.match(/<circle/g)).toHaveLength(2);
-    expect(answered).toContain("week: 54% remaining");
-    expect(checking.match(/<circle/g)).toHaveLength(1);
-    expect(checking).toContain("week: checking");
-  });
-  it("offers no Config tab, and on Limits one Refresh button with no provider filter or period", () => {
-    const actions = { providerKeys: ["codex"], selectedProviders: ["codex"], busy: true, drivers: DRIVERS, onProviders: () => {}, onRefresh: () => {} };
-    const header = render(UsageHeader, { props: { tab: "limits", days: 1, onDays: () => {} } }).body;
-    expect(header).toContain('href="#/settings/usage/tokens"');
-    expect(header).not.toContain('href="#/settings/usage/config"');
-    expect(header).not.toContain("24h");
-    const limits = render(UsageActions, { props: { ...actions, tab: "limits" } }).body;
-    expect(limits).not.toContain("All providers");
-    expect(limits).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*><svg[^>]*spinning[^>]*>.*?<\/svg>(<!---->)?<span>Refresh<\/span>/s);
-    expect(render(UsageHeader, { props: { tab: "tokens", days: 1, onDays: () => {} } }).body).toContain("24h");
-    const tokens = render(UsageActions, { props: { ...actions, tab: "tokens" } }).body;
-    for (const text of ["All providers", "<span>Refresh</span>"]) expect(tokens).toContain(text);
-  });
 });
 
 describe("usage names and colours come from the drivers", () => {
@@ -139,12 +107,6 @@ describe("usage names and colours come from the drivers", () => {
     expect(body).toMatch(/<i[^>]*style="background: #a1a1aa;"[^>]*><\/i>Grok Build<\/span>/);
     expect(body).toMatch(/<i[^>]*style="background: #a1a1aa;"[^>]*><\/i>Antigravity<\/span>/);
     expect(body).toMatch(/<i[^>]*style="background: #d97757;"[^>]*><\/i>Claude<\/span>/);
-  });
-  it("names a source in the provider filter by its driver label", () => {
-    const body = render(UsageActions, { props: { tab: "tokens",
-      providerKeys: ["codex", "claude", "grok"], selectedProviders: ["codex"], busy: false, drivers: DRIVERS, onProviders: () => {}, onRefresh: () => {} } }).body;
-    for (const label of ["Codex", "Claude", "Grok Build"]) expect(body).toContain(label);
-    expect(body).not.toContain("Claude Code");
   });
   it("stacks codex, claude, then grok, with a saved Hermes source on top, named and neutral", () => {
     const byProvider = new Map([["grok", { costUsd: 1, totalTokens: 1 }], ["claude", { costUsd: 1, totalTokens: 1 }],

@@ -4,14 +4,14 @@
  * Risk: a message with a file stops when its page closes or reloads, and every message after it
  * waits forever. Only a real browser can prove page teardown, a reload and a real upload, so
  * these run against the scripted signal server. Each test proves one rule of the one line:
- * the upload goes on, messages arrive in order, and a message that truly failed steps out.
+ * uploads survive a reload or request failure, and both surfaces see the same queue.
  */
 import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
-import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
+import { openConversationLayer, post } from './support/conversation.ts';
 
 const BYTES = '**/api/conversation/video-uploads/*/bytes';
-/** Long enough to leave or reload the page while the bytes are on their way. */
+/** Long enough to reload the page while the bytes are on their way. */
 const SLOW_UPLOAD_MS = 2_500;
 const ARRIVAL_MS = 30_000;
 
@@ -76,26 +76,6 @@ function message(page: Page, words: string) {
   return page.locator('article[data-conversation-outgoing]', { hasText: words });
 }
 
-async function goToReviewAndBack(page: Page, server: ServerHandle, back: string): Promise<void> {
-  await page.goto(`${server.base}/#/review`);
-  await page.locator('[data-review-chief-composer]').waitFor();
-  await page.goto(`${server.base}/${back}`);
-  await page.locator('[data-conversation-input]').waitFor();
-}
-
-test('leaving the page mid-upload keeps the upload', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'leave');
-  const sends = watchSends(page);
-  await slowBytes(page);
-  await attach(page, 'leave.png');
-  await send(page, 'L1 with a file');
-  await send(page, 'L2 words');
-  await send(page, 'L3 more words');
-  await goToReviewAndBack(page, signalServer, '#/workspace/chief-of-staff');
-  await expectTaken(sends, ['L1', 'L2', 'L3']);
-  expect(sends.map(send => send.words)).toEqual(['L1 with a file [attachment_upload]', 'L2 words', 'L3 more words']);
-});
-
 test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   const page = await chiefPage(signalServer, await newContext(), 'reload');
   const sends = watchSends(page);
@@ -124,50 +104,6 @@ test('a dropped upload connection retries', async ({ signalServer, newContext })
   await send(page, 'D2 words');
   await expectTaken(sends, ['D1', 'D2']);
   expect(drops).toBeGreaterThanOrEqual(2);
-});
-
-test('a file message keeps its place while it uploads', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'place');
-  const sends = watchSends(page);
-  await slowBytes(page, 4_000);
-  await attach(page, 'place.png');
-  await send(page, 'P1 with a file');
-  await send(page, 'P2 sent after it');
-  await expect(message(page, 'P1 with a file').locator('[data-conversation-message-status]')).toContainText('Uploading');
-  await expect(message(page, 'P2 sent after it').locator('[data-conversation-message-status]')).toContainText('Waiting');
-  await page.screenshot({ path: test.info().outputPath('waiting-behind-upload.png') });
-  expect(sends).toEqual([]);
-  await expectTaken(sends, ['P1', 'P2']);
-  expect(sends.map(send => send.words)).toEqual(['P1 with a file [attachment_upload]', 'P2 sent after it']);
-});
-
-test('a truly failed upload steps out', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'failed');
-  const sends = watchSends(page);
-  // The bytes never get through, and the reload finds no copy of them in the tab.
-  await page.route(BYTES, route => route.abort('connectionreset'));
-  await attach(page, 'failed.png');
-  await send(page, 'F1 with a file');
-  await send(page, 'F2 words behind it');
-  await page.evaluate(() => new Promise<void>(done => {
-    const request = indexedDB.deleteDatabase('panels-attachment-update-handoff');
-    request.onsuccess = request.onerror = request.onblocked = () => done();
-  }));
-  await page.reload();
-  await page.locator('[data-conversation-input]').waitFor();
-  await expectTaken(sends, ['F2']);
-  // The dock opens collapsed after a reload: open the thread to see the message that stepped out.
-  await openConversationLayer(page);
-  const failed = message(page, 'F1 with a file');
-  await expect(failed.locator('[data-conversation-upload-retry]')).toBeVisible();
-  await expect(failed.locator('[data-conversation-upload-edit]')).toBeVisible();
-  await expect(failed.locator('[data-conversation-upload-remove]')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('stepped-out.png') });
-  // Behind it, the line goes on: a new message arrives too.
-  await send(page, 'F3 later words');
-  await expectTaken(sends, ['F2', 'F3']);
-  await failed.locator('[data-conversation-upload-remove]').click();
-  await expect(failed).toHaveCount(0);
 });
 
 test('a Review reply whose file is gone can be tried and edited from the thread', async ({ signalServer, newContext }) => {

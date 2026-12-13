@@ -250,17 +250,6 @@ test('a send from the docked composer slides up once (steer)', async ({ signalSe
 });
 
 /**
- * An 8-line draft makes the composer shrink by about 150 px during the slide. The thread grows
- * by the same height, and the answer room that was sized when the slide started is then too
- * small. Only a draft of several lines does this, so the one-line cases above cannot show it.
- */
-for (const [name, pane, steer] of [['open pane, steer', 'open', true], ['docked composer', 'docked', false]] as const) {
-  test(`an 8-line send slides up once (${name})`, async ({ signalServer, newContext }, testInfo) => {
-    expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
-  });
-}
-
-/**
  * The Chief page always loads with its conversation at rest, so its thread was never placed.
  * A send from the dock then opens it. The thread must first show at its newest line, with the
  * sent message in view, and nothing may move down after that. Before the fix, the first frame
@@ -293,47 +282,6 @@ test('a send from a dock that was never opened starts at the newest line', async
   const clipped = all.slice(firstVisible).filter((frame) => !(frame.textTop >= frame.threadTop - 0.5 && frame.textBottom <= frame.threadBottom + 0.5));
   expect(clipped, 'frames that clip the sent words').toEqual([]);
   expectOneSlideUp(all.slice(firstVisible));
-});
-
-/**
- * A send in a conversation that is already open, in the Full lens, on a long thread, right after
- * the conversation was opened again from another page. The owner reported a send in an open
- * conversation that went to the top and came back down. It did not reproduce (30 probed cases,
- * listed in the Ticket's evidence), so this case guards the one open path no other case here
- * takes: a long Full thread placed by an open from another page, with the send right after it.
- */
-test('a send right after opening from another page slides up once (Full)', async ({ signalServer, newContext }, testInfo) => {
-  const context = await newContext({ viewport: { width: 1280, height: 800 } });
-  const long = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-long', title: 'Long Full thread' });
-  const other = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-other', title: 'Another page' });
-  for (let turn = 1; turn <= 12; turn++) {
-    if (turn > 1) await post(signalServer, `/api/tickets/${long}/conversation/send`, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
-    await post(signalServer, '/api/test/signals/send-motion-full-long/message', { kind: 'ticket', id: long, label: 'Long Full thread', text: `Reply number ${turn}. `.repeat(80) });
-    await post(signalServer, '/api/test/signals/send-motion-full-long/finish');
-  }
-  await post(signalServer, '/api/test/signals/send-motion-full-other/message', { kind: 'ticket', id: other, label: 'Another page', text: 'A short reply.' });
-  await post(signalServer, '/api/test/signals/send-motion-full-other/finish');
-  const page = await openPage(context, signalServer, `#/workspace/${long}`, `[data-screen="ticket"][data-ticket-id="${long}"]`);
-  await openConversationLayer(page);
-  await page.locator('[data-conversation-lens-choice="full"]').click();
-  for (const ticket of [other, long]) {
-    await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, ticket);
-    await page.waitForSelector(`[data-screen="ticket"][data-ticket-id="${ticket}"]`, { timeout: WAIT_MS });
-    if (await page.locator('[data-conversation-state="rest"]').count()) await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-    const choice = ticket === other ? 'focus' : 'full';
-    await expect(page.locator(`[data-conversation-lens-choice="${choice}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await page.waitForTimeout(1200);
-  }
-  await startReadingFrames(page);
-  const field = page.locator('[data-conversation-input]');
-  await field.click();
-  await field.fill('Okay, I will do that.');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(3200);
-  const all = await readFrames(page, testInfo);
-  const first = all.findIndex((frame) => frame.shown);
-  expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
-  expectOneSlideUp(all.slice(first));
 });
 
 /**

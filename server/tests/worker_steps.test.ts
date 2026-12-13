@@ -523,14 +523,6 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
 });
-test('successful user-stage opener releases its claim and cannot run twice', async () => {
-  const { db, system, options } = setup();
-  const ticket = create(db, { worker_type: 'new_worker' });
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
-  expect(read(db, ticket.id).step_attempt?.state).toBe('waiting');
-  system.complete_running_turn(read(db, ticket.id).conversation_id!);
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-});
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);

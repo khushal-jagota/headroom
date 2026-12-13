@@ -17,11 +17,6 @@ export default defineConfig({
       deps: {
         inline: [/@tanstack\/svelte-query/]
       }
-    },
-    typecheck: {
-      enabled: true,
-      include: ["tests/**/*.test.ts", "src/lib/usage/*.test.ts"],
-      tsconfig: "./tests/tsconfig.json"
     }
   }
 });

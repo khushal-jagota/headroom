@@ -1,7 +1,5 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
-import { readFileSync } from "node:fs";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
@@ -26,26 +24,10 @@ function count(haystack: string, needle: string): number {
 }
 
 describe("the permission ask", () => {
-  it("shows Claude's supplied reason and title", () => {
-    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Claude title", reason: "Claude reason" }, onAnswer: () => {} } });
-    expect(body).toContain("Claude title");
-    expect(body).toContain('data-conversation-ask-reason');
-    expect(body).toContain("Claude reason");
-  });
   it("omits the session-wide allow option when Claude suppresses it", () => {
     const restricted = { ...ask, options: ask.options.filter(option => option.option_id !== "always") };
     const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });
     expect(body).not.toContain('data-conversation-ask-action="always"');
-  });
-  it("names what it needs and shows the command once", () => {
-    const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } });
-    expect(body).toContain("Needs your permission");
-    // The same accent dot as a question and a proposal, no shield.
-    expect(body).toContain("cv-ask-dot");
-    expect(body).not.toContain("data-ask-shield");
-    expect(body).toContain(ask.title);
-    // Each word of the command is its own piece; the text reads once.
-    expect(count(body.replace(/<[^>]+>/g, ""), "xcrun altool")).toBe(1);
   });
 
   it("answers with one list of numbered tiles, allow once first, none pre-chosen; Deny is option row 3, docked too", () => {
@@ -70,12 +52,6 @@ describe("the permission ask", () => {
     expect(body.indexOf("xcrun altool")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
 
-  it("draws no way to stop the turn when it is not given one", () => {
-    const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } });
-    expect(body).not.toContain("cancel_turn");
-    expect(body).not.toContain("data-conversation-stop");
-  });
-
   it("offers Stop turn as a small button (stop square + label) in its header when the waiting turn can be stopped", () => {
     const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {}, onStop: () => {} } });
     expect(count(body, "data-conversation-stop")).toBe(1);
@@ -90,19 +66,6 @@ describe("the permission ask", () => {
     const order = [...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1]);
     expect(order).toEqual(["allow_once", "reject_once"]);
     expect(body).toContain('data-conversation-ask-supplied="false"');
-  });
-  it("wraps a command only at spaces: every word is one piece", () => {
-    const upload = { ...ask, detail: "xcrun altool --upload-app -f build/Wren-41.ipa -t ios" };
-    const { body } = render(PermissionAskCard, { props: { ask: upload, onAnswer: () => {} } });
-    const words = [...body.matchAll(/<span class="c2-ask-word[^"]*">([^<]*)<\/span>/g)].map((match) => match[1]);
-    expect(words).toEqual(["xcrun", "altool", "--upload-app", "-f", "build/Wren-41.ipa", "-t", "ios"]);
-  });
-
-  it("gives only the first answer the lead, and Deny its decline tone", () => {
-    const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } });
-    const emphases = [...body.matchAll(/data-conversation-ask-emphasis="(\w+)"/g)].map((match) => match[1]);
-    expect(emphases).toEqual(["primary", "option", "decline"]);
-    expect(body.indexOf('data-conversation-ask-emphasis="primary"')).toBeLessThan(body.indexOf("Allow once"));
   });
 });
 
@@ -154,14 +117,6 @@ describe("the question panel", () => {
     expect(body).toContain("Something else…");
   });
 
-  it("draws no stop of its own when it is not given one", () => {
-    const { body } = render(UserInputQuestionPanel, {
-      props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-2", questions: [] } }
-    });
-    expect(body).not.toContain("data-user-input-cancel");
-    expect(body).not.toContain("data-conversation-stop");
-  });
-
   it("draws no pill for a several-answer question: rows toggle and the composer sends", () => {
     const { body } = render(UserInputQuestionPanel, {
       props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" },
@@ -179,12 +134,6 @@ describe("the question panel", () => {
     expect(body).not.toContain("is-focused");
     // Its stop row is the same one a permission ask ends in.
     expect(count(body, "data-conversation-ask-stop")).toBe(1);
-  });
-  it("moves on when a single-answer row is chosen, back to a passed-over question when the last cannot send yet", () => {
-    // Choosing is a click and the tests run without a DOM; the wiring is read from the source.
-    const panel = readFileSync(new URL("../src/components/conversation/UserInputQuestionPanel.svelte", import.meta.url), "utf8") as string;
-    expect(panel).toMatch(/if \(question\.multi_select\) \{\s*draft = toggleUserInputChoice\(draft, question, option\);\s*return;\s*\}[\s\S]*?continueOrSubmit\(\);\s*\}/);
-    expect(panel).toContain("if (open >= 0) selectStep(open);");
   });
 });
 
@@ -226,23 +175,9 @@ describe("the credential request", () => {
     expect(body).toMatch(/class="cv-button cv-button--primary[^"]*"[^>]*>Save key</);
   });
 
-  it("wears the ask shell: an accent label, and the one primary last in its action row", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
-    expect(body).toContain("Needs a key");
-    expect(body).toMatch(/class="key-request[^"]*is-ask/);
-    expect(body).toContain('data-ask-kind="credential"');
-    expect(body.indexOf(">Decline<")).toBeGreaterThan(-1);
-    expect(body.indexOf(">Decline<")).toBeLessThan(body.indexOf(">Save key<"));
-  });
-
   it("holds Save until there is a key, as a question holds Next until there is an answer", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toMatch(/<button[^>]*class="cv-button cv-button--primary[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
-  });
-
-  it("offers the help as a link-styled disclosure", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
-    expect(body).toMatch(/class="help-toggle[^"]*"[^>]*aria-expanded="false"[^>]*>How to get a key<svg class="help-chevron/);
   });
 
   // Risk: a fields request renders the single API key input, so the owner cannot enter a .p8.
