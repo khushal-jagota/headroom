@@ -1,5 +1,6 @@
 /** The registry keeps one end reason per Ticket and rejects late channel callbacks.
  * The transport roundtrip covers byte flow. This fixture isolates registry lifetime. */
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -132,6 +133,7 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
 
 test('a delayed upgrade callback cannot restore a replaced preview or replace its channel', () => {
   const database = fixture();
+  database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID, 0));
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const machine: PreviewMachine = {
     machine_id: ORIGINAL_MAC_MACHINE_ID,

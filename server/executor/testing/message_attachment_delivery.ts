@@ -512,7 +512,6 @@ export async function prove_message_attachment_delivery(
     const peer = new MachineHttpClient(receiver.server_url, grant.machine_id, linux_identity);
     const linux_credential = join(sender_root, 'linux-credential.json');
     await write_credential(linux_credential, grant.credential);
-    const linux_ticket = create(database, { machine_id: grant.machine_id });
     const conversation_id = 'linux-attachment-worker';
     let cursor = 0;
     async function next_linux(operation: ChildCommand['operation']): Promise<ChildCommand> {
@@ -544,6 +543,7 @@ export async function prove_message_attachment_delivery(
         'error' in
           (await peer.lease({ ...lease, identity: linux_identity, prepare_steer_files: true })),
       ).toBe(false);
+      const linux_ticket = create(database, { machine_id: grant.machine_id });
       await core.start_conversation(
         new ConversationStartRequest({
           ...worker_resolve(database, linux_ticket),

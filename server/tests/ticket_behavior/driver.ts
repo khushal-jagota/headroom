@@ -41,7 +41,7 @@ import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
-import { seed_machine_lease } from '../../machines/testing/lease.ts';
+import { seed_machine_lease } from '../../machines/fixture.ts';
 import { manager_agent_key } from '../../managers/data.ts';
 import { createReadAccess, type ReadAccess } from '../../core/database/index.ts';
 import type { TestClock } from '../../core/clock.ts';
@@ -745,11 +745,17 @@ export async function open_world(): Promise<World> {
     },
     machine_offline() {
       current.context.database.write((tx) =>
-        tx.run('DELETE FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]),
+        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=0 WHERE machine_id=?', [
+          HOME_MACHINE_ID,
+        ]),
       );
     },
     machine_online() {
-      current.context.database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID));
+      current.context.database.write((tx) =>
+        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=NULL WHERE machine_id=?', [
+          HOME_MACHINE_ID,
+        ]),
+      );
     },
     stop_steering() {
       steering = false;

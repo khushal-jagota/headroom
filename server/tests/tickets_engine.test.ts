@@ -1,5 +1,6 @@
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
 // protects stage/attempt ordering and atomic row updates that pure decision tests omit.
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -383,6 +384,7 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 test('worker model overrides use the named destination rather than the legacy Mac catalogue', () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
+  db.write((tx) => seed_machine_lease(tx, grant.machine_id));
   const ticket = create(db, {
     machine_id: grant.machine_id,
     employee_launch_model: 'remote-model',

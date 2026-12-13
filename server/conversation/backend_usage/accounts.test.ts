@@ -6,7 +6,7 @@
  */
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
-import { seed_machine_lease } from '../../machines/testing/lease.ts';
+import { seed_machine_lease } from '../../machines/fixture.ts';
 import { BackendStateStore, save_machine_model_list } from '../backend_state.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';

@@ -1,4 +1,6 @@
 /** The existing fictional workspace, built by current TS domain writers. */
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ApplicationSchemaSeed } from '../core/database/contracts.ts';
@@ -28,9 +30,10 @@ export function build_fake_environment_database(path: string, now: number): Fake
   const seed = JSON.parse(
     readFileSync(new URL('../core/database/application_schema.json', import.meta.url), 'utf8'),
   ) as ApplicationSchemaSeed;
-  const fresh = createDatabaseFromSeed(path, seed, (tx) =>
-    bootstrap_application(tx, Math.floor(Date.now() / 1000)),
-  );
+  const fresh = createDatabaseFromSeed(path, seed, (tx) => {
+    bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_machine_lease(tx, HOME_MACHINE_ID, 0);
+  });
   fresh.close();
   const navigation = createNavigationRegistry();
   const database = createDatabase(path, { commitSteps: [artifactLinks, navigation.finalize] });
