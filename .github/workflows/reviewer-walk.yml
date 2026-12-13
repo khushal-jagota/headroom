@@ -1,0 +1,36 @@
+name: Check both iPhone reviewer lists
+on:
+  push:
+    branches: [ticket/t_d40ks2f2-workspace-c2e3f5948106]
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: macos-26
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Review and Ticket with private records
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/screens"
+          export PANELS_OFFLINE_DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for group in reversed(list(json.load(sys.stdin)["devices"].values())) for d in group if d["name"].startswith("iPhone") and "Pro Max" in d["name"]))')
+          xcrun simctl boot "$PANELS_OFFLINE_DEVICE"
+          export TEST_RUNNER_PANELS_REVIEWER_WALK=1 PANELS_DESIGN_REVIEW=1 PANELS_OFFLINE_OUTPUT="$RUNNER_TEMP/walk" PANELS_OFFLINE_TEST=ReviewFinalPageTests/testFirstTapApprovalFeedback
+          python3 ios/scripts/test-offline-simulator.py --review 2>&1 | tee "$RUNNER_TEMP/walk.log" | grep -E 'error:|failed|Test Case|Test Suite|t =|warning:|VERIFIED|REVIEWER|TEST |Executed '
+          grep -q 'Executed 1 test, with 0 failures' "$RUNNER_TEMP/walk.log"
+      - name: Collect private captures
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/walk.log" "$RUNNER_TEMP/screens/"
+          cp "$RUNNER_TEMP/walk/requests.json" "$RUNNER_TEMP/screens/" || true
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP"/walk/*.xcresult --output-path "$RUNNER_TEMP/screens/attachments"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reviewer-captures
+          path: ${{ runner.temp }}/screens
+          retention-days: 1
