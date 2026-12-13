@@ -586,9 +586,10 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   await peer.child.stop();
 });
 
-// Risk: an agy timer neither kept its child nor met the Ticket rule. The schedule call's input
-// arrives before the update that completes it, as in agy's recorded transcripts.
-test('a completed schedule call reports a timer, and later idle activity asks as a timer', async () => {
+// Risk: an agy timer neither kept its child nor met the Ticket rule, or its end started a turn.
+// Shapes from a recorded agy 1.5.30 run: the schedule call stays in progress while the schedule
+// lives, a fire is plain activity, and the call completes when the schedule is killed.
+test('an open schedule call keeps a timer, idle activity asks as a timer, and its end frees it', async () => {
   let number = 1;
   const start_agent_turn = vi.fn(
     async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) => ({
@@ -600,7 +601,17 @@ test('a completed schedule call reports a timer, and later idle activity asks as
     start_agent_turn,
   });
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  const timers = () => peer.events.filter((event) => event instanceof NativeTimersReported);
+  const timers = () =>
+    peer.events
+      .filter((event) => event instanceof NativeTimersReported)
+      .map((event) => event.timers_can_fire);
+  const schedule = {
+    toolCallId: 'schedule',
+    title: 'Run schedule',
+    kind: 'other' as const,
+    rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
+  };
+  // A sub-agent launch also has a Prompt. It is no timer.
   peer.update({
     sessionUpdate: 'tool_call',
     toolCallId: 'subagent',
@@ -608,16 +619,8 @@ test('a completed schedule call reports a timer, and later idle activity asks as
     status: 'in_progress',
     rawInput: { Prompt: 'Look around', Role: 'Probe', TypeName: 'self' },
   });
-  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'subagent', status: 'completed' });
-  peer.update({
-    sessionUpdate: 'tool_call',
-    toolCallId: 'schedule',
-    title: 'Run schedule',
-    status: 'in_progress',
-    rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
-  });
-  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'schedule', status: 'completed' });
-  await vi.waitFor(() => expect(timers()).toHaveLength(1));
+  peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...schedule });
+  await vi.waitFor(() => expect(timers()).toEqual([true]));
   expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
   await peer.child.cancel_running_turn();
   await peer.ended;
@@ -625,8 +628,18 @@ test('a completed schedule call reports a timer, and later idle activity asks as
   peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'FIRED' } });
   await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(2));
   expect(start_agent_turn.mock.calls[1]?.[2]).toEqual({ native_timer: true });
-  await vi.waitFor(() => expect(timers()).toHaveLength(2));
-  expect(timers().every((event) => event.timers_can_fire)).toBe(true);
+  await vi.waitFor(() => expect(timers()).toEqual([true, true]));
+  const turns = peer.events.filter((event) => event instanceof TurnEnded).length;
+  await peer.child.cancel_running_turn();
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(turns + 1),
+  );
+
+  // The schedule ends outside any turn. That frees the slot and starts no turn.
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
+  await vi.waitFor(() => expect(timers()).toEqual([true, true, false]));
+  await tick();
+  expect(start_agent_turn).toHaveBeenCalledTimes(2);
   await peer.child.stop();
 });
 

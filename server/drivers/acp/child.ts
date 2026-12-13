@@ -135,6 +135,8 @@ export class AcpBackendChild implements BackendChild {
         resolved_start,
         {
           session_update: async (params) => {
+            // session/load replays old schedule calls. Their timers died with the old process.
+            if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
             if (await this.events.take_background_update(params.update)) return;
             await this.admit_agent_activity(params.update.sessionUpdate);
             await this.events.session_update(params);
@@ -246,7 +248,7 @@ export class AcpBackendChild implements BackendChild {
     );
     if (!token || signal.aborted) return;
     // A sweep that ran while the Ticket rule refused timers freed the slot. Take it again.
-    if (native_timer)
+    if (this.events.native_timers_can_fire)
       await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     const outcome = new Deferred<PromptResponse>();
     const failed = () => outcome.reject(signal.reason);
