@@ -29,6 +29,7 @@ import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from './blocks.ts';
+import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
 import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
@@ -148,7 +149,12 @@ type Stored = Record<string, unknown> & {
 };
 export function _ticket_row(sql: ReadSql, id: string): Stored {
   const row = sql.get<Stored>(
-    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 'tickets.' + c).join(',')},CASE WHEN tickets.manager_id IS NOT NULL THEN managers.project_id ELSE tickets.project_id END effective_project_id,projects.name project_name,managers.title manager_title,EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker FROM tickets LEFT JOIN managers ON managers.id=tickets.manager_id LEFT JOIN projects ON projects.id=CASE WHEN tickets.manager_id IS NOT NULL THEN managers.project_id ELSE tickets.project_id END WHERE tickets.id=?`,
+    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
+       ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title,
+       EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
+              WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
+     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
+     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });

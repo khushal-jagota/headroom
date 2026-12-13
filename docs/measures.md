@@ -29,7 +29,7 @@ A script names a credential, and `request()` adds its header. For an API that ne
 
 The script emits dated values through runtime helpers. Printed output creates nothing. Panels checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
 
-A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. It reads conversation records for the owner's home across its machines. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. The query returns project rows, totals, and coverage notes. The script decides which rows to retain. See `panels measure-source runtime` for the query shape.
+A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. It reads conversation records for the owner's home across its machines. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. The query returns totals, rows by Project, and coverage notes. Even for past dates, it credits Worker activity to the Ticket’s [current Project](projects.md#how-work-is-classified). The script decides which rows to retain. See `panels measure-source runtime` for the query shape.
 
 A source runs daily or on request. Daily schedules use the server’s local clock in 24-hour `HH:MM` format with digits `0`–`9`. After downtime, Panels catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped.
 
