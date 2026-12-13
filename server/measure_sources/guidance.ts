@@ -71,6 +71,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'Each result has date, query_start_at, query_end_at, unavailable_reason, limitation, subagent_limitation, total, and projects. ' +
           'Totals and projects report agent_hours, agents, and agents_including_observed_subagents. ' +
           'Each project row adds project_id and project. A null project_id means No project. ' +
+          'Worker activity uses the Ticket’s current Project even for past dates. A managed Ticket inherits its Manager’s Project. ' +
           'The inclusive metric is a lower bound. Keep its subagent_limitation as chart or table context. ' +
           'The query saves nothing. Pass selected rows and period coverage to record_dataset to publish them.',
       },
