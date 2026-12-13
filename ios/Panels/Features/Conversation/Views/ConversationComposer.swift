@@ -8,6 +8,7 @@ struct ConversationComposer: View {
     var reviewReply = false
     var placeholder: String? = nil
     var sendReply: (() -> Void)? = nil
+    var replySendDisabled = false
     var replySendError: String?
     var statusNote: String?
     var retryReply = false
@@ -170,7 +171,8 @@ struct ConversationComposer: View {
                     }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
-                }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto || model.failedAttachment != nil)
+                }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
+                    || model.failedAttachment != nil || (card && replySendDisabled))
                     .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
