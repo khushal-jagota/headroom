@@ -43,7 +43,9 @@ If creation supplies Brief text, the first stage must gate the `brief` field. Th
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
-The browser, iPhone and CLI use one `decide` command for approval and send-back. The server rejects stale proposal IDs. Each new proposal or holder change gets a new ID. The `api_operations` table keeps each command and outcome for the Ticket's lifetime. A retry with the same operation ID returns the saved result even after the Ticket advances.
+The browser, iPhone and CLI use one `decide` command for approval and send-back. The server rejects stale proposal IDs. Each new proposal or holder change gets a new ID. If Brief approval includes a new title, Panels saves both changes together or leaves the title and proposal unchanged.
+
+The `api_operations` table keeps each command and outcome for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
 
 Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 

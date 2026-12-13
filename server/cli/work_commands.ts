@@ -374,12 +374,11 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
-  if (v.kickoff_title != null)
-    await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
+    ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
     ...(!final_approval
       ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
       : {}),
