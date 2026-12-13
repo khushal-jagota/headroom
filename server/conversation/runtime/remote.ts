@@ -1,3 +1,9 @@
+import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
+import {
+  begin_cancellation,
+  settle_cancellation,
+  settle_cleanup_cancellation,
+} from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import { recipient_messages_for_command } from '../../message_delivery/data/recipient_deliveries.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
@@ -679,6 +685,7 @@ export function schedule_child_retirement(
   state: ConversationState,
   child: BackendChild,
   wait_for_reservation = true,
+  cancellation?: CancellationAttempt,
 ): Promise<boolean> {
   const reference = state.retained_child_reference;
   if (reference === null) throw new TypeError('Retirement lacks retained identity');
@@ -702,11 +709,13 @@ export function schedule_child_retirement(
     (async () => {
       if (dependency !== null) await dependency.resolved.promise;
       try {
-        await child.stop();
+        await child.stop(undefined, cancellation?.command);
       } catch (error) {
+        settle_cleanup_cancellation(host, cancellation, 'uncertain');
         console.error('Remote child termination remains unconfirmed', error);
         return false;
       }
+      settle_cleanup_cancellation(host, cancellation, 'succeeded');
       const retired = await state.lock.run(async () => {
         const retained = retained_run(host, state);
         if (
@@ -1008,6 +1017,7 @@ export async function kill_initial_delivery(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   discard: () => Promise<void>,
+  origin: CancellationOrigin,
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const reservation = state.reserved_turn;
@@ -1038,6 +1048,14 @@ export async function kill_initial_delivery(
     }
     if (!reservation.shutdown_owned && child?.stop_outside_lock && reservation.prompt_accepted)
       return false;
+    const cancellation = await begin_cancellation(
+      host,
+      state,
+      reservation.token,
+      child,
+      child?.stop_outside_lock ? 'stop' : 'withdraw',
+      origin,
+    );
     reservation.shutdown_owned = true;
     let suppressed = child === null || (await child.withdraw_delivery());
     const previous = host.options.store
@@ -1105,7 +1123,11 @@ export async function kill_initial_delivery(
     state.reserved_turn = null;
     set_phase(state, 'idle');
     reservation.resolved.resolve();
-    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child);
+    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child, true, cancellation);
+    else
+      await host.persist(state, () =>
+        settle_cancellation(host, cancellation, suppressed ? 'succeeded' : 'uncertain'),
+      );
     return true;
   });
 }

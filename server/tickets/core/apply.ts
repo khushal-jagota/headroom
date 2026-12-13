@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 /**
  * The Ticket core door. Every change to a Ticket goes through `apply()`, inside the caller's
  * SQLite transaction. Each intent names one change, and its writer in `tickets/data/` holds the
@@ -85,7 +86,7 @@ const INTENTS = {
     (ticket) => ticket.id,
   ),
   propose: intent(data.file_proposal_with_stage, ticket_and_options),
-  decide: intent(decide.apply, ([id, , , , now]) => ({ ticket_ids: [id], now })),
+  decide: intent(decide.apply, ([id, , , actor, now]) => ({ ticket_ids: [id], now, actor })),
   edit: intent(data.edit_ticket, ticket_options_and_actor),
   backlog: intent(data.set_ticket_backlog, ticket_and_options),
   classify: intent(data.classify_ticket, ticket_options_and_actor),
@@ -194,7 +195,7 @@ export interface TicketChange {
   /** Who asked for the change, when its intent names them. */
   readonly actor: Principal | null;
   /** The change stops a turn that is running in the Ticket's conversation (`turns.ts`). */
-  readonly stops_live_turn: boolean;
+  readonly turn_stop_origin: CancellationOrigin | null;
 }
 export type TicketObserver = (tx: TransactionSql, change: TicketChange) => void;
 
@@ -223,7 +224,7 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     if (!loads(ticket)) continue;
     const { before, after } = ticket;
     reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
-      stops_live_turn: change.stops_live_turn,
+      turn_stop_origin: change.turn_stop_origin,
       handoff: review_handoff(before, after, change.actor),
     });
     if (before === null || after === null) continue;
@@ -327,6 +328,7 @@ export function apply<K extends TicketIntent>(
   const ids = [
     ...new Set([...named.ticket_ids, ...(created === undefined ? [] : [created]), ...ticket_ids]),
   ];
+  const turn = turn_change(intent, result);
   const change: TicketChange = {
     intent,
     ticket_ids: ids,
@@ -337,9 +339,14 @@ export function apply<K extends TicketIntent>(
     })),
     now: named.now,
     actor: named.actor ?? null,
-    stops_live_turn: ((turn) => turn !== null && stops_live_turn(turn))(
-      turn_change(intent, result),
-    ),
+    turn_stop_origin:
+      turn !== null && stops_live_turn(turn)
+        ? {
+            reason: turn === 'done' ? 'ticket_completed' : 'ticket_sent_back',
+            principal: named.actor,
+            subsystem: 'worker_mover',
+          }
+        : null,
   };
   for (const observe of OBSERVERS) observe(tx, change);
   if (change.ticket_ids.length > 0) announce_change_after_commit(tx);

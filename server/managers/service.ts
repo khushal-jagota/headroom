@@ -1,3 +1,4 @@
+import type { Principal } from '../core/contracts.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -46,6 +47,7 @@ export async function delete_manager(
   database: Database,
   id: string,
   db_path: string,
+  principal?: Principal,
 ): Promise<{ manager_id: string; title: string }> {
   return manager_lifecycle_lock(id).run(() =>
     run_recipient_lifecycle(`agent:manager_${id}`, async () => {
@@ -57,7 +59,7 @@ export async function delete_manager(
         const item = database.read((sql) => require_manager_can_delete(sql, id));
         const current = read_agent_conversation(database, item.manager_agent_key);
         if (current !== null) {
-          await system.kill(current);
+          await system.kill(current, { reason: 'manager_deleted', principal });
           database.write((tx) =>
             tx.run(
               'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',

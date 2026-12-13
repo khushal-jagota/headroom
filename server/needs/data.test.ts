@@ -4,7 +4,13 @@
  * notice that never reached delivery. The fixture writes Tickets without the door, so each case
  * derives its needs by hand, as `apply()` does after each write.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { TestClock } from '../core/clock.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { Mover } from './mover.ts';
 import { OWNER } from '../core/contracts.ts';
 import * as tickets from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
@@ -15,6 +21,7 @@ import {
   edit,
   fail_step,
   fixture,
+  fixture_path,
   manager,
   now,
   propose,
@@ -162,7 +169,7 @@ test('a stranded send-back reason does not follow a Ticket past its approved sta
   ).not.toContain(reason.operation_id);
 });
 
-test('a send-back without guidance stops the turn once across retries', () => {
+test('a send-back without guidance stops the turn once across retries', async () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const proposed = propose(db, ticket, 'First.');
@@ -170,11 +177,57 @@ test('a send-back without guidance stops the turn once across retries', () => {
   const decide = () =>
     db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
   const stopping = () =>
-    db.read((sql) => sql.all("SELECT need_key FROM needs WHERE state='stopping'"));
+    db.read((sql) =>
+      sql.all<{ turn_stop_origin: string }>(
+        "SELECT turn_stop_origin FROM needs WHERE state='stopping'",
+      ),
+    );
   decide();
-  expect(stopping()).toHaveLength(1);
-  // The mover stopped the turn, then a client retried the same decision.
-  db.write((tx) => tx.run("DELETE FROM needs WHERE state='stopping'"));
-  decide();
-  expect(stopping()).toEqual([]);
+  expect(stopping().map((row) => JSON.parse(row.turn_stop_origin))).toEqual([
+    { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
+  ]);
+  const system = new InMemoryConversationSystem();
+  const conversation_id = 'c_' + ticket.id;
+  await system.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      model: 'fixture',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await system.send(conversation_id, text_message_content('Active turn'), {
+    sender_label: 'Owner',
+  });
+  const interrupt = vi.spyOn(system, 'interrupt');
+  const loop = new Mover({
+    database: db,
+    clock: new TestClock('2026-07-04T10:00:00+00:00'),
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: {
+      db_path: fixture_path(db),
+      workspace_root: null,
+      automatic_tickets_created_after: now + 1,
+    },
+    steps: {
+      connect_database: () => db,
+      conversation_system: system,
+      worker_type_registry: configured_worker_type_registry(),
+      now: () => now,
+    },
+  });
+  try {
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(conversation_id, {
+      reason: 'ticket_sent_back',
+      principal: OWNER,
+      subsystem: 'worker_mover',
+    });
+    decide();
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(stopping()).toEqual([]);
+  } finally {
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
 });

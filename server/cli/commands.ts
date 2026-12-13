@@ -142,6 +142,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group('conversation', 'Find messages in past conversations.', 'everyone');
+  command(
+    'conversation cancellations',
+    'Read why turns were cancelled in a conversation.',
+    [
+      argument('conversation_id', '<CONVERSATION_ID>', text),
+      option('limit', '--limit <COUNT>', integer(1, 100), { default: 50 }),
+      option('offset', '--offset <COUNT>', integer(0), { default: 0 }),
+      json_output(),
+    ],
+    { audience: 'supervisor' },
+  );
   command('conversation search', 'Search past messages in conversations you can access.', [
     option('query', '--query <TEXT>', text, {
       description: 'Search words, quoted phrases, or prefixes ending in *.',

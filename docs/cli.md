@@ -35,6 +35,8 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. With `--previous` it reads the conversation before the current one, such as the one a restart replaced. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 
+**Inspect a turn cancellation.** The owner and Chief can run `panels conversation cancellations CONVERSATION_ID`. The output gives the initiator, reason, turn, child, command, and outcome where available. Use `--json` for the full record, and `--limit` and `--offset` to page through older attempts.
+
 **Find a message across conversations.** A Worker searches its own Ticket. The Chief searches its own exchanges with the owner and all Tickets. A Manager searches its own exchanges and the Tickets currently assigned to it. Search includes earlier linked conversations and finished Tickets. Deleted Tickets are outside its scope.
 
 `panels conversation search --query 'release notes'` finds messages with both words and gives adjacent matches extra weight. Search ignores case. Use `--query '"release notes"'` to require the phrase or `--query 'relea*'` to match a prefix of at least three letters or digits. Plain English word queries also find other forms of a word. Relevance is the default and places exact word matches first. Use `--sort newest` to see the same matches by date.

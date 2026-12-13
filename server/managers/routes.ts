@@ -360,6 +360,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           conversations(services),
           database,
           item.manager_agent_key,
+          services.identity(request).principal,
         );
         return { conversation_id };
       }),
@@ -371,6 +372,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database,
       request.params.item_id,
       services.config.db_path,
+      services.identity(request).principal,
     )),
   }));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id', async (request, reply) => {

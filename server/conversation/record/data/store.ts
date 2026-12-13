@@ -1,3 +1,8 @@
+import {
+  record_cancellation,
+  finish_cancellation,
+  type CancellationOrigin,
+} from '../../cancellations.ts';
 import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
@@ -615,9 +620,45 @@ export class ConversationStore
       })(),
     );
   }
+  async #stop_recorded_turn(
+    source: LocalChildCustodyRow,
+    origin: CancellationOrigin | undefined,
+    stop: () => Promise<boolean | undefined> | undefined,
+  ): Promise<boolean | undefined> {
+    if (!origin) return stop();
+    const conversation_id = source.conversation_id;
+    const turn = this.database.read((sql) =>
+      sql.get<{ turn_number: number }>(
+        'SELECT turn_number FROM conversation_turn_occurrences WHERE conversation_id=? AND occurrence_id=? AND runtime_epoch=?',
+        [conversation_id, source.occurrence_id, source.runtime_epoch],
+      ),
+    );
+    if (!turn) return stop();
+    const cancellation = await this.#settlement.write_recording(() =>
+      record_cancellation(
+        this.database,
+        { conversation_id, turn_number: turn.turn_number },
+        { child_id: source.generation },
+        'stop',
+        origin,
+        this.integer_now() * 1000,
+      ),
+    );
+    const proven = await stop();
+    await this.#settlement.write_recording(() =>
+      finish_cancellation(
+        this.database,
+        cancellation,
+        proven ? 'succeeded' : 'uncertain',
+        this.integer_now() * 1000,
+      ),
+    );
+    return proven;
+  }
+
   async settle_recorded_source(
     conversation_id: string,
-    options: { inspect_only?: boolean; deadline?: number } = {},
+    options: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin } = {},
   ): Promise<RecordedSourceSettlement | null> {
     return this.#settlement.retain_recording(
       (async () => {
@@ -628,13 +669,16 @@ export class ConversationStore
         const stop = options.deadline === undefined ? undefined : { deadline: options.deadline };
         if (source === undefined) return null;
         const inspector = this.#participants.local_child_custody;
+        if (!inspector && source.state !== 'retired') return null;
         let result: RecordedSourceSettlement;
         if (source.state === 'launch_pending') {
           const proven =
             source.supervision_record !== null
               ? options.inspect_only
                 ? await inspector?.inspect_supervision(source.supervision_record, undefined, stop)
-                : await inspector?.stop_supervision(source.supervision_record, undefined, stop)
+                : await this.#stop_recorded_turn(source, options.origin, () =>
+                    inspector?.stop_supervision(source.supervision_record!, undefined, stop),
+                  )
               : await inspector?.retirement_row_proven(source, stop, ticket_worker);
           if (proven !== true) return null;
           result = 'undelivered';
@@ -644,7 +688,9 @@ export class ConversationStore
           if (identity === null) return null;
           const proven = options.inspect_only
             ? await inspector?.retirement_row_proven(source, stop, ticket_worker)
-            : await inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker);
+            : await this.#stop_recorded_turn(source, options.origin, () =>
+                inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker),
+              );
           if (proven !== true) return null;
           result = 'retired';
         }
@@ -726,19 +772,28 @@ export class ConversationStore
             })),
         );
         const inspector = this.#participants.local_child_custody;
+        const origin: CancellationOrigin = {
+          reason: 'home_startup_cleanup',
+          subsystem: 'home_lifecycle',
+        };
         for (const { row, ticket_worker } of legacy) {
           let proven =
             (await inspector?.retirement_row_proven(row, undefined, ticket_worker)) === true;
-          if (!proven && row.state === 'launch_pending' && row.supervision_record !== null)
-            proven = (await inspector?.stop_supervision(row.supervision_record)) === true;
-          const identity = custody.identity(row);
-          if (!proven && row.state === 'started' && identity !== null)
+          if (
+            !proven &&
+            inspector &&
+            row.state === 'launch_pending' &&
+            row.supervision_record !== null
+          )
             proven =
-              (await inspector?.stop_recorded_child(
-                identity,
-                row.host,
-                undefined,
-                ticket_worker,
+              (await this.#stop_recorded_turn(row, origin, () =>
+                inspector.stop_supervision(row.supervision_record!),
+              )) === true;
+          const identity = custody.identity(row);
+          if (!proven && inspector && row.state === 'started' && identity !== null)
+            proven =
+              (await this.#stop_recorded_turn(row, origin, () =>
+                inspector.stop_recorded_child(identity, row.host, undefined, ticket_worker),
               )) === true;
           if (proven)
             this.#write_custody((tx) => {

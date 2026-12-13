@@ -271,6 +271,18 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     expect(await started).toEqual(token);
     await replacement;
     expect(cancelled_tokens).toEqual([token]);
+    const stale_cancel = await dispatch_command(
+      dependencies,
+      { ...cancel_command, command_id: 'late-cancel' },
+      new Map(),
+      {} as MachineCommandWork,
+      () => {},
+    );
+    expect(stale_cancel).toMatchObject({
+      disposition: 'refused',
+      result: { reason: 'cancel_turn_no_longer_active' },
+    });
+    expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
     await sink.report(child.active_turn!, new TurnEnded({ ending: 'completed' }));
     expect(child.active_turn).toBeNull();

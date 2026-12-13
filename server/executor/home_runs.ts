@@ -15,6 +15,7 @@ import type {
   RetainedBackendChildFactory,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
+import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
 import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
 import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
@@ -590,7 +591,8 @@ export class MachineRuns {
     if (
       child.operation !== 'cancel_running_turn' ||
       outcome.disposition === 'succeeded' ||
-      outcome.result.reason === CommandSettlementReason.executor_process_replaced
+      outcome.result.reason === CommandSettlementReason.executor_process_replaced ||
+      outcome.result.reason === CommandSettlementReason.cancel_turn_no_longer_active
     )
       return;
     void this.own(() => this.retire_after_failed_cancel(child.child), true);
@@ -608,8 +610,28 @@ export class MachineRuns {
         proxy = this.make_child(reference);
         this.children.set(reference.child_id, proxy);
       }
+      // A refused or uncertain cancel may leave the source running, even if a later
+      // turn already reached this child. Bind cleanup to its current durable turn.
+      const turn_number = this.database.read(
+        (sql) =>
+          sql.get<{ turn_number: number }>(
+            "SELECT turn_number FROM machine_runs WHERE conversation_id=? AND child_id=? AND executor_incarnation=? AND stop_state!='closed' AND turn_number>0",
+            [reference.conversation_id, reference.child_id, reference.executor_incarnation],
+          )?.turn_number,
+      );
+      const cancellation =
+        turn_number === undefined
+          ? undefined
+          : record_cancellation(
+              this.database,
+              { conversation_id: reference.conversation_id, turn_number },
+              reference,
+              'stop',
+              { reason: 'failed_cancel_cleanup', subsystem: 'executor' },
+              now_ms(),
+            );
       try {
-        await proxy.stop();
+        await proxy.stop(undefined, cancellation?.command);
       } catch (error) {
         if (is_shutdown_business_cancellation(error)) throw error;
         console.warn(
