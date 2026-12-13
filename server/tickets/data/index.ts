@@ -82,12 +82,6 @@ function holder(sql: ReadSql, p: Principal) {
   if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'ceiling holder does not exist', { holder: p });
 }
-function eligible(p: Principal, kind: string, id: string | null) {
-  return (
-    p.kind === 'owner' ||
-    (kind === 'chief' ? p.kind === 'chief' : p.kind === 'manager' && p.id === id)
-  );
-}
 function review_holder(
   sql: ReadSql,
   p: Principal,
@@ -96,7 +90,7 @@ function review_holder(
   manager_id: string | null,
 ) {
   holder(sql, p);
-  if (!eligible(p, manager_kind, manager_id))
+  if (!review.eligible_holder(p, manager_kind, manager_id))
     throw new PlannerError(
       'validation',
       "ceiling holder must be the user or the Ticket's direct manager; name an eligible holder explicitly",
@@ -398,7 +392,13 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     context = resolve_ticket_creation_context(tx, o),
     initial = workflow.stages[0]!.id;
   let stage = initial;
-  const p = o.stated_holder ?? o.principal;
+  const p = o.stated_holder ?? (review.eligible_holder(o.principal, kind, m) ? o.principal : null);
+  if (!p)
+    throw new PlannerError(
+      'validation',
+      "Set ceiling_holder to the owner or the Ticket's direct supervisor.",
+      { missing: ['ceiling_holder'] },
+    );
   review_holder(tx, p, id, kind, m);
   const ceiling =
     o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
@@ -736,7 +736,7 @@ export function set_ticket_backlog(
 }
 function release_holder(tx: TransactionSql, id: string, now: number) {
   const t = read_ticket(tx, id);
-  if (eligible(t.ceiling_holder, t.manager_kind, t.manager_id)) return;
+  if (review.eligible_holder(t.ceiling_holder, t.manager_kind, t.manager_id)) return;
   tx.run('UPDATE tickets SET ceiling_holder=?,updated_at=? WHERE id=?', [
     principal_to_json(OWNER),
     now,

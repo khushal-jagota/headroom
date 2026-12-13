@@ -1,5 +1,7 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
 import { randomUUID } from 'node:crypto';
+import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
+import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
 import { upload_message_files } from './message_attachments.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { executor_client_settings } from '../core/config.ts';
@@ -127,28 +129,28 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-/**
- * The next holder: `owner`, `chief`, or a Manager id. With no word it is the caller. `me` is
- * refused: on older command lines it named the owner, so an agent with old text in its
- * context must not have it change meaning without notice.
- */
-function holder(inv: Invocation, value: string | null): Body {
+function approval_holder(inv: Invocation, detail: Body, value: string | null): Principal | null {
   const word = value?.trim().toLowerCase();
-  if (word === 'owner') return { kind: 'owner', id: 'owner' };
-  if (word === 'chief') return { kind: 'chief', id: 'chief' };
+  if (word === 'owner') return OWNER;
+  if (word === 'chief') return CHIEF;
+  // Older commands used "me" for the owner. Never silently reinterpret it as the caller.
   if (word === 'me')
     return fail_validation(inv, '"me" is no longer a holder word', {
       no_route:
-        'Use --holder owner, --holder chief, or --holder MANAGER_ID. With no --holder, the holder is the caller.',
+        'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
   if (value != null) return { kind: 'manager', id: value.trim() };
   const self = caller(inv);
-  if (self === null) return { kind: 'owner', id: 'owner' };
-  if (self.kind === 'chief') return { kind: 'chief', id: 'chief' };
-  if (self.kind === 'manager') return { kind: 'manager', id: self.id };
+  if (self?.kind === 'ticket') return fail_validation(inv, 'a Worker cannot hold a ceiling');
+  const eligible = (p: Principal) => eligible_holder(p, detail.manager.kind, detail.manager_id);
+  // Let the server retain the current reviewer without requesting a handoff.
+  if (approval_keeps_holder(detail.stage, detail.workflow) && eligible(detail.ceiling_holder))
+    return null;
+  const approver = self === null ? OWNER : self.kind === 'chief' ? CHIEF : self;
+  if (eligible(approver)) return approver;
   return fail_validation(
     inv,
-    'a Worker cannot hold a ceiling; pass --holder owner, chief, or a Manager id',
+    `Choose the owner or the direct supervisor with --holder owner or --holder ${scalar(detail.manager.id)}.`,
   );
 }
 const principal_text = (value: Body | null | undefined): string =>
@@ -374,15 +376,14 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
+  const next_holder = final_approval ? null : approval_holder(inv, detail, v.holder ?? null);
   if (v.kickoff_title != null)
     await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
-    ...(!final_approval
-      ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
-      : {}),
+    ...(!final_approval ? drop_none({ next_ceiling: v.ceiling, next_holder }) : {}),
   });
   return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
 }
