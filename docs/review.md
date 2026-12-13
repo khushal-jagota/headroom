@@ -36,13 +36,15 @@ On iPhone, Review and its badge share a snapshot of saved outgoing work. Only ch
 
 The server keeps one skipped list for the owner, and the browser, the desktop app and the iPhone all use it. A skip on one device skips the card on every device, and a card that becomes new again is new on every device. The iPhone skips each of its cards on its own, because it splits a Ticket into cards; see [Review on iOS](../ios/Review.md). The list has no owner part on purpose: Panels has one owner per server.
 
-A device writes a skip to the server with `POST /api/review-skips`. It sends the skip mark that the queue stamped on the card, unchanged. A write only merges: the server keeps the newer of each part, so a repeat, a retry or a skip made from an older view never makes a skip older, and two devices that skip at once both count. A skip for a card that already left Review is ignored, and each write removes the skips of cards that left. Only the owner can write. The server holds at most 500 skips.
+A device sends the mark from the card to `POST /api/review-skips`. The server keeps each skipped request and the latest proposal and message marks. A retry or a skip from another device cannot undo a skip. Each write ignores and removes skips for cards that left Review. Only the owner can write. The server holds at most 500 skips.
 
 A skip goes into the device's unsent skips first, and the device sends them at once. Unsent skips survive a reload or a relaunch, so a skip made offline is sent when the server answers again. A skip the server refuses is dropped. The page shows the server's skipped flags, and an unsent skip hides only the exact mark that it skipped. Browser tabs share unsent skips for each server. The browser saves each Ticket or conversation separately, so a skip in one tab cannot erase another Ticket’s skip. Unsent skips of a server that nobody has used for 30 days are removed. If storage is blocked, unsent skips last for the visit only.
 
 Review has two passes. "Review new" shows new cards. "Review skipped" shows skipped cards. The button stands in the top band of each card, with the count. In the skipped pass it reads "Review new". The final page offers both buttons when both kinds wait. Each pass keeps its order while the owner goes through it: a skip hides the card and moves nothing.
 
-A skip remembers the proposal, the newest message in each conversation and each ask. Only a new proposal, message or ask brings the card back. The server checks each part. After a decision, the browser and desktop app count only the parts that remain, even before the next refresh.
+A skip remembers the proposal, the newest message in each conversation and the exact request on the card. Only a new proposal, message or request brings the card back. The server checks each part. After a decision, the browser and desktop app count only the parts that remain, even before the next refresh.
+
+A permission question can take priority over an earlier key request. If you skip the question, the unseen key request still appears as new when the turn ends.
 
 A skip also remembers whether it covered every card of its Ticket. The browser shows one card per Ticket, so its skips always do. The iPhone can skip one card of a Ticket and leave the others.
 

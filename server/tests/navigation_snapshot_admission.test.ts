@@ -34,7 +34,7 @@ const snapshotPath = `/api/navigation/view/snapshot?view=${view}`;
 
 async function setup(
   asking = false,
-  events: Array<[number, string, object]> = [],
+  events: Array<[number, string, object, number?]> = [],
   ticketEvents: Array<[number, string, object]> | null = null,
   keyRequest: object | null = null,
 ) {
@@ -56,13 +56,13 @@ async function setup(
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
       VALUES('actual','codex','fixture','/synthetic','full',0)`);
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','actual')");
-    for (const [sequence, kind, payload] of events)
+    for (const [sequence, kind, payload, at = 0] of events)
       tx.run(
-        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',?,?,?,0)",
-        [sequence, kind, JSON.stringify(payload)],
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',?,?,?,?)",
+        [sequence, kind, JSON.stringify(payload), at],
       );
     if (keyRequest)
-      tx.run("INSERT INTO credential_requests VALUES(?,'actual','chief','chief','{}',?,7,7)", [
+      tx.run("INSERT INTO credential_requests VALUES(?,'actual','chief','chief','{}',?,10,10)", [
         (keyRequest as { request_id: string }).request_id,
         JSON.stringify(keyRequest),
       ]);
@@ -260,13 +260,13 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   const quiet = await setup(false);
   const answerable = await setup(true, events('ls'));
   const answered = await setup(false, events('ls'));
-  const oversized = await setup(true, events('x'.repeat(4096)));
-  // A key request keeps the conversation waiting after its permission ask was answered.
-  const superseded_events = (): Array<[number, string, object]> => [
+  const large = permission('x'.repeat(4096));
+  const oversized = await setup(true, [[1, 'permission_asked', large]]);
+  // An answered permission must not appear even if the conversation still awaits an answer.
+  const superseded = await setup(true, [
     ...events('ls'),
     [4, 'permission_answered', { ask_id: 'ask', option_id: 'allow' }],
-  ];
-  const superseded = await setup(true, superseded_events());
+  ]);
   const keyRequest = {
     kind: 'credential_request',
     request_id: 'key',
@@ -282,12 +282,39 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     credential: null,
     delivery: null,
   };
-  const keyed = await setup(false, superseded_events(), null, keyRequest);
+  const keyed = await setup(
+    false,
+    [[1, 'permission_asked', permission('ls'), 20]],
+    null,
+    keyRequest,
+  );
+  const skipAsk = (f: typeof keyed) => {
+    const { kind, id, ask } = chiefEntry(f)!;
+    f.database.write((tx) =>
+      write_review_skips(tx, [{ kind, id, marks: ask!.skip_mark, at: 21, whole: true }]),
+    );
+    expect(chiefEntry(f)?.ask?.skipped).toBe(true);
+  };
   try {
-    // Distinct risk: a key request waits with no turn, so the server Review queue must name it,
-    // and its own time orders the card, not the answered ask's.
+    // The turn takes priority over an earlier key request. Its skip must not hide that key.
+    expect(chiefEntry(keyed)?.ask).toMatchObject({
+      waiting_since: 20,
+      pending_ask: { kind: 'permission' },
+    });
+    skipAsk(keyed);
+    keyed.database.write((tx) =>
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',2,'turn_ended','{}',22)",
+      ),
+    );
     expect(chiefEntry(keyed)).toMatchObject({
-      ask: { waiting_since: 7, pending_ask: { kind: 'credential_request', request: keyRequest } },
+      ask: { waiting_since: 10, pending_ask: { kind: 'credential_request', request: keyRequest } },
+    });
+    expect(keyed.database.read(read_review_queue).counts).toEqual({
+      new_entries: 1,
+      skipped_entries: 0,
+      new_cards: 1,
+      skipped_cards: 0,
     });
     // Distinct risk: an offline Review card has only the server queue. It must carry the read
     // bound (the newest owner message, not the newest event) and the waiting ask in the
@@ -300,7 +327,16 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       message: { latest_sequence: 1 },
       ask: null,
     });
-    expect(chiefEntry(oversized)).toMatchObject({ ask: { pending_ask: null } });
+    // Both asks exceed the cap and share a timestamp. Only the first was skipped.
+    expect(chiefEntry(oversized)?.ask?.pending_ask).toBeNull();
+    skipAsk(oversized);
+    oversized.database.write((tx) =>
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',2,'permission_asked',?,0)",
+        [JSON.stringify({ ...large, ask_id: 'another' })],
+      ),
+    );
+    expect(chiefEntry(oversized)?.ask).toMatchObject({ pending_ask: null, skipped: false });
     expect(chiefEntry(superseded)).toMatchObject({ ask: { pending_ask: null } });
     // Navigation snapshots never spend their record budget on pending_ask.
     const outside = (await answerable.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
@@ -309,6 +345,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     )?.value;
     expect(plain).toMatchObject({ latest_owner_message_sequence: 1 });
     expect(plain).not.toHaveProperty('pending_ask');
+    expect(plain).not.toHaveProperty('pending_ask_identity');
     expect(asking.database.read(read_review_queue)).toMatchObject({
       available: true,
       counts: { new_entries: 1, skipped_entries: 0, new_cards: 1, skipped_cards: 0 },
@@ -562,7 +599,7 @@ test('a Ticket goes out with the group its conversation decides in the same read
 });
 
 // Distinct risk: the activity marks each card from the stored queue, so only the real projection
-// proves that its parts (proposal place, message sequence, ask time) match what Review stores
+// proves that its parts (proposal place, message sequence, ask identity) match what Review stores
 // when the owner skips, per card: a partly skipped entry is part new, and a newer part is new.
 test('the Live Activity counts each Review card new or skipped by the shared skips', async () => {
   const f = await setup(true, [
@@ -612,7 +649,10 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
     // Another device skips the ask and an older proposal. The skips converge, and the proposal
     // that arrived since is new.
-    skip([chief({ asks: { actual: Number.MAX_SAFE_INTEGER } }, 3), proposal([placed[0] - 1, 0])]);
+    const ask = f.database
+      .read(read_review_queue)
+      .entries.find((entry) => entry.id === 'actual')!.ask!;
+    skip([chief(ask.skip_mark, 3), proposal([placed[0] - 1, 0])]);
     expect(state()).toEqual({
       [proposalKey]: false,
       'chief:chief:message:': true,

@@ -146,8 +146,8 @@ function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMa
     if (!(conversation in pending.marks.messages)) return false;
     if (sequence !== null && (pending.marks.messages[conversation] ?? -1) < sequence) return false;
   }
-  for (const [conversation, raised] of Object.entries(marks.asks)) {
-    if (!(conversation in pending.marks.asks) || pending.marks.asks[conversation]! < raised)
+  for (const [identity, raised] of Object.entries(marks.asks)) {
+    if (!(identity in pending.marks.asks) || pending.marks.asks[identity]! < raised)
       return false;
   }
   return true;

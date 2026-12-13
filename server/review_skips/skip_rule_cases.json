@@ -1,5 +1,5 @@
 {
-  "about": "The one skip rule, shared by the server, web and iPhone tests. Each case merges its skips in the order given and in reverse, and each card must read as skipped or new. A card's marks are the parts it shows: a proposal by [waiting_since, revision], the newest owner message sequence per conversation, and the ask time per conversation. The iPhone splits a card with several parts into one card per part, and the card is skipped when every part is.",
+  "about": "The one skip rule, shared by the server, web and iPhone tests. Each case merges its skips in the order given and in reverse, and each card must read as skipped or new. A card's marks are the parts it shows: a proposal by [waiting_since, revision], the newest owner message sequence per conversation, and the time per request identity. The iPhone splits a card with several parts into one card per part, and the card is skipped when every part is.",
   "cases": [
     {
       "name": "none skipped",
@@ -61,13 +61,16 @@
       ]
     },
     {
-      "name": "newer ask",
+      "name": "only the requests that were skipped, regardless of when they were raised",
       "skips": [
-        { "proposal": null, "messages": {}, "asks": { "c1": 7 } }
+        { "proposal": null, "messages": {}, "asks": { "permission": 20 } },
+        { "proposal": null, "messages": {}, "asks": { "second": 20 } }
       ],
       "cards": [
-        { "marks": { "proposal": null, "messages": {}, "asks": { "c1": 9 } }, "skipped": false },
-        { "marks": { "proposal": null, "messages": {}, "asks": { "c2": 7 } }, "skipped": false }
+        { "marks": { "proposal": null, "messages": {}, "asks": { "permission": 20 } }, "skipped": true },
+        { "marks": { "proposal": null, "messages": {}, "asks": { "second": 20 } }, "skipped": true },
+        { "marks": { "proposal": null, "messages": {}, "asks": { "key": 10 } }, "skipped": false },
+        { "marks": { "proposal": null, "messages": {}, "asks": { "later": 30 } }, "skipped": false }
       ]
     },
     {
