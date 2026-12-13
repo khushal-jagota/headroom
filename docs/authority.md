@@ -37,6 +37,8 @@ Ticket ─── nothing
 
 A Manager stands above a Ticket because the Ticket is assigned to it. Move the Ticket and the old Manager no longer stands above it. A Ticket stands above nothing, so its Worker cannot decide its own proposal. That is the rule answering, not an extra ban. (A Worker type could declare something its Tickets stand above. No current type does.)
 
+The owner or any Chief can [settle or reopen](managers.md#settlement) an ordinary Manager. Managers cannot settle themselves or other Managers. Workers cannot settle Managers. Nobody can settle a Chief.
+
 The same rule covers owner-level configuration: skills, Worker types, and projects sit at the top, so only the owner and Chief stand above them.
 
 ## Your own record
@@ -50,7 +52,7 @@ Proposing is the Ticket speaking about its own work, so nobody, including the ow
 - **Re-parenting.** Only the owner and Chief may move a Ticket to another Manager. At the moment of the call, the Ticket really is below the Manager trying to hand it away, so the plain rule would allow it. The exception exists so authority cannot be given away by whoever currently holds it.
 - **Creation.** Making a Ticket acts on nothing that exists yet, so the rule cannot refuse it. The pieces it arrives with are checked one at a time instead. You can place it under a Manager in your own chain. Only someone above the new Ticket may set its ceiling and holder.
 - **Messages.** A message does not act on its recipient, so the rule does not apply. Any identified caller can message the owner, Chief, any Manager, and any Ticket, in any state, including a Done Ticket. An unidentified caller reaches only Chief.
-- **Doors about who you are.** A small set of routes is not about any target. They ask only what kind of caller this is. Some admit only the owner for actions such as answering a permission question, saving a credential, installing an update, and settling a Manager. Others admit the owner or Chief, such as Chief's recap and the defaults for new Managers. These are deliberate and few.
+- **Doors about who you are.** A small set of routes is not about any target. They ask only what kind of caller this is. Some admit only the owner for actions such as answering a permission question, saving a credential, and installing an update. Others admit the owner or Chief, such as Chief's recap and the defaults for new Managers. These are deliberate and few.
 
 Who must look at a parked proposal, the holder, is a narrower fact owned by the [Ticket lifecycle](tickets.md). Holding a review grants nothing the rule does not already give.
 
