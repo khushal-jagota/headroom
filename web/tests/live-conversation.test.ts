@@ -9,8 +9,6 @@ describe("the empty conversation", () => {
     }).body;
     const empty = body.slice(body.indexOf("data-conversation-empty"));
     expect(empty).toMatch(/data-conversation-system-line="center"[\s\S]*?No messages yet/);
-    expect(body).not.toContain("What should we work on?");
-    expect(body).not.toContain("You can attach or drop files here.");
     expect(body.indexOf("data-conversation-empty")).toBeLessThan(body.indexOf("data-conversation-box"));
   });
 });

@@ -5,6 +5,7 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  settleAnimations,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -54,7 +55,8 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(800);
+  // The phone layout takes its place once the moves the resize started have ended.
+  await settleAnimations(page);
   await page.evaluate(() => {
     const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
     w.__arrive = [];
@@ -77,7 +79,9 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   });
   await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
   await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
-  await page.waitForTimeout(900);
+  // The last frame is the card's settled place once the leaving card is gone and the arrival has ended.
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  await settleAnimations(page);
   const frames = await page.evaluate(() => {
     const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
     w.__stop = true;

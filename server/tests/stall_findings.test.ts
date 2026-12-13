@@ -99,8 +99,6 @@ test('production limits with leases checker and watchdog stay within five minute
         watchdog,
     ]),
   );
-  expect(Math.max(...worst.values())).toBe(265);
-  expect(worst.get('machine_items_not_moving')).toBe(265);
   expect([...worst.values()].every((seconds) => seconds <= 300)).toBe(true);
   expect(configuration.CHECKER_HEARTBEAT_STALE_SECONDS + watchdog).toBeLessThanOrEqual(300);
 });

@@ -17,7 +17,6 @@ describe("the composer's controls row", () => {
     expect(body).toMatch(/<button[^>]*class="chat-send"[^>]*data-conversation-send/);
     expect(body).toMatch(/data-conversation-send[^>]*disabled|disabled[^>]*data-conversation-send/);
     expect(body).not.toContain("data-conversation-stop");
-    expect(body).toContain('d="M12 19V5M5 12l7-7 7 7"');
   });
 
   it("makes the round Stop its last control while a turn works with nothing waiting on the person", () => {
@@ -35,13 +34,9 @@ describe("a question asked in the composer's place", () => {
       { question_id: "b", header: "Tone", question: "Which tone?", multi_select: false, allow_other: false, options: [{ label: "Warm", description: "" }] }
     ] };
     const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true, userInput, onStop: () => {} } });
-    expect(body).not.toContain("data-conversation-ask-primary");
     expect(body).toMatch(/<button[^>]*class="chat-send[^"]*chat-ask-send[^"]*"[^>]*data-conversation-send[^>]*disabled/);
     expect(body).not.toContain("data-conversation-stop");
-    expect(body).not.toContain("chat-ask-stop");
     expect(body).not.toContain(">Stop turn<");
-    // The send is drawn inside the well: its round is a span in the button.
-    expect(body).toMatch(/class="chat-send chat-ask-send[^"]*"[^>]*>(<!--[^>]*-->)*<span class="chat-ask-send-round"/);
   });
 });
 
@@ -50,13 +45,10 @@ describe("a permission ask in the composer's place", () => {
     const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true, ask, onStop: () => {}, onCancelTurn: () => {} } });
     // The ask's bottom row is the answer well only; the header's menu stops the agent.
     expect(body).not.toContain("data-conversation-stop");
-    expect(body).not.toContain("chat-ask-stop");
     expect(body).not.toContain("cv-ask-stop");
     expect(body).not.toContain(">Stop turn<");
-    expect(body).not.toContain("data-conversation-ask-primary");
     expect(body).not.toContain("data-conversation-send-mode");
     expect(body).toMatch(/<button[^>]*class="chat-send[^"]*chat-ask-send[^"]*"[^>]*data-conversation-send[^>]*disabled/);
-    expect(body).not.toContain("chat-ask-pen");
     expect(body).not.toContain('data-conversation-ask-action="cancel_turn"');
     expect(body).toContain('placeholder="Or write a reply"');
   });

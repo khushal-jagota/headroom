@@ -592,12 +592,11 @@ final class OutgoingStore {
     /// The due index and limit bound every foreground cleanup transaction.
     @discardableResult
     func expire(server: String, now: Date = .now) throws -> [String] {
-        let never = Date.distantFuture
-        var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
-        query.fetchLimit = Self.expiryBatchLimit
-        let due = try context.fetch(query)
-        guard !due.isEmpty else { return [] }
-        return try transaction(server) {
+        try transaction(server) {
+            let never = Date.distantFuture
+            var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
+            query.fetchLimit = Self.expiryBatchLimit
+            let due = try context.fetch(query)
             let files = Set(due.compactMap(\.audioFile))
             for row in due {
                 if let payload = try raw(server, "outbox", row.identity) { context.delete(payload) }

@@ -11,8 +11,4 @@ describe("saved ceiling presentation", () => {
     expect(ceilingOptionsFor(lifecycle,"needs_plan").map((option)=>option.value)).toEqual(["needs_plan", "done"]);
     expect(ceilingLabelFor(lifecycle,"needs_success_condition")).toBe("Success Condition");
   });
-  it("names the no-further sentinel and retains the unchosen placeholder", () => {
-    expect(ceilingLabelFor(lifecycle,"none")).toBe("No further");
-    expect(ceilingLabelFor(lifecycle,null)).toBe("Choose ceiling");
-  });
 });

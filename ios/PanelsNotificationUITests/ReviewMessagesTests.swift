@@ -7,8 +7,10 @@ final class ReviewMessagesTests: XCTestCase {
     /// card docks the card's reply and returns to it. Review new leaves skipped cards out, and
     /// Review skipped, on the summary or in a card's top bar, brings them back.
     @MainActor func testSplitCardsSkipAndReturn() async throws {
+        // Its writes change the fixture, so it runs alone on a fresh stub. The runner sets the
+        // split gate when this method is selected alone; a shared run fails here, never skips.
         guard ProcessInfo.processInfo.environment["PANELS_REVIEW_SPLIT"] == "1" else {
-            throw XCTSkip("Run alone with the split fixture")
+            return XCTFail("Run alone: PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn")
         }
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])

@@ -65,14 +65,26 @@ for (const desktopWindow of [false, true]) {
     const scroller = page.locator('[data-deck-scroll]');
     await expect(scroller).toBeVisible();
 
-    // Wheel well past the end of the card, over the card.
+    // Watch the page take each wheel, and every box that scrolls until its scroll has ended.
+    await page.evaluate(() => {
+      const state = window as unknown as { __wheels: number; __scrolling: Set<EventTarget> };
+      state.__wheels = 0;
+      state.__scrolling = new Set();
+      addEventListener('wheel', () => { state.__wheels += 1; }, { capture: true, passive: true });
+      document.addEventListener('scroll', (event) => state.__scrolling.add(event.target!), { capture: true, passive: true });
+      document.addEventListener('scrollend', (event) => state.__scrolling.delete(event.target!), { capture: true });
+    });
+    // Wheel well past the end of the card, over the card, one wheel after the page took the last.
     const box = (await scroller.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    for (let step = 0; step < 20; step += 1) {
+    for (let step = 1; step <= 20; step += 1) {
       await page.mouse.wheel(0, 400);
-      await page.waitForTimeout(30);
+      await page.waitForFunction((step) => (window as unknown as { __wheels: number }).__wheels >= step, step);
     }
-    await page.waitForTimeout(500);
+    // The card reaches its end, and every scroll the wheels started has ended.
+    await expect.poll(() => scroller.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.waitForFunction(() => (window as unknown as { __scrolling: Set<EventTarget> }).__scrolling.size === 0);
 
     const result = await scroller.evaluate((node) => {
       const moved: string[] = [];

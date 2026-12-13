@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { wait_for_first_machine } from './machine.ts';
 import { home_install_fixture } from './testing/home_fixture.ts';
+
+// Short health timeout and poll pause: the timed-out probe and both retries finish in
+// about a second instead of waiting out the real 3 s timeout and 0.5 s pauses.
+vi.mock('../environments/linux_executor/configuration.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../environments/linux_executor/configuration.ts')>()),
+  JOIN_HEALTH_TIMEOUT_SECONDS: 1,
+  JOIN_LEASE_POLL_SECONDS: 0.05,
+}));
 
 test('first-machine enrollment retries a timed-out observation and still requires a fresh accepted lease', async () => {
   const f = await home_install_fixture();

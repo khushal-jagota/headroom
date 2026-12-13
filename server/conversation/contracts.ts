@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
@@ -382,7 +383,7 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
   ): Promise<void>;
-  interrupt(conversation_id: string): Promise<void>;
+  interrupt(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
@@ -390,6 +391,7 @@ export interface ConversationSystem {
     conversation_id: string,
     held_prompt_id: string,
     mode: HeldPromptPromotionMode,
+    origin?: CancellationOrigin,
   ): Promise<HeldPromptPromotionFate | null>;
   /** ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row). */
   discard_held_prompt(
@@ -397,12 +399,13 @@ export interface ConversationSystem {
     held_prompt_id: string,
     withdrawn_for_edit?: boolean,
   ): Promise<boolean>;
-  kill(conversation_id: string): Promise<void>;
-  kill_for_agent_reset(conversation_id: string): Promise<boolean>;
+  kill(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
+  kill_for_agent_reset(conversation_id: string, origin?: CancellationOrigin): Promise<boolean>;
   kill_for_restart(
     conversation_id: string,
     ticket_id: string,
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
+    origin?: CancellationOrigin,
   ): Promise<void>;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */

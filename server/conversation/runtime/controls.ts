@@ -1,3 +1,9 @@
+import type { CancellationOrigin } from '../cancellations.ts';
+import {
+  begin_cancellation,
+  begin_cleanup_cancellation,
+  settle_cancellation,
+} from './cancellations.ts';
 import { reconcile_recipient_message } from '../../message_delivery/recovery.ts';
 import {
   mark_recipient_attempt,
@@ -113,6 +119,7 @@ export async function cancel_and_end_running_turn(
   state: ConversationState,
   running: NonNullable<ConversationState['running_turn']>,
   lease: LockLease,
+  origin: CancellationOrigin,
 ): Promise<void> {
   set_phase(state, 'ending');
   running.ending_is_the_cores = true;
@@ -120,29 +127,51 @@ export async function cancel_and_end_running_turn(
   const child = state.child;
   let cancel_fact: LifecycleFact | null = null;
   await lease.unlocked(async () => {
+    const cancellation = await begin_cancellation(
+      host,
+      state,
+      running.token,
+      child,
+      'cancel',
+      origin,
+    );
     if (!child) return;
     const attempt = await host.begin_attempt(state, running.token, O.cancel);
+    let admitted: void | boolean;
     try {
-      await host.native_operation(() => child.cancel_running_turn());
-      cancel_fact = { ...attempt, status: S.accepted };
+      admitted = await host.native_operation(() => child.cancel_running_turn(cancellation.command));
     } catch (error) {
       if (host.shutting_down) throw error;
+      await host.persist(state, () =>
+        settle_cancellation(
+          host,
+          cancellation,
+          error instanceof PromptWriteRefused ? 'failed' : 'uncertain',
+        ),
+      );
       log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
       await host.discard_child(state, child);
       cancel_fact = { ...attempt, status: S.unknown };
+      return;
     }
+    if (admitted === false || !cancellation.command)
+      await host.persist(state, () =>
+        settle_cancellation(host, cancellation, admitted === false ? 'failed' : 'succeeded'),
+      );
+    cancel_fact = { ...attempt, status: admitted === false ? S.refused : S.accepted };
   });
   await host.end_turn(state, running, 'interrupted', null, cancel_fact);
 }
 export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  origin: CancellationOrigin,
 ): Promise<void> {
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
     try {
-      await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+      await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
     } finally {
       settle_phase(state);
     }
@@ -198,13 +227,14 @@ export async function discard_all(
 export async function kill(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  origin: CancellationOrigin,
   restart?: Parameters<SqliteProcessConversationSystem['confirm_killed_source']>[1],
 ): Promise<void> {
   state.being_killed = true;
   let succeeded = false;
   let background_settled = false;
   try {
-    await kill_owned(host, state);
+    await kill_owned(host, state, origin);
     if (restart && !host.shutting_down) {
       await host.persist(state, () => {
         host.options.store.release_native_timer_slot(state.record.conversation_id);
@@ -212,7 +242,7 @@ export async function kill(
       });
       background_settled = true;
     }
-    await host.confirm_killed_source(state, restart);
+    await host.confirm_killed_source(state, restart, origin);
     succeeded = true;
   } finally {
     try {
@@ -247,7 +277,14 @@ export async function fail_after_save_failure(
   // The core owns this ending, so late child events for the turn are not taken in.
   if (state.running_turn) state.running_turn.ending_is_the_cores = true;
   // Stop outside the lock, so an unfinished delivery cannot hold the stop back.
-  if (state.child) await host.discard_child(state, state.child);
+  const child = state.child;
+  if (child) {
+    const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', {
+      reason: 'conversation_save_failure',
+      subsystem: 'conversation_runtime',
+    });
+    await host.discard_child(state, child, cancellation);
+  }
   if (host.shutting_down) return;
   const lease = await host.acquire_after_steers(state);
   try {
@@ -272,8 +309,9 @@ export async function fail_after_save_failure(
 async function kill_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  origin: CancellationOrigin,
 ): Promise<void> {
-  if (await kill_initial_delivery(host, state, () => discard_all(host, state))) {
+  if (await kill_initial_delivery(host, state, () => discard_all(host, state), origin)) {
     await state.retirement_task;
     return;
   }
@@ -287,7 +325,7 @@ async function kill_owned(
             state.retained_child_reference,
           ) ?? null;
       if (state.running_turn)
-        await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+        await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
       if (state.child) await host.discard_child(state, state.child);
     } finally {
       if (!host.shutting_down) settle_phase(state);
@@ -324,7 +362,10 @@ export async function send_now(
       }
       if (state.running_turn) {
         try {
-          await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+          await cancel_and_end_running_turn(host, state, state.running_turn, lease, {
+            reason: 'send_now',
+            principal: message.sender,
+          });
         } catch (error) {
           settle_phase(state);
           throw error;
@@ -789,6 +830,7 @@ export async function promote_held_prompt(
   state: ConversationState,
   identity: string,
   mode: HeldPromptPromotionMode,
+  origin: CancellationOrigin,
 ): Promise<PromptDeliveryFate | null> {
   let lease: LockLease | null = await host.acquire_settled(state);
   let files: SteerFilePreparation | null = null;
@@ -816,7 +858,7 @@ export async function promote_held_prompt(
         return new PromptDeliveryQueued({ queue_position: index + 1 });
       if (state.running_turn) {
         try {
-          await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+          await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
         } catch (error) {
           settle_phase(state);
           throw error;

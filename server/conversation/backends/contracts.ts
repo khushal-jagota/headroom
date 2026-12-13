@@ -1,3 +1,4 @@
+import type { ExecutorCancellation } from '../cancellations.ts';
 /**
  * Backend children report facts. The core owns delivery and queue semantics.
  *
@@ -471,7 +472,7 @@ export interface BackendChild {
       prepared_files_command_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
-  cancel_running_turn(): Promise<void>;
+  cancel_running_turn(cancellation?: ExecutorCancellation): Promise<void | boolean>;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -482,7 +483,7 @@ export interface BackendChild {
     answers: readonly UserInputAnswer[],
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
-  stop(options?: StopOptions): Promise<void>;
+  stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {
   (options: {

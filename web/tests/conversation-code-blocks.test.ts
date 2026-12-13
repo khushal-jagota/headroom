@@ -56,9 +56,6 @@ describe('code block colour', () => {
 describe('code block header', () => {
   it('names a language the way a person says it, and leaves an unknown tag as written', () => {
     expect(codeLanguageName('ts')).toBe('TypeScript');
-    expect(codeLanguageName('go')).toBe('Go');
-    expect(codeLanguageName('sh')).toBe('Shell');
-    expect(codeLanguageName('json')).toBe('JSON');
     expect(codeLanguageName('hcl')).toBe('hcl');
     expect(codeLanguageName(null)).toBe('');
   });

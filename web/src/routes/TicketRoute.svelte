@@ -381,6 +381,7 @@
             </div>
           {/if}
           <DecisionFeedbackDelivery ticket={detail} />
+          {#if detail.worker_error_reason}<ErrorLine error={{message: detail.worker_error_reason}} />{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
         </header>
 

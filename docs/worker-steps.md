@@ -35,7 +35,7 @@ All of these must hold:
 
 The ceiling is not a readiness question. It decides what a finished proposal does, not whether the Worker may start. Manager settlement does not gate a step either.
 
-A busy conversation gets no step opener. The loop waits for its turn to end, so an opener never arrives after the Worker has moved on. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
+A regular step opener waits until its conversation is idle. A send-back with guidance can join the turn that already runs. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
 Automatic starts share the existing gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
 
@@ -47,16 +47,19 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 ## How a step is sent
 
-A decision's note is stored on the attempt that the decision opens, and that attempt's opener carries it in one prompt. Notes preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. Whether it reached the agent is its opener's outcome, which the recipient ledger holds. When an attempt closes before its opener arrived, as after a refusal or a restart, the next attempt carries its notes. An uncertain opener keeps them until an explicit restart, which never replays them automatically. A done Ticket receives no new step, so the notes of the decision that reached Done go nowhere. See [Review](review.md).
+Panels saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, the opener uses Steer. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
 
-A send back or an approval to Done stops a turn that is still running, because the decision replaces that turn's work. The mover interrupts it, and the next opener waits until the turn has stopped. Other changes, such as backlog, a block or an ordinary approval, let a running turn finish. Restart, move and delete stop the conversation through their own paths.
+A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again.
 
-One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The step uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
+A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. Done opens no new step. See [Review](review.md).
+
+One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The idle path uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
 | Delivery fate | What happens to the attempt |
 | --- | --- |
 | started, queued, or injected, Worker-owned stage | The step counts as started. The attempt stays active. |
-| started, queued, or injected, user-owned opener | The attempt waits, so no second automatic opener is sent. |
+| started or injected, user-owned opener | The attempt waits, so no second automatic opener is sent. |
+| queued, user-owned opener | A send-back with guidance stays active until its receipt. Other queued openers move to waiting. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
 | any other refusal, or suppressed | The attempt closes and a new queued one opens, so a later pass can try again. |
 | uncertain | The attempt becomes errored. Panels does not resend a prompt that may have arrived. |
@@ -72,7 +75,13 @@ Every Ticket receives its complete workflow guide at kickoff, from its own copy,
 
 The working mark comes from the conversation's one activity value, not the attempt. See [Conversations](conversations.md#what-comes-back-out). A waiting attempt on a Worker-owned stage still shows as agent owned while the Ticket waits for a proposal. A Worker can have good reasons to stop, so Panels does not prompt or error it. An errored attempt shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)", "delivery uncertain" or a failed turn's summary. A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart proves that the old Worker stopped, then reports it through `apply()`: the old attempt closes whatever its state, and a fresh one queues. Only the mover starts it, so the restart's reply says the step is queued, or names what holds it. A turn that someone asked to stop leaves the attempt waiting.
 
-**Recovery.** One rule in the core handles cut-off work. The agent runner reports a turn that ended interrupted, or a turn that the server start proves stopped, as an interruption of its attempt. The attempt closes, and a resume attempt queues for the same stage with the notes that its opener had not yet delivered. The resume opener tells the Worker that its last turn was cut off and why, and asks it to check what the turn left behind before it repeats an external action. A deploy, a home crash, a lost process and an executor restart all reach this same rule. A Ticket that is blocked or backlogged keeps its queued resume until the pause ends. A Ticket at Done, or with a parked proposal, has no open attempt, so nothing resumes. Resumes are capped at two in a row for one step: the next interruption errors the attempt with its reason, and the supervisor hears of it once. A new stage, a send back or a restart starts the count again. A resume opener that the backend refuses also errors the attempt, so a refusal cannot loop. A machine that is away is not an interruption: its turns stay open until it returns and reports them.
+**Recovery.** One rule in the core handles cut-off work. When the runner reports an interruption, the attempt closes and a resume attempt queues for the same stage. The resume opener carries its undelivered decision notes. It tells the Worker why the turn ended and asks it to inspect the work before it repeats an external action. A deploy, a home crash, a lost process and an executor restart all reach this rule.
+
+An ordinary message with a captured interruption notice can resume the same attempt if it reaches the Worker first. Panels confirms delivery before it retires the queued opener. If the opener still carries undelivered decision notes, it keeps its place. A stage or Worker change prevents the old delivery from taking up a newer attempt. If delivery is refused or uncertain, the Ticket shows the reason and the supervisor hears of it once.
+
+A fresh opener and a compaction notice tell the Worker where to read the current send-back. The decision stays readable after a conversation change, and a delivered reason does not travel again.
+
+A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
 
 ## Decisions that shape it
 

@@ -118,6 +118,7 @@ function begin_shutdown(
   host.shutdown_controller.abort();
   // Detach every child before waiting for a raw call. Exit can settle that call.
   const detaching = detach_children(
+    host,
     states,
     [...host.child_stop_ownership].map(([child, state]) => ({ child, state })),
     options,

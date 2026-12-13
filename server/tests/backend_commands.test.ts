@@ -257,7 +257,11 @@ test('deadline and abort close inherited pipes before or after leader exit witho
       const first_signal = signal.mock.calls.length;
       if (mode.endsWith('before-exit')) {
         if (mode.startsWith('abort')) controller.abort(new Error('stop exited command'));
-        else await pause(20);
+        // The deadline fires on its own timer; wait for its signal to the process group.
+        else
+          await vi.waitFor(() => expect(signal.mock.calls.length - first_signal).toBe(1), {
+            interval: 1,
+          });
       }
       child.exitCode = 0;
       child.emit('exit', 0, null);

@@ -540,6 +540,13 @@ export function file_current_proposal(
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
       { stage: t.stage, expected_stage: o.expected_stage },
     );
+  const revision = step_attempts.current_send_back(tx, t);
+  if (revision !== null && revision.delivery !== 'delivered')
+    throw new PlannerError(
+      'validation',
+      'Delivery of the send-back reason is unconfirmed. Read it with panels ticket show --send-back.',
+      { proposal_id: revision.proposal_id, delivery: revision.delivery },
+    );
   const parked = review.proposal_reviewer({
     stage: t.stage,
     ceiling: t.ceiling,
@@ -699,6 +706,7 @@ export function reject_proposal(
     field: field!,
     principal: o.principal,
     message: o.message,
+    proposal_id: o.proposal_id,
   });
   _apply_decision(tx, t, d, o.now);
   // A send back starts a new attempt at the same stage, and its opener carries the note.
@@ -1010,7 +1018,24 @@ export function restart_worker_step(
   id: string,
   o: { killed_conversation_id: string | null; now: number },
 ): void {
-  step_attempts.open_next_attempt(tx, id, o.now);
+  const ticket = load_ticket_for_write(tx, id);
+  const revision = step_attempts.current_send_back(tx, ticket);
+  step_attempts.open_next_attempt(tx, id, o.now, {
+    retry_uncertain: revision?.delivery !== 'unknown',
+  });
+  // An older schema could drop the attempt's note while keeping the decision. A restart is
+  // explicit authority to recover the reason when the old delivery no longer has evidence.
+  if (revision?.delivery === 'unknown')
+    step_attempts.add_decision_note(tx, id, {
+      operation_id: revision.operation_id,
+      text: decision_messages.note_text(tx, ticket, {
+        action: 'sent back',
+        field: revision.field,
+        principal: revision.actor,
+        message: revision.message,
+        proposal_id: revision.proposal_id,
+      }),
+    });
   if (o.killed_conversation_id !== null)
     clear_ticket_conversation_link(tx, id, {
       expected_conversation_id: o.killed_conversation_id,

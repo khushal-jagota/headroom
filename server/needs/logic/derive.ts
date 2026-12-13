@@ -21,6 +21,7 @@ export interface TicketNeedFacts {
     readonly state: string;
     readonly error_reason: string | null;
     readonly opener_message_id: string | null;
+    readonly resumed_by_message: boolean;
     readonly compacted_through_sequence: number | null;
   } | null;
   /** The latest closed attempt: the one whose turn can still run after it closed. */

@@ -80,9 +80,15 @@ final class VideoAttachmentTests: XCTestCase {
         XCTAssertEqual(imagePieces.count, 1)
         let imageData = try XCTUnwrap(imagePieces.first?["data"] as? String)
         XCTAssertGreaterThan(Data(base64Encoded: imageData)?.count ?? 0, 0)
-        try await Task.sleep(for: .seconds(4))
-        let final = try JSONSerialization.jsonObject(with: await proof("/proof/videos")) as! [String: Any]
-        XCTAssertEqual(final["own_rows"] as? Int, 1)
+        // The stub turns the accepted send into the conversation's own row; wait for that row.
+        var landed: [String: Any] = [:]
+        for _ in 0..<40 {
+            landed = try JSONSerialization.jsonObject(with: await proof("/proof/videos")) as! [String: Any]
+            if (landed["own_rows"] as? Int ?? 0) >= 1 { break }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTAssertEqual(landed["own_rows"] as? Int, 1)
+        XCTAssertEqual((landed["sends"] as? [[String: Any]])?.count, 1)
         let thread = app.scrollViews["conversation-thread"]
         await fulfillment(of: [
             expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),

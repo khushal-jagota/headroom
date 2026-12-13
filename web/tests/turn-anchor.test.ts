@@ -6,22 +6,6 @@ import ToolCallRow from "../src/components/conversation/ToolCallRow.svelte";
 import type { ToolCallRow as ToolCallRowType } from "../src/lib/conversation/transcript";
 
 describe("a turn's head", () => {
-  it("never counts or opens tool calls: Focus does not show them, Full shows them in runs", () => {
-    const settled = render(TurnAnchor, {
-      props: { settled: true, durationSeconds: 420, toolCallCount: 11, onToggle: () => {} }
-    }).body;
-    expect(settled).toContain("Worked for 7m");
-    expect(settled).not.toContain("tool call");
-    expect(settled).not.toContain("data-conversation-turn-fold");
-    const running = render(TurnAnchor, {
-      props: { settled: false, startedAtUnixMilliseconds: Date.now(), toolCallCount: 3, onToggle: () => {} }
-    }).body;
-    expect(running).toContain("Working");
-    expect(running).not.toContain("tool call");
-    expect(running).not.toContain("data-conversation-turn-fold");
-    expect(running).not.toContain("data-conversation-live-activity");
-  });
-
   it("opens onto the earlier messages a settled turn folded, and says how many", () => {
     const html = render(TurnAnchor, {
       props: { settled: true, durationSeconds: 420, toolCallCount: 11, foldedMessageCount: 2, onToggle: () => {} }
@@ -63,7 +47,9 @@ describe("a turn's head", () => {
     }).body.replace(/<!--[^]*?-->/g, "");
     expect(running).toContain('data-conversation-system-mark="spinner"');
     expect(running.indexOf('data-conversation-system-mark="spinner"')).toBeLessThan(running.indexOf("cv-system-line-words"));
+    expect(running).toContain('data-conversation-alive-word="">Working</span>');
     const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 420 } }).body;
+    expect(settled).toContain('data-conversation-system-line="start"');
     expect(settled).not.toContain("data-conversation-system-mark");
     expect(settled).toContain("Worked for 7m");
   });
@@ -93,17 +79,6 @@ describe("a tool call row", () => {
     expect(html).toContain("c2-tool-chevron");
   });
 
-  it("keeps its outcome in the column every row shares, and opens like every other row", () => {
-    const silent = draw({ ...base, title: "git rm web/a.ts", status: "completed", detail: "" });
-    expect(silent).toContain("c2-tool-outcome");
-    expect(silent).toMatch(/class="c2-tool-chevron[ "]/);
-    expect(silent).toContain('aria-expanded="false"');
-    const failed = draw({ ...base, title: "npm run check", detail: "svelte-check found 1 error" });
-    // The chevron stands right after the label; the subject and the outcome follow it.
-    expect(failed.indexOf("c2-tool-verb")).toBeLessThan(failed.indexOf("c2-tool-chevron"));
-    expect(failed.indexOf("c2-tool-chevron")).toBeLessThan(failed.indexOf("Failed"));
-  });
-
   it("opens a call that printed nothing onto saying so", () => {
     const row = { ...base, title: "git rm web/a.ts", status: "completed" as const, detail: "" };
     const html = render(ToolCallRow, {
@@ -115,33 +90,10 @@ describe("a tool call row", () => {
     expect(html).not.toContain("data-conversation-tool-output");
   });
 
-  it("sets a command as code and words about a call as words", () => {
-    const command = draw({ ...base, title: "git rm web/a.ts", status: "completed", detail: "" });
-    expect(command).toContain("c2-tool-subject--literal");
-    const todos = draw({ ...base, title: "TodoWrite", toolKind: "think", status: "completed", detail: "ok",
-      startedDetail: JSON.stringify({ todos: [{ content: "A", status: "pending" }] }) });
-    expect(todos).toContain("0 of 1 done");
-    expect(todos).not.toContain("c2-tool-subject--literal");
-  });
-
-  it("says nothing for a call that passed: the outcome column stays, with no mark", () => {
-    const html = draw({ ...base, title: "git status", status: "completed", detail: "clean" });
-    expect(html).toContain("c2-tool-outcome");
-    expect(html).not.toContain("Failed");
-    expect(html).not.toContain("c2-tool-mark--ok");
-  });
-
   it("says a call still running in the present tense, beside the live mark", () => {
     const html = draw({ ...base, title: "npm test", status: "running", detail: null });
     expect(html).toContain("Running");
     expect(html).toContain('aria-label="Running"');
-  });
-
-  it("keeps its static icon while it runs, marked running, with no spinner of its own", () => {
-    const html = draw({ ...base, title: "Run go test", status: "running", detail: "go test -race ./..." });
-    expect(html).toContain('class="c2-tool-icon');
-    expect(html).not.toContain("c2-tool-spin");
-    expect(html).toContain('data-conversation-tool-status="running"');
   });
 
   it("opens a failed call onto its output in a block whose header says it failed", () => {

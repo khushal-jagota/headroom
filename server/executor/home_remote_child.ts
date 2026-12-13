@@ -1,3 +1,4 @@
+import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
@@ -404,8 +405,11 @@ export class MachineRemoteChild implements BackendChild {
         : true,
     });
   }
-  async cancel_running_turn(): Promise<void> {
-    await this.commands.put(this.command({ kind: 'cancel_running_turn' }));
+  async cancel_running_turn(cancellation?: ExecutorCancellation): Promise<boolean> {
+    const command = this.command({ kind: 'cancel_running_turn' }, cancellation?.turn);
+    return this.commands.put(
+      cancellation ? { ...command, command_id: cancellation.command_id } : command,
+    );
   }
   private async save_answer(answer: WireTypes['DurableAnswer']): Promise<AnswerFate> {
     const arguments_: ChildCommandArguments & { kind: ChildOperation } =
@@ -484,10 +488,15 @@ export class MachineRemoteChild implements BackendChild {
   private observe_stop(task: Promise<void>, options?: StopOptions): Promise<void> {
     return options === undefined ? task : observe_shutdown(task, options, 'remote child stop');
   }
-  stop(options?: StopOptions): Promise<void> {
+  stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void> {
     if (this.stop_task === null) {
       const task = (async () => {
-        raise_for(await this.commands.stop(this.command({ kind: 'stop' })));
+        const command = this.command({ kind: 'stop' }, cancellation?.turn);
+        raise_for(
+          await this.commands.stop(
+            cancellation ? { ...command, command_id: cancellation.command_id } : command,
+          ),
+        );
       })();
       this.stop_task = task;
       this.stop_settlement = task;

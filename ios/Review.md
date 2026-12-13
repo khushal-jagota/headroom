@@ -77,12 +77,14 @@ Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offer
 `Review new`. A plain line, `4 agents
 working right now`, sits above the composer when agents are working; without it
 nothing moves. Open Chief sits in the top bar. Message Chief is anchored at the
-bottom and shares Chief's draft text and attachments. A message is saved in the
-outbox and clears only its unchanged draft in the same save, so newer edits survive.
-It is sent without a conversation ID: the server delivers it to Chief's current
-conversation or starts one, and a resend with the same ID lands there once. Only a
-refusal shows; a refused photo message puts its draft back. Pull down to refresh
-works on the summary and on every card.
+bottom and shares Chief's draft text and attachments. One outbox save queues the
+message and clears the captured draft if it still matches. A failed save leaves
+the draft in the editor. The server sends the message to Chief's current
+conversation or starts one. Review reads delivery status from the outbox index.
+If that read fails, the draft stays editable and Retry checks status again.
+A refusal restores the draft if no newer edit exists. If a send stops without
+a reply that settles it, Retry send uses the original message and ID. Pull down
+to refresh works on the summary and on every card.
 
 The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).
 
@@ -288,8 +290,9 @@ its Ticket's message are separate cards, Skip is per card, the top bar offers
 `Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
-stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and
-`PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn`.
+stub: `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn` or
+`PANELS_REVIEW_SPLIT=1` selects it and turns on its fixture. A run that shares a stub with another method fails it instead of skipping it.
+The runner's default Review messages run selects only the unread-reply method.
 `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` reaches
 Review through the Sidebar, replies through a refusal and follows the
 conversation route. `ReviewQueueScreensTests/testCardsNeverReadActOffline` runs alone

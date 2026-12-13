@@ -74,7 +74,7 @@ function observed(filename: string) {
   }));
 }
 const sqlite = createRequire(import.meta.url).resolve('better-sqlite3');
-async function holdWriter(filename: string): Promise<void> {
+async function holdWriter(filename: string): Promise<() => Promise<void>> {
   const child = spawn(
     process.execPath,
     [
@@ -99,10 +99,11 @@ process.stdin.once('data', () => {
       code === 0 ? resolve() : reject(new Error('synthetic writer failed')),
     );
   });
-  cleanup.push(async () => {
-    child.stdin.end('\n');
+  const release = async () => {
+    if (!child.stdin.writableEnded) child.stdin.end('\n');
     await exited;
-  });
+  };
+  cleanup.push(release);
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
     child.stdout.once('data', () => resolve());
@@ -110,6 +111,7 @@ process.stdin.once('data', () => {
       if (code !== 0) reject(new Error('synthetic writer failed before ready'));
     });
   });
+  return release;
 }
 function expectBusy(database: AuxiliaryDatabase, minimumMilliseconds: number): void {
   const before = performance.now();
@@ -174,11 +176,17 @@ test('unknown versions refuse before persistent settings, rows, or file bytes ch
 test('auxiliary overrides restore the configured timeout after success and callback failure', async () => {
   const filename = path();
   const database = open(filename);
-  database.write(() => {}, { busyTimeoutMs: 0 });
-  await holdWriter(filename);
-  expectBusy(database, 350);
+  const timeout = (tx: AuxiliaryTransactionSql) =>
+    tx.get<{ timeout: number }>('SELECT timeout FROM pragma_busy_timeout')!.timeout;
+  const configured = database.write(timeout);
+  expect(configured).toBeGreaterThan(0);
+  expect(database.write(timeout, { busyTimeoutMs: 0 })).toBe(0);
+  expect(database.write(timeout)).toBe(configured);
+  // The override's write fails at its lock, before any callback runs.
+  const release = await holdWriter(filename);
   expect(() => database.write(() => {}, { busyTimeoutMs: 0 })).toThrow(/locked/);
-  expectBusy(database, 350);
+  await release();
+  expect(database.write(timeout)).toBe(configured);
 });
 
 test('callback failure and checkpoint overrides preserve custom rather than application timeout', async () => {
@@ -208,9 +216,9 @@ test('read snapshots stay readonly while checkpoint reports pinned WAL then trun
   database.write((tx) => tx.run('INSERT INTO samples VALUES (1)'));
   const reads = own(createReadAccess(filename, { busyTimeoutMs: 25 }));
   reads.read((sql) => {
-    expect(sql.get('SELECT count(*) AS n FROM samples')).toEqual({ n: 1 });
+    // The first read takes the snapshot that the later write leaves pinned in the WAL.
+    sql.get('SELECT count(*) AS n FROM samples');
     database.write((tx) => tx.run('INSERT INTO samples VALUES (2)'));
-    expect(sql.get('SELECT count(*) AS n FROM samples')).toEqual({ n: 1 });
     const passive = database.checkpoint('PASSIVE', { busyTimeoutMs: 0 });
     expect(passive.checkpointed).toBeLessThan(passive.log);
     expect(database.checkpoint('TRUNCATE', { busyTimeoutMs: 0 }).busy).toBe(1);

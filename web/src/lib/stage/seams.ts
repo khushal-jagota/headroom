@@ -4,7 +4,8 @@
  *     with no Manager);
  *   - the Chief of Staff keeps its own yellow, and Review is the needs-you accent;
  *   - every other page leaves the ground as it is.
- * The colours and the one pulse are tokens in assets/tokens.css. StageSeams.svelte draws them. */
+ * A move crossfades from one colour to the next; only Review pulses. The colours, strengths and
+ * timings are tokens in assets/tokens.css. StageSeams.svelte draws them. */
 
 /** The number of project colours (--seam-project-1 to --seam-project-7 in tokens.css). */
 export const SEAM_PROJECT_COLOURS = 7;
@@ -23,9 +24,6 @@ export function projectSeamColour(projectId: string | null | undefined, projects
   const at = ordered.findIndex((project) => project.id === projectId);
   return at < 0 ? null : `var(--seam-project-${(at % SEAM_PROJECT_COLOURS) + 1})`;
 }
-
-/** Where you are, as the seams see it: a key that changes when the place does, and its colour. */
-export type SeamPlace = { key: string; colour: string | null };
 
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
 
@@ -50,12 +48,12 @@ export function pulseTiming(element: Element = document.documentElement): PulseT
   return { ...timing, total: timing.in + timing.hold + timing.out };
 }
 
-/** The one pulse's opacity keyframes: up to full over its in, held, then down over its out. */
-export function pulseKeyframes(timing: PulseTiming): Keyframe[] {
+/** The one pulse's opacity keyframes: up to its peak over its in, held, then down over its out. */
+export function pulseKeyframes(timing: PulseTiming, peak: number): Keyframe[] {
   return [
     { opacity: 0, easing: "ease-out" },
-    { opacity: 1, offset: timing.in / timing.total, easing: "linear" },
-    { opacity: 1, offset: (timing.in + timing.hold) / timing.total, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
+    { opacity: peak, offset: timing.in / timing.total, easing: "linear" },
+    { opacity: peak, offset: (timing.in + timing.hold) / timing.total, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
     { opacity: 0 },
   ];
 }
@@ -64,8 +62,8 @@ export function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Review's final page in the seams: not shown, shown with nothing new (dimmed blue), or shown
- *  with new cards waiting (full blue). Skipped cards are not new. */
+/** Review's final page in the seams: not shown, shown with nothing new (--seam-final-idle), or
+ *  shown with new cards waiting (--seam-final-new). Skipped cards are not new. */
 export type FinalSeams = null | "quiet" | "new";
 
 /** What Review asks of the seams: a pulse as each card lands, and blue on its final page.

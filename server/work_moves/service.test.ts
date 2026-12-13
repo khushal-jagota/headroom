@@ -59,7 +59,7 @@ function setup() {
       published_revision: 'a'.repeat(40),
     })),
   };
-  return { database, system, registry, now: () => now };
+  return { database, system, registry, now: () => now, principal: OWNER };
 }
 
 test('Ticket move preserves its parked proposal and pause, revokes old authority, and sends the record to a fresh destination conversation', async () => {
@@ -79,7 +79,10 @@ test('Ticket move preserves its parked proposal and pause, revokes old authority
   const token = issue_launch_token(database, old.conversation_id);
   const kill = vi.spyOn(system, 'kill');
   registry.work_move_source.mockImplementation(async () => {
-    expect(kill).toHaveBeenCalledWith(old.conversation_id);
+    expect(kill).toHaveBeenCalledWith(old.conversation_id, {
+      reason: 'work_moved',
+      principal: OWNER,
+    });
     expect(read(database, ticket.id).conversation_id).toBe(old.conversation_id);
     return { published_branch: 'ticket/published-work', published_revision: 'a'.repeat(40) };
   });

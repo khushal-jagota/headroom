@@ -36,18 +36,16 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       mkdirSync(shots, { recursive: true });
       await page.screenshot({ path: join(shots, `web-manager-settle-${name}-${state}.png`) });
     };
-    // Let the browser settle after the pointer leaves the page.
-    await page.waitForTimeout(600);
     await expect(recap).toBeVisible();
     await expect(pageActions).toBeVisible();
     await expect(railSettle).toBeAttached();
-    const restingOpacity = await railSettle.evaluate((element) => getComputedStyle(element).opacity);
+    // The resting opacity is read once any transition from the pointer leaving has ended.
     if (name === 'touch') {
-      expect(restingOpacity).toBe('1');
+      await expect(railSettle).toHaveCSS('opacity', '1');
       await expect(railSettle).toBeVisible();
       await shoot('touch-rest');
     } else {
-      expect(restingOpacity).toBe('0');
+      await expect(railSettle).toHaveCSS('opacity', '0');
       await shoot('rest');
       await card.locator('.identity').hover();
       await expect(railSettle).toBeVisible();
@@ -55,7 +53,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     }
     if (name === 'desktop') {
       await page.mouse.move(-5, -5);
-      await page.waitForTimeout(600);
+      // Wait until the hover has gone, so keyboard focus alone must show the button.
+      await expect(railSettle).toHaveCSS('opacity', '0');
     }
     await card.locator('.item-head').focus();
     await page.keyboard.press('Shift+Tab');

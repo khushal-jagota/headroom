@@ -1,3 +1,4 @@
+import type { FastifyRequest } from 'fastify';
 /** Only the owner can relocate work. Ordinary agent authority does not grant this action. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -42,7 +43,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.addHook('onClose', async () => {
     await runtime.settled();
   });
-  const move_services = () => {
+  const move_services = (request: FastifyRequest) => {
     if (!services.conversationSystem || !app.executor_registry)
       throw new PlannerError('validation', 'Machine work is unavailable.');
     return {
@@ -50,6 +51,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       system: services.conversationSystem,
       registry: app.executor_registry,
       now: () => services.clock.nowUnix(),
+      principal: services.identity(request).principal,
     };
   };
   app.get('/work-moves/operations', (request) => {
@@ -64,7 +66,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const owner = 'owner' in body ? request_input(body).owner : undefined;
     if (owner === undefined && Object.keys(body).length !== 1)
       throw new PlannerError('validation', 'Select one destination for Move everything.');
-    const selected_services = move_services();
+    const selected_services = move_services(request);
     const operation = create_operation(selected_services, machine_id, owner);
     runtime.submit(selected_services, operation);
     return reply.code(202).send(operation);
@@ -75,13 +77,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.post('/work-moves', async (request) => {
     requireOwner(services.identity(request));
-    return move_work(move_services(), request_input(request.body));
+    return move_work(move_services(request), request_input(request.body));
   });
   app.post('/work-moves/everything', async (request) => {
     requireOwner(services.identity(request));
     const machine_id = machine_input(request.body);
     if (Object.keys(request.body as object).length !== 1)
       throw new PlannerError('validation', 'Select one destination for Move everything.');
-    return move_everything(move_services(), machine_id);
+    return move_everything(move_services(request), machine_id);
   });
 };

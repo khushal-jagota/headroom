@@ -14,14 +14,9 @@ describe("a Stage the worker owns", () => {
   // this is what an ordinary agent Ticket looks like while a worker writes its Brief.
   const workerOwned = ticketFacts({ stage: "needs_brief" });
 
-  it("is never named as the owner's work", () => {
-    expect(workspaceHeading(workerOwned)).not.toBe("Yours");
-    expect(managerHeading(workerOwned)).not.toBe("Yours");
-    expect(ticketPageMark(workerOwned)).not.toBe("current-assigned");
-  });
-
   it("reads as its Worker's instead", () => {
     expect(workspaceHeading(workerOwned)).toBe("Agent owned");
+    expect(managerHeading(workerOwned)).toBe("Agent owned");
     expect(ticketPageMark(workerOwned)).toBe("current-running");
   });
 });

@@ -1,3 +1,4 @@
+import { begin_cleanup_cancellation, settle_cleanup_cancellation } from './cancellations.ts';
 /** Local compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -211,6 +212,7 @@ export class IdleChildJanitor {
 
 /** Detach preserves durable task rows for the later restart-recovery owner. */
 export async function detach_children(
+  host: SqliteProcessConversationSystem,
   states: readonly ConversationState[],
   additional: readonly {
     child: import('../backends/contracts.ts').BackendChild;
@@ -227,6 +229,14 @@ export async function detach_children(
   const detaches = [...candidates].map(async ([child, state]) => {
     if (state.running_turn !== null) state.running_turn.callbacks_revoked = true;
     state.child_event_sink = null;
+    // Remote detach leaves the machine's turn running. Local detach stops its child.
+    const cancellation =
+      !child.stop_outside_lock && state.child === child
+        ? begin_cleanup_cancellation(host, state, child, 'detach', {
+            reason: 'home_shutdown',
+            subsystem: 'home_lifecycle',
+          })
+        : undefined;
     try {
       try {
         await child.detach(options);
@@ -236,9 +246,11 @@ export async function detach_children(
           throw error;
       }
       await child.settled?.();
+      settle_cleanup_cancellation(host, cancellation, 'succeeded');
       await on_detached?.(state, child);
       if (state.child === child) state.child = null;
     } catch (error) {
+      settle_cleanup_cancellation(host, cancellation, 'uncertain');
       if (state.child === null) state.child = child;
       state.child_is_quarantined = true;
       console.error(
