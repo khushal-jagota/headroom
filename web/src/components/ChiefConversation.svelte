@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   /** The Chief of Staff's conversation, wherever the Chief is shown.
    *
@@ -104,7 +105,7 @@
     conversationId={shownConversationId}
     bind:selectedPastConversationId
     readOnly={selectedPastConversationId !== null}
-    persistenceKey="owner:chief"
+    persistenceKey={messageDraftKey({ kind: "chief", id: "chief" })}
     uploadOwner={{kind:"chief",id:"chief"}}
     label="Chief of Staff"
     bind:backends

@@ -14,18 +14,14 @@
  * 4. An idle open asks for no history page after it is revealed.
  * 5. "Jump to latest" never shows.
  *
- * One scripted host per test. The two lens tests share their cases: a Ticket opened from the
- * dock, by direct link and as a user-owned Ticket that opens itself, the Chief, a Manager, a
- * 390 px phone, the desktop window, and Tickets whose newest reply is a chart, an image with no
- * dimensions, or 70 KB of Markdown, or the owner's own just-sent message, and in Full a running turn with live output. The third
- * test covers the ways back: a tab return at the bottom and scrolled up, a dock reopen, a lens
- * switch, a reader who scrolls away while the dock opens, and a return whose saved line cannot
- * be restored. Each case attaches its frames.
+ * An image reply on a narrow screen and running output in Full cover distinct ways a
+ * transcript can grow after reveal. The return test covers saved position and lens changes.
+ * Each case attaches its measured frames.
  */
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { BrowserContext, BrowserContextOptions, Page, TestInfo } from '@playwright/test';
-import { api, bindConversation, cli, expect, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { bindConversation, cli, expect, settleAnimations, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 type Lens = 'full' | 'focus';
@@ -63,13 +59,14 @@ type ProbeState = {
   pageFetchesAfterReveal: string[];
 };
 
-type PageSetup = { autostart: ProbeOptions | null; visibilityControl: boolean };
+type PageSetup = { visibilityControl: boolean };
 
 declare global {
   interface Window {
     __startOpenProbe(options: ProbeOptions): void;
     __openProbe?: ProbeState;
     __pageFetches?: { at: number; url: string }[];
+    __socketFrames?: { change: number; subscription: number };
     __setDocumentHidden?: (hidden: boolean) => void;
   }
 }
@@ -81,7 +78,7 @@ const IMAGE_URL = 'http://images.example.test/render?frame=1';
 
 /**
  * The page's own instruments, installed before the app's scripts. It records every history
- * page fetch on the page's clock and defines the frame probe. A test can also take over
+ * page fetch on the page's clock, counts the live socket's frames, and defines the frame probe. A test can also take over
  * `document.visibilityState`, which is how it hides and shows the tab.
  */
 function installInstruments(setup: PageSetup): void {
@@ -92,6 +89,24 @@ function installInstruments(setup: PageSetup): void {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.includes('/view/pages')) fetches.push({ at: performance.now(), url });
     return original.call(window, input, init);
+  };
+  // A hidden tab still hears the live socket. The count shows when the server's news has reached the page.
+  const frames = { change: 0, subscription: 0 };
+  window.__socketFrames = frames;
+  const NativeSocket = window.WebSocket;
+  window.WebSocket = class extends NativeSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols);
+      this.addEventListener('message', (event) => {
+        try {
+          const envelope = JSON.parse(String(event.data)) as { sub: unknown; kind: unknown };
+          if (envelope.sub !== null) frames.subscription += 1;
+          else if (envelope.kind === 'change') frames.change += 1;
+        } catch {
+          // The app reads the frame and answers for a bad one.
+        }
+      });
+    }
   };
   if (setup.visibilityControl) {
     let hidden = false;
@@ -164,7 +179,6 @@ function installInstruments(setup: PageSetup): void {
     };
     requestAnimationFrame(read);
   };
-  if (setup.autostart) window.__startOpenProbe(setup.autostart);
 }
 
 /** A context with the lens chosen, conversation requests slowed, and the test image served. */
@@ -172,21 +186,12 @@ async function measuredContext(
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>,
   lens: Lens,
   conversations: readonly Host[],
-  options: BrowserContextOptions & { desktopWindow?: boolean } = {},
+  options: BrowserContextOptions = {},
 ): Promise<BrowserContext> {
-  const { desktopWindow = false, ...contextOptions } = options;
-  const context = await newContext({ viewport: { width: 1280, height: 800 }, ...contextOptions });
+  const context = await newContext({ viewport: { width: 1280, height: 800 }, ...options });
   await context.addInitScript(({ ids, lens }) => {
     for (const id of ids) window.localStorage.setItem(`panels.conversation.lens.${id}`, lens);
   }, { ids: conversations.map((host) => host.conversation), lens });
-  if (desktopWindow) {
-    // What the desktop app's preload does on macOS (desktop/src/preload.ts).
-    await context.addInitScript(() => {
-      const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
-      if (document.documentElement) mark();
-      else document.addEventListener('readystatechange', mark, { once: true });
-    });
-  }
   await context.route('**/api/conversation/**', async (route) => {
     await new Promise((done) => setTimeout(done, LATENCY_MS));
     await route.continue();
@@ -198,7 +203,7 @@ async function measuredContext(
 /** Open a screen with the instruments installed and wait for its first reconciliation. */
 async function openScreen(context: BrowserContext, server: ServerHandle, route: string, readySelector: string, setup: Partial<PageSetup> = {}): Promise<Page> {
   const page = await context.newPage();
-  await page.addInitScript(installInstruments, { autostart: setup.autostart ?? null, visibilityControl: setup.visibilityControl ?? false });
+  await page.addInitScript(installInstruments, { visibilityControl: setup.visibilityControl ?? false });
   await page.goto(`${server.base}/${route}`);
   await page.waitForSelector(readySelector, { timeout: WAIT_MS });
   await page.waitForFunction(
@@ -212,7 +217,13 @@ async function openScreen(context: BrowserContext, server: ServerHandle, route: 
 /** Wait until the dock has drawn and settled, so the open starts from rest. */
 async function dockReady(page: Page): Promise<void> {
   await page.locator('[data-conversation-rest-bar]').waitFor({ timeout: WAIT_MS });
-  await page.waitForTimeout(400);
+  await dockStill(page);
+}
+
+/** Wait until no dock is opening or closing and every animation has ended. */
+async function dockStill(page: Page): Promise<void> {
+  await expect(page.locator('[data-conversation-dock-transition]')).toHaveCount(0, { timeout: WAIT_MS });
+  await settleAnimations(page);
 }
 
 /** Start the probe, do the action, and read the probe when its window ends. */
@@ -278,7 +289,7 @@ async function expectOpenAtBottom(testInfo: TestInfo, name: string, state: Probe
 
 type Host = {
   /** The principal that writes the replies. */
-  kind: 'ticket' | 'chief' | 'manager';
+  kind: 'ticket';
   id: string;
   label: string;
   conversation: string;
@@ -298,21 +309,6 @@ async function ticketHost(server: ServerHandle, conversation: string, title: str
   return { kind: 'ticket', id, label: title, conversation, sendPath: `/api/tickets/${id}/conversation/send` };
 }
 
-async function chiefHost(server: ServerHandle, conversation: string): Promise<Host> {
-  await post(server, `/api/test/signals/${conversation}/start`);
-  await bindConversation(server, 'agent', 'chief_of_staff', conversation);
-  return { kind: 'chief', id: 'chief', label: 'Chief of Staff', conversation, sendPath: '/api/chief/conversation/send' };
-}
-
-async function managerHost(server: ServerHandle, conversation: string): Promise<Host> {
-  const project = await api.post(server, '/api/projects', { name: 'Open at the bottom' });
-  const manager = await api.post(server, '/api/managers', { title: 'Open at the bottom', project_id: project.id });
-  const id = String(manager.id);
-  await post(server, `/api/test/signals/${conversation}/start`);
-  await bindConversation(server, 'agent', `manager_${id}`, conversation);
-  return { kind: 'manager', id, label: 'Open at the bottom', conversation, sendPath: `/api/managers/${id}/conversation/send` };
-}
-
 const reply = (turn: number) =>
   [
     `Reply ${turn}. ` + 'The viewport keeps the newest line in place while the record loads and the bodies settle. '.repeat(8),
@@ -326,26 +322,7 @@ const reply = (turn: number) =>
     `That is the end of reply ${turn}.`,
   ].join('\n');
 
-const chartReply = [
-  'The week, counted by day:',
-  '',
-  '```panels-chart',
-  JSON.stringify({
-    kind: 'bar',
-    title: 'Tickets closed per day',
-    series: [{ name: 'Closed', points: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((label, index) => ({ label, value: 3 + index * 2 })) }],
-  }),
-  '```',
-].join('\n');
-
 const imageReply = `The render is below.\n\n![Render](${IMAGE_URL})`;
-
-function bigReply(): string {
-  const sections: string[] = [];
-  for (let section = 1; sections.join('\n\n').length < 70 * 1024; section++)
-    sections.push(`## Section ${section}\n\n` + `Section ${section} carries a long paragraph of findings so the message passes sixty-four kilobytes. `.repeat(12));
-  return sections.join('\n\n');
-}
 
 /** A tool call that starts and finishes. */
 const tool = (id: string, kind: string, title: string, detail: string) => [
@@ -427,99 +404,49 @@ const threadShown = (page: Page) =>
 
 // ---------------------------------------------------------------------------------------------
 
-for (const lens of ['full', 'focus'] as const) {
-  test(`every open lands at the bottom on its first frame (${lens})`, async ({ signalServer: server, newContext }, testInfo) => {
-    test.setTimeout(300_000);
-    const work = await ticketHost(server, `open-bottom-work-${lens}`, 'Open at the bottom');
-    const owned = await ticketHost(server, `open-bottom-owned-${lens}`, 'Open by itself', 'initiative_review');
-    const chief = await chiefHost(server, `open-bottom-chief-${lens}`);
-    const manager = await managerHost(server, `open-bottom-manager-${lens}`);
-    const chart = await ticketHost(server, `open-bottom-chart-${lens}`, 'Chart at the bottom');
-    const image = await ticketHost(server, `open-bottom-image-${lens}`, 'Image at the bottom');
-    const big = await ticketHost(server, `open-bottom-big-${lens}`, 'Long Markdown at the bottom');
-    const justSent = await ticketHost(server, `open-bottom-sent-${lens}`, 'Just sent at the bottom');
-    for (const host of [work, owned, chief, manager]) await playConversation(server, host);
-    await playConversation(server, chart, chartReply);
-    await playConversation(server, image, imageReply);
-    await playConversation(server, big, bigReply());
-    // The newest item is the owner's own message, sent and not yet answered.
-    for (let turn = 1; turn <= 4; turn++) await playTurn(server, justSent, turn, reply(turn));
-    await post(server, justSent.sendPath, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: 'Question 5: one more thing.' }] });
-    // A Ticket waiting on its owner opens its conversation when the Ticket opens.
-    await bindConversation(server, 'feedback', owned.id);
+test('image and live replies open at the bottom on their first frame', async ({ signalServer: server, newContext }, testInfo) => {
+  const image = await ticketHost(server, 'open-bottom-image', 'Image at the bottom');
+  await playConversation(server, image, imageReply);
+  const phone = await measuredContext(newContext, 'focus', [image], { viewport: { width: 390, height: 844 } });
+  const imagePage = await openScreen(phone, server, `#/workspace/${image.id}`, ticketScreen(image.id));
+  await dockReady(imagePage);
+  const imageState = await measure(imagePage, () => expand(imagePage));
+  await expectOpenAtBottom(testInfo, 'focus-image', imageState);
+  const loaded = await imagePage.locator(`img[src="${IMAGE_URL}"]`).evaluateAll((images) =>
+    images.some((element) => (element as HTMLImageElement).naturalHeight > 0),
+  );
+  expect(loaded).toBe(true);
+  await imagePage.close();
 
-    const hosts = [work, owned, chief, manager, chart, image, big, justSent];
-    const desktop = await measuredContext(newContext, lens, hosts);
-    const phone = await measuredContext(newContext, lens, hosts, { viewport: { width: 390, height: 844 } });
-    const appWindow = await measuredContext(newContext, lens, hosts, { desktopWindow: true });
-
-    type Case = { name: string; open: () => Promise<{ page: Page; state: ProbeState }> };
-    const fromDock = (context: BrowserContext, route: string, ready: string) => async () => {
-      const page = await openScreen(context, server, route, ready);
-      await dockReady(page);
-      return { page, state: await measure(page, () => expand(page)) };
-    };
-    const byItself = (route: string, ready: string) => async () => {
-      const page = await openScreen(desktop, server, route, ready, { autostart: PROBE });
-      return { page, state: await measure(page, null) };
-    };
-    const cases: Case[] = [
-      { name: 'ticket-dock', open: fromDock(desktop, `#/workspace/${work.id}`, ticketScreen(work.id)) },
-      { name: 'ticket-direct-link', open: byItself(`#/workspace/${work.id}?conversation=${work.conversation}`, ticketScreen(work.id)) },
-      { name: 'ticket-user-owned', open: byItself(`#/workspace/${owned.id}`, ticketScreen(owned.id)) },
-      { name: 'chief-dock', open: fromDock(desktop, '#/workspace/chief-of-staff', '[data-conversation-rest-bar]') },
-      { name: 'manager-dock', open: fromDock(desktop, `#/workspace/manager/${manager.id}`, '[data-conversation-rest-bar]') },
-      { name: 'ticket-dock-390px', open: fromDock(phone, `#/workspace/${work.id}`, ticketScreen(work.id)) },
-      { name: 'ticket-dock-desktop-window', open: fromDock(appWindow, `#/workspace/${work.id}`, ticketScreen(work.id)) },
-      { name: 'chart-reply', open: fromDock(desktop, `#/workspace/${chart.id}`, ticketScreen(chart.id)) },
-      { name: 'image-reply', open: fromDock(desktop, `#/workspace/${image.id}`, ticketScreen(image.id)) },
-      { name: 'markdown-70kb-reply', open: fromDock(desktop, `#/workspace/${big.id}`, ticketScreen(big.id)) },
-      { name: 'sent-message-newest', open: fromDock(desktop, `#/workspace/${justSent.id}`, ticketScreen(justSent.id)) },
-    ];
-    for (const { name, open } of cases) {
-      const errors = testInfo.errors.length;
-      const { page, state } = await open();
-      await expectOpenAtBottom(testInfo, `${lens}-${name}`, state);
-      if (name === 'image-reply') {
-        // The image must have loaded inside the window for the case to prove anything.
-        const loaded = await page.locator(`img[src="${IMAGE_URL}"]`).evaluateAll((images) => images.some((image) => (image as HTMLImageElement).naturalHeight > 0));
-        expect.soft(loaded, `${lens}-${name}: the image loaded`).toBe(true);
-      }
-      await captureIfFailed(page, testInfo, errors, `${lens}-${name}`);
-      await page.close();
-    }
-
-    if (lens === 'full') {
-      // Live output is spooled only while a Full transcript watches a running turn, so one page
-      // watches while the output streams. The measured open is a second page.
-      const live = await ticketHost(server, 'open-bottom-live', 'Live output at the bottom');
-      for (let turn = 1; turn <= 3; turn++) await playTurn(server, live, turn, reply(turn));
-      await post(server, live.sendPath, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: 'Question 4: keep going.' }] });
-      await playWork(server, live, 4);
-      const watcher = await openScreen(desktop, server, `#/workspace/${live.id}`, ticketScreen(live.id));
-      await dockReady(watcher);
-      await expand(watcher);
-      await watcher.locator('[data-conversation-lens-choice="full"]').click({ timeout: WAIT_MS });
-      await threadShown(watcher);
-      await watcher.waitForTimeout(500);
-      for (let part = 1; part <= 6; part++) {
-        await post(server, `/api/test/signals/${live.conversation}/backend-news`, {
-          events: [{ kind: 'AgentMessageDelta', text_delta: `Live output part ${part}. ` + 'The answer is still being written into the thread. '.repeat(4) + '\n\n' }],
-        });
-      }
-      await expect(watcher.locator('[data-conversation-row="streaming"]')).toContainText('Live output part 6', { timeout: WAIT_MS });
-      await watcher.close();
-      const errors = testInfo.errors.length;
-      const page = await openScreen(desktop, server, `#/workspace/${live.id}`, ticketScreen(live.id));
-      await dockReady(page);
-      const state = await measure(page, () => expand(page));
-      await expectOpenAtBottom(testInfo, 'full-live-output', state);
-      await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is drawn').toContainText('Live output part 6');
-      await captureIfFailed(page, testInfo, errors, 'full-live-output');
-      await page.close();
-    }
-  });
-}
+  // Live output is spooled only while a Full transcript watches a running turn, so one page
+  // watches while the output streams. The measured open is a second page.
+  const live = await ticketHost(server, 'open-bottom-live', 'Live output at the bottom');
+  const full = await measuredContext(newContext, 'full', [live]);
+  for (let turn = 1; turn <= 3; turn++) await playTurn(server, live, turn, reply(turn));
+  await post(server, live.sendPath, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: 'Question 4: keep going.' }] });
+  await playWork(server, live, 4);
+  const watcher = await openScreen(full, server, `#/workspace/${live.id}`, ticketScreen(live.id));
+  await dockReady(watcher);
+  await expand(watcher);
+  await watcher.locator('[data-conversation-lens-choice="full"]').click({ timeout: WAIT_MS });
+  await threadShown(watcher);
+  await watcher.waitForTimeout(500);
+  for (let part = 1; part <= 6; part++) {
+    await post(server, `/api/test/signals/${live.conversation}/backend-news`, {
+      events: [{ kind: 'AgentMessageDelta', text_delta: `Live output part ${part}. ` + 'The answer is still being written into the thread. '.repeat(4) + '\n\n' }],
+    });
+  }
+  await expect(watcher.locator('[data-conversation-row="streaming"]')).toContainText('Live output part 6', { timeout: WAIT_MS });
+  await watcher.close();
+  const errors = testInfo.errors.length;
+  const page = await openScreen(full, server, `#/workspace/${live.id}`, ticketScreen(live.id));
+  await dockReady(page);
+  const state = await measure(page, () => expand(page));
+  await expectOpenAtBottom(testInfo, 'full-live-output', state);
+  await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is drawn').toContainText('Live output part 6');
+  await captureIfFailed(page, testInfo, errors, 'full-live-output');
+  await page.close();
+});
 
 test('every way back to a conversation lands where it should', async ({ signalServer: server, newContext }, testInfo) => {
   test.setTimeout(300_000);
@@ -534,26 +461,34 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   const context = await measuredContext(newContext, 'full', [work, long]);
   const thread = (page: Page) => page.locator('[data-conversation-thread]');
   const atBottom = (page: Page) =>
-    page
-      .waitForFunction(() => {
-        const element = document.querySelector<HTMLElement>('[data-conversation-thread]');
-        return element !== null && element.clientHeight > 0 && element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
-      }, undefined, { timeout: WAIT_MS })
-      .catch(() => undefined);
+    page.waitForFunction(() => {
+      const element = document.querySelector<HTMLElement>('[data-conversation-thread]');
+      return element !== null && element.clientHeight > 0 && element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+    }, undefined, { timeout: WAIT_MS });
+  /** Wheel up over the thread and wait until its scroll has ended. A thread already at its top does not scroll. */
   const scrollUp = async (page: Page, pixels: number) => {
     await thread(page).hover();
+    const scrolls = await thread(page).evaluate((element) => {
+      if (element.scrollTop <= 0.5) return false;
+      (window as unknown as { __wheelScrolled: Promise<void> }).__wheelScrolled =
+        new Promise<void>((done) => element.addEventListener('scrollend', () => done(), { once: true }));
+      return true;
+    });
     await page.mouse.wheel(0, -pixels);
-    await page.waitForTimeout(700);
+    if (scrolls) await page.evaluate(() => (window as unknown as { __wheelScrolled: Promise<void> }).__wheelScrolled);
   };
+  /** The page's visibility handlers run inside the event, so a drawn frame after it is enough. */
   const hideTab = async (page: Page) => {
     await page.evaluate(() => window.__setDocumentHidden!(true));
-    await page.waitForTimeout(300);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
   };
   let replies = 0;
+  /** A reply arrives while the tab is hidden: the server's change notice and its rows reach the page, which holds them. */
   const replyWhileAway = async (page: Page) => {
     replies += 1;
+    const before = await page.evaluate(() => ({ ...window.__socketFrames! }));
     await post(server, `/api/test/signals/${work.conversation}/message`, { kind: 'ticket', id: work.id, label: work.label, text: `Away reply ${replies}. ` + reply(10 + replies) });
-    await page.waitForTimeout(1000);
+    await page.waitForFunction((before) => window.__socketFrames!.change > before.change && window.__socketFrames!.subscription > before.subscription, before, { timeout: WAIT_MS });
   };
 
   const page = await openScreen(context, server, `#/workspace/${work.id}`, ticketScreen(work.id), { visibilityControl: true });
@@ -561,7 +496,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await expand(page);
   await threadShown(page);
   await atBottom(page);
-  await page.waitForTimeout(500);
+  await dockStill(page);
 
   // (a) A tab that was at the bottom returns to the bottom, with what arrived while away.
   let errors = testInfo.errors.length;
@@ -596,7 +531,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await scrollUp(page, 600);
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-state="rest"]').waitFor({ timeout: WAIT_MS });
-  await page.waitForTimeout(400);
+  await dockStill(page);
   await expectOpenAtBottom(testInfo, 'dock-reopen', await measure(page, () => expand(page)));
   await captureIfFailed(page, testInfo, errors, 'dock-reopen');
 
@@ -604,7 +539,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   // screen until the click, so the reading starts at the first frame after it.
   for (const [name, choice] of [['lens-switch-to-focus', 'focus'], ['lens-switch-to-full', 'full']] as const) {
     errors = testInfo.errors.length;
-    await page.waitForTimeout(500);
+    await settleAnimations(page);
     const control = `[data-conversation-lens-choice="${choice}"]`;
     const state = await measure(page, () => page.locator(control).click({ timeout: WAIT_MS }), { readyWhen: `${control}[aria-pressed="true"]` });
     await expectOpenAtBottom(testInfo, name, state);
@@ -617,7 +552,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   const pointer = { x: open.x + open.width / 2, y: open.y + open.height - 20 };
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-state="rest"]').waitFor({ timeout: WAIT_MS });
-  await page.waitForTimeout(400);
+  await dockStill(page);
   // The thread's bottom edge stays put while the dock opens, so the pointer waits just above it.
   await page.mouse.move(pointer.x, pointer.y);
   // The dock's move reads the frame clock. The clock stops part way until the wheel arrives, then
@@ -647,10 +582,12 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   }, pointer.y, { timeout: WAIT_MS });
   await page.mouse.wheel(0, -2000);
   const fromBottom = () => thread(page).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-  await page.waitForTimeout(800);
   await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-wheel-during-open', 'true');
+  // Read where the reader is once the open has ended.
+  await dockStill(page);
   const left = await fromBottom();
   expect.soft(left, 'scroll-during-open: the reader is away from the bottom').toBeGreaterThan(300);
+  // Nothing marks the moment nothing more will move the thread, so this proof keeps a window.
   await page.waitForTimeout(800);
   expect.soft(Math.abs((await fromBottom()) - left), 'scroll-during-open: the reader stays there').toBeLessThanOrEqual(2);
   await captureIfFailed(page, testInfo, errors, 'scroll-during-open');
@@ -663,14 +600,17 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await expand(restoring);
   await threadShown(restoring);
   await atBottom(restoring);
-  // Scroll back until the oldest row has been read in from an older page.
-  for (let attempt = 0; attempt < 15 && (await restoring.locator('[data-conversation-view-key="e1"]').count()) === 0; attempt++)
+  // Scroll back until the oldest row has been read in from an older page. At the top, the thread
+  // reads in the page above, and the reader then stands below what it added.
+  const oldest = restoring.locator('[data-conversation-view-key="e1"]');
+  for (let attempt = 0; attempt < 15 && (await oldest.count()) === 0; attempt++) {
     await scrollUp(restoring, 20_000);
+    await expect.poll(async () => (await oldest.count()) > 0 || (await thread(restoring).evaluate((element) => element.scrollTop)) > 0.5, { timeout: WAIT_MS }).toBe(true);
+  }
   await scrollUp(restoring, 20_000);
   expect.soft(await restoring.locator('[data-conversation-view-key="e1"]').count(), 'restoration-fallback: the oldest row was read in').toBe(1);
   await restoring.route('**/view/pages**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"The history page is refused for this test."}' }));
   await hideTab(restoring);
-  await restoring.waitForTimeout(500);
   const fallback = await returnToTab(restoring);
   await expectOpenAtBottom(testInfo, 'restoration-fallback', fallback, { idle: false });
   expect.soft(fallback.pageFetchesAfterStart.length, 'restoration-fallback: the return tried to restore the saved line').toBeGreaterThan(0);

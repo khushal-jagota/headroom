@@ -1000,6 +1000,8 @@ test('a stuck queued send times out, the installer starts, and the next home del
   const launch = vi.fn(async () => {});
   const owned = await owned_server({ launch }, { worker_readiness: false });
   const message = 'stuck-accepted-message';
+  const expiration = new AbortController();
+  const pending = deferred<void>();
   try {
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
     const first = await (await owned.send('running before update')).json();
@@ -1008,15 +1010,28 @@ test('a stuck queued send times out, the installer starts, and the next home del
     const queued = await (await owned.send(message)).json();
     expect(queued.fate).toBe('accepted');
     expect(await owned.outcome(message)).toMatchObject({ outcome: 'pending' });
-    const pressed = performance.now();
+    const core = owned.context.core!;
+    const hasPending = core.has_pending_update_sends.bind(core);
+    vi.spyOn(core, 'has_pending_update_sends').mockImplementation(() => {
+      const held = hasPending();
+      if (held) pending.resolve();
+      return held;
+    });
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadline = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((milliseconds) =>
+        milliseconds === 30_000 ? expiration.signal : nativeTimeout(milliseconds),
+      );
     expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
       200,
     );
-    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), {
-      timeout: 35000,
-      interval: 100,
-    });
-    expect(performance.now() - pressed).toBeGreaterThanOrEqual(30000);
+    await reached(pending.promise, 'installer waiting for the stuck send');
+    expect(deadline).toHaveBeenCalledWith(30_000);
+    deadline.mockRestore();
+    expect(launch).not.toHaveBeenCalled();
+    expiration.abort();
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
     expect((await owned.status()).attempt.state).toBe('installing');
     expect((await owned.send('new send during cutover')).status).toBe(503);
     await owned.server.close({ deadline: performance.now() / 1000 + 5 });
@@ -1047,4 +1062,4 @@ test('a stuck queued send times out, the installer starts, and the next home del
   } finally {
     await owned.close();
   }
-}, 45000);
+}, 15000);

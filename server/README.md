@@ -108,12 +108,13 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 
 ## Conversation HTTP surface
 
-`conversation/routes.ts` supplies sixteen route seams under `/api/conversation` when a real core is composed:
+`conversation/routes.ts` supplies seventeen route seams under `/api/conversation` when a real core is composed:
 
 | Method | Path |
 |---|---|
 | POST | `/conversations` |
 | GET | `/conversations/:conversation_id` |
+| GET | `/conversations/:conversation_id/cancellations` |
 | POST | `/conversations/:conversation_id/owner-read` |
 | GET | `/conversations/:conversation_id/composer-catalog` |
 | GET | `/conversations/:conversation_id/events` |
@@ -132,11 +133,11 @@ The five record-owned `/view`, `/view/pages`, `/view/body`, `/view/receipts`, an
 
 The event/live tail subscribes before replay, joins at its sequence high-water mark, and emits separate `conversation-event` and `conversation-frame` SSE names. It includes the initial held-line refresh and heartbeat comments, and closes its subscription on disconnect. The selected-view tail remains the record owner's protocol. Event paging caps a page at 100 rows; public tool detail is capped at 1024 Unicode code points, with full readable output available through the detail route.
 
-Owner-read and both answer routes require the owner. Mutations preserve the active Ticket conversation guard, and raw sends reject employee-owned conversations. All five send entry points share the existing 20 MiB pre-parser limit, including streamed bodies. Kept message-file reads reuse the file delivery implementation, with private immutable caching and `nosniff`.
+Owner-read and both answer routes require the owner. The cancellations route admits only the owner and Chief. Mutations preserve the active Ticket conversation guard, and raw sends reject employee-owned conversations. All five send entry points share the existing 20 MiB pre-parser limit, including streamed bodies. Kept message-file reads reuse the file delivery implementation, with private immutable caching and `nosniff`.
 
 `ConversationHttpWriteScope` owns owner-read writes through SQLite BUSY contention without adopting core runtime state. Shutdown seals this scope before new writes can enter. Its actual drain and core cancellation begin before the shared wait. Both must settle before record cleanup. Other semantic errors propagate once. It does not change the record contract or retry provider actions.
 
-Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the sixteen seams above. A stored composer catalog read is separate from backend discovery.
+Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the seventeen seams above. A stored composer catalog read is separate from backend discovery.
 
 The scripted test host can open and continue conversations through these routes.
 
@@ -184,7 +185,9 @@ It closes live sockets and event streams immediately. Ordinary admitted response
 At grace expiry it logs named pending stages, closes remaining connections, and aborts remaining media work.
 At both deadlines it logs the total pending HTTP work and up to ten oldest operations. Each entry has a route template or fixed producer name, operation type, and age in milliseconds.
 Handlers, hooks, iterator operations, provider work, and native resources remain owned after a connection closes.
-An early close or compression error cancels a gzip response's source. The HTTP drain waits for its cleanup.
+The shared HTTP policy uses gzip for eligible text and JSON when the client accepts it.
+Media, compressed archives, and byte ranges travel as original bytes. Negotiated file responses retain their own cache validators.
+Large bodies use asynchronous gzip. An early close or compression error cancels the source, and the HTTP drain waits for its cleanup.
 The mover cancels its step and notice sends at stop start. Every independent stop begins before drain waits.
 
 All service observers require the same `StopOptions` absolute monotonic deadline. No leaf creates a fallback budget. Their required `settled()` joins report actual work and cleanup. Embedded close callers supply their initial options. Test-host close hooks read the already-published options through `TestCompositionContext.shutdown_options()`.

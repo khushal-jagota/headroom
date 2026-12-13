@@ -21,6 +21,12 @@ import type {
   WorkerProcessRecord,
 } from './contracts.ts';
 
+// A short native stop limit: a native stop that never settles expires in 0.2 s, not the real 4 s.
+vi.mock('./config.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./config.ts')>()),
+  NATIVE_STOP_SECONDS: 0.2,
+}));
+
 const directories: string[] = [],
   runtimes: WorkerSupervisionRuntime[] = [];
 afterEach(async () => {
@@ -409,7 +415,7 @@ test('native transport failure does not skip owned-process escalation and reconc
     release.resolve();
     await pending.shutdown_settled;
   }
-}, 10_000);
+});
 
 test('Worker executable lookup separates explicit Worker paths from bare PATH lookup', async () => {
   const f = await setup();

@@ -1,3 +1,4 @@
+import { CommandSettlementReason } from '../../contracts.ts';
 /** Native effects stay under the retained child lock. Exact retirement belongs to its owner. */
 import { same_reference } from '../../child_reference.ts';
 import {
@@ -235,6 +236,17 @@ export async function dispatch_command(
           dependencies.native_children.is_retiring(command.child.child_id)
         )
           throw new MachineChildAdmissionRefused('source child identity is retiring');
+        // A refused activation can leave native work without a registered turn.
+        // Allow cleanup of that work. Fence a newer turn with a known identity.
+        if (
+          command.operation === 'cancel_running_turn' &&
+          command.turn !== null &&
+          child.active_turn !== null &&
+          !same_wire(child.active_turn, command.turn, 'TurnToken')
+        )
+          return outcome(command, 'refused', {
+            reason: CommandSettlementReason.cancel_turn_no_longer_active,
+          });
         result = await invoke(dependencies, child, command, invoking);
         break;
       } finally {

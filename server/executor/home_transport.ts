@@ -31,6 +31,7 @@ import {
   inject_agent_request,
 } from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
+import { current_manager_id } from '../managers/id_replacements.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
 import { HomeCatalogRelay } from './catalog_relay.ts';
@@ -507,6 +508,13 @@ export class HomeExecutor {
         else this.require_ticket_owner(sql, manifest.owner_id);
       });
   }
+  private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {
+    if (manifest.scope !== 'manager') return manifest;
+    return {
+      ...manifest,
+      owner_id: this.database.read((sql) => current_manager_id(sql, manifest.owner_id)),
+    };
+  }
   save_ticket_file(
     identity: ExecutorIdentity,
     sha256: string,
@@ -515,14 +523,16 @@ export class HomeExecutor {
     chunks: UploadSource,
   ): Promise<void> {
     return this.owned_work(
-      () =>
-        this.files.save_ticket_file(
+      () => {
+        const current = this.current_file_manifest(manifest);
+        return this.files.save_ticket_file(
           sha256,
-          manifest,
+          current,
           content_length,
           chunks,
-          this.ticket_file_authority(identity, manifest),
-        ),
+          this.ticket_file_authority(identity, current),
+        );
+      },
       undefined,
       true,
     );
@@ -532,7 +542,13 @@ export class HomeExecutor {
     manifest: WireValue<'FileManifest'>,
   ): Promise<void> {
     return this.owned_work(
-      () => this.files.remove_ticket_file(manifest, this.ticket_file_authority(identity, manifest)),
+      () => {
+        const current = this.current_file_manifest(manifest);
+        return this.files.remove_ticket_file(
+          current,
+          this.ticket_file_authority(identity, current),
+        );
+      },
       undefined,
       true,
     );

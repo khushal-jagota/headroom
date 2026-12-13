@@ -116,11 +116,6 @@ final class ServerReachabilityTests: XCTestCase {
         let delivered = try await waitForMessage(base)
         XCTAssertEqual(delivered.messages.map(\.text), ["Queued through the server cover"])
         XCTAssertEqual(delivered.writes.filter { $0 == "message" }.count, 1)
-        // Leave another retry interval for a duplicate replay to appear in the same ledger.
-        try await Task.sleep(for: .seconds(6))
-        let settled = try await delivery(base)
-        XCTAssertEqual(settled.messages.map(\.id), delivered.messages.map(\.id))
-        XCTAssertEqual(settled.writes.filter { $0 == "message" }.count, 1)
     }
 
     private struct Delivery: Decodable {

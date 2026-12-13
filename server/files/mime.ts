@@ -196,15 +196,16 @@ for (const file of knownFiles) {
     if (mime) for (const extension of fields) types['.' + extension] = mime;
   }
 }
-export function mimeType(filename: string): string {
+export function file_type(filename: string): { mime: string; precompressed: boolean } {
   let extension = extname(filename);
   while (suffixes[extension.toLowerCase()]) {
     filename = filename.slice(0, -extension.length) + suffixes[extension.toLowerCase()];
     extension = extname(filename);
   }
-  if (encodings[extension]) {
+  const precompressed = Object.hasOwn(encodings, extension);
+  if (precompressed) {
     filename = filename.slice(0, -extension.length);
     extension = extname(filename);
   }
-  return types[extension.toLowerCase()] ?? 'application/octet-stream';
+  return { mime: types[extension.toLowerCase()] ?? 'application/octet-stream', precompressed };
 }

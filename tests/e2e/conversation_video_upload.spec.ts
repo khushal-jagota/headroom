@@ -4,10 +4,10 @@
  * HTTP tests cannot prove that a browser's media element consumes streamed files.
  * Reuses the signal server and browser context; only the existing backend is fake.
  */
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Response, Route } from '@playwright/test';
-import { expectResponse, REPO_ROOT, WAIT_MS, expect, test, type JsonObject } from './support/fixtures.ts';
+import { expectResponse, WAIT_MS, expect, test, type JsonObject } from './support/fixtures.ts';
 import { createTicketConversation, getJson, openTicketConversation } from './support/conversation.ts';
 import { createVideoFixture } from './support/video.ts';
 
@@ -70,7 +70,8 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     await page.waitForTimeout(50);
   }
   expect(heldTransfers.length).toBe(1);
-  const evidence = process.env.PANELS_UI_PROOF_DIR ?? join(REPO_ROOT, 'data/verification/video-upload');
+  // Screenshots go beside the test's other output unless a review asks for them elsewhere.
+  const evidence = process.env.PANELS_UI_PROOF_DIR ?? testInfo.outputPath('video-upload');
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: join(evidence, 'video-early-send-pending.png'), fullPage: true });
   const transferResponse = page.waitForResponse(
@@ -94,13 +95,9 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   );
   const href = await player.getAttribute('src');
   expect(href).toBeTruthy();
+  // The browser itself asked for a range and got one. The server's HEAD and Range answers are
+  // proved in server/tests/files_delivery.test.ts, and the stored bytes in video_adoption.test.ts.
   expect(browserRanges.some((response) => response.status() === 206)).toBe(true);
-  const head = await fetch(server.base + href, { method: 'HEAD' });
-  expect(head.status).toBe(200);
-  expect(Number.parseInt(head.headers.get('content-length')!, 10)).toBe(statSync(video).size);
-  const ranged = await fetch(server.base + href, { headers: { Range: 'bytes=0-31' } });
-  expect(ranged.status).toBe(206);
-  expect(Buffer.from(await ranged.arrayBuffer())).toEqual(readFileSync(video).subarray(0, 32));
   await player.evaluate((video: HTMLVideoElement) => {
     video.currentTime = 2;
   });

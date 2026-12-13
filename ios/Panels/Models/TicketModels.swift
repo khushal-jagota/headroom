@@ -13,6 +13,7 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let employeeConfigurationEditable: Bool
     let stage: String
     let ticketStatus: String
+    var workerErrorReason: String? = nil
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?

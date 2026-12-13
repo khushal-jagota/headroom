@@ -24,8 +24,6 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
     (prefix && Array.from(prefix).length > 200)
   )
     throw new PlannerError('validation', 'invalid conversation history page');
-  if (kind === 'ticket' && sql.get('SELECT 1 FROM tickets WHERE id=?', [owner_id]) === undefined)
-    throw new PlannerError('not_found', 'ticket not found');
   const current =
     kind === 'ticket'
       ? sql.get<{ conversation_id: string | null }>(
@@ -33,10 +31,11 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
           [owner_id],
         )
       : sql.get<{ conversation_id: string | null }>(
-          'SELECT conversation_id FROM agents WHERE agent_key=?',
-          ['manager_' + owner_id],
+          "SELECT agents.conversation_id FROM managers LEFT JOIN agents ON agent_key='manager_' || managers.id WHERE managers.id=?",
+          [owner_id],
         );
-  const current_id = current?.conversation_id ?? null;
+  if (!current) throw new PlannerError('not_found', `${kind} not found`);
+  const current_id = current.conversation_id;
   const args = [kind, owner_id, current_id] as const;
   const base =
     ' FROM conversation_history_catalog WHERE owner_kind=? AND owner_id=? AND conversation_id IS NOT ?';

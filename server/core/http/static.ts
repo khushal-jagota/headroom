@@ -5,8 +5,7 @@ import { resolve, sep, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-// Starlette FileResponse emits chunks of this size. A final small chunk retains
-// the ordinary (non-streaming) gzip length and threshold behavior.
+import { file_response_etag } from './gzip.ts';
 const FILE_CHUNK_BYTES = 64 * 1024;
 async function readSlice(file: string, start: number, end: number): Promise<Buffer> {
   const handle = await open(file, 'r');
@@ -99,6 +98,7 @@ export async function sendFile(
   options: {
     cache?: string;
     mime?: string;
+    precompressed?: boolean;
     conditional?: boolean;
     rangeErrorHeaders?: readonly string[];
   } = {},
@@ -120,21 +120,23 @@ export async function sendFile(
   const precise = await stat(file, { bigint: true });
   const mtime = Number(precise.mtimeNs / 1000000000n) + Number(precise.mtimeNs % 1000000000n) / 1e9;
   const mtimeText = Number.isInteger(mtime) ? `${mtime}.0` : String(mtime);
-  const etag = `"${createHash('md5').update(`${mtimeText}-${info.size}`).digest('hex')}"`;
+  const original_etag = `"${createHash('md5').update(`${mtimeText}-${info.size}`).digest('hex')}"`;
   const mime = options.mime ?? MIME[extname(file)] ?? 'application/octet-stream';
   reply
     .header('content-type', mime)
     .header('accept-ranges', 'bytes')
     .header('content-length', info.size)
-    .header('last-modified', modified)
-    .header('etag', etag);
+    .header('last-modified', modified);
   if (options.cache) reply.header('cache-control', options.cache);
+  const etag = file_response_etag(request, reply, info.size, original_etag, options.precompressed);
+  reply.header('etag', etag);
   if (options.conditional) {
     const match = request.headers['if-none-match'];
     const since = request.headers['if-modified-since'];
+    const tag = etag.replace(/^W\//, '');
     if (
       (typeof match === 'string' &&
-        match.split(',').some((v) => v.trim().replace(/^W\//, '') === etag)) ||
+        match.split(',').some((v) => v.trim().replace(/^W\//, '') === tag)) ||
       (!match && typeof since === 'string' && Date.parse(since) >= Date.parse(modified))
     ) {
       for (const header of ['content-length', 'content-type', 'last-modified', 'accept-ranges'])
@@ -145,7 +147,7 @@ export async function sendFile(
   }
   const range = request.headers.range;
   const ifRange = request.headers['if-range'];
-  if (range && (!ifRange || ifRange === etag || ifRange === modified)) {
+  if (range && (!ifRange || ifRange === original_etag || ifRange === modified)) {
     let parts;
     try {
       parts = ranges(range, info.size);

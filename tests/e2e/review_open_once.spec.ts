@@ -15,6 +15,7 @@ import {
   expect,
   openPage,
   proposeAsWorker,
+  settleAnimations,
   startReviewNew,
   test,
   WAIT_MS,
@@ -76,18 +77,19 @@ for (const queue of ['empty', 'items'] as const) {
         await page.screenshot({ path: `${frames}/${step}.png` });
         await page.waitForTimeout(40);
       }
-      await page.waitForTimeout(800);
+      // The count is drawn once the queue has arrived. Any move that follows ends with the animations.
+      const finalCount = page.locator(`[data-screen="review"] [data-review-final-count="${queue === 'items' ? 2 : 0}"]`);
+      await expect(finalCount.first()).toBeVisible();
+      await settleAnimations(page);
       const recorded = await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown);
       expect(recorded.some((frame) => frame.ready), 'the screen is drawn').toBe(true);
       expect(Math.max(...recorded.map((frame) => frame.items)), 'one deck item on every frame').toBe(1);
       if (queue === 'items') {
-        const summary = page.locator('[data-review-final-status]');
-        await expect(summary).toHaveText('2 new. Ready to review.');
         await captureSuccess(page, 'review-summary-desktop.png');
         await startReviewNew(page);
         await expect(page.locator('[data-review-ticket-card]')).toBeVisible();
         await review.click();
-        await expect(summary).toHaveText('2 new. Ready to review.');
+        await expect(finalCount.first()).toBeVisible();
       }
     });
   }

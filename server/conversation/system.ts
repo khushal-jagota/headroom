@@ -1,3 +1,4 @@
+import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
@@ -53,7 +54,7 @@ import * as update_preparation from './runtime/update_preparation.ts';
 import * as system_shutdown from './runtime/system_shutdown.ts';
 import { acquire_after_steers, acquire_settled } from './runtime/synchronization.ts';
 import type { LockLease } from './runtime/synchronization.ts';
-import { IdleChildJanitor, BackgroundTaskNotices } from './runtime/maintenance.ts';
+import { IdleChildJanitor, AgentNotices } from './runtime/maintenance.ts';
 import { save_attempt } from './runtime/save_attempt.ts';
 import { ConversationState, own_settlement } from './runtime/state.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
@@ -90,7 +91,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ConversationState
   >();
   idle_janitor: IdleChildJanitor | null = null;
-  readonly background_task_notices: BackgroundTaskNotices;
+  readonly agent_notices: AgentNotices;
   background_tasks_left_by_previous_process: ReadonlyMap<string, readonly string[]>;
   constructor(options: ConversationCoreOptions) {
     for (const entry of options.backend_registry.list())
@@ -102,7 +103,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       throw new Error('Conversation model admission is required');
     this.options = options;
     this.write_admission = options.write_admission ?? new WriteAdmission(null);
-    this.background_task_notices = new BackgroundTaskNotices(this);
+    this.agent_notices = new AgentNotices(this);
     this.start_admission = new AutomaticStartAdmission({ clock: () => this.monotonic_now() });
     const adopted = remote.initialize_retained_runs(this);
     this.background_tasks_left_by_previous_process = new Map(
@@ -548,8 +549,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   discard_child(
     state: ConversationState,
     child: import('./backends/contracts.ts').BackendChild,
+    cancellation?: CancellationAttempt,
   ): Promise<boolean> {
-    return child_lifecycle.discard_child(this, state, child);
+    return child_lifecycle.discard_child(this, state, child, cancellation);
   }
   retire_child_for_rebind(state: ConversationState, child: BackendChild): Promise<boolean> {
     return child_lifecycle.retire_child_for_rebind(this, state, child);
@@ -564,19 +566,28 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async sweep_idle_children(): Promise<void> {
     return import('./runtime/maintenance.ts').then((module) => module.sweep_idle_children(this));
   }
-  async interrupt(conversation_id: string): Promise<void> {
+  async interrupt(
+    conversation_id: string,
+    origin: CancellationOrigin = { reason: 'explicit_interrupt' },
+  ): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state));
+    if (state) await own_settlement(state, controls.interrupt(this, state, origin));
   }
-  async kill(conversation_id: string): Promise<void> {
+  async kill(
+    conversation_id: string,
+    origin: CancellationOrigin = { reason: 'explicit_kill' },
+  ): Promise<void> {
     const state = this.conversation_state(conversation_id);
     if (state) {
       await this.ensure_local_custody(state);
       this.deferred_start_conversations.delete(conversation_id);
-      await own_settlement(state, controls.kill(this, state));
+      await own_settlement(state, controls.kill(this, state, origin));
     }
   }
-  async kill_for_agent_reset(conversation_id: string): Promise<boolean> {
+  async kill_for_agent_reset(
+    conversation_id: string,
+    origin: CancellationOrigin = { reason: 'conversation_reset' },
+  ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     if (!state) return false;
     await this.ensure_local_custody(state);
@@ -587,7 +598,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
         state.recovered_failed_child,
     );
     this.deferred_start_conversations.delete(conversation_id);
-    await own_settlement(state, controls.kill(this, state));
+    await own_settlement(state, controls.kill(this, state, origin));
     state.recovered_failed_child = false;
     return recovering;
   }
@@ -595,6 +606,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     conversation_id: string,
     ticket_id: string,
     finish: Parameters<ConversationSystem['kill_for_restart']>[2],
+    origin: CancellationOrigin = { reason: 'worker_restart' },
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
     if (!state) {
@@ -603,7 +615,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     }
     await this.ensure_local_custody(state);
     this.deferred_start_conversations.delete(conversation_id);
-    await own_settlement(state, controls.kill(this, state, { ticket_id, finish }));
+    await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
   }
   configure_worker_cleanup_recheck(
     callback: (source: ChildReference, ticket_id: string) => Promise<CleanupResult>,
@@ -616,20 +628,25 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   confirm_killed_source(
     state: ConversationState,
     restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+    origin?: CancellationOrigin,
   ): Promise<void> {
-    return child_lifecycle.confirm_killed_source(this, state, restart);
+    return child_lifecycle.confirm_killed_source(this, state, restart, origin);
   }
   async promote_held_prompt(
     conversation_id: string,
     held_prompt_id: string,
     mode: HeldPromptPromotionMode,
+    origin: CancellationOrigin = { reason: 'held_prompt_promotion' },
   ): Promise<PromptDeliveryFate | null> {
     this.require_runtime_ownership();
     const refusal = this.execution_refusal(conversation_id);
     if (refusal !== null) throw refusal;
     const state = this.conversation_state(conversation_id);
     return state
-      ? own_settlement(state, controls.promote_held_prompt(this, state, held_prompt_id, mode))
+      ? own_settlement(
+          state,
+          controls.promote_held_prompt(this, state, held_prompt_id, mode, origin),
+        )
       : null;
   }
   async discard_held_prompt(

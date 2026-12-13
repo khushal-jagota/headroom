@@ -220,6 +220,7 @@ const TICKET_HEADER_KEYS = [
   'stage',
   'ticket_status',
   'agent_state',
+  'worker_error_reason',
   'is_backlogged',
   'record_sha256',
   'deadline',
@@ -292,6 +293,8 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   );
   if (positional[0] === '-') positional.shift();
   const named = positional[0]?.startsWith('t_') ? positional.shift()! : null;
+  if (inv.values.send_back && positional.length)
+    fail_validation(inv, '--send-back cannot be combined with part names');
   const tid = named ?? ticket_id(inv, null);
   const data = await send(
     inv,
@@ -299,8 +302,19 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     named ? '/api/tickets' : `/api/tickets/${tid}/worker-self`,
     named ? { params: { detail: 'full', id: tid } } : {},
   );
-  require_current_server(inv, has(data, 'needs'));
+  require_current_server(
+    inv,
+    has(data, 'needs') && (!inv.values.send_back || has(data, 'send_back')),
+  );
   const [header, human] = ticket_headers(data);
+  if (inv.values.send_back)
+    return emit_record(
+      inv,
+      header,
+      new Map([['send_back', part(data.send_back)]]),
+      ['send_back'],
+      human,
+    );
   return emit_record(inv, header, await ticket_parts(inv, data, positional), positional, human);
 }
 /** skill edit and worker-type skill: a description, a body, or both. */

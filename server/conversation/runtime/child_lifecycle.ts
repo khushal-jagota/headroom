@@ -1,8 +1,10 @@
+import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
+import { settle_cleanup_cancellation } from './cancellations.ts';
 /** Local child custody, child retirement, and Worker cleanup checks. */
 import { ConversationState } from './state.ts';
 import type { BackendChild, TurnToken, ChildReference } from '../backends/contracts.ts';
 import type { CoreBackendEventSink } from './contracts.ts';
-import { background_tasks_ended_with_child } from './maintenance.ts';
+import { session_ended_with_child } from './maintenance.ts';
 import * as remote from './remote.ts';
 import type { CleanupResult } from '../../worker_supervision/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
@@ -43,16 +45,17 @@ export async function _confirm_local_child_stopped(
   state.local_child_retirement_proven = true;
   state.child_event_sink = null;
   host.child_stop_ownership.delete(child);
-  await background_tasks_ended_with_child(host, state);
+  await session_ended_with_child(host, state);
 }
 
 export async function discard_child(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   child: import('../backends/contracts.ts').BackendChild,
+  cancellation?: CancellationAttempt,
 ): Promise<boolean> {
   if (child.stop_outside_lock) {
-    remote.schedule_child_retirement(host, state, child);
+    remote.schedule_child_retirement(host, state, child, true, cancellation);
     return false;
   }
   // A pending stop remains owned even when the active slot becomes available.
@@ -71,6 +74,7 @@ export async function discard_child(
     state.child_is_quarantined = true;
     console.error(`conversation ${state.record.conversation_id} could not stop its child`, error);
   }
+  settle_cleanup_cancellation(host, cancellation, stopped ? 'succeeded' : 'uncertain');
   return stopped;
 }
 
@@ -277,10 +281,11 @@ export async function confirm_killed_source(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+  origin?: CancellationOrigin,
 ): Promise<void> {
   const id = state.record.conversation_id;
   if (host.options.store.blocked_local_conversations.has(id)) {
-    const settlement = await host.options.store.settle_recorded_source(id);
+    const settlement = await host.options.store.settle_recorded_source(id, { origin });
     if (settlement === null)
       throw new PlannerError(
         'retry_later',

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { loadConfig } from '../../core/config.ts';
 import { createReadAccess } from '../../core/database/index.ts';
 import { installMiddleware } from '../../core/http/middleware.ts';
@@ -75,14 +75,6 @@ async function start(): Promise<void> {
   address = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 }
 const live = new Set<{ raw: { destroy(): void } }>();
-beforeEach(start);
-afterEach(async () => {
-  for (const req of open_requests.splice(0)) req.destroy();
-  live.clear();
-  await app.close().catch(() => {});
-  await runtime.stop({ deadline: performance.now() / 1000 + 5 }).catch(() => {});
-  rmSync(directory, { recursive: true, force: true });
-});
 
 function identity(device_id: string): string {
   return JSON.stringify({ kind: 'browser', device_id, version: '1' });
@@ -116,123 +108,145 @@ async function closes(device_id: string, count = 1): Promise<StreamCloseRecord[]
   throw new Error(`no stream close recorded for ${device_id}`);
 }
 
-test('each way a live stream ends is stored with the right closer', async () => {
-  // Reset: the client drops the TCP connection without a goodbye.
-  (await open_stream('plain', 'reset')).socket.resetAndDestroy();
-  expect((await closes('reset'))[0]).toMatchObject({
-    closed_by: 'peer',
-    error_code: 'ECONNRESET',
-    route: '/stream/:mode',
+// Only the stream and client-event tests need the server; the store and parse tests below do not.
+describe('with a running metrics server', () => {
+  beforeEach(start);
+  afterEach(async () => {
+    for (const req of open_requests.splice(0)) req.destroy();
+    live.clear();
+    await app.close().catch(() => {});
+    await runtime.stop({ deadline: performance.now() / 1000 + 5 }).catch(() => {});
+    rmSync(directory, { recursive: true, force: true });
   });
 
-  // Freeze: the server sends nothing more, the client gives up later. The gap is the evidence.
-  const frozen = await open_stream('plain', 'freeze');
-  await delay(300);
-  frozen.destroy();
-  const [freeze] = await closes('freeze');
-  expect(freeze).toMatchObject({ closed_by: 'peer', client_kind: 'browser', bytes_written: 13 });
-  expect(freeze!.last_write_ago_ms).toBeGreaterThanOrEqual(250);
-  expect(freeze!.age_ms).toBeGreaterThanOrEqual(250);
-
-  // The route finishes the response itself.
-  await open_stream('server_end', 'server-end');
-  expect((await closes('server-end'))[0]).toMatchObject({ closed_by: 'server_ended' });
-
-  // A write fails on the response.
-  await open_stream('write_error', 'write-error');
-  expect((await closes('write-error'))[0]).toMatchObject({
-    closed_by: 'write_error',
-    error_code: 'EPIPE',
-  });
-
-  // The server stops and destroys what is open.
-  await open_stream('plain', 'stop');
-  await app.close();
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const { stream_closes } = await runtime.connection_records({
-      since: 0,
-      until: 4_000_000_000_000,
-      device_id: 'stop',
-      limit: 10,
+  test('each way a live stream ends is stored with the right closer', async () => {
+    // Reset: the client drops the TCP connection without a goodbye.
+    (await open_stream('plain', 'reset')).socket.resetAndDestroy();
+    expect((await closes('reset'))[0]).toMatchObject({
+      closed_by: 'peer',
+      error_code: 'ECONNRESET',
+      route: '/stream/:mode',
     });
-    if (stream_closes.length) {
-      expect(JSON.parse(JSON.stringify(stream_closes[0]))).toMatchObject({
-        closed_by: 'server_pre_close',
-      });
-      return;
+
+    // Freeze: the server sends nothing more, the client gives up later. The gap is the evidence.
+    // A fake wall clock makes the gap; real timers keep the sockets and the reads moving.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let freeze: StreamCloseRecord | undefined;
+    try {
+      const frozen = await open_stream('plain', 'freeze');
+      vi.setSystemTime(Date.now() + 300);
+      frozen.destroy();
+      [freeze] = await closes('freeze');
+    } finally {
+      vi.useRealTimers();
     }
-    await delay(25);
-  }
-  throw new Error('no stream close recorded for stop');
-});
+    expect(freeze).toMatchObject({ closed_by: 'peer', client_kind: 'browser', bytes_written: 13 });
+    expect(freeze!.last_write_ago_ms).toBe(300);
+    expect(freeze!.age_ms).toBe(300);
 
-test('client events are validated, stored beside the stream records and rate limited per device', async () => {
-  const post = (device_id: string | null, body: unknown) =>
-    fetch(`${address}/api/client-events`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(device_id ? { 'x-panels-client': identity(device_id) } : {}),
-      },
-      body: JSON.stringify(body),
+    // The route finishes the response itself.
+    await open_stream('server_end', 'server-end');
+    expect((await closes('server-end'))[0]).toMatchObject({ closed_by: 'server_ended' });
+
+    // A write fails on the response.
+    await open_stream('write_error', 'write-error');
+    expect((await closes('write-error'))[0]).toMatchObject({
+      closed_by: 'write_error',
+      error_code: 'EPIPE',
     });
-  const batch = (reason: string) => ({
-    version: 1,
-    events: [
+
+    // The server stops and destroys what is open.
+    await open_stream('plain', 'stop');
+    await app.close();
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { stream_closes } = await runtime.connection_records({
+        since: 0,
+        until: 4_000_000_000_000,
+        device_id: 'stop',
+        limit: 10,
+      });
+      if (stream_closes.length) {
+        expect(JSON.parse(JSON.stringify(stream_closes[0]))).toMatchObject({
+          closed_by: 'server_pre_close',
+        });
+        return;
+      }
+      await delay(25);
+    }
+    throw new Error('no stream close recorded for stop');
+  });
+
+  test('client events are validated, stored beside the stream records and rate limited per device', async () => {
+    const post = (device_id: string | null, body: unknown) =>
+      fetch(`${address}/api/client-events`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(device_id ? { 'x-panels-client': identity(device_id) } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const batch = (reason: string) => ({
+      version: 1,
+      events: [
+        {
+          at: 1_799_999_999_000,
+          kind: 'stream_ended',
+          stream: '/api/live',
+          reason,
+          open_ms: 5,
+          close_code: 1006,
+          last_seq: 41,
+        },
+      ],
+    });
+    expect((await post(null, batch('x'))).status).toBe(400);
+    expect((await post('bad', { ...batch('x'), version: 2 })).status).toBe(422);
+    expect(
+      (
+        await post('bad', {
+          version: 1,
+          events: Array.from({ length: 51 }, () => batch('x').events[0]),
+        })
+      ).status,
+    ).toBe(422);
+    expect((await post('bad', { version: 1, events: [{ at: 1, kind: 'bogus' }] })).status).toBe(
+      422,
+    );
+    expect(
+      (await post('bad', { version: 1, events: [], padding: 'x'.repeat(17 * 1024) })).status,
+    ).toBe(413);
+    for (let index = 0; index < 12; index++)
+      expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(200);
+    expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(429);
+    expect((await post('b', batch('ERR_CONNECTION_RESET'))).status).toBe(200);
+    wall += 61;
+    expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(200);
+
+    let records: ConnectionRecords | undefined;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const response = await fetch(`${address}/api/connection-records?device_id=b&limit=5`);
+      records = (await response.json()) as ConnectionRecords;
+      if (records.client_events.length) break;
+      await delay(25);
+    }
+    expect(records!.client_events).toMatchObject([
       {
-        at: 1_799_999_999_000,
+        device_id: 'b',
+        client_kind: 'browser',
         kind: 'stream_ended',
         stream: '/api/live',
-        reason,
+        reason: 'ERR_CONNECTION_RESET',
         open_ms: 5,
         close_code: 1006,
         last_seq: 41,
       },
-    ],
+    ]);
   });
-  expect((await post(null, batch('x'))).status).toBe(400);
-  expect((await post('bad', { ...batch('x'), version: 2 })).status).toBe(422);
-  expect(
-    (
-      await post('bad', {
-        version: 1,
-        events: Array.from({ length: 51 }, () => batch('x').events[0]),
-      })
-    ).status,
-  ).toBe(422);
-  expect((await post('bad', { version: 1, events: [{ at: 1, kind: 'bogus' }] })).status).toBe(422);
-  expect(
-    (await post('bad', { version: 1, events: [], padding: 'x'.repeat(17 * 1024) })).status,
-  ).toBe(413);
-  for (let index = 0; index < 12; index++)
-    expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(200);
-  expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(429);
-  expect((await post('b', batch('ERR_CONNECTION_RESET'))).status).toBe(200);
-  wall += 61;
-  expect((await post('a', batch('ERR_NETWORK_CHANGED'))).status).toBe(200);
-
-  let records: ConnectionRecords | undefined;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const response = await fetch(`${address}/api/connection-records?device_id=b&limit=5`);
-    records = (await response.json()) as ConnectionRecords;
-    if (records.client_events.length) break;
-    await delay(25);
-  }
-  expect(records!.client_events).toMatchObject([
-    {
-      device_id: 'b',
-      client_kind: 'browser',
-      kind: 'stream_ended',
-      stream: '/api/live',
-      reason: 'ERR_CONNECTION_RESET',
-      open_ms: 5,
-      close_code: 1006,
-      last_seq: 41,
-    },
-  ]);
 });
 
 test('records older than 30 days are deleted and the rest read back oldest first', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'connection-records-'));
   const path = join(directory, 'retention.sqlite3');
   const config = metrics_config();
   const store = new Store(path, config);
@@ -268,6 +282,7 @@ test('records older than 30 days are deleted and the rest read back oldest first
   } finally {
     reads.close();
     store.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 

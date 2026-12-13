@@ -1,5 +1,5 @@
 {"driver_kind":"claude","model":"haiku","scenario":"steer","provenance":"scripted_peer","source":"server/drivers/claude/testing/scripted_cli.ts [CASE:steer-base] then a steer with [CASE:steer], captured by capture.ts; the steered turn's stream entries are authored, after the real recording","wire":"claude_stream_json","version_line":"2.1.326 (Claude Code)"}
-{"type":"expect_outbound","frame":{"request_id":"<id:1>","type":"control_request","request":{"subtype":"initialize"}}}
+{"type":"expect_outbound","frame":{"request_id":"<id:1>","type":"control_request","request":{"subtype":"initialize","hooks":{"PostToolUse":[{"matcher":"CronCreate|ScheduleWakeup","hookCallbackIds":["hook_0"]}],"Stop":[{"hookCallbackIds":["hook_1"]}]}}}}
 {"type":"emit_inbound","frame":{"type":"control_response","response":{"subtype":"success","request_id":"<id:1>","response":{"commands":[],"models":[{"value":"haiku","resolvedModel":"haiku","displayName":"Haiku","supportedEffortLevels":["low"]}]}}}}
 {"type":"expect_outbound","frame":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Owner:\n[CASE:steer-base] start a turn to steer"}]},"parent_tool_use_id":null,"uuid":"<id:2>","session_id":"default"}}
 {"type":"emit_inbound","frame":{"type":"command_lifecycle","command_uuid":"<id:2>","state":"queued","session_id":"<session>","uuid":"script-lifecycle-<id:2>-queued"}}

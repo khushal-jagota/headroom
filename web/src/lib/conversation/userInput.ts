@@ -1,4 +1,4 @@
-import { readComposerDraft, writeComposerDraft } from "./composerDraft";
+import { readComposerDraft, textDraft, writeComposerDraft } from "./composerDraft";
 import type {
   UserInputAnswers,
   UserInputAttachment,
@@ -101,6 +101,8 @@ export function withOwnAnswer(
 }
 
 export type SavedUserInputDraft = {
+  /** The message offered as the first answer. A later message must survive the answer. */
+  inheritedText?: string;
   requestId: string;
   step: number;
   draft: UserInputDraft;
@@ -126,7 +128,8 @@ export function recallUserInputDraft(conversationId: string, request: { requestI
       const pieces = raw.attachmentsByQuestion[id];
       attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces.filter((piece) => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string") : [];
     }
-    return { requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };
+    return { inheritedText: typeof raw.inheritedText === "string" ? raw.inheritedText : undefined,
+      requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };
   } catch { return null; }
 }
 export function clearUserInputDraft(conversationId: string, requestId: string): void {
@@ -143,19 +146,26 @@ export function initialUserInputDraft(
   if (saved?.requestId === request.requestId) return saved;
   const first = request.questions[0];
   return { requestId: request.requestId, step: 0,
+    inheritedText: first?.allow_other && ownWords ? ownWords : undefined,
     draft: first && first.allow_other && ownWords !== null ? withOwnAnswer(emptyUserInputDraft(), first, ownWords) : emptyUserInputDraft(),
     attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
-/** Whether the first question's answer carries typed words. The first question inherits the
- *  composer's unsent draft as its typed answer, so typed words there took or replaced it. */
-export function typedFirstAnswer(
-  questions: readonly UserInputQuestion[],
-  answers: UserInputAnswers
-): boolean {
-  const first = questions[0];
-  if (!first?.allow_other) return false;
-  return (answers[first.question_id]?.answers ?? []).some((answer) => !first.options.some((option) => option.label === answer));
+/** Either view can submit a draft that began in the other one. */
+export function finishUserInputDraft(
+  conversationId: string,
+  request: { requestId: string; questions: readonly UserInputQuestion[] },
+  answers: UserInputAnswers,
+  messageKey: string
+): void {
+  const saved = recallUserInputDraft(conversationId, request);
+  const first = request.questions[0];
+  const offered = saved?.inheritedText;
+  if (first?.allow_other && offered && answers[first.question_id]?.answers.includes(offered.trim())
+    && !first.options.some(option => option.label === offered.trim())) {
+    textDraft(messageKey).clearSubmitted(offered);
+  }
+  clearUserInputDraft(conversationId, request.requestId);
 }
 
 /** The uploads an answer carried. They went out, so no draft gets them back. */

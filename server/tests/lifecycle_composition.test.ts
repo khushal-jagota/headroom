@@ -1042,7 +1042,7 @@ test('gzip cancels a paused source and shutdown waits for its cleanup', async ()
                   })(),
                 );
                 source.once('close', () => closed.resolve());
-                return reply.type('application/octet-stream').send(source);
+                return reply.type('text/plain').send(source);
               },
             );
             app.get('/complete', (_request, reply) =>

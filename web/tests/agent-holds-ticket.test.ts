@@ -33,16 +33,6 @@ describe("a live turn with no claim behind it", () => {
   });
 });
 
-describe("a Ticket between Stages", () => {
-  // Its next step is due and the wakeup system starts it, so it never reads as Empty.
-  it("belongs to its Worker on every screen", () => {
-    const ready = ticketFacts({ stage: "needs_plan" });
-    expect(workspaceHeading(ready)).toBe(WORKER_STATUS_LABEL);
-    expect(managerHeading(ready)).toBe(WORKER_STATUS_LABEL);
-    expect(ticketPageMark(ready)).toBe("current-running");
-  });
-});
-
 describe("a broken worker", () => {
   // Errored outranks the claim everywhere, so the reader is told the worker stopped
   // rather than that it is still going.

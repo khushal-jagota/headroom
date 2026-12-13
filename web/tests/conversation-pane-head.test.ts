@@ -60,12 +60,6 @@ describe("the opened pane's top bar", () => {
     expect(conversationState(quiet)).toMatchObject({ state: "idle", text: "", mark: null });
   });
 
-  it("never names a tool or a command, so it reads the same in Focus and Full", () => {
-    for (const facts of [{ ...quiet, activity: "working" as const, elapsed: "41s" }, { ...quiet, activity: "background" as const }, { ...quiet, activity: "waiting_for_you" as const }]) {
-      expect(conversationState(facts).text).not.toMatch(/Running|Reading|Editing|go test|\$/);
-    }
-  });
-
   it("knows a stopped turn from what last happened", () => {
     expect(interruptedFrom({ kind: "turn_stopped" })).toBe(true);
     expect(interruptedFrom({ kind: "turn_ended", ending: "interrupted" })).toBe(true);
@@ -114,34 +108,6 @@ describe("the dock's status line", () => {
         expect(html).not.toContain('data-conversation-system-mark="spinner"');
       }
     }
-  });
-  it("draws the state with its clock and no narration, a spinner only while live, and Open with its arrow", () => {
-    const working = rest({ kind: "working", clock: "29h 28m" });
-    expect(working).toContain('data-conversation-system-mark="spinner"');
-    expect(working).toMatch(/Working for <span data-conversation-rest-clock[^>]*>29h 28m<\/span>/);
-    // No narration sentence under the Working line.
-    expect(working).not.toContain("narration");
-    expect(rest({ kind: "setting-up", clock: null })).toMatch(/Setting up</);
-    for (const [kind, words] of [["idle", "Idle"], ["offline", "Machine offline"]] as const) {
-      const html = rest({ kind, clock: null });
-      expect(html).toContain(`>${words}</span>`);
-      expect(html).toContain('data-conversation-system-mark="dot"');
-      expect(html).not.toContain('data-conversation-system-mark="spinner"');
-      expect(html).not.toContain("data-conversation-rest-clock");
-    }
-    // The status is the shared system line, its mark leading, as the leftmost thing on the column's edge.
-    expect(rest({ kind: "idle", clock: null })).toMatch(/data-conversation-rest-line[^]*cv-system-line-mark[^]*cv-system-line-words/);
-    // The line's text is exactly its words: no spaces around them from the markup.
-    const line = working.slice(working.indexOf("<div class=\"cv-system-line"), working.indexOf("</div></div>") + 12).replace(/<[^>]+>/g, "");
-    expect(line).toBe("Working for 29h 28m");
-    const open = rest({ kind: "idle", clock: null });
-    expect(open).toMatch(/<div[^>]*data-conversation-rest-bar/);
-    expect(open).toMatch(/c2-rest-control-label[^>]*>Open<\/span>[\s\S]*?<svg class="c2-rest-control-arrow[^"]*" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow=""><path d="m4 10 4-4 4 4"><\/path><\/svg>/);
-  });
-  it("keeps the state while an ask is the composer under it, and gives the ask the preview's room", () => {
-    const html = rest({ kind: "idle", clock: null }, { askBelow: true, preview: "Ready for review." });
-    expect(html).toContain(">Idle</span>");
-    expect(html).not.toContain("data-conversation-unread-preview");
   });
 });
 

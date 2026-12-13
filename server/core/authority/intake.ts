@@ -14,6 +14,7 @@ import {
   standsAbove,
 } from './service.ts';
 import type { AuthoritySql, Target } from './service.ts';
+import { current_manager_id } from '../../managers/id_replacements.ts';
 function object(value: unknown): Record<string, unknown> {
   return is_record(value) ? value : {};
 }
@@ -264,6 +265,13 @@ export function requestAdmission(
 ): void {
   const route = request.url.split('?')[0]!,
     params = object(request.params) as Record<string, string>;
+  // Both admission and the handler use these same decoded route parameters.
+  if (params.item_id !== undefined && route.startsWith('/api/managers/'))
+    params.item_id = current_manager_id(sql, params.item_id);
+  else if (params.manager_id !== undefined && route.startsWith('/files/'))
+    params.manager_id = current_manager_id(sql, params.manager_id);
+  else if (params.kind === 'manager' && params.owner_id !== undefined)
+    params.owner_id = current_manager_id(sql, params.owner_id);
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     const protectedRead =
       ['/api/resource-body', '/api/resource-versions'].includes(route) ||
@@ -293,7 +301,10 @@ export function requestAdmission(
             ? /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key)
             : null;
         if (match)
-          requireAboveOrSelf(sql, caller, { kind: 'manager', id: decodeURIComponent(match[1]!) });
+          requireAboveOrSelf(sql, caller, {
+            kind: 'manager',
+            id: current_manager_id(sql, decodeURIComponent(match[1]!)),
+          });
       }
     return;
   }

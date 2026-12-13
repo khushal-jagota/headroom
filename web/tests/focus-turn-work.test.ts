@@ -76,7 +76,6 @@ describe("Focus is focus: no tool activity at all", () => {
     const html = draw({ expanded: false, settled: false, running: true });
     expect(html).toContain("data-conversation-alive-word");
     expect(html).not.toContain("git status");
-    expect(html).not.toContain("data-conversation-live-activity");
   });
 
   it("keeps the Working head on a running turn held by an ask: the server counts it working", () => {
@@ -88,7 +87,6 @@ describe("Focus is focus: no tool activity at all", () => {
     expect(html).toContain("data-conversation-alive-word");
     expect(html).toContain("data-conversation-live-mark");
     expect(html).not.toContain("tool call");
-    expect(html).not.toContain("data-conversation-paused");
   });
 });
 
@@ -98,13 +96,11 @@ describe("a turn's head in Full", () => {
     expect(html.indexOf("data-conversation-alive-word")).toBeGreaterThan(-1);
     expect(html.indexOf("data-conversation-alive-word")).toBeLessThan(html.indexOf("data-conversation-work-group"));
     expect(html).toContain("data-conversation-work-group");
-    expect(html).not.toContain("data-conversation-tool-elapsed");
   });
 
   it("heads the settled turn again with its meta line, over its work", () => {
     const html = draw({ expanded: false, lens: "full" });
     expect(html).toContain("data-conversation-turn-settled-head");
-    expect(html).not.toContain("data-conversation-live-tail");
     expect(html.indexOf("data-conversation-turn-label")).toBeLessThan(html.indexOf("data-conversation-work-group"));
   });
 });

@@ -343,7 +343,10 @@ export async function start_ticket_conversation(
     });
   } catch (error) {
     try {
-      await system.kill(options.conversation_id);
+      await system.kill(options.conversation_id, {
+        reason: 'conversation_start_cleanup',
+        subsystem: 'conversation_runtime',
+      });
     } catch (cleanup) {
       if (error instanceof Error)
         Object.defineProperty(error, 'notes', {
@@ -428,7 +431,10 @@ async function let_go_ticket(
   conversation_id: string,
   now: number,
 ): Promise<void> {
-  await system.kill(conversation_id);
+  await system.kill(conversation_id, {
+    reason: 'conversation_start_cleanup',
+    subsystem: 'conversation_runtime',
+  });
   database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
 }
 export async function send_to_ticket_conversation(
@@ -644,7 +650,10 @@ export async function start_agent_conversation(
     );
   });
   if (now_in === null) {
-    await system.kill(options.conversation_id);
+    await system.kill(options.conversation_id, {
+      reason: 'conversation_start_cleanup',
+      subsystem: 'conversation_runtime',
+    });
     throw new PlannerError('not_found', 'Manager no longer exists', {
       manager_id: options.required_manager_id,
     });
@@ -679,7 +688,10 @@ async function let_go_agent(
   agent_key: string,
   id: string,
 ): Promise<void> {
-  await system.kill(id);
+  await system.kill(id, {
+    reason: 'conversation_start_cleanup',
+    subsystem: 'conversation_runtime',
+  });
   unlink_agent(database, agent_key, id);
 }
 export interface AgentMessageOptions extends MessageOptions {
@@ -781,6 +793,7 @@ export async function reset_agent_conversation(
   system: ConversationSystem,
   database: Database,
   agent_key: string,
+  principal?: Principal,
 ): Promise<string | null> {
   return await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
     const target: Principal =
@@ -818,7 +831,10 @@ export async function reset_agent_conversation(
       return null;
     }
     release_admission_leases();
-    const recovering = await system.kill_for_agent_reset(id);
+    const recovering = await system.kill_for_agent_reset(id, {
+      reason: 'conversation_reset',
+      principal,
+    });
     if (target.kind === 'manager' && (retry || recovering)) {
       database.write((tx) => {
         finish_recipient_lifecycle(tx, target, generation);
@@ -845,6 +861,7 @@ export async function reset_ticket_conversation(
   ticket_id: string,
   options: {
     now: number;
+    principal?: Principal;
   },
 ): Promise<void> {
   await run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
@@ -856,7 +873,7 @@ export async function reset_ticket_conversation(
       return;
     }
     release_admission_leases();
-    await system.kill(id);
+    await system.kill(id, { reason: 'conversation_reset', principal: options.principal });
     revoke_launch_tokens(database, id);
     database.write((tx) => {
       finish_recipient_lifecycle(tx, target, generation);

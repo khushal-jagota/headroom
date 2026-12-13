@@ -14,7 +14,7 @@ export type AcceptanceReceipt = {
 };
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
-export type AgentTurnStarted = { reason: string };
+export type AgentTurnStarted = { native_timer?: boolean; reason: string };
 export type AnswerApplication = { answer_id: string; applied_at_mac_ms: number; ask: AskReference };
 export type AnswerPermission = {
   answer?: DurableAnswer | null;
@@ -62,6 +62,7 @@ export type BackendEventMethod =
   | 'composer_catalog_reported'
   | 'background_task_started'
   | 'background_task_ended'
+  | 'native_timers_reported'
   | 'backend_stream_ended';
 export type BackendIdentity = {
   account_label?: string | null;
@@ -293,6 +294,7 @@ export type LeaseReply = {
   agent_started_turns?: boolean;
   away_after_seconds: number;
   mailbox_high_sequence: number;
+  native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
   update: MacUpdateCheck;
 };
@@ -305,6 +307,7 @@ export type LeaseRequest = {
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
   mac_wall_clock_ms: number;
+  manager_workspace_handoff?: boolean;
   oldest_item_age_ms: number | null;
   prepare_steer_files?: boolean;
   process_id: number;
@@ -416,6 +419,7 @@ export type MessagePiece = MessageText | MessageImage | MessageFile;
 export type MessageText = { text: string };
 export type ModelListRequest = { backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
+export type NativeTimersReported = { timers_can_fire: boolean };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
 export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
@@ -477,6 +481,7 @@ export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
+  previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
   vendor_session_cursor?: string | null;
@@ -611,6 +616,7 @@ export interface WireTypes {
   BackendStreamEnded: BackendStreamEnded;
   BackgroundTaskEnded: BackgroundTaskEnded;
   BackgroundTaskStarted: BackgroundTaskStarted;
+  NativeTimersReported: NativeTimersReported;
   CancelTurn: CancelTurn;
   CanonicalSkillSnapshot: CanonicalSkillSnapshot;
   CanonicalSkillSource: CanonicalSkillSource;

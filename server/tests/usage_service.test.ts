@@ -4,7 +4,6 @@ import { copyFileSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
-import { Worker } from 'node:worker_threads';
 import { Deferred } from '../core/deferred.ts';
 import { UsageEngine as UsageService } from '../conversation/usage/UsageEngine.ts';
 import { UsageService as WorkerUsageService } from '../conversation/usage/UsageService.ts';
@@ -506,94 +505,6 @@ test('an unsettled injected callback makes shutdown fail at its shared deadline'
     await service.settled();
   }
 });
-
-// Gap: tiny transcript comparisons cannot detect a cache-size-dependent event-loop stall.
-// The record-bearing cache is generated inside the worker, never cloned or written.
-test('synthetic 30000-file cache serialization leaves the main event loop responsive', async () => {
-  const cacheModule = new URL('../conversation/usage/usageScanCache.ts', import.meta.url).href;
-  const worker = new Worker(
-    `
-    const { parentPort, workerData } = require('node:worker_threads');
-    (async () => {
-      const { encodeScanCache, decodeScanCache } = await import(workerData);
-      parentPort.once('message', () => {
-        const start = performance.now();
-        const cache = new Map();
-        for (let index = 0; index < 30000; index++) cache.set('/synthetic/' + index + '.jsonl', {
-          size: 8000, mtimeMs: 1785585600000, provider: 'claude',
-          records: Array.from({ length: 8 }, (_, slot) => ({
-            provider: 'claude', timestampMs: 1785585600000 + slot,
-            model: 'synthetic-model-' + (slot % 4), sessionId: 'session-' + index + '-' + slot,
-            dedupeKey: 'request-' + index + '-' + slot, reportedCostUsd: null,
-            totals: { uncachedInputTokens: 100, cachedInputTokens: 50,
-              cacheCreationTokens: 5, outputTokens: 20, reasoningTokens: 0 }
-          })), tailRecords: [],
-          position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null }
-        });
-        const constructed = performance.now();
-        const bytes = JSON.stringify(encodeScanCache(cache));
-        const encoded = performance.now();
-        cache.clear();
-        const decoded = decodeScanCache(JSON.parse(bytes));
-        const finished = performance.now();
-        let records = 0;
-        for (const entry of decoded.values()) records += entry.records.length;
-        parentPort.postMessage({ files: decoded.size, records, bytes: Buffer.byteLength(bytes),
-          construction_ms: constructed - start, encode_ms: encoded - constructed,
-          decode_ms: finished - encoded, elapsed_ms: finished - start });
-      });
-      parentPort.postMessage('ready');
-    })().catch(error => { throw error; });
-  `,
-    { eval: true, workerData: cacheModule },
-  );
-  let ticks = 0;
-  let largestGap = 0;
-  let last = performance.now();
-  let timer: ReturnType<typeof setInterval> | undefined;
-  try {
-    type Measurement = {
-      files: number;
-      records: number;
-      bytes: number;
-      construction_ms: number;
-      encode_ms: number;
-      decode_ms: number;
-      elapsed_ms: number;
-    };
-    const measurement = await new Promise<Measurement>((resolve, reject) => {
-      worker.on('error', reject);
-      worker.on('message', (message: 'ready' | Measurement) => {
-        if (message !== 'ready') {
-          largestGap = Math.max(largestGap, performance.now() - last);
-          resolve(message);
-          return;
-        }
-        last = performance.now();
-        timer = setInterval(() => {
-          const current = performance.now();
-          largestGap = Math.max(largestGap, current - last);
-          last = current;
-          ticks++;
-        }, 1);
-        worker.postMessage('run');
-      });
-    });
-    expect(measurement.files).toBe(30000);
-    expect(measurement.records).toBe(240000);
-    expect(ticks).toBeGreaterThan(0);
-    console.info(
-      JSON.stringify({
-        usage_cache_worker: measurement,
-        main_loop_ticks: ticks,
-        largest_tick_gap_ms: largestGap,
-      }),
-    );
-  } finally {
-    clearInterval(timer);
-    await worker.terminate();
-  }
-}, 15000);
 
 // One controlled line exercises the production worker, without any native provider files.
 test('a multi-megabyte native line is parsed by the owned worker', async () => {

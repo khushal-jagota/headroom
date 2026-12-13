@@ -9,11 +9,13 @@ import type { AdmissionDependencies } from './intake.ts';
 import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { SignalNavigationAuthority } from '../../conversation/publication/authority.ts';
+import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
   uploads?: VideoUploadService;
+  chatPreviews?: ChatPreviews;
   signalAuthority?: SignalNavigationAuthority;
   /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;

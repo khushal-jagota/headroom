@@ -21,6 +21,8 @@ export interface AcpFlavor {
   readonly label: string;
   /** A candidate async tool. It becomes background work only if it outlives its prompt. */
   background_task_description?(update: SessionNotification['update']): string | null;
+  /** True for the agent's call that schedules a timer. The call stays open while the timer lives. */
+  schedules_native_timer?(update: SessionNotification['update']): boolean;
   /**
    * Called once for each child start, before anything is spawned. It may check the agent first,
    * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`.

@@ -18,6 +18,7 @@ import {
   BackgroundTaskEnded,
   ComposerCatalogReported,
   ModelThinkingHappened,
+  NativeTimersReported,
   PermissionAskRaised,
   PlanUpdated,
   TokenUsageReported,
@@ -91,6 +92,13 @@ export class AcpEvents {
   readonly first_commands = new Deferred<void>();
   private asks_raised = 0;
   private readonly background_tasks = new Set<string>();
+  /** Schedule calls still open. agy keeps one open for as long as its schedule can fire. */
+  private readonly native_timer_calls = new Set<string>();
+  /** This child scheduled a timer, so its later activity without a prompt can be that timer. */
+  scheduled_native_timer = false;
+  get native_timers_can_fire(): boolean {
+    return this.native_timer_calls.size > 0;
+  }
   private readonly sink: BackendEventSink;
   private readonly messages: AcpMessages;
   private readonly flavor: AcpFlavor;
@@ -105,6 +113,33 @@ export class AcpEvents {
     this.messages = messages;
     this.flavor = flavor;
     this.log = log;
+  }
+  /**
+   * A schedule call opens when the agent schedules a timer and finishes when the schedule ends,
+   * such as when the agent kills it. Both are session facts. An update for a call that an earlier
+   * turn opened is not part of the current turn and starts none.
+   */
+  async take_native_timer_update(update: SessionNotification['update']): Promise<boolean> {
+    if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
+      return false;
+    const id = update.toolCallId;
+    const known = this.native_timer_calls.has(id);
+    if (!known && !this.flavor.schedules_native_timer?.(update)) return false;
+    if (update.status === 'completed' || update.status === 'failed') {
+      if (known) {
+        this.native_timer_calls.delete(id);
+        if (this.native_timer_calls.size === 0)
+          await this.sink.report(null, new NativeTimersReported({ timers_can_fire: false }));
+      }
+    } else if (!known) {
+      this.native_timer_calls.add(id);
+      this.scheduled_native_timer = true;
+      await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+      // A new schedule call is the current activity's own tool call.
+      return false;
+    }
+    // agy can repeat a finished call's update. Only the turn that opened the call records it.
+    return !(this.turn?.open_tool_calls.has(id) ?? false);
   }
   /** Background completion is a session fact, not evidence that the agent began another turn. */
   async take_background_update(update: SessionNotification['update']): Promise<boolean> {

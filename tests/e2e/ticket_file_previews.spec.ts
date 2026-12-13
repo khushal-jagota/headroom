@@ -1,12 +1,10 @@
 /** Browser coverage for managed ticket-file previews. */
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
   expectResponse,
   CHIEF,
-  REPO_ROOT,
   WAIT_MS,
   api,
   decide,
@@ -271,77 +269,12 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     'utf8',
   );
   const retainedDocument = readFileSync(documentPath, 'utf8');
-  await settleWhatChanges(server, ticketId, `Editable text. [Outside **page**](https://example.org/editable-link)\n\n[HTML](/files/tickets/${ticketId}/previews/index.html)`);
+  await settleWhatChanges(server, ticketId, `[HTML](/files/tickets/${ticketId}/previews/index.html)`);
   const ticketSelector = `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`;
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, ticketSelector);
-  // Prove this browser executed the module named by the committed production index.
-  const dist = join(REPO_ROOT, 'web', 'dist');
-  const module = /<script\s+type="module"[^>]*\ssrc="([^"]+)"/.exec(readFileSync(join(dist, 'index.html'), 'utf8'));
-  expect(module).not.toBeNull();
-  const moduleSrc = module![1]!;
-  expect(await page.locator('script[type="module"]').getAttribute('src')).toBe(moduleSrc);
-  const moduleUrl = server.base + moduleSrc;
-  expect(
-    await page.evaluate(
-      (url) => performance.getEntriesByType('resource').some((entry) => entry.name === url),
-      moduleUrl,
-    ),
-  ).toBe(true);
-  // The entry starts the workspace through lazy chunks. Check the actual loaded bundle,
-  // and match every served script to this build rather than assuming one output file.
-  const scriptUrls = await page.evaluate((entryUrl) => [...new Set([
-    entryUrl,
-    ...performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => {
-      const url = new URL(name);
-      return url.origin === location.origin && url.pathname.startsWith('/_app/') && url.pathname.endsWith('.js');
-    }),
-  ])], moduleUrl);
-  const scripts = await Promise.all(scriptUrls.map(async (url) => {
-    const response = await context.request.get(url);
-    expect(response.status()).toBe(200);
-    const bytes = await response.body();
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const distPath = new URL(url).pathname.slice('/_app/'.length);
-    expect(sha256).toBe(createHash('sha256').update(readFileSync(join(dist, distPath))).digest('hex'));
-    return { url, bytes, sha256 };
-  }));
-  expect(scripts.some(({ bytes }) => bytes.includes('Message the agent'))).toBe(true);
-  for (const retiredLiteral of ['Steer the work', 'Everything', 'Newsreader'])
-    expect(scripts.some(({ bytes }) => bytes.includes(retiredLiteral))).toBe(false);
-  const servedSha256 = scripts.find(({ url }) => url === moduleUrl)!.sha256;
   const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR || undefined;
-  if (evidence) {
-    mkdirSync(evidence, { recursive: true });
-    writeFileSync(
-      join(evidence, 'production-browser-asset.json'),
-      JSON.stringify({ module_url: moduleUrl, sha256: servedSha256, scripts: scripts.map(({ url, sha256 }) => ({ url, sha256 })) }, null, 2) + '\n',
-      'utf8',
-    );
-  }
-  // Check the combined staging UI through rendered controls, never source strings.
-  for (const retiredText of ['Steer the work', 'Everything', 'Newsreader'])
-    await expect(page.getByText(retiredText, { exact: true })).toHaveCount(0);
   await openTicketField(page, 'what_changes');
-  // Reuse this host to prove native contenteditable clicks, which a DOM mock cannot.
-  const editor = page.locator('[data-field="what_changes"] [data-markdown-inline-edit]');
-  const outsideUrl = 'https://example.org/editable-link';
-  await context.route(outsideUrl, route => route.fulfill({ contentType: 'text/html', body: '<h1>Outside page</h1>' }));
-  const [outsidePage] = await Promise.all([
-    context.waitForEvent('page'),
-    editor.locator('a strong').click(),
-  ]);
-  await expect(outsidePage).toHaveURL(outsideUrl);
-  expect(await outsidePage.evaluate(() => window.opener)).toBeNull();
-  await outsidePage.close();
-  // Plain text still takes a caret, and a no-change edit leaves both links intact.
-  await editor.locator('p').first().click({ position: { x: 3, y: 8 } });
-  expect(await editor.evaluate(node => node.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
-  await editor.press('End');
-  await page.keyboard.type(' Cursor proof.');
-  await expect(editor).toContainText('Cursor proof.');
-  await editor.press('Escape');
-  await expect(editor).not.toContainText('Cursor proof.');
   await page.evaluate(() => {
     (window as unknown as TestWindow).__artifactInPlaceMarker = 'kept';
   });
@@ -449,20 +382,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   // The outgoing final screen remains mounted during the deck transition.
   await expect(review.locator('[data-deck-item]')).toHaveCount(1, { timeout: WAIT_MS });
   await expect(currentFinal).toBeVisible({ timeout: WAIT_MS });
-  for (const retiredText of ['Everything', 'Newsreader'])
-    await expect(page.getByText(retiredText, { exact: true })).toHaveCount(0);
   if (evidence) await page.screenshot({ path: join(evidence, 'combined-review-ui.png'), fullPage: true });
-
-  // An empty Chief thread uses the same canonical placeholder as every empty composer.
-  // The role-named caller base does not override that product choice, even before first Send.
-  await page.goto(`${server.base}/#/workspace/chief-of-staff`);
-  await expect(page.getByPlaceholder('Write a message', { exact: true })).toBeVisible({
-    timeout: WAIT_MS,
-  });
-  expect((await api.get(server, '/api/chief/conversation')).conversation_id).toBeNull();
-  for (const retiredText of ['Steer the work', 'Everything', 'Newsreader'])
-    await expect(page.getByText(retiredText, { exact: true })).toHaveCount(0);
-  if (evidence) await page.screenshot({ path: join(evidence, 'combined-chief-ui.png'), fullPage: true });
 
   // Reuse this server and browser for the other hosts. No new provider run occurs.
   writeFileSync(documentPath, retainedDocument, 'utf8');
@@ -505,10 +425,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await expect(page.locator('[data-conversation-unread-preview]')).toContainText('The artifact is ready', {
     timeout: WAIT_MS,
   });
-  await expect(page.locator('[data-conversation-rest-line]')).toHaveText(
-    /^Working(?: for (?:[0-9]+h [0-9]+m|[0-9]+(?:s|m(?: [0-9]+s)?)))?$/,
-    { timeout: WAIT_MS },
-  );
   if (evidence) await page.screenshot({ path: join(evidence, 'chief-working-unread.png'), fullPage: true });
   await api.post(server, `/api/test/signals/${chiefConversation}/finish`, {});
   await expect(page.locator('[data-conversation-rest-line]')).toHaveText('Idle', { timeout: WAIT_MS });

@@ -21,7 +21,6 @@
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { ReviewReplyRecovery } from '../lib/review/replyRecovery.svelte';
   import { unreadOwnerMessages, reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
@@ -55,8 +54,6 @@
     attemptMetadataKey: `panels:review-reply-attempts:${conversationId}`,
     legacyConversationId: conversationId
   });
-  // Refused or uncertain replies return to the field with their warning.
-  const recovery = new ReviewReplyRecovery(composer);
   let cardLoaded = $state(false);
   let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
   let events = $state.raw<OwnerMessage[]>([]);
@@ -168,7 +165,7 @@
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
           sendDisabled={markingRead || !composer.ready || !through}
-          sending={composer.sending} note={recovery.note ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
         {#if error || markReadFailure || composer.error}<ErrorLine error={error ?? markReadFailure ?? composer.error}/>{/if}
       </div>

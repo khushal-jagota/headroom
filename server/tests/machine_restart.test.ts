@@ -1,3 +1,8 @@
+import { text_message_content } from '../conversation/message_content.ts';
+import BetterSqlite3 from 'better-sqlite3';
+import { run as run_cli } from '../cli/main.ts';
+import { launch_headers } from '../testing/launch_identity.ts';
+import { JOURNAL_NAME } from '../executor/machine/storage/journal_schema.ts';
 /** A real server restart crosses both authenticated transports while one machine process keeps its exact turn. */
 import { test, expect, vi } from 'vitest';
 import assert from 'node:assert/strict';
@@ -12,7 +17,10 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
-import { start_native_server } from '../executor/machine/testing/native_server.ts';
+import {
+  NATIVE_CODEX_MODEL,
+  start_native_server,
+} from '../executor/machine/testing/native_server.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import type { JsonObject, ItemBatch, ItemBatchReply } from '../executor/wire.generated.ts';
@@ -30,7 +38,7 @@ async function until<T>(read: () => Promise<T>, accepts: (value: T) => boolean):
 // The two transports prove distinct ingress/connection-recreation boundaries. Both reuse
 // the production server composition and the existing real machine-code fixture.
 test.each(['socket', 'https'] as const)(
-  'machine turn and commands survive a 35-second %s server restart',
+  'machine turn and commands survive a %s server restart',
   async (transport) => {
     const started = performance.now();
     const root = await mkdtemp(join(tmpdir(), 'restart-'));
@@ -179,6 +187,7 @@ test.each(['socket', 'https'] as const)(
           fixture_database_path: database,
           root: state_root,
           revision: 'restart-proof',
+          catalog_model: NATIVE_CODEX_MODEL,
           environment,
         }),
       );
@@ -216,7 +225,7 @@ test.each(['socket', 'https'] as const)(
       });
       await Promise.race([
         readiness,
-        pause(35_000).then(() => {
+        pause(35_000, undefined, { ref: false }).then(() => {
           throw new Error(`Machine startup timeout: ${peer_error}`);
         }),
       ]);
@@ -264,7 +273,10 @@ test.each(['socket', 'https'] as const)(
         detail: 'offline progress',
       });
       await command('emit', { kind: 'completed', text: 'plain answer' });
-      await pause(35_000);
+      // Exercise a gap longer than the lease continuity window on one transport.
+      // On the local socket, observe the first failed replay attempt before reopening.
+      if (transport === 'https') await pause(35_000);
+      else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
       const offline_seconds = (performance.now() - stopped_at) / 1000;
       expect(read_finished).toBe(false);
       expect(write_finished).toBe(false);
@@ -336,6 +348,132 @@ test.each(['socket', 'https'] as const)(
       expect((after.calls as JsonObject).starts).toBe(1);
       expect((after.calls as JsonObject).prompts).toBe(1);
       expect((after.calls as JsonObject).stops).toBe(0);
+      // Reuse the socket host to inspect a real cancel after machine compaction and home reopen.
+      if (transport === 'socket') {
+        const cancellation_started = performance.now();
+        const cancelled = await server.create_turn('codex');
+        const turn_number = server.core.runtime_turn(cancelled.conversation_id)!.token.turn_number;
+        const child = server.core.conversation_state(
+          cancelled.conversation_id,
+        )!.retained_child_reference!;
+        const route = `/api/conversation/conversations/${cancelled.conversation_id}`;
+        const owner_headers = { 'tailscale-user-login': 'restart@example.invalid' };
+        const interrupt = await fetch(server.address + route + '/interrupt', {
+          method: 'POST',
+          headers: owner_headers,
+          signal: AbortSignal.timeout(10_000),
+        });
+        expect(interrupt.status, await interrupt.text()).toBe(204);
+        const diagnostic = async () => {
+          const response = await fetch(server!.address + route + '/cancellations', {
+            headers: owner_headers,
+            signal: AbortSignal.timeout(10_000),
+          });
+          expect(response.status).toBe(200);
+          return (await response.json()).cancellations[0];
+        };
+        const record = await until(diagnostic, (attempt) => attempt?.outcome === 'succeeded');
+        expect(record).toMatchObject({
+          reason: 'explicit_interrupt',
+          principal_kind: 'owner',
+          principal_id: 'owner',
+          child_id: child.child_id,
+          executor_incarnation: child.executor_incarnation,
+          turn_number,
+          command_id: expect.any(String),
+        });
+        const journal = new BetterSqlite3(join(state_root, 'spool', JOURNAL_NAME), {
+          readonly: true,
+        });
+        try {
+          const bytes = journal
+            .prepare('SELECT length(mailbox_command_json) FROM commands WHERE command_id=?')
+            .pluck();
+          await until(
+            async () => bytes.get(record.command_id),
+            (length) => length === 0,
+          );
+        } finally {
+          journal.close();
+        }
+        await command('emit', { kind: 'end' });
+        await server.stop();
+        server = await start_native_server(credential);
+        target = server.address;
+        expect(await diagnostic()).toEqual(record);
+
+        server.context.database.write((tx) => {
+          tx.run(
+            "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('diagnostic-chief','codex','/','full',0)",
+          );
+          tx.run(
+            "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','diagnostic-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+          );
+        });
+        const chief = launch_headers(server.context.database, 'diagnostic-chief');
+        const cli = await run_cli(['conversation', 'cancellations', cancelled.conversation_id], {
+          PLAN_SERVER_URL: server.address,
+          PLAN_LAUNCH_TOKEN: chief.authorization.slice('Bearer '.length),
+        });
+        expect(cli.exit_code, cli.stderr).toBe(0);
+        expect(cli.stdout).toContain(
+          `turn ${turn_number}  cancel  succeeded  explicit_interrupt  owner/owner`,
+        );
+        expect(cli.stdout).toContain(`command ${record.command_id}`);
+        const forbidden = await fetch(server.address + route + '/cancellations', {
+          headers: launch_headers(server.context.database, cancelled.conversation_id),
+          signal: AbortSignal.timeout(10_000),
+        });
+        expect((await forbidden.json()).error.code).toBe('agent_forbidden');
+
+        const failed = await server.create_turn(
+          'codex',
+          text_message_content('[CASE:lost-cancel-result]'),
+        );
+        const failed_route = `/api/conversation/conversations/${failed.conversation_id}`;
+        const failed_turn = server.core.runtime_turn(failed.conversation_id)!.token;
+        const request_options = { headers: owner_headers, signal: AbortSignal.timeout(10_000) };
+        const interrupted = await fetch(server.address + failed_route + '/interrupt', {
+          ...request_options,
+          method: 'POST',
+        });
+        expect(interrupted.status, await interrupted.text()).toBe(204);
+        const attempts = await until(
+          async () => {
+            const response = await fetch(
+              server!.address + failed_route + '/cancellations',
+              request_options,
+            );
+            expect(response.status).toBe(200);
+            return (await response.json()).cancellations as JsonObject[];
+          },
+          (rows) =>
+            rows.some(
+              (row) => row.reason === 'failed_cancel_cleanup' && row.outcome === 'succeeded',
+            ),
+        );
+        expect(attempts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              reason: 'failed_cancel_cleanup',
+              subsystem: 'executor',
+              turn_number: failed_turn.turn_number,
+              outcome: 'succeeded',
+            }),
+            expect.objectContaining({
+              reason: 'explicit_interrupt',
+              principal_id: 'owner',
+              turn_number: failed_turn.turn_number,
+              outcome: 'uncertain',
+            }),
+          ]),
+        );
+        console.log(
+          JSON.stringify({
+            cancellation_seconds: (performance.now() - cancellation_started) / 1000,
+          }),
+        );
+      }
       console.log(
         JSON.stringify({
           transport,

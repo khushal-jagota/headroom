@@ -38,8 +38,12 @@ existing actions.
 Steps start collapsed behind a completed-count row. An approved step opens its
 read-only value inline in a recessed well. Values use the shared Markdown renderer,
 including horizontally scrollable code and tables. The phone has no step editor
-or Ticket rename action. Managed artifact links keep their actual owner and use
-the existing in-app viewer.
+or Ticket rename action. Ticket, Chief, and Manager page prose opens same-home
+Ticket, Chief, Manager, and Review links in the current stack. A Review link with
+a Ticket opens that Ticket. Back returns to the source page. A Manager's
+workspace read resolves its saved ID through the home's cutover map. Managed
+artifact links keep their actual owner and use the in-app viewer. Other links go
+to the system.
 
 ## Focused checks
 

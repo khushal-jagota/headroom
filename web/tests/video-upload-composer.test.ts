@@ -151,6 +151,7 @@ describe("video attachment send intent", () => {
   it("an ambiguous dispatch failure retains its original identity and holds the line until it is known", async () => {
     tabStorage();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    vi.useFakeTimers();
     try {
       // A ledger with an owner can ask home, so the send with no answer holds the line until then.
       const ledger = new SentMessageLedger("ambiguous", {kind: "chief", id: "chief"});
@@ -159,7 +160,7 @@ describe("video attachment send intent", () => {
       await ledger.add(entry(undefined));
       await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
       await ledger.add(entry(undefined, "later", 2));
-      await new Promise(done => setTimeout(done, 50));
+      await vi.advanceTimersByTimeAsync(50);
       expect(sent).toEqual(["first"]);
       // Home says it holds the first one: the line moves on.
       await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
@@ -170,7 +171,7 @@ describe("video attachment send intent", () => {
       await vi.waitFor(() => expect(ownerless.find("first")?.fate.kind).toBe("no_answer"));
       await ownerless.add(entry(undefined, "later", 2));
       await vi.waitFor(() => expect(ids()).toEqual(["first", "later"]));
-    } finally { vi.unstubAllGlobals(); }
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
   it("a removed message releases its image reservation", async () => {

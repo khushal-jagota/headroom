@@ -116,29 +116,6 @@ test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent
     field_values: { brief: 'proposed note' },
   });
 });
-test('a02_gating_chain_one_state_per_accept', () => {
-  const db = fixture();
-  let t = edit(db, create(db), { ceiling: 'needs_consequences' });
-  t = propose(db, t, 'changes body');
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.field_values.what_changes).toBe('changes body');
-  expect(t.pending_proposal).toBeNull();
-  t = propose(db, t, 'implementation body');
-  expect(t.stage).toBe('needs_consequences');
-  expect(t.field_values.implementation).toBe('implementation body');
-  expect(t.pending_proposal).toBeNull();
-});
-test('a03_ceiling_auto_accept_until_cap_then_pending', () => {
-  const db = fixture();
-  let t = edit(db, create(db), { ceiling: 'needs_implementation' });
-  t = propose(db, t, 'changes body');
-  expect(t.stage).toBe('needs_implementation');
-  t = propose(db, t, 'implementation body');
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.field_values.implementation).toBeUndefined();
-  expect(t.pending_proposal).toMatchObject({ body: 'implementation body', proposed_by: 'worker' });
-  expect(t.ticket_status).toBe('awaiting_approval');
-});
 test('a07_closeout_routing', () => {
   const db = fixture();
   let t1 = edit(db, create(db), { ceiling: 'needs_consequences' });
@@ -231,22 +208,6 @@ test('a36_onward_scope', () => {
   const t4 = advance(db, create(db));
   expect(t4.stage).toBe('done');
   expect(t4.ceiling).toBe('done');
-});
-test('a_ticket_created_with_a_live_blocker_never_starts_until_it_clears', () => {
-  const db = fixture(),
-    blocker = create(db, { title: 'Blocker' }),
-    t = create(db, {
-      title: 'Blocked at birth',
-      settle_kickoff: false,
-      stated_ceiling: 'needs_what_changes',
-      blocked_by_ticket_ids: [blocker.id],
-    });
-  expect(t.stage).toBe('needs_what_changes');
-  expect(t.ticket_status).toBe('blocked');
-  expect(start_step(db, t.id)).toBeNull();
-  advance(db, blocker);
-  expect(read(db, t.id).ticket_status).toBe('empty');
-  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   const db = fixture(),

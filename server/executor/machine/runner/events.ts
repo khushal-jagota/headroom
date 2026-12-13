@@ -11,6 +11,7 @@ import {
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   BackendStreamEnded,
+  NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
 import type {
   BackendEventSink,
@@ -47,7 +48,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
   }
   event_sink(reference: ChildReference): BackendEventSink {
     return {
-      start_agent_turn: async (reason, signal) => {
+      start_agent_turn: async (reason, signal, options) => {
         // Older homes cannot decode this event. Keep their native reader unblocked.
         if (this.dependencies.supports_agent_turns?.() !== true) return null;
         const confirm = this.dependencies.confirm_agent_turn;
@@ -68,7 +69,12 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
           // Publication can fail before the waiter settles. Retain its rejection now.
           void receipt.catch(() => {});
           try {
-            const [method, arguments_] = encode_backend_event(new AgentTurnStarted({ reason }));
+            const native_timer =
+              options?.native_timer === true &&
+              this.dependencies.supports_native_timers?.() === true;
+            const [method, arguments_] = encode_backend_event(
+              new AgentTurnStarted({ reason, native_timer }),
+            );
             await this.dependencies.publication.add({
               submission_id,
               conversation_id: reference.conversation_id,
@@ -105,7 +111,16 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
           if (child.pending_agent_turn === pending) child.pending_agent_turn = null;
         }
       },
+      admits_native_timers: () =>
+        this.dependencies.supports_agent_turns?.() === true &&
+        this.dependencies.supports_native_timers?.() === true,
       report: async (turn, input) => {
+        // An older home cannot decode it, and keeps its previous idle policy.
+        if (
+          input instanceof NativeTimersReported &&
+          this.dependencies.supports_native_timers?.() !== true
+        )
+          return;
         const event = bounded_event(input);
         // All events share the outbox sequence. A server pause cannot discard deltas
         // or let completed output overtake the tool progress that precedes it.

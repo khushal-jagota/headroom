@@ -45,7 +45,8 @@ Test admission: Add a test only when it protects a distinct failure risk that ex
 - Requirements and design decisions are stated concretely — decisions with criteria, never vibes or open qualifiers.
 - Acceptance tests assert specific stated values, never vibes. Tests evolve deliberately with the design; when one changes, the change is intentional and recorded on the owning ticket, never a silent weakening.
 - Verification means running the check fresh and showing full output. Results are never asserted from memory.
-- End-to-end tests exist only for a material risk that requires a real browser and live server together. Use a frontend, unit, or integration test when that cheaper layer proves the same contract.
-- A Ticket plan or review that adds or changes end-to-end coverage states the material risk, the exercised boundary, and why cheaper layers cannot prove it.
-- Keep the smallest end-to-end proof that protects the risk. Do not use end-to-end tests for route catalogs, presentation details, exact geometry, or contracts already proved at a lower layer.
+- Put logic, state, wording, and wire contracts in unit or integration tests. Use Chromium or Electron for a material risk that needs the browser. Add a live server only if the same test needs both.
+- Keep one or two native screen tests per core journey. Apply the same admission rule to opt-in walks and standalone harnesses. Use one-off visual reviews for polish and retain their evidence.
+- Record the failure that needs a screen or browser in [the test inventory](scripts/test-inventory.json). The required pull request checks verify those entries and count server and web runtime cases from their own test runs. Set each limit to the final count after a reduction. Raising a limit above the pull request base requires separate Chief approval.
+- Investigate flaky tests as defects. Use an observable event to check the behavior when possible. Keep unresolved failures and their next check in the evidence.
 - A test names the product choices it depends on and pins none that it does not own. Defaults someone is free to change — which view a screen opens on, which group arrives open — are asked for in the test, never assumed.

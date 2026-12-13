@@ -52,16 +52,14 @@ describe("historical shell addresses", () => {
   });
 });
 
-it("uses the unavailable screen for archived calendar routes", () => {
-  for (const hash of ["#/day/2026-07-29", "#/sprint", "#/sprint/documents?sprint=old"]) {
-    const replace = vi.fn();
-    vi.stubGlobal("window", { location: { hash, replace } });
-    try {
-      expect(render(AppWithQueryClient).body).toContain("no such screen");
-      expect(replace).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+it("uses the unavailable screen for an unknown route, without redirecting it", () => {
+  const replace = vi.fn();
+  vi.stubGlobal("window", { location: { hash: "#/review/unknown", replace } });
+  try {
+    expect(render(AppWithQueryClient).body).toContain("no such screen");
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

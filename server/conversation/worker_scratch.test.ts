@@ -73,11 +73,14 @@ test('Manager run gets scratch named for the Manager and prunes only its own lef
   await other.close();
 });
 // Gap: every existing case deletes freely. On 22 Nov a busy folder failed a stop and every start.
-// A read-only subfolder makes every delete attempt fail; each call waits its 1.5 s limit.
+// A read-only subfolder makes every delete attempt fail. The removal limit is cut from 1.5 s
+// to 200 ms, so each call still retries and then gives up, without the full real wait.
 test('a scratch folder that cannot be deleted stays in place and fails no stop, start or retirement', async () => {
   const home = await fixture();
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(200));
   const old = await WorkerScratch.create({ PLAN_TICKET_ID: 't_test' }, { home, processes });
   const locked = join(old.directory, 'build');
   await mkdir(locked);
@@ -103,8 +106,9 @@ test('a scratch folder that cannot be deleted stays in place and fails no stop, 
   } finally {
     await chmod(locked, 0o700);
     warn.mockRestore();
+    limit.mockRestore();
   }
-}, 15_000);
+});
 test('public Ticket files and catalogs hide private checkouts, markers and aliases but keep artifacts', async () => {
   const db = ticket_fixture(),
     ticket = create(db),

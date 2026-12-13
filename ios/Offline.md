@@ -143,7 +143,9 @@ and only it offers Try Again:
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 
 Sent items expire after a day, and so do refused decisions, reads and ask answers,
-with their notes. Refused messages and recordings stay until the person acts on them.
+with their notes. Cleanup looks up expired entries and removes their index entries
+and any remaining bodies in one transaction. Refused messages and recordings stay
+until the person acts on them.
 
 Reviewer-only and ceiling-only changes, backlog and the other Ticket actions call
 the server directly and do not enter the outbox.

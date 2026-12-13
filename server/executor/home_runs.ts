@@ -15,6 +15,7 @@ import type {
   RetainedBackendChildFactory,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
+import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
 import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
 import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
@@ -54,6 +55,7 @@ import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { LateSteer, MachineRemoteChild } from './home_remote_child.ts';
+import { previous_manager_id } from '../managers/id_replacements.ts';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;
@@ -151,10 +153,16 @@ export class MachineRuns {
   }
   create(options: Parameters<BackendChildFactory>[0]): MachineRemoteChild {
     this.admit();
-    const reference = this.assign_child(options.resolved_start);
+    const owner = this.require_current_owner(options.resolved_start);
+    const previous =
+      owner.kind === 'manager'
+        ? this.database.read((sql) => previous_manager_id(sql, owner.id))
+        : null;
+    const reference = this.assign_child(owner, options.resolved_start.conversation_id);
     const child = this.make_child(reference, {
       event_sink: options.event_sink,
       initial_history_complete: true,
+      previous_manager_id: previous,
     });
     this.children.set(reference.child_id, child);
     return child;
@@ -213,7 +221,7 @@ export class MachineRuns {
       };
     });
   };
-  assign_child(start: ResolvedConversationStart): ChildReference {
+  private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();
     const record = this.presence.record(),
       identity = this.presence.current_identity();
@@ -226,11 +234,19 @@ export class MachineRuns {
       throw new BackendSpawnFailed(
         this.database.read((sql) => machine_unavailable_reason(this.machine_id, sql)),
       );
-    const owner = this.require_current_owner(start);
+    if (
+      owner.kind === 'manager' &&
+      (!this.presence.is_present() ||
+        record.lease?.manager_workspace_handoff !== true ||
+        record.lease.admission_stopped)
+    )
+      throw new BackendSpawnFailed(
+        'This machine must finish its update before it can open Manager workspaces',
+      );
     const child = {
       executor_incarnation: identity.executor_incarnation,
       child_id: randomUUID(),
-      conversation_id: start.conversation_id,
+      conversation_id,
     };
     this.store.register_child(child, owner.kind, owner.id, now_ms());
     return child;
@@ -575,7 +591,8 @@ export class MachineRuns {
     if (
       child.operation !== 'cancel_running_turn' ||
       outcome.disposition === 'succeeded' ||
-      outcome.result.reason === CommandSettlementReason.executor_process_replaced
+      outcome.result.reason === CommandSettlementReason.executor_process_replaced ||
+      outcome.result.reason === CommandSettlementReason.cancel_turn_no_longer_active
     )
       return;
     void this.own(() => this.retire_after_failed_cancel(child.child), true);
@@ -593,8 +610,28 @@ export class MachineRuns {
         proxy = this.make_child(reference);
         this.children.set(reference.child_id, proxy);
       }
+      // A refused or uncertain cancel may leave the source running, even if a later
+      // turn already reached this child. Bind cleanup to its current durable turn.
+      const turn_number = this.database.read(
+        (sql) =>
+          sql.get<{ turn_number: number }>(
+            "SELECT turn_number FROM machine_runs WHERE conversation_id=? AND child_id=? AND executor_incarnation=? AND stop_state!='closed' AND turn_number>0",
+            [reference.conversation_id, reference.child_id, reference.executor_incarnation],
+          )?.turn_number,
+      );
+      const cancellation =
+        turn_number === undefined
+          ? undefined
+          : record_cancellation(
+              this.database,
+              { conversation_id: reference.conversation_id, turn_number },
+              reference,
+              'stop',
+              { reason: 'failed_cancel_cleanup', subsystem: 'executor' },
+              now_ms(),
+            );
       try {
-        await proxy.stop();
+        await proxy.stop(undefined, cancellation?.command);
       } catch (error) {
         if (is_shutdown_business_cancellation(error)) throw error;
         console.warn(
