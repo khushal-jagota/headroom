@@ -586,10 +586,10 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   await peer.child.stop();
 });
 
-// Risk: an agy timer neither kept its child nor met the Ticket rule, or its end started a turn.
-// Shapes from a recorded agy 1.5.30 run: the schedule call stays in progress while the schedule
-// lives, a fire is plain activity, and the call completes when the schedule is killed.
-test('an open schedule call keeps a timer, idle activity asks as a timer, and its end frees it', async () => {
+// Risk: an agy timer neither kept its child nor met the Ticket rule, its end started a turn, or
+// its fires joined one open turn until silence retired the child (agy sends no run end). Shapes from recorded agy 1.5.30 runs: the schedule call stays in progress
+// while the schedule lives, a fire is plain activity, and the call completes when the schedule ends.
+test('an open schedule call keeps a timer, each quiet fire is its own turn, and its end frees it', async () => {
   let number = 1;
   const start_agent_turn = vi.fn(
     async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) => ({
@@ -597,52 +597,67 @@ test('an open schedule call keeps a timer, idle activity asks as a timer, and it
       turn_number: ++number,
     }),
   );
-  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
-    start_agent_turn,
-  });
+  const quiet = 40;
+  const peer = scripted(
+    { schedules_native_timer: antigravity_schedules_native_timer, agent_turn_quiet_end_ms: quiet },
+    ordinary,
+    { start_agent_turn },
+  );
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
   const timers = () =>
     peer.events
       .filter((event) => event instanceof NativeTimersReported)
       .map((event) => event.timers_can_fire);
+  const endings = () =>
+    peer.events
+      .filter((event) => event instanceof TurnEnded)
+      .map((event) => `${event.ending}/${event.child_disposition}`);
   const schedule = {
     toolCallId: 'schedule',
     title: 'Run schedule',
     kind: 'other' as const,
     rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
   };
-  // A sub-agent launch also has a Prompt. It is no timer.
-  peer.update({
-    sessionUpdate: 'tool_call',
+  // A sub-agent launch also has a Prompt. It is no timer, and while it runs the turn stays open.
+  const subagent = {
     toolCallId: 'subagent',
     title: 'Run subagent',
-    status: 'in_progress',
     rawInput: { Prompt: 'Look around', Role: 'Probe', TypeName: 'self' },
-  });
+  };
+  peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...subagent });
   peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...schedule });
   await vi.waitFor(() => expect(timers()).toEqual([true]));
   expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
-  await peer.child.cancel_running_turn();
-  await peer.ended;
+  await new Promise((resolve) => setTimeout(resolve, quiet * 3));
+  expect(endings()).toEqual([]);
+  // The open schedule call does not hold a quiet turn.
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...subagent });
+  await vi.waitFor(() => expect(endings()).toEqual(['completed/reusable']));
 
-  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'FIRED' } });
-  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(2));
-  expect(start_agent_turn.mock.calls[1]?.[2]).toEqual({ native_timer: true });
-  await vi.waitFor(() => expect(timers()).toEqual([true, true]));
-  const turns = peer.events.filter((event) => event instanceof TurnEnded).length;
-  await peer.child.cancel_running_turn();
-  await vi.waitFor(() =>
-    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(turns + 1),
-  );
+  for (const fire of [1, 2]) {
+    peer.update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `FIRED ${fire}` },
+    });
+    await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(fire + 1));
+    expect(start_agent_turn.mock.calls[fire]?.[2]).toEqual({ native_timer: true });
+    await vi.waitFor(() => expect(endings()).toHaveLength(fire + 1));
+  }
+  expect(endings()).toEqual(Array(3).fill('completed/reusable'));
+  expect(
+    peer.events
+      .filter((event) => event instanceof AgentMessageCompleted)
+      .map((event) => JSON.stringify(event.content)),
+  ).toEqual([expect.stringContaining('FIRED 1'), expect.stringContaining('FIRED 2')]);
+  expect(timers()).toEqual([true, true, true]);
 
   // The schedule ends outside any turn. That frees the slot and starts no turn.
   // agy can send that end twice.
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
-  await vi.waitFor(() => expect(timers()).toEqual([true, true, false]));
+  await vi.waitFor(() => expect(timers()).toEqual([true, true, true, false]));
   await tick();
-  expect(start_agent_turn).toHaveBeenCalledTimes(2);
-  expect(timers()).toEqual([true, true, false]);
+  expect(start_agent_turn).toHaveBeenCalledTimes(3);
   await peer.child.stop();
 });
 

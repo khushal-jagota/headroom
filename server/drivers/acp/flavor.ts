@@ -36,6 +36,11 @@ export interface AcpFlavor {
   requires_sign_in?(error: unknown): string | null;
   /** A turn whose agent sends nothing for this long fails, and its child is not reused. */
   readonly prompt_inactivity_timeout_ms?: number;
+  /**
+   * ACP has no end for a turn the agent starts by itself. Such a turn ends, completed, once the
+   * agent is quiet this long with no tool call running and no ask waiting.
+   */
+  readonly agent_turn_quiet_end_ms?: number;
   /** Corrects a turn that the agent ended `end_turn` from a source outside the ACP stream. */
   watch_prompt_outcome?(session_id: string): AcpPromptOutcomeWatch;
 }

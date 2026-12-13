@@ -7,7 +7,11 @@ import { worker_process_root_environment } from '../../../worker_supervision/con
 import type { AcpFlavor, AcpLaunch } from '../../acp/flavor.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
-import { ANTIGRAVITY_SKIP_PERMISSIONS, PROMPT_INACTIVITY_TIMEOUT_MS } from './configuration.ts';
+import {
+  AGENT_TURN_QUIET_END_MS,
+  ANTIGRAVITY_SKIP_PERMISSIONS,
+  PROMPT_INACTIVITY_TIMEOUT_MS,
+} from './configuration.ts';
 import { watch_antigravity_prompt_outcome } from './turn_outcome.ts';
 import {
   antigravity_background_task_description,
@@ -81,6 +85,7 @@ export function create_antigravity_flavor(
     },
     requires_sign_in: antigravity_requires_sign_in,
     prompt_inactivity_timeout_ms: PROMPT_INACTIVITY_TIMEOUT_MS,
+    agent_turn_quiet_end_ms: AGENT_TURN_QUIET_END_MS,
     watch_prompt_outcome: (session_id) =>
       watch_antigravity_prompt_outcome(options.home, session_id),
   };

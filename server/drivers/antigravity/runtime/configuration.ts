@@ -12,6 +12,11 @@ export const AGY_APP_DATA_DIRECTORY_NAME = 'antigravity-cli';
 export const AGY_LOG_DIRECTORY_NAME = 'log';
 /** agy can hang without an error. A turn that hears nothing for this long fails. */
 export const PROMPT_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * agy sends no end for a run it starts by itself, such as a timer fire. Its runs went quiet for at
+ * most 4 s mid-run in a recorded 1.5.30 session, and a minute timer's fires came 27 s apart.
+ */
+export const AGENT_TURN_QUIET_END_MS = 10 * 1000;
 /** The error text leads an error step's payload; a Go stack trace follows it. */
 export const ERROR_STEP_PAYLOAD_READ_LIMIT_BYTES = 16_384;
 /** How long a session database read waits on agy's own write lock. */

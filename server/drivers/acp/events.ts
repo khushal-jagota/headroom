@@ -65,6 +65,8 @@ export interface AcpTurn {
   /** Resolves with the failure text once the agent has been silent too long. */
   readonly silence: Deferred<string>;
   silence_timer: ReturnType<typeof setTimeout> | null;
+  /** An agent-started turn's clock that ends it once the agent is quiet. */
+  quiet_end_timer: ReturnType<typeof setTimeout> | null;
   /** Silence limits passed, since the agent was last heard, while only an open tool call held the clock. */
   limits_held_by_tool_calls: number;
   readonly outcome_watch: AcpPromptOutcomeWatch | null;
@@ -363,6 +365,7 @@ export class AcpEvents {
       background_candidates: new Map(),
       silence: new Deferred<string>(),
       silence_timer: null,
+      quiet_end_timer: null,
       limits_held_by_tool_calls: 0,
       outcome_watch,
       agent_outcome,
@@ -393,6 +396,30 @@ export class AcpEvents {
   private heard_from_agent(turn: AcpTurn): void {
     turn.limits_held_by_tool_calls = 0;
     this.arm_silence(turn);
+    this.arm_quiet_end(turn);
+  }
+  /**
+   * An agent-started turn ends once the agent is quiet with nothing running, so its next run, such
+   * as the next timer fire, starts its own turn. A schedule call is open for as long as its timer
+   * lives, so it does not hold the turn. A tool that finishes or an answered ask is heard again.
+   */
+  private arm_quiet_end(turn: AcpTurn): void {
+    const limit = this.flavor.agent_turn_quiet_end_ms;
+    const outcome = turn.agent_outcome;
+    if (limit === undefined || outcome === null) return;
+    if (turn.quiet_end_timer !== null) clearTimeout(turn.quiet_end_timer);
+    turn.quiet_end_timer = setTimeout(() => {
+      turn.quiet_end_timer = null;
+      if (turn.parked_asks.size > 0) return;
+      for (const id of turn.open_tool_calls) if (!this.native_timer_calls.has(id)) return;
+      outcome.resolve({ stopReason: 'end_turn' });
+    }, limit);
+  }
+  private stop_clocks(turn: AcpTurn): void {
+    if (turn.silence_timer !== null) clearTimeout(turn.silence_timer);
+    turn.silence_timer = null;
+    if (turn.quiet_end_timer !== null) clearTimeout(turn.quiet_end_timer);
+    turn.quiet_end_timer = null;
   }
   private arm_silence(turn: AcpTurn): void {
     const limit = this.flavor.prompt_inactivity_timeout_ms;
@@ -430,8 +457,7 @@ export class AcpEvents {
       ),
       turn.silence.promise.then((text) => ({ silence: text })),
     ]);
-    if (turn.silence_timer !== null) clearTimeout(turn.silence_timer);
-    turn.silence_timer = null;
+    this.stop_clocks(turn);
     if ('silence' in heard) {
       // The agent may still be working. Its state is unknown, so this child takes no more prompts.
       silent = true;
@@ -523,10 +549,9 @@ export class AcpEvents {
       parked.answer.resolve({ outcome: { outcome: 'cancelled' } });
     turn.parked_asks.clear();
   }
-  /** Stop the silence clock of a turn that ends without its reporter, as at shutdown. */
+  /** Stop the clocks of a turn that ends without its reporter, as at shutdown. */
   abandon(turn: AcpTurn): void {
-    if (turn.silence_timer !== null) clearTimeout(turn.silence_timer);
-    turn.silence_timer = null;
+    this.stop_clocks(turn);
     this.settle_asks(turn);
   }
 }
