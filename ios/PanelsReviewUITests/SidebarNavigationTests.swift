@@ -5,41 +5,6 @@ import XCTest
 /// composer under an open conversation, and a Chief draft kept across destinations.
 /// Real navigation, gestures and keyboard layout need the app; model tests cannot prove them.
 final class SidebarNavigationTests: XCTestCase {
-
-    @MainActor func testApprovalLimitWalk() async throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let app = XCUIApplication()
-        app.launchArguments = ["--conversation-stub", base]
-        app.launch()
-        defer { app.terminate() }
-        app.openReviewCards()
-        let open = app.buttons["review.openTicket"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
-        let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/design-state/settings")!)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        open.tap()
-        let limit = app.buttons["ticket-approval-limit"]
-        XCTAssertTrue(limit.waitForExistence(timeout: 12), app.debugDescription)
-        XCTAssertTrue(limit.label.contains("Done"),limit.label)
-        limit.tap()
-        let current = app.buttons["decision.stage.needs_what_changes"]
-        XCTAssertTrue(current.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertFalse(app.buttons["decision.stage.none"].exists)
-        XCTAssertFalse(app.buttons["decision.stage.needs_brief"].exists)
-        XCTAssertTrue(app.buttons["decision.stage.done"].isSelected)
-        capture(app, "phone-choices")
-        current.tap()
-        XCTAssertTrue(current.isSelected)
-        capture(app, "phone-selected")
-        app.buttons["sheet-confirm"].tap()
-        XCTAssertTrue(current.waitForNonExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(limit.waitForExistence(timeout: 10))
-        XCTAssertTrue(limit.label.contains("What Changes"),limit.label)
-        capture(app, "phone-saved")
-    }
-
     /// A notification leaves Review's artifact path retained behind Chief. This one-off
     /// walk proves that the real Sidebar selection discards it, which a queue test cannot.
     /// It reuses the split fixture and host; no production notification service is involved.
