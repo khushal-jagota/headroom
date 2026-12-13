@@ -72,6 +72,16 @@ function isPartSkipped(skip: ReviewSkipEntry | undefined, partMark: ReviewSkipMa
   return skip !== undefined && !shows_newer(skip.marks, partMark);
 }
 
+// Clients merge skips by map key, so two requests in one conversation must have different
+// keys even if their timestamps match. Attention alone can still yield a card without an ask.
+function askMark(conversation: Fact | null, id: string, raised: number): ReviewSkipMarks {
+  return {
+    proposal: null,
+    messages: {},
+    asks: { [conversation?.pending_ask_identity ?? id]: raised },
+  };
+}
+
 function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
   return parts.reduce((acc, part) => merge_marks(acc, part), EMPTY_MARKS);
 }
@@ -157,11 +167,7 @@ function buildEntry(
     if (askWaiting !== null && value.conversation_id) {
       const conversationId = String(value.conversation_id);
       const conversation = record(sql, ['conversation', conversationId]);
-      const skip_mark: ReviewSkipMarks = {
-        proposal: null,
-        messages: {},
-        asks: { [conversationId]: askWaiting },
-      };
+      const skip_mark = askMark(conversation, conversationId, askWaiting);
       ask = {
         conversation_id: conversationId,
         address_id: null,
@@ -253,11 +259,7 @@ function buildEntry(
   let ask: ReviewQueueAsk | null = null;
   const askWaiting = askWaitingSince(sql, ownerKind, owner, conversationId);
   if (askWaiting !== null) {
-    const skip_mark: ReviewSkipMarks = {
-      proposal: null,
-      messages: {},
-      asks: { [conversationId]: askWaiting },
-    };
+    const skip_mark = askMark(conversation, conversationId, askWaiting);
     ask = {
       conversation_id: conversationId,
       address_id: id,
