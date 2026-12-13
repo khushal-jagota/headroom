@@ -84,6 +84,8 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
     id: 't_recap',
     stage: 'needs_implementation',
     title: 'Recap',
+    machine_id: 'mac',
+    blocked: false,
     ticket_status: 'agent_owned',
     agent_state: 'idle',
   };
@@ -122,10 +124,11 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
         },
       },
     ]);
-    expect(output.stdout.split('\n').slice(0, 5)).toEqual([
+    expect(output.stdout.split('\n').slice(0, 6)).toEqual([
       'Recap',
       '  Current recap (recap 0s old, stage changed since)',
-      `  status: ${WORKER_STATUS_LABEL} | Worker: idle`,
+      `  ticket_status: ${WORKER_STATUS_LABEL} | Worker: idle`,
+      '  machine_id: mac | blocked: false',
       '  stage: needs_implementation | needs: Chief: approve',
       '  id: t_recap',
     ]);
@@ -136,8 +139,16 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
       '3 live Tickets.\nNot shown: 9 in backlog, 104 done. Add --backlog, --done, or --all.\n',
     );
     expect(output.stdout).not.toContain('Returned');
-    await run(['ticket', 'list', '--done', '--manager', 'si_1'], SERVER);
-    expect(request.mock.lastCall?.[3]?.params).toMatchObject({ scope: 'done', manager_id: 'si_1' });
+    await run(
+      ['ticket', 'list', '--done', '--manager', 'si_1', '--machine-id', 'mac', '--unblocked'],
+      SERVER,
+    );
+    expect(request.mock.lastCall?.[3]?.params).toMatchObject({
+      scope: 'done',
+      manager_id: 'si_1',
+      machine_id: 'mac',
+      unblocked: true,
+    });
     expect((await run(['ticket', 'list', '--done', '--all'], SERVER)).exit_code).toBe(1);
   } finally {
     request.mockRestore();
@@ -183,6 +194,8 @@ test('CLI validates missing native values and skips an absent optional page cont
       id: 't_held',
       title: 'Held step',
       recap: 'Awaiting work',
+      machine_id: 'mac',
+      blocked: true,
       ticket_status: 'agent_owned',
       agent_state: 'idle',
       stage: 'needs_implementation',
@@ -192,11 +205,13 @@ test('CLI validates missing native values and skips an absent optional page cont
     });
     const held = await run(['ticket', 'show', 't_held', 'recap'], SERVER);
     expect(held.stdout).toContain(
-      `  status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
+      `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
     );
-    expect(held.stdout.indexOf('title: Held step')).toBeLessThan(held.stdout.indexOf('status:'));
+    expect(held.stdout).toContain('  machine_id: mac\n  blocked: true');
     const wire = await run(['ticket', 'show', 't_held', '--json'], SERVER);
     expect(JSON.parse(wire.stdout).header).toMatchObject({
+      machine_id: 'mac',
+      blocked: true,
       ticket_status: 'agent_owned',
       agent_state: 'idle',
     });

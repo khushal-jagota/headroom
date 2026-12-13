@@ -37,6 +37,8 @@ const page_inputs = () => [
   option('offset', '--offset <INTEGER>', integer(0), { default: 0 }),
 ];
 const MANAGER_ID = () => argument('manager_id', '<MANAGER_ID>', text);
+const TICKET_FIELDS =
+  'Text and JSON show ticket_status (workflow status), machine_id (assigned machine), and blocked (whether an active blocker exists).';
 const TICKET_ID = () => argument('ticket_id', '<TICKET_ID>', text);
 
 export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand {
@@ -958,8 +960,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket list',
-    'List live Tickets and what each needs.',
+    'List live Tickets and what each needs. ' + TICKET_FIELDS,
     [
+      option('machine_id', '--machine-id <ID>', text, {
+        description: 'Only Tickets assigned to this machine.',
+      }),
+      option('unblocked', '--unblocked', boolean, {
+        description: 'Only Tickets with blocked=false, regardless of needs.',
+      }),
       option('manager', '--manager <MANAGER_ID>', text, {
         description: "Only this Manager's Tickets.",
       }),
@@ -1053,7 +1061,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'ticket show',
-    'Read a Ticket, or your own, as a header and its parts.',
+    'Read a Ticket, or your own, as a header and its parts. ' + TICKET_FIELDS,
     [
       argument('ticket_id', '[TICKET_ID]', text, {
         description: 'A Ticket id (t_...). Default: your own Ticket.',

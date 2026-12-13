@@ -155,6 +155,8 @@ export interface TicketDeletion {
 export interface TicketListFilters {
   manager: Principal | null;
   scope: TicketListScope;
+  machine_id: string | null;
+  unblocked: boolean;
   needs: readonly TicketNeed[];
   stages: readonly string[];
   excluded_stages: readonly string[];

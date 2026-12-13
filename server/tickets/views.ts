@@ -42,6 +42,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     : 'TicketIntegrityError: structural fault reason unavailable';
   return {
     id: row.id,
+    machine_id: row.machine_id,
     title: row.title,
     worker_type: row.worker_type,
     stage: row.stage,
@@ -334,6 +335,8 @@ export function list_ticket_summaries(
       (manager_id !== null && v.manager_id !== manager_id)
     )
       continue;
+    if (filters.machine_id !== null && v.machine_id !== filters.machine_id) continue;
+    if (filters.unblocked && v.blocked !== false) continue;
     const activity = Number(v.updated_at ?? v.created_at ?? 0);
     if ('integrity_error' in v) {
       // A broken Ticket needs repair, so it is live whatever its stored Stage or backlog says.

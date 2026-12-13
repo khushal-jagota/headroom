@@ -18,10 +18,10 @@ async function setup() {
   manager(database, 'Settled work');
   database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE title='Settled work'"));
   const facts: Record<string, Record<string, unknown>> = {
-    approve: { ticket_status: 'awaiting_approval', updated_at: 100 },
-    working: { ticket_status: 'agent_owned', updated_at: 300 },
+    approve: { blocked: true, ticket_status: 'awaiting_approval', updated_at: 100 },
+    working: { machine_id: 'other', ticket_status: 'agent_owned', updated_at: 300 },
     ready_old: { ticket_status: 'empty', updated_at: 200 },
-    ready_new: { ticket_status: 'empty', updated_at: 400 },
+    ready_new: { blocked: undefined, ticket_status: 'empty', updated_at: 400 },
     backlog: { ticket_status: 'awaiting_approval', is_backlogged: true, updated_at: 500 },
     done: { ticket_status: 'awaiting_approval', terminal: true, stage: 'done', updated_at: 600 },
     both: { ticket_status: 'empty', is_backlogged: true, terminal: true, updated_at: 700 },
@@ -42,6 +42,7 @@ async function setup() {
           ceiling_holder: owner,
           is_backlogged: false,
           terminal: false,
+          machine_id: 'mac',
           blocked: false,
           stage_ownership: 'agent',
           created_at: value.updated_at,
@@ -75,7 +76,18 @@ test('the live list orders by need, pages after need filtering, and counts what 
       'ready_new:ready',
       'ready_old:ready',
     ]);
-    expect(live.tickets[0]).toMatchObject({ ceiling_holder: owner, blocked: false });
+    expect(live.tickets[0]).toMatchObject({ ceiling_holder: owner, blocked: true });
+
+    // An owner wait can hide a blocker. Missing blocker data must not qualify either.
+    const mac = '/tickets?detail=summary&scope=live&machine_id=mac';
+    expect(f.names(await f.get(mac))).toEqual([
+      'approve:owner_approval',
+      'ready_new:ready',
+      'ready_old:ready',
+    ]);
+    const available = await f.get(`${mac}&unblocked=true&limit=1`);
+    expect(f.names(available)).toEqual(['ready_old:ready']);
+    expect(available.page.match_count).toBe(1);
     expect(live.page.not_shown).toEqual({ backlog: 2, done: 1 });
 
     // The CLI self-read uses a separate route. Summary-only coverage cannot prove that

@@ -213,6 +213,7 @@ const TICKET_HEADER_KEYS = [
   'title',
   'worker_type',
   'machine_id',
+  'blocked',
   'machine_name',
   'employee_backend',
   'employee_launch_model',
@@ -240,7 +241,7 @@ function ticket_headers(data: Body): [Body, Body] {
   const human: Body = {};
   if ('title' in data) human.title = data.title;
   human.recap = format_recap(data);
-  if ('ticket_status' in data) human.status = ticket_status_label(data.ticket_status);
+  if ('ticket_status' in data) human.ticket_status = ticket_status_label(data.ticket_status);
   if ('agent_state' in data) human.worker = data.agent_state;
   if ('stage' in data) human.stage = data.stage;
   if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder?.kind);
@@ -253,7 +254,7 @@ function ticket_headers(data: Body): [Body, Body] {
     human.blocked_by = blockers
       .map((b) => `${scalar(b.title)} (${scalar(b.ticket_id)}, ${scalar(b.stage)})`)
       .join('; ');
-  const hidden = ['needs', 'ceiling_holder', 'ticket_status', 'agent_state', 'is_backlogged'];
+  const hidden = ['needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
   for (const [key, value] of Object.entries(header))
     if (!(key in human) && !hidden.includes(key)) human[key] = value;
   return [header, human];
@@ -415,6 +416,8 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
     params: drop_none({
       detail: 'summary',
       scope,
+      machine_id: v.machine_id,
+      unblocked: v.unblocked || null,
       needs: v.needs?.length ? v.needs : null,
       manager_id: v.manager,
       manager_kind: v.chief ? 'chief' : null,
@@ -443,7 +446,8 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
       output.push(
         scalar(ticket.title),
         `  ${format_recap(ticket)}`,
-        `  status: ${ticket_status_label(ticket.ticket_status)} | Worker: ${scalar(ticket.agent_state)}`,
+        `  ticket_status: ${ticket_status_label(ticket.ticket_status)} | Worker: ${scalar(ticket.agent_state)}`,
+        `  machine_id: ${scalar(ticket.machine_id)} | blocked: ${scalar(ticket.blocked)}`,
         `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs, ticket.ceiling_holder?.kind)}`,
         `  id: ${scalar(ticket.id)}` +
           (ticket.project ? ` | project: ${scalar(ticket.project)}` : ''),

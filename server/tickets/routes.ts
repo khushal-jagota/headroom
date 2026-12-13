@@ -296,6 +296,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       offset: number | undefined,
       is_backlogged: boolean | null = null,
       include_terminal = false,
+      unblocked = false,
       active = false;
     const failures: unknown[] = [];
     for (const [key, assign] of [
@@ -326,12 +327,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (e instanceof QueryBooleanError) failures.push(e.payload());
       else throw e;
     }
+    try {
+      unblocked = boolean_query(last('unblocked'), 'unblocked') ?? false;
+    } catch (e) {
+      if (e instanceof QueryBooleanError) failures.push(e.payload());
+      else throw e;
+    }
     if (failures.length) {
       reply.code(422).send({ detail: failures });
       return;
     }
     const level = parseReadDetail(scalar('detail')),
       id = last('id'),
+      machine_id = last('machine_id'),
       scope = last('scope'),
       needs = array('needs'),
       stage = array('stage'),
@@ -350,6 +358,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       | { matches: TicketSummaryMatch[]; filters: TicketListFilters; not_shown: Json | null };
     const read = services.database.read((sql): Read => {
       const given = {
+        machine_id,
+        unblocked: unblocked || null,
         scope,
         needs,
         stage,
@@ -396,7 +406,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         );
         return { rows, body: { tickets: rows } };
       }
-      const by_need = scope !== null || needs !== null;
+      const by_need = scope !== null || needs !== null || machine_id !== null || unblocked;
       if (!by_need && active && (is_backlogged === true || include_terminal))
         throw new PlannerError('validation', 'active excludes backlogged and terminal Tickets');
       const manager =
@@ -467,6 +477,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             allowed: TICKET_NEEDS,
           });
       const filters: TicketListFilters = {
+        machine_id,
+        unblocked,
         manager,
         scope: (scope ?? 'live') as TicketListScope,
         needs: [...new Set(needs ?? [])] as TicketNeed[],
