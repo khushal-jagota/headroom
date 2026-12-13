@@ -30,6 +30,7 @@ import { has_revision_attachments, validate_revision_guidance } from '../logic/a
 
 const business_refusals = new Set([
   'validation',
+  'title_too_long',
   'scope_missing',
   'scope_invalid',
   'not_found',
@@ -101,12 +102,16 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
     'proposal_id',
     'message',
     'attachments',
-    ...(decision === 'approve' ? ['next_ceiling', 'next_holder'] : []),
+    ...(decision === 'approve' ? ['next_ceiling', 'next_holder', 'kickoff_title'] : []),
   ];
   if (Object.keys(raw).some((key) => !allowed.includes(key)))
     throw validation('unknown decision command fields');
   if (typeof raw.field !== 'string') throw validation('field must be text');
   identity(raw.field, 'field');
+  if (Object.hasOwn(raw, 'kickoff_title')) {
+    if (raw.field !== 'brief') throw validation('kickoff_title only applies to Brief approval');
+    if (typeof raw.kickoff_title !== 'string') throw validation('kickoff_title must be text');
+  }
   const supplied = raw.proposal_id;
   const revision =
     supplied instanceof JsonNumber
@@ -180,6 +185,7 @@ function transition(
     result = data.accept_proposal(tx, ticket.id, command.field, {
       principal: actor,
       now,
+      kickoff_title: command.kickoff_title,
       next_ceiling: command.next_ceiling ?? null,
       next_holder,
       proposal_id: command.proposal_id,

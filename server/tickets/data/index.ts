@@ -27,7 +27,7 @@ import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
-import { StoredTicketIntegrityError } from '../contracts.ts';
+import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
 import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
@@ -470,6 +470,7 @@ export function _apply_decision(
   now: number,
   o: {
     newly_filed_proposal?: boolean;
+    title?: string;
   } = {},
 ): Ticket {
   holder(tx, d.ceiling_holder);
@@ -493,8 +494,9 @@ export function _apply_decision(
         );
   const stored = _ticket_row(tx, t.id);
   tx.run(
-    'UPDATE tickets SET field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
+      o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
       codec.replace_declared_approvals(stored.field_approvals, d.field_approvals, field_ids(t)),
       codec.proposal_to_json(d.pending_proposal),
@@ -604,6 +606,7 @@ function require_parked(t: Ticket, proposal_id: number | bigint): void {
 }
 export interface AcceptOptions {
   field?: string;
+  kickoff_title?: string;
   principal: Principal;
   now: number;
   next_ceiling?: string | null;
@@ -646,13 +649,15 @@ export function accept_proposal(
     approval: explicit_approval(tx, o.principal),
   });
   review_holder(tx, d.ceiling_holder, id, t.manager_kind, t.manager_id);
+  if (o.kickoff_title !== undefined && o.kickoff_title !== t.title)
+    admission.validate_title(o.kickoff_title, TITLE_MAX_CHARS);
   const note = decision_messages.note_text(tx, t, {
     action: 'approved',
     field,
     principal: o.principal,
     message: o.message ?? null,
   });
-  _apply_decision(tx, t, d, o.now);
+  _apply_decision(tx, t, d, o.now, { title: o.kickoff_title });
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   record_approval(tx, {
     ticket_id: id,

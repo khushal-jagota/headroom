@@ -401,7 +401,7 @@ test('recap writes the caller record for each role and refuses without an identi
 
 // Risk: an approval with no --holder names someone other than the caller, the old word
 // "me" (which meant the owner) changes meaning without notice, and the final approval sends
-// onward scope. Both decide the proposal they read, under a named operation.
+// onward scope. A separate title edit would survive a refused Brief approval.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
 test('approve defaults the holder to the caller, refuses me, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
@@ -425,18 +425,27 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
     expect(refused.stderr).toContain('Use --holder owner, --holder chief, or --holder MANAGER_ID');
     request.mockReset();
     request
-      .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
+      .mockResolvedValueOnce(detail('needs_brief', 'brief', 'needs_what_changes'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
+      [
+        'ticket',
+        'approve',
+        't_cli',
+        '--ceiling',
+        'needs_consequences',
+        '--kickoff-title',
+        'New title',
+      ],
       manager,
     );
-    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
+    expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved brief\n' });
     const post = () => request.mock.calls.findLast((call) => call[1] === 'POST')!;
-    expect((post()[3]?.json_body as { next_holder?: unknown })?.next_holder).toEqual({
-      kind: 'manager',
-      id: 'si_me',
+    expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
+    expect(post()[3]?.json_body).toMatchObject({
+      kickoff_title: 'New title',
+      next_holder: { kind: 'manager', id: 'si_me' },
     });
     request.mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'x'));
     const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };

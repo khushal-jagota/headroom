@@ -49,7 +49,9 @@ Use `--from owner` to filter by sender role. Dates use UTC. `--since` includes t
 
 Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/events?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
 
-**Decisions pin what was read.** `ticket approve` needs the new ceiling, and `--holder` names who supervises next: `owner`, `chief`, or a Manager. Without it, the holder is the caller. `ticket send-back` carries the guidance into the Worker's prompt. A separate message does not replace that guidance. Both are the decide command. They name the proposal id from their own read, or from `--proposal-id` for a proposal the caller inspected earlier. `ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
+**Decisions pin what was read.** `ticket approve` requires the next ceiling unless approval completes the Ticket. The caller holds it by default. Use `--holder` to name `owner`, `chief`, or a Manager. Only Brief approval accepts `--kickoff-title`. The [approval and rename](tickets.md#how-a-stage-advances) take effect together. `ticket send-back` carries guidance into the Worker's prompt. A separate message does not replace that guidance. Both commands use the proposal ID from their own read or from `--proposal-id` for a proposal the caller inspected earlier.
+
+`ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
 `panels ticket show --send-back` reads the current reason, actor, proposal, and delivery status even after a conversation change. The proposal gate requires a prompt receipt. If an old decision has no delivery evidence, the supervisor can restart the Worker to recover it.
 
