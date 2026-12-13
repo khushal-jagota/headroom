@@ -9,7 +9,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import type { Database, ReadSql, SqlValue } from '../../core/database/contracts.ts';
-import type { ConversationRecordStore } from '../record/contracts.ts';
+import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts.ts';
@@ -19,12 +19,14 @@ import type {
   ConversationViewPage,
   ConversationViewSnapshot,
   ConversationViewStatus,
+  HistoryMessageRows,
   ViewBodyReference,
   ViewHistoryScope,
   ViewMessageReceipt,
   ViewMessageReceipts,
   ViewPageCursor,
   ViewRetainedRange,
+  ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
 } from './contracts.ts';
@@ -259,6 +261,36 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
     throw new ConversationViewUpgrading();
   }
   return row.latest_sequence;
+}
+
+function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate'] {
+  return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
+}
+
+// Full already excludes withdrawn drafts and attempts replaced beyond this event page.
+export function history_message_rows(
+  runtime: Pick<ConversationViewRuntime, 'database' | 'prioritize_view'>,
+  conversation_id: string,
+  events: readonly Pick<StoredConversationEvent, 'sequence'>[],
+): HistoryMessageRows {
+  if (!events.length) return {};
+  try {
+    return runtime.database.read((sql) => {
+      view_coverage(sql, conversation_id);
+      const rows = sql.all<{ sequence: number; row_kind: ViewRowKind }>(
+        'SELECT sequence,row_kind FROM conversation_view_rows WHERE conversation_id=? AND removed=0 AND sequence BETWEEN ? AND ?',
+        [conversation_id, events[0].sequence, events.at(-1)!.sequence],
+      );
+      const messages: HistoryMessageRows = {};
+      for (const { sequence, row_kind } of rows) {
+        if (row_kind === 'agent_message' || is_message_outcome(row_kind))
+          messages[sequence] = row_kind;
+      }
+      return messages;
+    });
+  } catch (error) {
+    throw as_http_error(runtime, conversation_id, error);
+  }
 }
 function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
   return {
@@ -580,7 +612,11 @@ async function open_view_tail(
   return { frames, close: () => control.close?.() };
 }
 /** The socket answers a failed subscribe with the status that the route would send. */
-function as_http_error(runtime: ConversationViewRuntime, conversation_id: string, error: unknown) {
+function as_http_error(
+  runtime: Pick<ConversationViewRuntime, 'prioritize_view'>,
+  conversation_id: string,
+  error: unknown,
+) {
   if (error instanceof HttpFailure) return new HttpError(error.status, error.message);
   if (error instanceof ConversationViewUpgrading) {
     runtime.prioritize_view?.(conversation_id);
@@ -723,17 +759,12 @@ export function createConversationViewRoutes(
           for (const identity of new Set(identities)) {
             const row = sql.get<{
               sequence: number;
-              row_kind: ViewMessageReceipt['fate'];
+              row_kind: ViewRowKind;
             }>(
               "SELECT r.sequence,r.row_kind FROM conversation_view_lookups l JOIN conversation_view_rows r ON r.conversation_id=l.conversation_id AND r.sequence=l.source_sequence WHERE l.conversation_id=? AND l.lookup_kind='sender_message' AND l.lookup_id=? AND r.focus_visible=1 AND r.removed=0",
               [conversation_id, identity],
             );
-            if (
-              row &&
-              ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(
-                row.row_kind,
-              )
-            ) {
+            if (row && is_message_outcome(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,
