@@ -23,6 +23,41 @@ const NONE: SkipList = Object.freeze({});
 const ABANDONED_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000] as const;
 
+// A tab can write before it hears about another tab's skip. Give each target its own key.
+function storagePrefix(scope: string): string {
+  return UNSENT_PREFIX + encodeURIComponent(scope) + ':';
+}
+
+function saveSkip(scope: string, key: string, entry: ReviewSkipEntry): ReviewSkipEntry {
+  const name = storagePrefix(scope) + key;
+  const held = parseSkips(window.localStorage.getItem(name))[key];
+  const next = held ? merge_entry(held, entry) : entry;
+  window.localStorage.setItem(name, stringifySkips({ [key]: next }));
+  return next;
+}
+
+// Another tab can advance a target while our request is in flight.
+function removeIfUnchanged(name: string, value: string): void {
+  try {
+    if (window.localStorage.getItem(name) === value) window.localStorage.removeItem(name);
+  } catch {
+    // The in-memory list still works.
+  }
+}
+
+function removeSkip(scope: string, key: string, entry: ReviewSkipEntry): void {
+  removeIfUnchanged(storagePrefix(scope) + key, stringifySkips({ [key]: entry }));
+}
+
+function limitedPending(scope: string, list: SkipList): SkipList {
+  const next = limitSkips(list);
+  if (next !== list) {
+    for (const [key, entry] of Object.entries(list))
+      if (!next[key]) removeSkip(scope, key, entry);
+  }
+  return next;
+}
+
 /**
  * Persists and flushes unsent Review skips for one server installation.
  *
@@ -31,6 +66,8 @@ const RETRY_MS = [2_000, 5_000, 15_000, 60_000] as const;
  */
 class ReviewSkipStore {
   #unsent = new Map<string, SkipList>();
+  // Send the previous version's list in the first batch. No extra storage is needed to upgrade.
+  #previousLists = new Map<string, string>();
   #sending = new Set<string>();
   #retries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; attempt: number }>();
   #version = $state(0);
@@ -68,8 +105,13 @@ class ReviewSkipStore {
     // Two cards can share one entry (a conversation's message and its ask), so an unsent skip
     // merges with the one already waiting rather than replacing it.
     const held = unsent[key];
-    const next = limitSkips({ ...unsent, [key]: held ? merge_entry(held, entry) : entry });
-    this.#setUnsent(scope, next);
+    let next = held ? merge_entry(held, entry) : entry;
+    try {
+      next = saveSkip(scope, key, next);
+    } catch {
+      // When storage is blocked, the skip lasts for this visit.
+    }
+    this.#setUnsent(scope, { ...unsent, [key]: next });
     this.#send(scope);
   }
 
@@ -108,15 +150,13 @@ class ReviewSkipStore {
 
   #open(scope: string): void {
     if (this.#unsent.has(scope)) return;
-    const unsent = this.#read(scope) ?? NONE;
-    this.#unsent.set(scope, unsent);
-    this.#forgetAbandoned(scope);
+    this.#unsent.set(scope, this.#load(scope));
   }
 
   #setUnsent(scope: string, unsent: SkipList): void {
-    if (sameSkips(this.#unsent.get(scope) ?? NONE, unsent)) return;
-    this.#unsent.set(scope, unsent);
-    this.#write(scope, unsent);
+    const next = limitedPending(scope, unsent);
+    if (sameSkips(this.#unsent.get(scope) ?? NONE, next)) return;
+    this.#unsent.set(scope, next);
     this.#version += 1;
   }
 
@@ -160,59 +200,77 @@ class ReviewSkipStore {
   }
 
   #accepted(scope: string, sent: SkipList): void {
+    const previous = this.#previousLists.get(scope);
+    if (previous) {
+      removeIfUnchanged(UNSENT_PREFIX + scope, previous);
+      this.#previousLists.delete(scope);
+    }
     const unsent = this.#unsent.get(scope) ?? NONE;
-    const left = Object.fromEntries(
-      Object.entries(unsent).filter(
-        ([key, entry]) => !sent[key] || JSON.stringify(sent[key]) !== JSON.stringify(entry),
-      ),
-    );
+    const left = { ...unsent };
+    for (const [key, entry] of Object.entries(sent)) {
+      if (JSON.stringify(unsent[key]) !== JSON.stringify(entry)) continue;
+      removeSkip(scope, key, entry);
+      delete left[key];
+    }
     this.#setUnsent(scope, left);
   }
 
   #fromOtherTab(event: StorageEvent): void {
-    for (const scope of [...this.#unsent.keys()]) {
-      if (event.key !== null && event.key !== UNSENT_PREFIX + scope) continue;
-      const next = this.#read(scope) ?? NONE;
-      if (sameSkips(this.#unsent.get(scope) ?? NONE, next)) continue;
-      this.#unsent.set(scope, next);
-      this.#version += 1;
+    for (const [scope, unsent] of this.#unsent) {
+      if (event.key === null) {
+        this.#setUnsent(scope, this.#load(scope));
+        continue;
+      }
+      const prefix = storagePrefix(scope);
+      if (!event.key.startsWith(prefix)) continue;
+      const key = event.key.slice(prefix.length);
+      try {
+        // Read the latest value, as another write can precede delivery of this event.
+        const entry = parseSkips(window.localStorage.getItem(event.key))[key];
+        const next = { ...unsent };
+        if (entry) next[key] = entry;
+        else delete next[key];
+        this.#setUnsent(scope, next);
+      } catch {
+        // Keep this tab's skips when storage is blocked.
+      }
     }
   }
 
-  #read(scope: string): SkipList | null {
-    try {
-      return parseSkips(window.localStorage.getItem(UNSENT_PREFIX + scope));
-    } catch {
-      return null;
-    }
-  }
-
-  #write(scope: string, list: SkipList): boolean {
-    try {
-      if (Object.keys(list).length)
-        window.localStorage.setItem(UNSENT_PREFIX + scope, stringifySkips(list));
-      else window.localStorage.removeItem(UNSENT_PREFIX + scope);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  #forgetAbandoned(scope: string): void {
+  #load(scope: string): SkipList {
+    const list: SkipList = {};
+    const prefix = storagePrefix(scope);
     try {
       const storage = window.localStorage;
-      for (let index = storage.length - 1; index >= 0; index -= 1) {
-        const key = storage.key(index);
-        if (!key || !key.startsWith(UNSENT_PREFIX) || key === UNSENT_PREFIX + scope) continue;
-        const newest = Math.max(
-          0,
-          ...Object.values(parseSkips(storage.getItem(key))).map((entry) => entry.at),
-        );
-        if (Date.now() - newest > ABANDONED_MS) storage.removeItem(key);
+      const oldKey = UNSENT_PREFIX + scope;
+      const previous = storage.getItem(oldKey);
+      if (previous) this.#previousLists.set(scope, previous);
+      Object.assign(list, parseSkips(previous));
+      const otherServers = new Map<string, { newest: number; keys: string[] }>();
+      for (let index = 0; index < storage.length; index += 1) {
+        const name = storage.key(index);
+        if (!name?.startsWith(UNSENT_PREFIX) || name === oldKey) continue;
+        const entries = parseSkips(storage.getItem(name));
+        if (name.startsWith(prefix)) {
+          const key = name.slice(prefix.length);
+          const entry = entries[key];
+          if (entry) list[key] = list[key] ? merge_entry(list[key], entry) : entry;
+          continue;
+        }
+        const server = name.slice(UNSENT_PREFIX.length).split(':', 1)[0]!;
+        const group = otherServers.get(server) ?? { newest: 0, keys: [] };
+        group.keys.push(name);
+        group.newest = Math.max(group.newest, ...Object.values(entries).map((entry) => entry.at));
+        otherServers.set(server, group);
+      }
+      for (const { newest, keys } of otherServers.values()) {
+        if (Date.now() - newest > ABANDONED_MS)
+          for (const key of keys) storage.removeItem(key);
       }
     } catch {
-      /* Storage errors leave the current session working. */
+      // Storage errors leave the current session working.
     }
+    return limitedPending(scope, list);
   }
 }
 
