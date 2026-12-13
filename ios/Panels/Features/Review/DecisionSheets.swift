@@ -62,6 +62,9 @@ struct DecisionReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section("Who reviews this stage") {
+                if !ticket.holders.contains(ticket.ceilingHolder) {
+                    LabeledContent("Current reviewer", value: ticket.holderLabel(ticket.ceilingHolder))
+                }
                 ForEach(ticket.holders, id: \.self) { principal in
                     CheckRow(label: ticket.holderLabel(principal), selected: principal == ticket.ceilingHolder,
                              busy: action.busy && chosen == principal) { choose(principal) }

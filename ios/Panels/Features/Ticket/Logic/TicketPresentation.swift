@@ -59,11 +59,7 @@ extension TicketDetail {
         }
     }
     var holders: [Principal] {
-        var result = [Principal(kind: "owner", id: "owner")]
-        if let managerId { result.append(Principal(kind: "manager", id: managerId)) }
-        result.append(Principal(kind: "chief", id: "chief"))
-        if !result.contains(ceilingHolder) { result.append(ceilingHolder) }
-        return result
+        [Principal(kind: "owner", id: "owner"), manager]
     }
 }
 

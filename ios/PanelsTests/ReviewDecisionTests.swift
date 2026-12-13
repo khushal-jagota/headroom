@@ -104,6 +104,24 @@ import UniformTypeIdentifiers
 
     }
 
+    func testReviewerChoicesFollowAssignmentEvenWhenTheCurrentReviewerIsStale() throws {
+        let data = try fixture("ticket-full")
+        let owner = Principal(kind: "owner", id: "owner")
+        let chief = Principal(kind: "chief", id: "chief")
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: data)
+        let manager = Principal(kind: "manager", id: try XCTUnwrap(ticket.managerId))
+        XCTAssertEqual(ticket.holders, [owner, manager])
+
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        record["manager"] = ["kind": "chief", "id": "chief"]
+        record["manager_id"] = nil
+        record["manager_title"] = nil
+        record["ceiling_holder"] = ["kind": "manager", "id": manager.id]
+        let moved = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: record))
+        XCTAssertEqual(moved.holders, [owner, chief])
+        XCTAssertEqual(moved.holderLabel(moved.ceilingHolder), "Manager · \(manager.id)")
+    }
+
     func testScopeChoiceAndReviewerOnlyChangeReadBackWithoutApprovingProposal() async throws {
         let (decision, api, _) = try await setupDecision()
         let ticket = try XCTUnwrap(decision.ticket)
@@ -118,11 +136,10 @@ import UniformTypeIdentifiers
         XCTAssertEqual(policy.approvalStages(after: "waiting").map(\.id), ["next", "done"], "The approve sheet offers only stages that approve the waiting proposal")
         decision.revisionDraft = "Keep this proposal note"
         let readCount = ReviewStub.state.scopeTicketReads.count
-        let chief = Principal(kind: "chief", id: "chief")
-        let current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ticket.stage, holder: chief)
+        let current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ticket.stage, holder: ticket.manager)
         decision.acceptScopeRead(current)
         XCTAssertEqual(current.ceiling, ticket.stage)
-        XCTAssertEqual(current.ceilingHolder, chief)
+        XCTAssertEqual(current.ceilingHolder, ticket.manager)
         XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
         XCTAssertEqual(decision.revisionDraft, "Keep this proposal note")
         XCTAssertFalse(decision.resolved)
