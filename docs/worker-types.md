@@ -38,7 +38,7 @@ Removing a type stops new Tickets of it. Existing Tickets keep running on their 
 
 Preset instructions sit beside their stages as structured data. Panels assembles that record into the specialist skill, so the stage editor and skill share one source. Instructions remain ordinary prose, with room for guidance across the workflow.
 
-The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. During the last review, the owner or Chief reviews and saves the approved record. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 

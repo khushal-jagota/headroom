@@ -39,7 +39,7 @@ A Manager stands above a Ticket because the Ticket is assigned to it. Move the T
 
 The owner or any Chief can [settle or reopen](managers.md#settlement) an ordinary Manager. Managers cannot settle themselves or other Managers. Workers cannot settle Managers. Nobody can settle a Chief.
 
-The same rule covers owner-level configuration: skills, Worker types, and projects sit at the top, so only the owner and Chief stand above them.
+Only the owner and the Chief stand above skills, Worker types and projects. Before a [skill change](skills.md), the Chief must get the owner's explicit approval in chat for the exact change. The server checks the caller's role. The Chief checks consent.
 
 ## Your own record
 

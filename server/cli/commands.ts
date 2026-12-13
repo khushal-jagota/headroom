@@ -55,6 +55,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
+    return current;
   };
   const command = (
     path: string,
@@ -69,6 +70,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     current.audience = audience;
     by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, { hidden: settings.hidden });
     by_path.set(path, current);
+    return current;
   };
 
   command(
@@ -839,8 +841,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     audience: 'host',
   });
 
-  group('skill', 'Read and edit the managed skills.', 'config');
-  command('skill apply', 'Apply a reviewed skill manifest in one step.', [
+  const skill_change_help =
+    "The owner can edit skills directly. The Chief must first get the owner's explicit approval in chat for the exact change. If the proposal changes, the Chief must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+  const skill_change_command = (
+    path: string,
+    summary: string,
+    inputs: Parameters<CliCommand['addInputs']>[0],
+  ) => command(path, summary + ' ' + skill_change_help, inputs).summary(summary);
+
+  group('skill', skill_change_help, 'config').summary('Read and edit the managed skills.');
+  skill_change_command('skill apply', 'Apply a reviewed skill manifest in one step.', [
     json_input(),
     json_output(),
   ]);
@@ -849,11 +859,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Report every skill that names a command, Stage, or skill this build lacks.',
     [json_output()],
   );
-  command('skill delete', 'Delete a skill and its folder, unless a Worker type uses it.', [
-    argument('name', '<NAME>', text, {}),
-    json_output(),
-  ]);
-  command('skill edit', "Change a skill's description or its Markdown body.", [
+  skill_change_command(
+    'skill delete',
+    'Delete a skill and its folder, unless a Worker type uses it.',
+    [argument('name', '<NAME>', text, {}), json_output()],
+  );
+  skill_change_command('skill edit', "Change a skill's description or its Markdown body.", [
     argument('name', '<NAME>', text, {}),
     option('description', '--description <TEXT>', text, {
       description: 'The one-line description in the frontmatter.',
@@ -866,7 +877,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument('name', '<NAME>', text, {}),
     json_output(),
   ]);
-  command('skill write-file', "Write a supporting file inside a skill's folder.", [
+  skill_change_command('skill write-file', "Write a supporting file inside a skill's folder.", [
     argument('name', '<NAME>', text, {}),
     argument('path', '<PATH>', text, {}),
     ...text_input(),
@@ -1089,21 +1100,22 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('worker-type', 'Read and declare the Worker types.', 'config');
+  group('worker-type', skill_change_help, 'config').summary('Read and declare the Worker types.');
   command('worker-type delete', 'Remove a Worker type. Its Tickets keep their stages and skill.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
-  command('worker-type save', 'Declare or replace a Worker type from a JSON record.', [
-    json_input(),
-    json_output(),
-  ]);
+  skill_change_command(
+    'worker-type save',
+    'Save a Worker type from JSON and generate its specialist skill.',
+    [json_input(), json_output()],
+  );
   command('worker-type show', 'Print one Worker type in the shape that save takes.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
   ]);
-  command(
+  skill_change_command(
     'worker-type skill',
     "Change the description or Markdown body of a Worker type's skill.",
     [
