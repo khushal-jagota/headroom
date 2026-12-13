@@ -31,7 +31,9 @@ The script emits dated values through runtime helpers. Printed output creates no
 
 A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. It reads conversation records for the owner's home across its machines. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. The query returns project rows, totals, and coverage notes. The script decides which rows to retain. See `panels measure-source runtime` for the query shape.
 
-A source runs daily at a server-local time, or when someone requests it. After downtime, Panels catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped. A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
+A source runs daily or on request. Daily schedules use the server’s local clock in 24-hour `HH:MM` format with digits `0`–`9`. After downtime, Panels catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped.
+
+A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
 
 A failed collection keeps the prior values and notifies the responsible agent. The agent can fix the script and rerun, or ask the owner for information or a new key. Only a successful collection clears it.
 

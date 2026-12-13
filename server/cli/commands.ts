@@ -85,6 +85,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'everyone', hidden: true },
   );
 
+  const daily_time = 'Use server-local 24-hour HH:MM with digits 0–9.';
   group('attention', 'Read where owner involvement went over selected dates.', 'data');
   command('attention setup-collection', 'Set up daily collection of attention figures.', [
     option('project_id', '--project <TEXT>', text, { required: true }),
@@ -92,7 +93,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Absolute database path on the Panels server, read-only during collection.',
       required: true,
     }),
-    option('local_time', '--local-time <TEXT>', text, { default: '00:05' }),
+    option('local_time', '--local-time <TEXT>', text, {
+      default: '00:05',
+      description: daily_time,
+    }),
     json_output(),
   ]);
   command(
@@ -659,11 +663,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Set who answers for a measure source from a JSON object.',
     [argument('source_id', '<SOURCE_ID>', text, {}), json_input(), json_output()],
   );
-  command('measure-source set-schedule', 'Set the daily schedule of a measure source from JSON.', [
-    argument('source_id', '<SOURCE_ID>', text, {}),
-    json_input(),
-    json_output(),
-  ]);
+  command(
+    'measure-source set-schedule',
+    `Set the daily schedule of a measure source from JSON. ${daily_time}`,
+    [argument('source_id', '<SOURCE_ID>', text, {}), json_input(), json_output()],
+  );
   command('measure-source show', 'Show the configuration and script revisions of a source.', [
     argument('source_id', '<SOURCE_ID>', text, {}),
     json_output(),
