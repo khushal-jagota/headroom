@@ -100,6 +100,9 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     ceiling: ticket.ceiling,
     ceiling_holder: ticket.ceiling_holder,
     ticket_status: ticket.ticket_status,
+    ...(ticket.step_attempt?.error_reason
+      ? { worker_error_reason: ticket.step_attempt.error_reason }
+      : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
     field_approvals: ticket.field_approvals,

@@ -43,6 +43,7 @@ const DATA_READS = new Set([
   'may_start_turn',
   'opener_outcome_from_ledger',
   'read_open_attempt',
+  'read_resume_attempt',
   'read_ticket',
   'read_ticket_by_conversation_id',
   'receipt_sender_message_id',

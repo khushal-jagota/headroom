@@ -187,10 +187,14 @@ export interface AttentionChange {
   readonly occurred_at: number;
 }
 export type PreparedAttention = (tx: TransactionSql, change: AttentionChange) => void;
-export interface DeliverySettlement {
+export interface DeliveryEvidence {
+  readonly composed_content_delivered?: boolean;
+  readonly sender_message_ids?: readonly (string | null)[];
+  readonly failure_reason?: string | null;
+}
+export interface DeliverySettlement extends DeliveryEvidence {
   readonly facts: readonly LifecycleFact[];
   readonly now: number;
-  readonly composed_content_delivered?: boolean;
 }
 /** Each callback uses the record's existing transaction and never commits or awaits. */
 export interface RecordParticipants {
@@ -200,13 +204,14 @@ export interface RecordParticipants {
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null,
+    sender_message_ids: readonly (string | null)[],
   ) => void;
   readonly admit_bound_recovery?: (
     tx: TransactionSql,
     conversation_id: string,
     turn_number: number,
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
-    now: number,
+    sender_message_ids: readonly (string | null)[],
   ) => string | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
@@ -268,6 +273,7 @@ export interface RecordParticipants {
     context?: {
       readonly blocked: readonly CapturedTurn[];
       readonly proven: readonly CapturedTurn[];
+      readonly open_runs: ReadonlyMap<string, OpenRunTurn>;
     },
   ) => void;
 }
@@ -333,6 +339,7 @@ export interface ConversationRecordStore {
     turn_number: number,
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
+    sender_message_ids?: readonly (string | null)[],
   ): void;
   settle_recording<T>(
     conversation_id: string,
@@ -390,7 +397,11 @@ export interface ConversationRecordStore {
     payloads: readonly ConversationEventPayload[],
     options?: AppendOptions,
   ): readonly StoredConversationEvent[];
-  transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void;
+  transition_lifecycle(
+    conversation_id: string,
+    facts: readonly LifecycleFact[],
+    delivery?: DeliveryEvidence,
+  ): void;
   update_session_in_transaction(
     tx: TransactionSql,
     conversation_id: string,
