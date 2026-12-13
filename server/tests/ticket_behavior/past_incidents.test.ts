@@ -26,28 +26,115 @@ test('#7: a review notice that waited behind a busy Manager is dropped once reso
   expect(world.take().filter((delivery) => delivery.to === `manager:${manager}`)).toEqual([]);
 });
 
-test('#18: a send back during a running turn leaves the newer proposal as filed', async () => {
+test('#18: a Manager send-back reaches the running Worker before a replacement can file', async () => {
   const world = await open_world();
+  const manager = await world.create_manager('Fixture Manager');
+  const ticket = await world.create({
+    ceiling: 'needs_what_changes',
+    supervisor: { manager },
+    holder: { manager },
+  });
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  const first = (await world.ticket(ticket)).pending_proposal.proposal_id;
+  const message = 'Change the direction.\n\nKeep this second line.';
+  const picture = {
+    piece: 'image' as const,
+    file_name: 'direction.png',
+    media_type: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  };
+  expect((await world.manager(manager).send_back(ticket, message, [picture])).status).toBe(200);
+  expect((await world.manager(manager).message({ ticket }, 'A separate message.')).status).toBe(
+    200,
+  );
+  expect((await world.worker(ticket).propose(ticket, 'Before delivery.')).status).toBe(400);
+  const hold = await world.hold_next_steer(ticket);
+  const delivery = world.settle();
+  try {
+    await Promise.race([
+      hold.entered(),
+      delivery.then(() => {
+        throw new Error('The active Worker received no steer');
+      }),
+    ]);
+    expect(await hold.prompt_content()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ file_name: picture.file_name, media_type: picture.media_type }),
+      ]),
+    );
+    expect(await world.show_send_back(ticket)).toMatchObject({
+      actor: { kind: 'manager', id: manager },
+      proposal_id: first,
+      message,
+      attachment_count: 1,
+      delivery: 'dispatching',
+    });
+    expect((await world.worker(ticket).propose(ticket, 'Receipt still pending.')).status).toBe(400);
+    expect((await world.ticket(ticket)).pending_proposal).toBeNull();
+  } finally {
+    await hold.release();
+    await delivery;
+  }
+  const received = () => world.deliveries.filter((item) => item.text.includes(message));
+  expect(received()).toMatchObject([{ to: `ticket:${ticket}`, how: 'steer' }]);
+  expect(received()[0]!.text).toContain(
+    `Manager Fixture Manager sent back the What Changes proposal #${first}`,
+  );
+  expect(await world.turn_running(ticket)).toBe(true);
+
+  await world.compact(ticket);
+  await world.settle();
+  expect(
+    world.deliveries.some(
+      (item) =>
+        item.text.includes('Your context was compacted') && item.text.includes('show --send-back'),
+    ),
+  ).toBe(true);
+  const old = (await world.ticket(ticket)).conversation_id;
+  expect((await world.owner.restart_worker(ticket)).status).toBe(200);
+  await world.settle();
+  expect((await world.ticket(ticket)).conversation_id).not.toBe(old);
+  expect(await world.show_send_back(ticket)).toMatchObject({ message, delivery: 'delivered' });
+  expect(received()).toHaveLength(1);
+  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  await world.end_turn(ticket);
+  const second = (await world.ticket(ticket)).pending_proposal.proposal_id;
+  expect((await world.owner.send_back(ticket, 'Use the revised wording.')).status).toBe(200);
+  await world.settle();
+  expect(await world.show_send_back(ticket)).toMatchObject({
+    actor: { kind: 'owner' },
+    proposal_id: second,
+    message: 'Use the revised wording.',
+    delivery: 'delivered',
+  });
+  expect(
+    world.deliveries.filter((item) => item.text.includes('Use the revised wording.')),
+  ).toMatchObject([{ to: `ticket:${ticket}`, how: 'turn' }]);
+  expect(received()).toHaveLength(1);
+});
+
+test('a send-back held behind a running turn cannot release the proposal gate', async () => {
+  const world = await open_world();
+  world.stop_steering();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
   expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
-  await world.settle();
   expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
   await world.settle();
-  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  expect(await world.show_send_back(ticket)).toMatchObject({ delivery: 'held' });
+  expect((await world.worker(ticket).propose(ticket, 'Too soon.')).status).toBe(400);
   await world.end_turn(ticket);
   await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({
-    needs: 'owner_approval',
-    pending_proposal: { field: 'what_changes', proposal_id: 2, body: 'Second.' },
-  });
-  // Found by this suite: the send back stops the running turn, and the new attempt's opener
-  // carries the note ("Derive needs and run the mover").
-  expect(
-    world.deliveries.some(
-      (delivery) => delivery.to === `ticket:${ticket}` && delivery.text.includes('Note one.'),
-    ),
-  ).toBe(true);
+  expect(world.deliveries.filter((delivery) => delivery.text.includes('Note one.'))).toMatchObject([
+    { to: `ticket:${ticket}`, how: 'turn' },
+  ]);
+  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  expect((await world.owner.send_back(ticket, null)).status).toBe(200);
+  expect(await world.show_send_back(ticket)).toBeNull();
+  expect((await world.worker(ticket).propose(ticket, 'No new reason to wait for.')).status).toBe(
+    200,
+  );
 });
 
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {

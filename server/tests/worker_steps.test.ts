@@ -394,7 +394,7 @@ test('a refused user-stage opener forgets its opener and permits a retry', async
   await start_ready_worker_step(ticket.id, options);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
 });
-test('a decision reaches the next opener after the turn, and restart resends an uncertain one', async () => {
+test('an uncertain send-back blocks a refile and retries once in a fresh conversation', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
@@ -407,18 +407,30 @@ test('a decision reaches the next opener after the turn, and restart resends an 
     ]),
   });
   const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
-  db.write((tx) =>
-    data.reject_proposal(tx, ticket.id, {
-      message: 'Keep the note.',
-      principal: OWNER,
-      proposal_id: proposed.proposal_id,
-      decision_id: 'test-reject',
-      now,
-    }),
+  expect(
+    db.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        ticket.id,
+        'test-reject',
+        {
+          decision: 'send_back',
+          field: 'what_changes',
+          proposal_id: proposed.proposal_id,
+          message: 'Keep the note.',
+        },
+        OWNER,
+        now,
+      ),
+    ).receipt?.outcome,
+  ).toBe('applied');
+  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
   );
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(true);
-  system.complete_running_turn(id);
+  const starts = new AutomaticStartAdmission({ clock: () => 0 });
+  Object.assign(system, { start_admission: starts });
+  const register = vi.spyOn(starts, 'register_queued');
   // The opener is admitted and written, but its outcome is not known.
   const send = system.send.bind(system);
   vi.spyOn(system, 'send').mockImplementationOnce(async (...args) => {
@@ -434,6 +446,11 @@ test('a decision reaches the next opener after the turn, and restart resends an 
         [ticket.id],
       )!.opener_message_id,
   );
+  expect(register).toHaveBeenCalledWith({
+    identity: opener,
+    work_class: 'worker',
+    destination: HOME_MACHINE_ID,
+  });
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
@@ -443,19 +460,24 @@ test('a decision reaches the next opener after the turn, and restart resends an 
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
+  expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
+  );
+  expect(system.backend_prompt_writes(id)).toHaveLength(2);
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
   await start_ready_worker_step(ticket.id, options);
   const fresh = read(db, ticket.id).conversation_id!;
   expect(fresh).not.toBe(id);
   expect(system.backend_prompt_writes(fresh)[0]!.text).toContain(
-    'User sent back the What Changes proposal with this note:\nKeep the note.',
+    `User sent back the What Changes proposal #${proposed.proposal_id} with this note:\nKeep the note.`,
   );
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
+  expect(propose(db, read(db, ticket.id), 'Revised.').pending_proposal?.body).toBe('Revised.');
 });
-// Gap: decision tests prove note text reaches the prompt, and nothing proves a picture sent
-// with a decision does. This crosses the decision command, its saved operation, and the file store.
-test('a picture sent with a decision reaches the Worker prompt', async () => {
+// A legacy upgrade can leave the decision operation without its attempt note. A fresh Worker
+// restart can recover the full prompt and attachments from the operation without an automatic replay.
+test('an explicit restart recovers an archived send-back with no receipt evidence', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   const files = { ...options, message_files: new ConversationMessageFiles(fixture_path(db)) };
@@ -464,27 +486,31 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
   const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-  db.write((tx) =>
-    apply_decision(
-      tx,
-      ticket.id,
-      'op-with-picture',
-      {
-        decision: 'send_back',
-        field: 'what_changes',
-        proposal_id: proposed.proposal_id,
-        message: 'See the screenshot.',
-        attachments: [
-          { piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' },
-        ],
-      },
-      OWNER,
-      now,
-    ),
+  const command = {
+    decision: 'send_back',
+    field: 'what_changes',
+    proposal_id: proposed.proposal_id,
+    message: 'See the screenshot.',
+    attachments: [{ piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' }],
+  };
+  db.write((tx) => {
+    apply_decision(tx, ticket.id, 'op-with-picture', command, OWNER, now);
+    tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
+  });
+  const awaiting = read(db, ticket.id);
+  expect(db.read((sql) => step_attempts.current_send_back(sql, awaiting))).toMatchObject({
+    delivery: 'unknown',
+    message: command.message,
+  });
+  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
   );
-  system.complete_running_turn(id);
+  expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  expect(system.backend_prompt_writes(id)).toHaveLength(1);
+  await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   await start_ready_worker_step(ticket.id, files);
-  const held = system.backend_prompt_writes(id).at(-1)!.content;
+  const fresh = read(db, ticket.id).conversation_id!;
+  const held = system.backend_prompt_writes(fresh)[0]!.content;
   expect(held).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ text: expect.stringContaining('See the screenshot.') }),
@@ -492,29 +518,51 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
     ]),
   );
 });
-// Multiple decisions can accumulate before a step is eligible. All must share its
-// actual prompt without violating the unique decision receipt identities.
-test('one step carries every pending decision and a done Ticket gets no wake', async () => {
+// The old proposal path could close the attempt that held undelivered feedback. A subsequent
+// send-back keeps that feedback in order and carries each decision once.
+test('a later send-back carries stranded feedback in order and Done gets no wake', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
-  db.write((tx) =>
-    step_attempts.add_decision_note(tx, ticket.id, {
-      operation_id: 'second-note',
-      text: 'Another decision note',
-    }),
-  );
-  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
-  const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
-  expect(pending.length).toBeGreaterThan(1);
   await start_ready_worker_step(ticket.id, options);
   const id = read(db, ticket.id).conversation_id!;
+  system.complete_running_turn(id);
+  const original = propose(db, read(db, ticket.id), 'First revision.');
+  db.write((tx) => {
+    const send_back = (operation: string, proposal_id: number, message: string) =>
+      apply(
+        tx,
+        'decide',
+        ticket.id,
+        operation,
+        {
+          decision: 'send_back',
+          field: 'what_changes',
+          proposal_id,
+          message,
+        },
+        OWNER,
+        now,
+      ).receipt?.outcome;
+    expect(send_back('first-note', original.proposal_id, 'First reason.')).toBe('applied');
+    // Simulate the already parked refile from the old server.
+    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
+      JSON.stringify(original.pending_proposal),
+      ticket.id,
+    ]);
+    step_attempts.close_open_attempt(tx, ticket.id, now);
+    expect(send_back('second-note', original.proposal_id + 1, 'Second reason.')).toBe('applied');
+  });
+  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
+  const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
+  expect(pending.map((note) => note.operation_id)).toEqual(['first-note', 'second-note']);
+  await start_ready_worker_step(ticket.id, options);
   const writes = system.backend_prompt_writes(id);
-  expect(writes).toHaveLength(1);
-  for (const note of pending) expect(writes[0]!.text).toContain(note.text);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]!.text).toContain(pending.map((note) => note.text).join('\n\n'));
   system.complete_running_turn(id);
   advance(db, read(db, ticket.id));
   await start_ready_worker_step(ticket.id, options);
-  expect(system.backend_prompt_writes(id)).toHaveLength(1);
+  expect(system.backend_prompt_writes(id)).toHaveLength(2);
   // The approvals that reached Done opened no attempt, so their notes went nowhere.
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
