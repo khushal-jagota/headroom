@@ -14,13 +14,14 @@ import type {
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
 import { read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
+import { orderedReviewCards } from '../logic/review_cards.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Fact } from './contracts.ts';
 import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
 import { askWaitingSince } from './projection.ts';
 import { continuity } from './read.ts';
-import { record, reviewMessageItems } from './review.ts';
+import { messageWaitingSince, record, reviewMessageItems } from './review.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueCounts,
@@ -226,10 +227,8 @@ function buildEntry(
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
-  if (
-    conversation.attention?.durable?.message_for_owner &&
-    conversation.first_unread_owner_message_at != null
-  ) {
+  const messageTime = messageWaitingSince(conversation);
+  if (messageTime !== null) {
     const latest_sequence =
       typeof conversation.latest_owner_message_sequence === 'number'
         ? conversation.latest_owner_message_sequence
@@ -246,7 +245,7 @@ function buildEntry(
       owner_kind: ownerKind,
       owner_id: ownerId,
       title,
-      waiting_since: Number(conversation.first_unread_owner_message_at),
+      waiting_since: messageTime,
       owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
       latest_sequence,
       recap,
@@ -407,10 +406,10 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available) return { available: false, total: null, cards: [] };
-  const cards: ReviewCard[] = queue.entries.map((entry) => {
+  const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(({ kind, part: entry }) => {
     const waiting_since =
       entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
-    if (entry.kind === 'ticket') {
+    if (kind === 'ticket') {
       const waits: ReviewWait[] = [];
       if (entry.proposal) waits.push('proposal');
       if (entry.messages.length) waits.push('message');
@@ -425,17 +424,14 @@ export function review_body(sql: ReadSql): ReviewBody {
         conversation_id: null,
       };
     }
-    const waits: ReviewWait[] = [];
-    if (entry.message) waits.push('message');
-    if (entry.ask) waits.push('question');
     return {
       kind: entry.owner_kind,
       id: entry.owner_id,
       title: entry.title,
-      waits,
+      waits: [kind === 'message' ? 'message' : 'question'],
       stage: null,
       waiting_since,
-      conversation_id: entry.id,
+      conversation_id: entry.conversation_id,
     };
   });
   return { available: true, total: cards.length, cards };

@@ -6,6 +6,7 @@
  * masks (decided proposals, read messages, answered asks, unsent skips), and keeps summary counts
  * consistent before the server refresh arrives.
  */
+import { orderedReviewCards } from '../../../../server/navigation/logic/review_cards.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueEntry,
@@ -171,9 +172,9 @@ export function skipShownByQueue(
 
 function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMasks): WebReviewCard[] {
   const cards: WebReviewCard[] = [];
-  for (const entry of entries) {
-    const pending = masks.pendingSkips[skipTargetKey(entry.kind, entry.id)];
-    if (entry.kind === 'ticket') {
+  for (const { kind, part: entry } of orderedReviewCards(entries)) {
+    if (kind === 'ticket') {
+      const pending = masks.pendingSkips[skipTargetKey('ticket', entry.id)];
       // A decision can remove the only new part before the next queue read. Keep the server's
       // per-part skip flags until we know which parts still appear on the card.
       const proposal = entry.proposal && !masks.decidedProposals[entry.proposal.identity] ? entry.proposal : null;
@@ -198,24 +199,17 @@ function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMa
         skipTarget: { kind: 'ticket', id: entry.id, marks: entry.skip_mark },
       });
     } else {
-      if (entry.message && !messageAnsweredLocally(entry.message, masks.readMessages)) {
-        const item = toMessageItem(entry.message);
-        cards.push({
-          key: itemKey(item),
-          item,
-          skipped: entry.message.skipped || pendingCovers(pending, entry.message.skip_mark),
-          skipTarget: { kind: 'conversation', id: entry.id, marks: entry.message.skip_mark },
-        });
-      }
-      if (entry.ask && !masks.answeredAsks[askKey(entry.ask)]) {
-        const item = toAskItem(entry.ask);
-        cards.push({
-          key: itemKey(item),
-          item,
-          skipped: entry.ask.skipped || pendingCovers(pending, entry.ask.skip_mark),
-          skipTarget: { kind: 'conversation', id: entry.id, marks: entry.ask.skip_mark },
-        });
-      }
+      if (kind === 'message' && messageAnsweredLocally(entry, masks.readMessages)) continue;
+      if (kind === 'ask' && masks.answeredAsks[askKey(entry)]) continue;
+      const item = kind === 'message' ? toMessageItem(entry) : toAskItem(entry);
+      const id = entry.conversation_id;
+      const pending = masks.pendingSkips[skipTargetKey('conversation', id)];
+      cards.push({
+        key: itemKey(item),
+        item,
+        skipped: entry.skipped || pendingCovers(pending, entry.skip_mark),
+        skipTarget: { kind: 'conversation', id, marks: entry.skip_mark },
+      });
     }
   }
   return cards;

@@ -603,8 +603,8 @@ test('a Ticket goes out with the group its conversation decides in the same read
 // when the owner skips, per card: a partly skipped entry is part new, and a newer part is new.
 test('the Live Activity counts each Review card new or skipped by the shared skips', async () => {
   const f = await setup(true, [
-    [1, 'message_to_owner', { text: 'Done' }],
-    [2, 'permission_asked', { ask_id: 'ask', title: 'Run', detail: 'ls', options: [] }],
+    [1, 'message_to_owner', { text: 'Done' }, 10],
+    [2, 'permission_asked', { ask_id: 'ask', title: 'Run', detail: 'ls', options: [] }, 30],
   ]);
   try {
     const ticket = propose(
@@ -615,6 +615,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
         stated_ceiling: 'needs_what_changes',
       }),
       'Success proposal',
+      20,
     );
     const state = () =>
       Object.fromEntries(
@@ -646,6 +647,17 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     });
     // One device skips the Chief's message only: that entry is part new, part skipped.
     skip([chief({ messages: { actual: 1 } }, 2)]);
+    // A skip leaves the badge and CLI total intact. The proposal separates the two Chief cards.
+    const snapshot = (await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
+    expect(snapshot.content.counts.review).toBe(3);
+    expect(f.database.read(review_body)).toMatchObject({
+      total: 3,
+      cards: [
+        { kind: 'chief', waits: ['message'], waiting_since: 10 },
+        { kind: 'ticket', waits: ['proposal'], waiting_since: 20 },
+        { kind: 'chief', waits: ['question'], waiting_since: 30 },
+      ],
+    });
     expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
     // Another device skips the ask and an older proposal. The skips converge, and the proposal
     // that arrived since is new.
