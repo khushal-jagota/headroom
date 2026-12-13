@@ -73,19 +73,33 @@ function ownerHolds(value: Facts): boolean {
   return value.ceiling_holder?.kind === 'owner' && value.ceiling_holder?.id === 'owner';
 }
 /**
- * The one rule for where a Ticket stands. `value` is the Ticket's navigation record and
- * `attention` its conversation's current facts (working, an unread message, a waiting ask, a
- * failed last turn), or null when nothing is known. Work lists leave out the unread-message
- * group: a message is a row mark there. Only the `needs` word uses it.
- *
- * A parked proposal places the Ticket by who holds it, ahead of a running or failed turn, so a
- * row moves once when its Worker files. A Ticket that is ready for its next step belongs to its
- * Worker: the wakeup system starts that step, so it never reads as Empty between Stages.
+ * A block defers stage work and unread messages. A turn that already started can still
+ * ask for an answer. Settling the parent hides conversation items but leaves approvals.
+ * This applies to every conversation of the Ticket, including messages from history.
  */
-export function ticket_group(
+export function ticket_actions(value: Facts, parentSettled: boolean) {
+  const active = !('integrity_error' in value) && !ticketIsTerminal(value) && !value.is_backlogged;
+  const available = active && !value.blocked;
+  const deferred = active && !!value.blocked;
+  const parked = available && value.ticket_status === 'awaiting_approval';
+  const owner = ownerHolds(value);
+  const awaiting_agent_approval = parked && !owner;
+  return {
+    awaiting_approval: parked && owner,
+    awaiting_agent_approval,
+    assigned: available && value.stage_ownership === 'user' && !awaiting_agent_approval,
+    review_messages: available && !parentSettled,
+    review_requests: active && !parentSettled,
+    deferred_proposal: deferred && owner && value.proposal_field != null,
+    deferred_messages: deferred && !parentSettled,
+  };
+}
+
+function ticket_group(
   value: Facts,
-  attention: Facts | null,
-  { lists }: { lists: boolean },
+  actions: ReturnType<typeof ticket_actions>,
+  awaiting_answer: boolean,
+  state: AgentState,
 ): TicketGroup {
   // Navigation treats integrity errors as active even when the Stage cannot be read.
   const broken = 'integrity_error' in value;
@@ -93,13 +107,10 @@ export function ticket_group(
   if (!broken && ticketIsTerminal(value)) return 'done';
   if (value.blocked) return 'blocked';
   if (broken) return 'errored';
-  const parked = value.ticket_status === 'awaiting_approval';
-  if (parked && ownerHolds(value)) return 'awaiting_approval';
-  if (attention?.awaiting_answer) return 'awaiting_answer';
-  if (!parked && value.stage_ownership === 'user') return 'assigned';
-  if (!lists && attention?.signal?.message_for_owner) return 'awaiting_reply';
-  if (parked) return 'status_awaiting_approval';
-  const state = agentState(value, attention);
+  if (actions.awaiting_approval) return 'awaiting_approval';
+  if (awaiting_answer) return 'awaiting_answer';
+  if (actions.assigned) return 'assigned';
+  if (actions.awaiting_agent_approval) return 'status_awaiting_approval';
   if (state === 'errored') return 'errored';
   if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
@@ -121,23 +132,31 @@ export function supervisor_agent_state(
   if (activity === 'failed') return 'errored';
   return activity === 'idle' ? 'idle' : 'working';
 }
-/** What the server decides about a Ticket, sent with it to every screen. */
+/** The primary group and the individual actions can coexist on the same Ticket. */
 export function decide_ticket_presentation(
   value: Facts,
   attention: Facts | null,
-): TicketPresentation {
-  const waiting = !('integrity_error' in value) && !value.is_backlogged && !ticketIsTerminal(value);
-  const parked = waiting && value.ticket_status === 'awaiting_approval';
-  const group = ticket_group(value, attention, { lists: true });
+  parentSettled: boolean,
+) {
+  const actions = ticket_actions(value, parentSettled);
+  const { awaiting_approval, awaiting_agent_approval, assigned } = actions;
+  const awaiting_answer = actions.review_requests && !!attention?.awaiting_answer;
+  const awaiting_reply = actions.review_messages && !!attention?.signal?.message_for_owner;
+  const agent_state = agentState(value, attention);
+  const group = ticket_group(value, actions, awaiting_answer, agent_state);
+  // An unread message marks a list row. It can be the next need ahead of agent work.
+  const need =
+    awaiting_reply && !awaiting_approval && !awaiting_answer && !assigned
+      ? 'awaiting_reply'
+      : group;
   return {
     group,
-    awaiting_approval: parked && ownerHolds(value),
-    awaiting_agent_approval: parked && !ownerHolds(value),
-    assigned:
-      waiting &&
-      group !== 'blocked' &&
-      value.stage_ownership === 'user' &&
-      !(parked && !ownerHolds(value)),
-    agent_state: agentState(value, attention),
+    need,
+    awaiting_approval,
+    awaiting_agent_approval,
+    assigned,
+    awaiting_answer,
+    awaiting_reply,
+    agent_state,
   };
 }

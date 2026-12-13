@@ -5,10 +5,7 @@ import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
-import {
-  decide_ticket_presentation,
-  derive_ticket_status,
-} from '../tickets/logic/status_presentation.ts';
+import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_presentation.ts';
 import type { EdgeKey } from './contracts.ts';
 // Task alerts describe a current obligation; message and error edges remain facts.
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
@@ -471,6 +468,9 @@ export function forget_notification_subject(
 }
 /** The stored facts that a Ticket's attention flags read, one row per Ticket. */
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
+  (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
+  EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
+    AND json_extract(r.body,'$.state')='pending') pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
@@ -487,6 +487,9 @@ export interface TicketAttentionRow {
   updated_at: number;
   is_backlogged: number;
   has_live_blocker: number;
+  parent_settled: number | null;
+  pending_key: number;
+  integrity_error_reason: string | null;
 }
 export type TicketAttentionFlags = Record<
   'awaiting_reply' | 'awaiting_answer' | 'awaiting_approval' | 'assigned' | 'errored',
@@ -504,7 +507,7 @@ export function ticket_attention_flags(
     stage_ownership_mode: stage?.ownership_mode,
     has_live_blocker: !!row.has_live_blocker,
   });
-  const { awaiting_approval, assigned } = decide_ticket_presentation(
+  const { awaiting_approval, assigned, review_requests } = ticket_actions(
     {
       stage: row.stage,
       terminal: stage?.is_terminal,
@@ -512,12 +515,14 @@ export function ticket_attention_flags(
       ticket_status,
       ceiling_holder: ticket_status === 'awaiting_approval' ? JSON.parse(row.ceiling_holder) : null,
       is_backlogged: !!row.is_backlogged,
+      blocked: !!row.has_live_blocker,
+      ...(row.integrity_error_reason ? { integrity_error: row.integrity_error_reason } : {}),
     },
-    null,
+    !!row.parent_settled,
   );
   return {
     awaiting_reply: conversation.unread_message,
-    awaiting_answer: conversation.pending_ask && !row.is_backlogged,
+    awaiting_answer: review_requests && (conversation.pending_ask || !!row.pending_key),
     awaiting_approval,
     assigned,
     errored: row.step_attempt_state === 'errored' || conversation.errored,

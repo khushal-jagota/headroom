@@ -69,7 +69,7 @@ The server also decides where each Ticket stands: its group, its need word, who 
 
 When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
 
-The Manager and Chief pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. They keep their Stage owner but do not count as assigned to you. The sidebar omits the Blocked group and its count. When the last blocker reaches Done, the usual rules apply again.
+The Manager and Chief pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. The sidebar hides them. Assignment and approval alerts pause. [Review](review.md) holds their proposals and unread messages until the last blocker clears. Explicit requests still need an answer. Blocking leaves the current turn, its spinner and the activity count alone.
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 

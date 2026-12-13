@@ -1,4 +1,6 @@
 /** Incremental memberships and aggregates, inside the canonical source transaction. */
+import { notice_after_commit } from '../../core/database/index.ts';
+import { ATTENTION_CHANGED } from '../../core/changes/index.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type {
   NavigationRecord,
@@ -29,7 +31,7 @@ function attention(sql: ReadSql, conversation: string | null | undefined): Fact 
 }
 /**
  * When the owner's running turn began to wait on an ask, or null if it is not waiting. Only an
- * owner's current conversation can be running, and the owners that hold messages hold asks.
+ * owner's current conversation can ask, even when a block defers its messages.
  */
 export function askWaitingSince(
   sql: ReadSql,
@@ -40,7 +42,7 @@ export function askWaitingSince(
   if (
     !conversationId ||
     owner.conversation_id !== conversationId ||
-    !reviewOwnerIsLive(sql, kind, owner)
+    !reviewOwnerIsLive(sql, kind, owner, 'request')
   )
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
@@ -72,9 +74,7 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Pr
     project_id: value.project_id ?? null,
     working: Number(!!knowledge?.current?.signal.working),
     out_claim: Number(!!value.worker_step_claim_out),
-    review: Number(
-      kind === 'ticket' && !('integrity_error' in value) && eligibleForOwnerReview(value),
-    ),
+    review: Number(kind === 'ticket' && eligibleForOwnerReview(value)),
     unread: Number(
       kind === 'address' &&
         !!knowledge?.durable.message_for_owner &&
@@ -132,7 +132,8 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
           : value.is_backlogged
             ? 'backlogged'
             : 'active';
-      const childGroup = ticket_presentation(value, signal).group;
+      const parentValue = record(sql, parent);
+      const childGroup = ticket_presentation(value, signal, !!parentValue?.settled).group;
       const rank = parent[0] === 'chief' ? Number(value.created_at) : -Number(value.updated_at);
       const childTitle = parent[0] === 'chief' ? sortKey('', 'binary') : title;
       const childId = parent[0] === 'chief' ? sortKey(id, 'binary') : identityKey;
@@ -153,7 +154,6 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
             );
           }
       }
-      const parentValue = record(sql, parent);
       const eligible =
         childGroup !== 'blocked' &&
         (broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled));
@@ -407,8 +407,12 @@ export function updateProjection(
       [...oldMembers.values(), ...newMembers.values()].some(
         (row) => row.section_key === reviewSection,
       )
-    )
+    ) {
       sections.add(reviewSection);
+      // A blocker can change the Live Activity's cards without a new message or alert.
+      if (!initializing && key[0] === 'ticket' && changed.has(keyString(key)))
+        notice_after_commit(tx, ATTENTION_CHANGED);
+    }
     for (const [identity, row] of oldMembers)
       if (!newMembers.has(identity)) {
         tx.run(
