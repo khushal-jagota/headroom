@@ -11,10 +11,11 @@ import type {
 export const KNOWN_TOOLSET_PROFILES: ReadonlySet<string> = new Set(['default']);
 export function validate_definition(
   definition: WorkerTypeDefinition,
+  source: 'new' | 'saved',
   known_skills: ReadonlySet<string>,
   known_toolset_profiles: ReadonlySet<string> = KNOWN_TOOLSET_PROFILES,
 ): void {
-  validate_workflow(definition);
+  validate_workflow(definition, source);
   const worker_type = definition.worker_type,
     profile = definition.worker_profile;
   if (!known_skills.has(profile.specialist_skill))
@@ -79,7 +80,7 @@ export class WorkerTypeRegistry {
         throw new PlannerError('validation', 'duplicate worker type id', {
           worker_type: definition.worker_type,
         });
-      validate_definition(definition, known_skills, known_toolset_profiles);
+      validate_definition(definition, 'saved', known_skills, known_toolset_profiles);
       // The configured registry is immutable, just like Python's frozen declarations.
       const value = structuredClone(definition);
       value.stages.forEach(Object.freeze);

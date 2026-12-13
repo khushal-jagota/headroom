@@ -4,16 +4,16 @@ import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/st
 import { proposal_reviewer } from '../../tickets/logic/rules/review.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import { render_workflow_guide } from '../../worker_types/guidance.ts';
-export const READ_YOUR_TICKET_COMMAND = 'panels ticket show brief';
+function first_read(ticket: Ticket): string {
+  return ticket.workflow.fields.some((field) => field.id === 'brief')
+    ? 'panels ticket show brief'
+    : 'panels ticket show workflow';
+}
 export const READ_SEND_BACK =
   'Read the current send-back reason with panels ticket show --send-back.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
-export const MEMORY_LOSS_NOTICE =
-  'Your context was compacted, so the conversation you were working from is gone. ' +
-  `Re-read your Ticket with ${READ_YOUR_TICKET_COMMAND}, re-load the panels-worker skill, ` +
-  `follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}`;
 export interface WorkerStepInput {
   name: string;
   text: string;
@@ -76,7 +76,7 @@ export function compose_worker_step_prompt(
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
-  instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  instruction += ` Read your Ticket first: ${first_read(ticket)}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
@@ -107,7 +107,9 @@ function _render_worker_step_input(item: WorkerStepInput): string {
 
 export function worker_step_memory_loss_prompt(ticket: Ticket): string {
   return (
-    MEMORY_LOSS_NOTICE +
+    'Your context was compacted, so the conversation you were working from is gone. ' +
+    `Re-read your Ticket with ${first_read(ticket)}, re-load the panels-worker skill, ` +
+    `follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]' +

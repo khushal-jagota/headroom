@@ -37,9 +37,11 @@ Only the Ticket's own Worker files proposals. The owner, Chief, and Managers dec
 
 Approvals set the next ceiling and holder. A custom workflow or Worker type can omit Consequences. Approval of its last stage completes the Ticket. When Consequences is present, the Worker performs authorized follow-through and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
 
-A new Ticket defaults to Brief. The creator can set a later ceiling through Consequences, but never Done. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
+Every new workflow puts Brief first in both the Stage list and the result fields. The creator can supply the text. If the creator omits it or leaves it blank, the Worker drafts the Brief.
 
-If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
+The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
+
+The same review rule applies to both authors. With the default ceiling at Brief, the proposal waits for the selected reviewer. If the creator sets a later ceiling, Panels accepts the Brief automatically and advances to the next Stage. The creator can choose any Stage before Done as the initial ceiling.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 

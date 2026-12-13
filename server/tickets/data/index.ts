@@ -16,7 +16,7 @@ import {
   type RunChoice,
 } from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { validate_workflow, validate_completion_stage } from '../logic/rules/workflow.ts';
+import { validate_workflow } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
   workflow_from_row,
@@ -383,17 +383,9 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     if (o.worker_type === null)
       throw new PlannerError('validation', 'a Ticket requires a preset or custom workflow');
     workflow = workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
-  } else {
-    validate_workflow(workflow);
-    if (workflow.specialist_skill !== null)
-      throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
-  }
-  validate_completion_stage(workflow);
-  if (o.brief?.trim() && workflow.stages[0]!.gating_field !== 'brief')
-    throw new PlannerError(
-      'validation',
-      'supplied brief requires brief as the first workflow gate',
-    );
+  } else if (workflow.specialist_skill !== null)
+    throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
+  validate_workflow(workflow, 'new');
   if (o.stated_ceiling != null) admission.validate_creation_ceiling(o.stated_ceiling);
   const id = newId('t'),
     context = resolve_ticket_creation_context(tx, o),
@@ -414,7 +406,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     approvals: Record<string, TicketFieldApproval> = {};
   let proposal: PendingTicketProposal | null = null;
   if (o.brief?.trim()) {
-    if (index(workflow, initial) < index(workflow, ceiling)) {
+    if (review.proposal_reviewer({ workflow, stage: initial, ceiling, holder: p }) === null) {
       stage = workflow.stages[1]!.id;
       values.brief = o.brief;
       approvals.brief = { method: 'auto_accept', principal: null, display_label: 'Auto-accepted' };
