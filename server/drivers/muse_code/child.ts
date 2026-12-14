@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import {
   AgentMessageCompleted,
   AgentMessageDelta,
@@ -74,9 +76,14 @@ export function muse_environment(
   return environment;
 }
 
+interface Admission {
+  id: string;
+  queued: boolean;
+}
+
 interface Turn {
   token: TurnToken;
-  id: string;
+  admission: Deferred<Admission | null>;
   messages: Set<string>;
   publication: Deferred<CancellationResult>;
 }
@@ -161,7 +168,7 @@ export class MuseChild implements BackendChild {
           ).session;
         } else {
           const resumed = await control(
-            rpc.command('session/resume', { sessionId, excludeItems: true, modelId }),
+            rpc.command('session/resume', { sessionId, excludeItems: true }),
           );
           if (
             resumed.history.noneReason === 'projectionUnavailable' ||
@@ -172,6 +179,9 @@ export class MuseChild implements BackendChild {
         }
         if (session.sessionId !== sessionId || session.activeTurnId)
           throw new Error('Muse did not open the requested idle session.');
+        const root = session.workspaceRoot;
+        if (!root || !isAbsolute(root) || (await realpath(root)) !== (await realpath(cwd)))
+          throw new Error('Muse did not verify the conversation workspace.');
         if (session.modelId !== modelId) await this.select(modelId);
       } catch (cause) {
         if (cursor !== null)
@@ -238,7 +248,7 @@ export class MuseChild implements BackendChild {
           },
     );
     const turn: Turn = {
-      id: this.rpc.mintCommandId(),
+      admission: new Deferred(),
       token,
       publication: new Deferred(),
       messages: new Set(),
@@ -247,20 +257,22 @@ export class MuseChild implements BackendChild {
     this.publication = turn.publication.promise;
     try {
       const result = await control(
-        this.rpc.command(
+        this.rpc.command<'turn/start'>(
           'turn/start',
           { sessionId: this.sessionId, input },
-          { commandId: turn.id, maxAttempts: 1 },
+          { maxAttempts: 1 },
         ),
       );
-      if (result.status !== 'accepted' || result.turnId !== turn.id)
-        throw new Error('Muse did not start the requested turn.');
+      if (result.status !== 'accepted' || !result.turnId)
+        throw new Error('Muse did not acknowledge the requested turn.');
+      turn.admission.resolve({ id: result.turnId, queued: result.disposition === 'queued' });
       return new BackendPromptAccepted({
         composed_content_delivered: true,
         agent_acceptance_proven: true,
       });
     } catch (cause) {
       this.turn = undefined;
+      turn.admission.resolve(null);
       turn.publication.resolve('unconfirmed');
       const Failure = cause instanceof MspError ? PromptWriteRefused : PromptWriteFailed;
       throw new Failure(normalized_failure_summary(error_text(cause)), { cause });
@@ -281,108 +293,129 @@ export class MuseChild implements BackendChild {
 
   private listen(rpc: Connection) {
     const sink = this.options.event_sink;
-    let failed = false;
-    const broken = (message: string) => {
-      if (failed) return;
-      failed = true;
+    void rpc.closed.then(() =>
       this.enqueue(async () => {
         if (this.turn)
           await this.finish(
             this.turn,
             new TurnEnded({
               ending: 'failed',
-              error_summary: message,
+              error_summary: 'Muse Code disconnected.',
               child_disposition: 'broken',
             }),
           );
         else await sink.report(null, new BackendStreamEnded());
+      }),
+    );
+    // Notifications can precede the acknowledgement. Keep their wire order while the
+    // SDK reads the reply independently. Only its turn ID identifies the accepted input.
+    const onTurn = (
+      sessionId: string,
+      turnId: string | null,
+      apply: (turn: Turn, admission: Admission) => Promise<void> | void,
+    ) => {
+      const turn = this.turn;
+      if (!turn || sessionId !== this.sessionId) return;
+      this.enqueue(async () => {
+        const admission = await turn.admission.promise;
+        if (this.turn !== turn || !admission || (turnId !== null && turnId !== admission.id))
+          return;
+        await apply(turn, admission);
       });
     };
-    void rpc.closed.then(() => broken('Muse Code disconnected.'));
-    // No interactive approval or question UI. Never grant a tool request on the user's behalf.
-    const refuse = () =>
-      broken(
-        'Muse requires an interactive decision. Panels cannot answer approval or input requests.',
+    const refuse = ({ sessionId, turnId }: { sessionId?: unknown; turnId?: unknown }) => {
+      if (typeof sessionId !== 'string' || typeof turnId !== 'string') return;
+      onTurn(sessionId, turnId, (turn) =>
+        this.finish(
+          turn,
+          new TurnEnded({
+            ending: 'failed',
+            child_disposition: 'broken',
+            error_summary:
+              'Muse requires an interactive decision. Panels cannot answer approval or input requests.',
+          }),
+        ),
       );
+    };
     rpc.addNotificationListener('approval/requested', refuse);
     rpc.addNotificationListener('userInput/requested', refuse);
-    rpc.onServerRequest(async () => {
-      refuse();
+    rpc.onServerRequest(async (request) => {
+      refuse(request.params ?? {});
       return {};
     });
+    rpc.addNotificationListener('turn/started', ({ sessionId, turnId }) => {
+      onTurn(sessionId, turnId, (_, admission) => {
+        admission.queued = false;
+      });
+    });
+    rpc.addNotificationListener('turn/unqueued', ({ sessionId, turnId }) => {
+      onTurn(sessionId, turnId, (turn) =>
+        this.finish(turn, new TurnEnded({ ending: 'interrupted' })),
+      );
+    });
     rpc.addNotificationListener('item/started', ({ sessionId, item }) => {
-      const turn = this.turn;
-      if (!turn || sessionId !== this.sessionId || item.turnId !== turn.id) return;
-      if (item.kind === 'agentMessage') turn.messages.add(item.itemId);
-      if (item.kind === 'reasoning')
-        this.enqueue(() => sink.report(turn.token, new ModelThinkingHappened()));
-      if (item.kind === 'toolCall')
-        this.enqueue(() =>
-          sink.report(
+      if (!item.turnId) return;
+      onTurn(sessionId, item.turnId, async (turn) => {
+        if (item.kind === 'agentMessage') turn.messages.add(item.itemId);
+        if (item.kind === 'reasoning') await sink.report(turn.token, new ModelThinkingHappened());
+        if (item.kind === 'toolCall')
+          await sink.report(
             turn.token,
             new ToolCallStarted({
               tool_call_id: item.itemId,
               title: item.tool ?? 'Muse tool',
               tool_kind: 'other',
             }),
-          ),
-        );
+          );
+      });
     });
     rpc.addNotificationListener('item/delta', ({ sessionId, itemId, field, delta }) => {
-      const turn = this.turn;
-      if (
-        turn &&
-        sessionId === this.sessionId &&
-        turn.messages.has(itemId) &&
-        (!field || field === 'text')
-      )
-        this.enqueue(() => sink.report(turn.token, new AgentMessageDelta({ text_delta: delta })));
+      // Deltas only name the item. Its start must belong to this turn.
+      onTurn(sessionId, null, async (turn) => {
+        if (turn.messages.has(itemId) && (!field || field === 'text'))
+          await sink.report(turn.token, new AgentMessageDelta({ text_delta: delta }));
+      });
     });
     rpc.addNotificationListener('item/completed', ({ sessionId, item }) => {
-      const turn = this.turn;
-      if (!turn || sessionId !== this.sessionId || item.turnId !== turn.id) return;
-      const text = item.text;
-      if (item.kind === 'agentMessage' && text)
-        this.enqueue(() =>
-          sink.report(
+      if (!item.turnId) return;
+      onTurn(sessionId, item.turnId, async (turn) => {
+        turn.messages.delete(item.itemId);
+        if (item.kind === 'agentMessage' && item.text)
+          await sink.report(
             turn.token,
-            new AgentMessageCompleted({ content: text_message_content(text) }),
-          ),
-        );
-      if (item.kind === 'toolCall')
-        this.enqueue(() =>
-          sink.report(
+            new AgentMessageCompleted({ content: text_message_content(item.text) }),
+          );
+        if (item.kind === 'toolCall')
+          await sink.report(
             turn.token,
             new ToolCallFinished({
               tool_call_id: item.itemId,
               tool_call_status: item.status === 'completed' ? 'completed' : 'failed',
             }),
-          ),
-        );
+          );
+      });
     });
     rpc.addNotificationListener(
       'turn/completed',
       ({ sessionId, turnId, terminal, error, reason }) => {
-        const turn = this.turn;
-        if (!turn || sessionId !== this.sessionId || turnId !== turn.id) return;
-        const ending =
-          terminal === 'completed'
-            ? 'completed'
-            : terminal === 'cancelled'
-              ? 'interrupted'
-              : 'failed';
-        const summary =
-          error?.kind === 'authRequired'
-            ? 'Run muse login on the machine that runs Muse Code.'
-            : error?.requestDenied
-              ? 'Muse denied this request. Check model access.'
-              : normalized_failure_summary(error?.message ?? reason ?? 'Muse turn failed.');
-        this.enqueue(() =>
-          this.finish(
+        onTurn(sessionId, turnId, (turn) => {
+          const ending =
+            terminal === 'completed'
+              ? 'completed'
+              : terminal === 'cancelled'
+                ? 'interrupted'
+                : 'failed';
+          const summary =
+            error?.kind === 'authRequired'
+              ? 'Run muse login on the machine that runs Muse Code.'
+              : error?.requestDenied
+                ? 'Muse denied this request. Check model access.'
+                : normalized_failure_summary(error?.message ?? reason ?? 'Muse turn failed.');
+          return this.finish(
             turn,
             new TurnEnded({ ending, error_summary: ending === 'failed' ? summary : null }),
-          ),
-        );
+          );
+        });
       },
     );
   }
@@ -403,9 +436,19 @@ export class MuseChild implements BackendChild {
     const turn = this.turn;
     if (!turn) return this.publication ? { completion: this.publication } : 'unconfirmed';
     try {
-      await control(
-        this.rpc!.command('turn/interrupt', { sessionId: this.sessionId, turnId: turn.id }),
-      );
+      const admission = await turn.admission.promise;
+      if (!admission) return 'unconfirmed';
+      if (this.turn !== turn) return { completion: turn.publication.promise };
+      const target = { sessionId: this.sessionId, turnId: admission.id };
+      if (admission.queued) {
+        try {
+          await control(this.rpc!.command('turn/unqueue', target));
+        } catch (error) {
+          // A queued turn can start before Muse receives the reclaim.
+          if (!(error instanceof MspError) || this.turn !== turn) throw error;
+          await control(this.rpc!.command('turn/interrupt', target));
+        }
+      } else await control(this.rpc!.command('turn/interrupt', target));
       const result = await observe_promise(
         turn.publication.promise,
         CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000,
@@ -442,6 +485,7 @@ export class MuseChild implements BackendChild {
   }
   async stop(options?: StopOptions) {
     this.stopped = true;
+    this.turn?.admission.resolve(null);
     this.turn?.publication.resolve('unconfirmed');
     if (this.supervisor) {
       if (!this.owned?.child.pid) await this.supervisor.cancel_unspawned();
