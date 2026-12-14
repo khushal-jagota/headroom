@@ -265,7 +265,6 @@
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   /* Looping animations (spinner, chat thinking dots) */
   --motion-loop-spin: 900ms;
-  --motion-spin-steps: steps(8, end);
   --motion-loop-bounce: 1.3s;
   --motion-enter: 320ms;
 

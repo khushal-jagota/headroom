@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { requestOrigin } from '../core/http/origin.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import { fixture } from './ticket_fixture.ts';
@@ -76,6 +77,9 @@ beforeEach(async () => {
     principal: requestContext(request).principal.kind,
     body: request.body,
   }));
+  app.get('/api/artifact-catalog/ticket/example', async (request: FastifyRequest) => ({
+    origin: requestOrigin(request),
+  }));
   install_live_socket(app, {
     config,
     database,
@@ -132,7 +136,11 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
-    const client = connect(headers(origin ? { Origin: origin } : {}));
+    const client = connect(
+      headers(
+        origin ? { Origin: origin, Host: 'panels.example.test', 'X-Forwarded-Proto': 'https' } : {},
+      ),
+    );
     await client.hello();
     expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
     if (origin) {
@@ -151,6 +159,13 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       const answer = (await client.next(2)).data as { status: number; body: string };
       expect(answer.status).toBe(200);
       expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', body: { text: 'hello' } });
+      // Absolute artifact links count only when the catalog sees the same origin as HTTP.
+      const path = '/api/artifact-catalog/ticket/example?limit=1';
+      client.socket.send(JSON.stringify({ op: 'request', path, id: 3 }));
+      const summary = (await client.next(3)).data as { body: string; digest: string };
+      expect(JSON.parse(summary.body)).toEqual({ origin: WEB_ORIGIN });
+      client.socket.send(JSON.stringify({ op: 'request', path, id: 4, known: summary.digest }));
+      expect((await client.next(4)).data).toMatchObject({ status: 304, body: '' });
     }
     client.socket.close();
     await client.closed;

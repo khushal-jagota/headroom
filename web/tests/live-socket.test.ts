@@ -82,18 +82,19 @@ describe("live socket", () => {
     expect(early.frame).toHaveBeenCalledWith("conversation-event", { sequence: 8 });
     expect(other.frame).not.toHaveBeenCalled();
     expect(handler.change).toHaveBeenCalledTimes(1);
-    // Request B can finish before A. An unchanged answer belongs to its own base.
-    const read = () => clientFetch("/api/machines").then(response => response.text());
+    // Two tickets share one summary slot. B can finish before A's 304.
+    const read = (ticket: string) => clientFetch(`/api/artifact-catalog/ticket/${ticket}?limit=1`).then(response => response.text());
     const lastId = () => (socket.sent.at(-1) as { id: number }).id;
-    const first = read();
-    socket.serve(null, "response", {id:lastId(), status:200, body:"old", digest:"a"});
-    expect(await first).toBe("old");
-    const a = read(), idA = lastId();
-    expect(socket.sent.at(-1)).toMatchObject({known:"a"});
-    const b = read();
-    socket.serve(null, "response", {id:lastId(), status:200, body:"new", digest:"b"});
-    socket.serve(null, "response", {id:idA, status:304, body:""});
-    expect(await Promise.all([a,b])).toEqual(["old","new"]);
+    const first = read("a");
+    socket.serve(null, "response", { id: lastId(), status: 200, body: "a.md", digest: "a" });
+    expect(await first).toBe("a.md");
+    const a = read("a"), idA = lastId();
+    expect(socket.sent.at(-1)).toMatchObject({ known: "a" });
+    const b = read("b");
+    expect(socket.sent.at(-1)).not.toHaveProperty("known");
+    socket.serve(null, "response", { id: lastId(), status: 200, body: "b.md", digest: "b" });
+    socket.serve(null, "response", { id: idA, status: 304, body: "" });
+    expect(await Promise.all([a, b])).toEqual(["a.md", "b.md"]);
     stopOther();
     stopOther();
     expect(socket.sent.filter((frame) => frame.op === "unsubscribe")).toHaveLength(1);

@@ -46,6 +46,16 @@ describe('application presentation',()=>{
       expect(read.publication).toBe(view.publication);
       expect(presentationFor(read).tickets[0].conversation_signal?.message_for_owner).toBeUndefined();
       expect(presentationFor(read)).not.toBe(next);
+      // A receipt beats a stale sidebar read position but never hides a newer message.
+      const withMessage = (sequence: number) => knowledge.accept({...view.publication,
+        records: records.map(row => row.kind === 'conversation'
+          ? {...row, value: {...row.value, latest_owner_message_sequence: sequence}} : row)});
+      expect(presentationFor(withMessage(11)).tickets[0].awaiting_reply).toBe(true);
+      knowledge.loseRuntime();
+      const confirmed = knowledge.invalidateDurableFact('a-conversation','message_for_owner',11)!;
+      expect(presentationFor(confirmed).tickets[0].awaiting_reply).toBe(false);
+      expect(presentationFor(withMessage(11)).tickets[0].awaiting_reply).toBe(false);
+      expect(presentationFor(withMessage(12)).tickets[0].awaiting_reply).toBe(true);
       // Settled messages retain historical done/blocked Tickets, even when the
       // Ticket has no current conversation pointer and is absent from groups.
       const historicalRecords:NavigationRecord[]=[...records.map(record=>record.kind==='ticket' && !('integrity_error' in record.value)

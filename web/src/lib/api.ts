@@ -1,4 +1,4 @@
-import { clientFetch } from "./clientIdentity";
+import { clientFetch, type RequestTransport } from "./clientIdentity";
 import { mutationHeaders } from "./releaseMonitor";
 import { RequestLimitError } from "./requestLimit/limit";
 
@@ -20,7 +20,7 @@ export type FetchOptions = {
   headers?: Record<string, string>;
   /** A request that is slow for a known reason names its own time limit. */
   limitMs?: number;
-  allowLive?: boolean;
+  transport?: RequestTransport;
   /** Optional response evidence. Domain results and error behavior stay unchanged. */
   responseMetadata?: { decodedBytes?: number };
 };
@@ -77,7 +77,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(path, init, options.limitMs, options.allowLive);
+    response = await clientFetch(path, init, options.limitMs, options.transport);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw noAnswer(method);

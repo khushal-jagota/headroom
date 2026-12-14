@@ -1,22 +1,21 @@
 import { fetchJson, PlannerFetchError, type FetchOptions } from "./api";
 import { SCREEN_REFRESH_WAIT_MS } from "./requestLimit/config";
-import { refreshScreen } from "./resourceVersions/refresh";
+import { reconcileResources } from "./changeStream";
 
 let ownWriteRefresh: Promise<void> = Promise.resolve();
 
 function startRefresh(): void {
-  ownWriteRefresh = refreshScreen().catch(() => undefined);
+  ownWriteRefresh = reconcileResources().catch(() => undefined);
 }
 
 // The browser's write door. The write ends when the server answers, so a busy mark
 // means only that the server did not answer yet. The screen then catches up through
-// the ordinary refresh. Writes with their own live result can join a pending check.
+// the ordinary refresh, which starts at once and which the caller does not wait for.
 // A refused write changed nothing, so it refreshes nothing. A write that got no
 // answer can still be saved, so the refresh shows what happened.
 export async function mutateJson<T = unknown>(
   path: string,
-  options: FetchOptions = {},
-  afterSuccess: () => void = startRefresh
+  options: FetchOptions = {}
 ): Promise<T> {
   let result: T;
   try {
@@ -25,7 +24,7 @@ export async function mutateJson<T = unknown>(
     if (error instanceof PlannerFetchError && (error.code === "timeout" || error.code === "network")) startRefresh();
     throw error;
   }
-  afterSuccess();
+  startRefresh();
   return result;
 }
 

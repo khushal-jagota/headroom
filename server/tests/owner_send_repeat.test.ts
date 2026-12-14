@@ -1,6 +1,9 @@
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
+import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import WebSocket from 'ws';
+import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startServer } from '../core/start.ts';
@@ -293,20 +296,57 @@ test('a repeated first message reaches each owner once and the repeat is answere
         )
         .toBeUndefined();
       const retry_id = `retry-${owner.kind}-model`;
-      const retry = await call(
-        'POST',
-        owner.base + '/send',
-        JSON.stringify({
-          ...submission,
-          model: supported_model,
-          sender_message_id: retry_id,
-        }),
-      );
-      expect(retry).toMatchObject({ status: 200, body: { conversation_id, fate: 'accepted' } });
+      const body = JSON.stringify({
+        ...submission,
+        model: supported_model,
+        sender_message_id: retry_id,
+      });
+      const route = owner.base + '/send';
+      if (owner.kind === 'ticket') {
+        // Hold the browser's socket answer until the HTTP fallback has completed.
+        // Use the existing conversation and model retry so both routes do real delivery.
+        const socket = new WebSocket(server!.address + '/api/live', { origin: server!.address });
+        try {
+          await once(socket, 'open');
+          const frames: LiveEnvelope[] = [];
+          socket.on('message', (data) => frames.push(JSON.parse(String(data))));
+          socket.send(
+            JSON.stringify({
+              op: 'hello',
+              client: { kind: 'browser', device_id: 'retry', version: '1' },
+            }),
+          );
+          await vi.waitFor(() =>
+            expect(frames[0]).toMatchObject({ kind: 'ready', data: { requests: true } }),
+          );
+          socket.pause();
+          socket.send(JSON.stringify({ op: 'request', id: 1, path: '/api' + route, body }));
+          const receipts = () =>
+            database.read((sql) =>
+              sql.all('SELECT message_id FROM owner_send_receipts WHERE message_id=?', [retry_id]),
+            );
+          await vi.waitFor(() => expect(receipts()).toHaveLength(1));
+          const fallback = await call('POST', route, body);
+          expect(fallback).toMatchObject({ status: 200, body: { conversation_id } });
+          socket.resume();
+          await vi.waitFor(() => {
+            const answer = frames.find((frame) => frame.kind === 'response')?.data as LiveResponse;
+            expect(answer).toMatchObject({ id: 1, status: 200 });
+            expect(JSON.parse(answer.body)).toMatchObject({ conversation_id, fate: 'accepted' });
+          });
+          expect(receipts()).toHaveLength(1);
+        } finally {
+          socket.terminate();
+        }
+      } else {
+        const retry = await call('POST', route, body);
+        expect(retry).toMatchObject({ status: 200, body: { conversation_id, fate: 'accepted' } });
+      }
       expect(await settled(owner.kind, owner.id, retry_id)).toMatchObject({
         conversation_id,
         outcome: 'delivered',
       });
+      expect(prompts(retry_id)).toEqual([{ conversation_id, kind: 'prompt' }]);
       expect(await registry.child(conversation_id).inspect()).toMatchObject({
         delivered_text: expect.arrayContaining([text]),
       });

@@ -592,9 +592,11 @@
     return move(thread, () => {
       const message = heldSentElement(thread) ?? sent;
       const { room, top } = threadGeometry(thread, reservedSpaceElement).sentPlacement(message);
-      // The room follows the last row. It cannot change the measured top.
-      // Let Svelte commit the space after the frame's reads, before paint.
-      reservedSpacePixels = room;
+      // The browser clamps the scroll to the space already in the DOM.
+      if (reservedSpacePixels !== room) {
+        reservedSpacePixels = room;
+        flushSync();
+      }
       return top;
     }, { startOffset });
   }
@@ -1106,14 +1108,14 @@
           // This move is the answer's arrival, so the arrival does not move the thread again.
           arrivingMessages.clear();
           pendingFullMessageKey = null;
-          await move(thread, () => resolveTarget(thread, { kind: 'newest' }), { duration: REPLY_LINE_MOVE_MS });
+          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
         } else if (pendingFullMessageKey !== null && withTheNewestLineBeforeTheWrite && !latestPending) {
           const key = pendingFullMessageKey;
           const message = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key], [data-conversation-source-key]')].find(node => node.dataset.conversationViewKey === key || node.dataset.conversationSourceKey === key);
           if (message === undefined || !presentationReady(message)) return;
           pendingFullMessageKey = null;
           arrivingMessages.delete(key);
-          await move(thread, () => resolveTarget(thread, { kind: 'newest' }), { duration: REPLY_LINE_MOVE_MS });
+          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
         } else if (arrivingMessages.size > 0 && pendingFullMessageKey === null) {
           // An admitted new message still owns its presentation transaction.
           return;
@@ -1370,12 +1372,7 @@
     });
     const observer = new ResizeObserver(() => {
       navigationPending = false;
-      // The active slide already measures this frame's composer and message.
-      if (conversationMotion(thread).active(positionMotion) && sentMessageToPlace !== null) {
-        dirty = true;
-        return;
-      }
-      // A layout change outside the slide lands here before paint.
+      // The composer can resize between the slide's frame and paint.
       if (!canMeasure()) { dirty = true; return; }
       place(thread);
       requestReconciliation();
@@ -1509,24 +1506,29 @@
      back, because a row's hover fill stands that far outside the column and the thread cuts
      what is outside itself. */
   .chat-thread {
-    will-change: scroll-position;
     margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
     padding-inline: var(--cv-s2);
-    /* A thread that a dock has just started to open is only a few lines high, and the whole
-       fade would hide the words in it. The fade grows from nothing at 60px to whole at 160px. */
-    --c2-top-fade: transparent 0, rgb(0 0 0 / 0.35) min(16px, 16% - 9.6px), #000 min(40px, 40% - 24px);
-    --c2-bottom-fade: #000 calc(100% - 16px), transparent 100%;
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-top-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-top-fade));
   }
-  .chat-thread[data-at-top="true"] { -webkit-mask-image: none; mask-image: none; }
-  .chat-thread[data-more-below="true"] {
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-top-fade), var(--c2-bottom-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-top-fade), var(--c2-bottom-fade));
+  /* Fade just the edges over the canvas. A full-thread mask recomposites the
+     whole transcript on every frame of a 12px spinner. */
+  .chat-thread-shell::before, .chat-thread-shell::after {
+    position: absolute;
+    inset-inline: calc(-1 * var(--cv-s2));
+    z-index: 1;
+    pointer-events: none;
   }
-  .chat-thread[data-at-top="true"][data-more-below="true"] {
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-bottom-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-bottom-fade));
+  .chat-thread-shell:has(> .chat-thread[data-at-top="false"])::before {
+    content: "";
+    top: 0;
+    /* An opening dock has no fade at 60px and the whole fade at 160px. */
+    height: clamp(0px, 40% - 24px, 40px);
+    background: linear-gradient(to bottom, var(--cv-canvas), color-mix(in srgb, var(--cv-canvas) 65%, transparent) 40%, transparent);
+  }
+  .chat-thread-shell:has(> .chat-thread[data-more-below="true"])::after {
+    content: "";
+    bottom: 0;
+    height: 16px;
+    background: linear-gradient(to top, var(--cv-canvas), transparent);
   }
   /* An empty conversation takes the whole view, so its one line stands in the middle. */
   .chat-thread-content:has(> :global([data-conversation-empty])) { flex: 1 0 auto; justify-content: center; }
