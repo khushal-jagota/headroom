@@ -159,7 +159,7 @@ The new machine signs in to its own providers, as in step 1.
 
 ## Panels for iPhone
 
-The native app requires iOS 18 or later. The public TestFlight invitation will appear here when the beta opens.
+[Join the Panels beta on TestFlight](https://testflight.apple.com/join/xggptFBx) on your iPhone. The native app requires iOS 18 or later.
 
 Set up [remote access](#4-reach-the-home-from-a-different-device) for your Panels home first. Sign in to Tailscale on your iPhone with the allowed login. In Panels, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
 
