@@ -559,6 +559,18 @@ function resume_pending_admission(
           );
           host.note_written(state, rows);
         }
+        // A restart can restore the old Stop before this replacement's admission commits.
+        // Match the same later start that excludes that Stop on a fresh startup.
+        const hold = state.stop_hold;
+        if (
+          accepted !== null &&
+          hold !== null &&
+          typeof hold === 'object' &&
+          run.turn.turn_number > hold.interrupted_turn &&
+          same_reference(state.retained_child_reference, prompt.child) &&
+          same_turn(prompt.turn, run.turn)
+        )
+          state.stop_hold = null;
         state.has_delivered_prompt ||= accepted !== null;
         state.delivery_uncertain = accepted === null && !refused;
         state.child_is_quarantined = state.delivery_uncertain;

@@ -103,7 +103,8 @@ export class ConversationState {
   /** The child whose agent heard that its native timer has no slot. */
   told_native_timer_unprotected: BackendChild | null = null;
   child_is_quarantined = false;
-  stop_hold: 'pending' | 'publication_failed' | 'load_failed' | null = null;
+  stop_hold:
+    'pending' | 'publication_failed' | 'load_failed' | { interrupted_turn: number } | null = null;
   interrupted_session: { process_identity?: string } | null = null;
   get dispatch_blocked(): boolean {
     return this.child_is_quarantined || this.stop_hold !== null;

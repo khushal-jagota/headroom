@@ -216,7 +216,7 @@ export function restore_cancellation(
   }
   const child = state.child;
   if (previous.outcome === 'uncertain' && child?.reference?.child_id !== previous.child_id) {
-    state.stop_hold = 'load_failed';
+    state.stop_hold = { interrupted_turn: previous.turn_number };
     console.warn('Prior session activity is unknown after restart. Prompts remain held.', id);
     return;
   }
