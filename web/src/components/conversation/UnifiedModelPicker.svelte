@@ -70,6 +70,7 @@
   } = $props();
 
   let showing = $state<"models" | "efforts">("models");
+  let pendingProvider = $state<string | null>(null);
   let pendingModel = $state<string | null>(null);
   let feedback = $state<string | null>(null);
   let refreshing = $state(false);
@@ -86,7 +87,14 @@
   let effortRows = $derived(view.offersReasoning
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
-  let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
+  let currentProvider = $derived(view.providers.find(group =>
+    group.models.some(model => model.value === displayed.model)
+  ));
+  let provider = $derived(view.providers.find(group => group.key === pendingProvider)
+    ?? currentProvider ?? view.providers[0]);
+  let rows = $derived<readonly ListboxPickerItem[]>(
+    showing === "models" ? provider?.models ?? view.models : effortRows
+  );
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
   let triggerFace = $derived(view.face);
   // The Usage page's refresh. It spins while this picker asked, or while any account it shows
@@ -122,6 +130,7 @@
 
   function preparePanel(): void {
     onOpen?.();
+    pendingProvider = null;
     showing = "models";
     pendingModel = null;
     feedback = null;
@@ -156,10 +165,15 @@
       feedback = _unavailableReason;
       return;
     }
+    if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
+    showModels(null);
+  }
+
+  function showModels(key: string | null): void {
     feedback = null;
     showing = "models";
     pendingModel = null;
-    if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
+    pendingProvider = key;
     void tick().then(() => picker.setActiveValue(displayed.model));
   }
 
@@ -225,14 +239,14 @@
       {#each view.backends as backend (backend.key)}
         <PickerRailRow
           held={backend.key === activeBackendKey}
-          on={backend.key === activeBackendKey && showing === "models"}
+          on={backend.key === activeBackendKey && !provider && showing === "models"}
           dim={view.backendLocked && backend.key !== activeBackendKey}
           disabled={pickerBusy}
           label={backend.name}
           attributes={{
             "data-conversation-backend": backend.key,
             "data-conversation-backend-showing": backend.key === activeBackendKey ? "true" : undefined,
-            "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false",
+            "aria-pressed": backend.key === activeBackendKey && !provider && showing === "models" ? "true" : "false",
             "aria-disabled": view.backendLocked && backend.key !== activeBackendKey ? "true" : undefined
           }}
           onclick={() => chooseBackend(backend.key, backend.unavailableReason)}
@@ -244,6 +258,21 @@
             {/if}
           {/snippet}
         </PickerRailRow>
+        {#if backend.key === activeBackendKey && provider}
+          <div class="model-picker-providers" role="group" aria-label="Providers">
+            {#each view.providers as group (group.key)}
+              <PickerRailRow
+                label={group.name}
+                on={group.key === provider.key && showing === "models"}
+                disabled={pickerBusy}
+                attributes={{ "aria-pressed": group.key === provider.key && showing === "models" ? "true" : "false" }}
+                onclick={() => showModels(group.key)}
+              >
+                {#snippet icon()}{#if group.mark}<BackendMark mark={group.mark} />{/if}{/snippet}
+              </PickerRailRow>
+            {/each}
+          </div>
+        {/if}
       {/each}
       <div class="model-picker-tools">
         <PickerRailRow
@@ -257,7 +286,7 @@
         >
           {#snippet icon()}<RefreshIcon spinning={usageBusy} size={13} />{/snippet}
         </PickerRailRow>
-        {#if effortRows.length}
+        {#if effortRows.length && provider?.key === currentProvider?.key}
         <PickerRailRow
           on={showing === "efforts"}
           disabled={pickerBusy}
@@ -277,18 +306,7 @@
     </PickerRail>
   {/snippet}
   {#snippet optionContent(choice, selected)}
-    {@const icon = (choice as ModelPickerChoice).providerIcon}
-    <span class="model-picker-choice-name">
-      {#if icon}
-        {#key icon.url}
-          <img
-            src={icon.url} alt={icon.label} width="16" height="16"
-            onerror={(event) => event.currentTarget.setAttribute("hidden", "")}
-          />
-        {/key}
-      {/if}
-      {choice.name}
-    </span>
+    <span class="model-picker-choice-name">{choice.name}</span>
     {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
       <UsageRings
         windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
@@ -312,10 +330,10 @@
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }
+  .model-picker-providers { padding-left: var(--space-3); }
   .model-picker-tools { margin-top: auto; padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
-  .model-picker-choice-name img { flex: none; object-fit: contain; }
-  .model-picker-choice-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .model-picker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-picker-foot {
     grid-column: 1 / -1; border-top: var(--border-hairline) solid var(--border-color);

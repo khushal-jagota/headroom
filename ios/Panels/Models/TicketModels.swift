@@ -92,6 +92,7 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         let reasoningEffortOptions: [String]?
         /// The server's readable name for the model this one resolves to. Older servers omit it.
         var resolvedDisplayName: String? = nil
+        var providerName: String? = nil
         var providerIconKey: String? = nil
         var id: String { modelId }
     }

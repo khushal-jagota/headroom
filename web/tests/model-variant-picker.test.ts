@@ -35,22 +35,25 @@ function card(overrides: Partial<BackendSnapshot>): BackendSnapshot {
 
 describe("current model variants in the shared picker", () => {
 
-  it("keeps distinct icons and launch IDs for aliases that resolve to the same model", () => {
+  it("keeps aliases and versions separate across provider menus", () => {
     const alias = {
-      display_name: "Opus", enabled: true, selected_variant: "opus",
-      resolved_model_id: "claude-opus-5-5", resolved_display_name: "Opus 5.5"
+      display_name: "Family", enabled: true, selected_variant: "family",
+      resolved_model_id: "family-2", resolved_display_name: "Family 2"
     };
     const view = picker([
-      { ...alias, model_id: "opus", provider_icon_key: "codex", version: [1] },
-      { ...alias, model_id: "alternate", provider_icon_key: "claude", version: [2] },
-      { ...alias, model_id: "unknown", provider_icon_key: "unlisted" }
-    ], "alternate");
-    expect(view.modelValue).toBe("alternate");
-    expect(view.face).toBe("Opus 5.5 medium");
-    expect(view.models.map(row => [row.value, row.name, row.providerIcon?.url])).toEqual([
-      ["opus", "Opus 5.5", DRIVERS[0].icon.url],
-      ["alternate", "Opus 5.5", DRIVERS[1].icon.url],
-      ["unknown", "Opus 5.5", undefined]
+      { ...alias, model_id: "first", provider_name: "North", provider_icon_key: "codex", version: [1] },
+      { ...alias, model_id: "second", provider_name: "South", provider_icon_key: "claude", version: [2] },
+      { model_id: "other", display_name: "Other", enabled: true }
+    ], "second");
+    expect(view.modelValue).toBe("second");
+    expect(view.face).toBe("Family 2 medium");
+    expect(view.backendMark).toEqual({ kind: "icon", url: DRIVERS[1].icon.url, picture: false });
+    expect(view.providers.map(group => [
+      group.name, group.models.map(row => [row.value, row.name])
+    ])).toEqual([
+      ["North", [["first", "Family 2"]]],
+      ["South", [["second", "Family 2"]]],
+      ["Other models", [["other", "Other"]]]
     ]);
   });
 
@@ -58,6 +61,7 @@ describe("current model variants in the shared picker", () => {
     const view = picker([{
       model_id: "provider:custom", display_name: "Custom model", enabled: true
     }], "provider:custom");
+    expect(view.providers).toEqual([]);
     expect(view.face).toBe("Custom model medium");
     expect(view.models[0].name).toBe("Custom model");
   });

@@ -611,9 +611,7 @@ struct ConversationBackendMark: View {
                     Image(uiImage: picture.withRenderingMode(template ? .alwaysTemplate : .alwaysOriginal))
                         .renderingMode(template ? .template : .original).resizable().scaledToFit()
                 } else if failedURL == url {
-                    if showInitials {
-                        initials(DriverMark.initials(backend ?? ""))
-                    }
+                    if showInitials { initials(DriverMark.initials(backend ?? "")) }
                 } else { Color.clear }
             case .initials(let text)?: if showInitials { initials(text) }
             case nil: Color.clear
@@ -646,14 +644,38 @@ struct ConversationBackendMark: View {
     static var pictures: [URL: UIImage] = [:]
 }
 
-struct ModelChoiceLabel: View {
-    let model: TicketBackend.Model
+struct ProviderModelPicker: View {
+    let backend: TicketBackend?
+    @Binding var selection: String
+    var allowsDefault = false
+
     var body: some View {
-        HStack {
-            if let key = model.providerIconKey {
-                ConversationBackendMark(showInitials: false, backend: key)
+        let models = backend?.availableModels.filter(\.enabled) ?? []
+        if models.contains(where: { $0.providerName != nil }) {
+            let groups = Dictionary(grouping: models) { $0.providerName ?? "" }
+            let selected = models.first { $0.id == selection }
+            Menu {
+                if allowsDefault { Button("Backend default") { selection = "" } }
+                ForEach(groups.keys.sorted(), id: \.self) { provider in
+                    Menu {
+                        ForEach(groups[provider] ?? []) { model in
+                            Button(model.displayName ?? model.id) { selection = model.id }
+                        }
+                    } label: {
+                        if let key = groups[provider]?.first?.providerIconKey {
+                            ConversationBackendMark(showInitials: false, backend: key)
+                        }
+                        Text(provider.isEmpty ? "Other models" : provider)
+                    }
+                }
+            } label: {
+                LabeledContent(selected?.providerName ?? "Provider", value: selected?.displayName ?? selected?.id ?? "Choose provider")
             }
-            Text(model.displayName ?? model.id)
+        } else {
+            Picker("Model", selection: $selection) {
+                if allowsDefault { Text("Backend default").tag("") }
+                ForEach(models) { item in Text(item.displayName ?? item.id).tag(item.id) }
+            }
         }
     }
 }
@@ -663,7 +685,7 @@ struct ConversationModelSheet: View {
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
+    @Binding var backends: [TicketBackend]
     @State private var backend = ""
     @State private var selection = ""
     @State private var effort = ""
@@ -688,9 +710,8 @@ struct ConversationModelSheet: View {
                     }.pickerStyle(.segmented).disabled(model.conversationID != nil)
                 }
                 Section("Model") {
-                    Picker("Model", selection: $selection) {
-                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in ModelChoiceLabel(model: item).tag(item.id) }
-                    }.pickerStyle(.inline).labelsHidden()
+                    ProviderModelPicker(backend: selected, selection: $selection)
+                        .pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
                     Section("Reasoning") { Picker("Reasoning", selection: $effort) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }

@@ -32,7 +32,7 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-The web and iPhone model menus pair the provider icon with the model name. The driver supplies the icon key for each verified provider. Without a matching icon, the menu shows the name alone. Each choice keeps its own model ID, even when two providers offer the same model. The agent controls sign-in and endpoint settings.
+When an agent reports providers, choose a provider first, then a model from its list. The web picker shows provider icons and names on the left and model names on the right. The compact pill pairs the provider icon with the model name. The agent’s catalog supplies the provider name and a key for its icon. Models without a provider stay under “Other models” in a mixed catalog. If the agent reports no providers, its model list opens directly. The agent controls sign-in and endpoint settings.
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 

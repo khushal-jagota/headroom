@@ -24,6 +24,7 @@ struct ConversationComposer: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
     @State private var modelSheet = false
+    @State private var backends: [TicketBackend] = []
     @State private var dropTargeted = false
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
@@ -35,7 +36,7 @@ struct ConversationComposer: View {
 
     var body: some View {
         composer
-        .sheet(isPresented: $modelSheet) { ConversationModelSheet(model: model, owner: owner) }
+        .sheet(isPresented: $modelSheet) { ConversationModelSheet(model: model, owner: owner, backends: $backends) }
         .onChange(of: capturingSpeech) { _, capturing in
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
@@ -180,8 +181,14 @@ struct ConversationComposer: View {
     @ViewBuilder private var configurationControls: some View {
         Button { textEntry?.endEditing(); modelSheet = true } label: {
             HStack(spacing: 4) {
-                ConversationBackendMark(backend: DriverCatalog.composerBackend(model.backendKey, in: store.drivers))
-                Text(model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
+                let key = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+                let selected = backends.first { $0.id == key }?.availableModels.first { $0.id == model.selectedModel }
+                if let icon = selected?.providerIconKey {
+                    ConversationBackendMark(showInitials: false, backend: icon)
+                } else if selected?.providerName == nil {
+                    ConversationBackendMark(backend: key)
+                }
+                Text(selected?.displayName ?? model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
