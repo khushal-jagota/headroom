@@ -12,6 +12,7 @@ import { fx_driver } from './fx/driver.ts';
 import { grok_build_driver } from './grok_build/driver.ts';
 import { kilo_driver } from './kilo/driver.ts';
 import { qoder_driver } from './qoder/driver.ts';
+import { vibe_driver } from './vibe/driver.ts';
 import { kimi_code_driver } from './kimi_code/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
 import { opencode_driver } from './opencode/driver.ts';
@@ -27,6 +28,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   opencode_driver,
   kilo_driver,
   qoder_driver,
+  vibe_driver,
   hermes_agent_driver,
   grok_build_driver,
   copilot_driver,
