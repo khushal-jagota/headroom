@@ -28,23 +28,23 @@
     type ConversationBackendKey
   } from "../../lib/conversation/wire";
 
-  /* Backends: one row per backend Panels updates, then any other it can sign in. A row says
-     what is installed and what is current, and offers an update or a sign-in. */
   let { machineId, isHome, machineChoice }: { machineId: string; isHome: boolean; machineChoice: Snippet } = $props();
   const drivers = createQuery(() => queries.drivers());
   const machines = createQuery(() => queries.machines());
   /** The guided sign-in names the machine whose terminal the owner must use. */
   const machineName = $derived(machines.data?.machines.find(item => item.machine_id === machineId)?.name ?? "this machine");
   let snapshots = $state<BackendSnapshot[]>([]);
-  /** Backends Panels updates, in the server's order, then any other it can sign in. */
+  /** Keep registry order. Additional cards belong only to the selected machine. */
   const backends = $derived.by(() => {
-    const keys = (drivers.data?.drivers ?? [])
-      .filter(driver => driver.checks_for_updates)
-      .map(driver => driver.driver_kind);
+    const registered = drivers.data?.drivers ?? [];
+    const rows = new Map(registered.map(driver => [driver.driver_kind, {
+      key: driver.driver_kind, label: driver.label, checksForUpdates: driver.checks_for_updates
+    }]));
     for (const snapshot of snapshots) {
-      if (snapshot.can_sign_in && !keys.includes(snapshot.backend_key)) keys.push(snapshot.backend_key);
+      const key = snapshot.backend_key;
+      if (!rows.has(key)) rows.set(key, { key, label: backendLabel(key, registered), checksForUpdates: !!snapshot.update_advisory });
     }
-    return keys.map(key => ({ key, label: backendLabel(key, drivers.data?.drivers) }));
+    return Array.from(rows.values());
   });
   let refreshing = $state(false);
   let refreshError = $state<string | null>(null);
@@ -169,7 +169,7 @@
         {@const result = results[backend.key]}
         {@const signInState = signInStates[backend.key] ?? AT_REST}
         {@const failed = result?.outcome === "failed" && !updating[backend.key]}
-        <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError })} rowId={`backends:${backend.key}`}
+        <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? failureLine(backend.label, snapshot) : null}>
           {#snippet control()}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
