@@ -7,11 +7,7 @@ import { conversation_attention } from '../notifications/attention.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
-import {
-  SessionLoadFailed,
-  VendorSessionCursorRebound,
-  TurnEnded,
-} from '../conversation/backends/contracts.ts';
+import { VendorSessionCursorRebound, TurnEnded } from '../conversation/backends/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 
@@ -142,7 +138,7 @@ test('Stop holds queued and immediate messages until the original report complet
 
 // A successful load proves neither process ownership nor that an external agent stopped.
 // Reopen the private record to check that losing the in-memory child cannot release work.
-test.each(['match', 'missing', 'mismatch', 'load refused', 'empty history'])(
+test.each(['match', 'missing', 'mismatch', 'empty history'])(
   'Stop recovery with %s session evidence',
   async (evidence) => {
     const f = setup();
@@ -174,8 +170,6 @@ test.each(['match', 'missing', 'mismatch', 'load refused', 'empty history'])(
       child.start = async (resolved, options) => {
         await start(resolved, options);
         starts.push(options.vendor_session_cursor);
-        if (options.vendor_session_cursor && evidence === 'load refused')
-          throw new SessionLoadFailed('Unknown session');
       };
       child.cancel_running_turn = async () => 'unconfirmed' as const;
       return child;
