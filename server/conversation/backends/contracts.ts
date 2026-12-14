@@ -438,7 +438,11 @@ export interface BackendChild {
   resume_prompt_admission?(turn: TurnToken): Promise<BackendPromptAccepted>;
   start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: {
+      vendor_session_cursor: string | null;
+      /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
+      before_thread?: () => Promise<void>;
+    },
   ): Promise<void>;
   /** Resolves only after native acceptance, never merely mailbox placement.
    * Proven pre-send failures use PromptWriteRefused. Possible sends retain
@@ -486,6 +490,8 @@ export interface BackendChild {
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {
+  /** The child can initialize its transport in a prepared Ticket home while Git runs. */
+  readonly can_overlap_checkout?: boolean;
   (options: {
     resolved_start: ResolvedConversationStart;
     event_sink: BackendEventSink;

@@ -38,6 +38,8 @@ export interface WorkspaceOptions {
   admit_path?: (path: string) => string;
   /** Cache folder for Project repository mirrors. Without it, clones use origin only. */
   mirror_root?: string;
+  /** A new clone can overlap transport setup after the Ticket home is prepared. */
+  defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
     /** A cache fill may be underway on this machine. Only the matching repository waits. */
