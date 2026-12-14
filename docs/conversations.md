@@ -36,6 +36,8 @@ Each backend is a driver package under `server/drivers/`. Its manifest declares 
 
 Muse Code uses the Muse Session Protocol. Panels asks for models in an empty folder without shell access, writes or a project session. A cached list does not prove that the account can run a model. Panels streams replies, checks the saved session ID before reuse and waits for Muse to confirm Stop. Interactive requests end the turn without approval.
 
+MastraCode uses its installed SDK. Panels checks the exact thread, workspace, conversation and model before delivery. It disables automatic approval on the session and denies tool requests that need approval. Stop ends the local session. The provider can continue, so Panels holds queued messages across restarts until you review the work.
+
 Letta Code runs in local mode with Ollama. Each Panels conversation gets a separate agent and memory. Panels checks the agent, conversation, workspace and model before delivery. Only a successful end of the turn clears the local record of unfinished work. After Stop or an uncertain exit, the queue stays on hold across restarts.
 
 Pi uses its native RPC interface. Panels lists the models from Pi’s account settings and starts Pi in the conversation workspace. Pi runs tools with the machine account’s permissions. Panels streams replies and waits for Pi to finish automatic retries. Stop asks Pi to abort the turn. On restart, Panels checks the saved file and session ID before it sends another prompt.
