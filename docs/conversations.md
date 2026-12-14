@@ -36,6 +36,8 @@ Each backend is a driver package under `server/drivers/`. Its manifest declares 
 
 Muse Code uses the Muse Session Protocol. Panels asks for models in an empty folder without shell access, writes or a project session. A cached list does not prove that the account can run a model. Panels streams replies, checks the saved session ID before reuse and waits for Muse to confirm Stop. Interactive requests end the turn without approval.
 
+Letta Code runs in local mode with Ollama. Each Panels conversation gets a separate agent and memory. Panels checks the agent, conversation, workspace and model before delivery. Only a successful end of the turn clears the local record of unfinished work. After Stop or an uncertain exit, the queue stays on hold across restarts.
+
 Pi uses its native RPC interface. Panels lists the models from Pi’s account settings and starts Pi in the conversation workspace. Pi runs tools with the machine account’s permissions. Panels streams replies and waits for Pi to finish automatic retries. Stop asks Pi to abort the turn. On restart, Panels checks the saved file and session ID before it sends another prompt.
 
 Factory Droid uses `droid exec --output-format acp-daemon` for discovery and conversations. Panels reads the model choices from a new session. It waits for Droid to load the saved session before it sends another prompt. Panels treats structured questions as unsupported requests and sends no answer or tool approval for them.
