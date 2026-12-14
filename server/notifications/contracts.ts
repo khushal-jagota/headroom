@@ -37,8 +37,8 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   },
   {
     id: 'assigned',
-    label: 'Assigned',
-    description: 'A Ticket stage is assigned to you.',
+    label: 'Paired',
+    description: 'You and the Worker share a Paired stage.',
     default_enabled: true,
   },
   {

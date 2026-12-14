@@ -23,7 +23,7 @@ export function derive_ticket_status(facts: {
   has_pending_proposal: boolean;
   /** The state of the open Step Attempt, or null. */
   step_attempt_state: string | null;
-  /** The current stage's ownership mode. A user-owned stage's waiting attempt is the user's. */
+  /** The current stage's ownership mode. A Paired stage waits for collaboration after its opener. */
   stage_ownership_mode: string | null | undefined;
   has_live_blocker: boolean;
 }): TicketStatus {
