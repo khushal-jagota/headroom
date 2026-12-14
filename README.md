@@ -8,13 +8,17 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity and OpenCode. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode and Hermes Agent. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
 To use [OpenCode](https://opencode.ai/docs/cli/acp/), install the CLI on the machine that runs the agent. Put `opencode` on its PATH or set `PLAN_OPENCODE_EXECUTABLE` to the full path. If your provider requires a login, run `opencode auth login` there. Check the available models with `opencode models`. Refresh Backends in Settings, then select OpenCode in the model picker.
 
 Panels reads the machine’s OpenCode defaults and lists each provider’s models and effort choices. The catalog probe uses a temporary folder. Project settings apply when the conversation starts, so project-only models can be absent from the picker. Panels uses the CLI’s stored credentials. The ACP process does not inherit arbitrary API keys from the server. OpenCode handles permissions and provider billing. Panels does not show OpenCode account limits or support mid-turn steering.
+
+To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
+
+Panels lists the models Hermes reports for its configured provider. The provider controls access and billing. Older Hermes conversations stay readable. To start fresh, explicitly select Hermes Agent when you restart the work.
 
 ## Work from your phone
 

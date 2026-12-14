@@ -164,7 +164,7 @@ export class AcpBackendChild implements BackendChild {
         },
       );
       this.client = client;
-      const config = new AcpSessionConfiguration(client, this.flavor.label);
+      const config = new AcpSessionConfiguration(client, this.flavor);
       this.configuration = config;
       void client.closed
         .then(async () => {

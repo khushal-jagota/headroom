@@ -298,8 +298,8 @@ export class AcpClient {
       const response_schema = (
         {
           initialize: validators.zInitializeResponse,
-          'session/new': validators.zNewSessionResponse,
-          'session/load': validators.zLoadSessionResponse,
+          'session/new': validators.zNewSessionResponse.passthrough(),
+          'session/load': validators.zLoadSessionResponse.passthrough(),
           'session/set_mode': validators.zSetSessionModeResponse,
           'session/set_config_option': validators.zSetSessionConfigOptionResponse,
           'session/prompt': validators.zPromptResponse,
