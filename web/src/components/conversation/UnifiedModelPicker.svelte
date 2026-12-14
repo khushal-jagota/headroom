@@ -289,11 +289,12 @@
     {/if}
   {/snippet}
   {#snippet afterList()}
-    {#if foot}
-      <div class="model-picker-foot" data-conversation-picker-feedback>
-        <div class="model-picker-summary" aria-live="polite">{foot}</div>
-      </div>
+    <div class="model-picker-foot">
+      {#if foot}
+        <div class="model-picker-summary" data-conversation-picker-feedback aria-live="polite">{foot}</div>
       {/if}
+      Some agents can run tools with the machine account’s permissions without asking you.
+    </div>
   {/snippet}
 </ListboxPicker>
 

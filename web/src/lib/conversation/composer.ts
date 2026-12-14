@@ -2,12 +2,7 @@
  *
  * Two decisions live here and neither belongs in a template.
  *
- * **What a permission ask offers.** Every ask card has the same three anchors — cancel the
- * turn, decline, approve once — in that order, which is the order of how much they commit
- * to. The backend's own options fill in between. When an ask does not carry an anchor of
- * its own, Panels supplies one and says so, because an ask whose shape nobody understands
- * must still be answerable: an agent that can block invisibly is the one failure that has
- * no recovery.
+ * Only the agent's own choices can answer a permission ask. Stop remains separate.
  *
  * **What a picker changes.** Nothing, until a message is sent. Browsing a model list is
  * browsing; the value rides the next delivery or it never happens at all. When a steer
@@ -30,108 +25,25 @@ import { latestMessageOutcomes } from "./messageOutcome";
 
 // --- what an ask offers ------------------------------------------------------------------
 
-export type AskAction =
-  /** Always real, always first: it ends the turn the ask belongs to. */
-  | { act: "cancel_turn"; label: string; emphasis: "cancel"; supplied: true }
-  | {
-      act: "answer";
-      optionId: string;
-      label: string;
-      emphasis: "decline" | "option" | "primary";
-      /** False when Panels supplied this answer because the ask did not carry one. */
-      supplied: boolean;
+/** Reserve key 1 for one-time approval. A broader grant never inherits that shortcut. */
+export function permissionAnswerRows(ask: { options: readonly PermissionAskOption[] }) {
+  const options = ask.options;
+  const once = options.filter(option => option.option_kind === "allow_once");
+  const other = options.filter(option => option.option_kind !== "allow_once" && !isReject(option));
+  const ordered = [...once, ...other, ...options.filter(isReject)];
+  return ordered.map((option, index) => {
+    const digit = index + (once.length ? 1 : 2);
+    return {
+      optionId: option.option_id,
+      label: option.label,
+      emphasis: option.option_kind === "allow_once" ? "primary" : isReject(option) ? "decline" : "option",
+      shortcutDigit: digit <= 9 ? digit : null
     };
-
-export const CANCEL_TURN_ACTION: AskAction = {
-  act: "cancel_turn",
-  label: "Stop turn",
-  emphasis: "cancel",
-  supplied: true
-};
-
-/** The option ids Panels falls back to. They are the ACP permission kinds, which is the
- * closest thing to a convention an ask that named nothing could have meant. An answer
- * built from one is best-effort and says so, and the server reports whether it landed. */
-const FALLBACK_DECLINE_OPTION_ID = "reject_once";
-const FALLBACK_APPROVE_OPTION_ID = "allow_once";
+  });
+}
 
 function isReject(option: PermissionAskOption): boolean {
   return option.option_kind.startsWith("reject");
-}
-
-function isAllowOnce(option: PermissionAskOption): boolean {
-  return option.option_kind === "allow_once";
-}
-
-/** Every answer this ask offers, in escalating order, with the anchors guaranteed.
- *
- * Stop turn, then decline, then whatever else the backend offered, then approve once.
- * A missing anchor is supplied rather than left out, so the shape of the card does not
- * depend on the shape of the ask.
- */
-export function askActions(
-  ask: { options?: readonly PermissionAskOption[] } | null
-): AskAction[] {
-  const options = ask?.options ?? [];
-  const decline = options.find((option) => option.option_kind === "reject_once")
-    ?? options.find(isReject);
-  const approveOnce = options.find(isAllowOnce);
-  const between = options.filter(
-    (option) => option !== decline && option !== approveOnce
-  );
-
-  const actions: AskAction[] = [CANCEL_TURN_ACTION];
-  actions.push({
-    act: "answer",
-    optionId: decline?.option_id ?? FALLBACK_DECLINE_OPTION_ID,
-    label: decline?.label ?? "Decline",
-    emphasis: "decline",
-    supplied: decline !== undefined
-  });
-  for (const option of between) {
-    actions.push({
-      act: "answer",
-      optionId: option.option_id,
-      label: option.label,
-      emphasis: "option",
-      supplied: true
-    });
-  }
-  actions.push({
-    act: "answer",
-    optionId: approveOnce?.option_id ?? FALLBACK_APPROVE_OPTION_ID,
-    label: approveOnce?.label ?? "Approve once",
-    emphasis: "primary",
-    supplied: approveOnce !== undefined
-  });
-  return actions;
-}
-
-export type PermissionAnswerRow = Extract<AskAction, { act: "answer" }> & {
-  /** The number key that picks it, for the first nine. */
-  shortcutDigit: number | null;
-};
-
-/** A permission ask's answers as one list of rows to choose from, in the order they are
- *  read: approve once first (the default, key 1), then the backend's standing answers, then
- *  decline last. The same rows a question's choices are, so every ask reads one way. */
-export function permissionAnswerRows(
-  ask: { options?: readonly PermissionAskOption[] } | null
-): PermissionAnswerRow[] {
-  const answers = askActions(ask).filter(
-    (action): action is Extract<AskAction, { act: "answer" }> => action.act === "answer"
-  );
-  const ordered = [
-    ...answers.filter((action) => action.emphasis === "primary"),
-    ...answers.filter((action) => action.emphasis === "option"),
-    ...answers.filter((action) => action.emphasis === "decline")
-  ];
-  return ordered.map((action, index) => ({ ...action, shortcutDigit: index < 9 ? index + 1 : null }));
-}
-
-/** Whether Panels had to supply an anchor, which is what makes a card the generic one. */
-export function askIsGeneric(ask: { options?: readonly PermissionAskOption[] } | null): boolean {
-  return askActions(ask).some((action) => !action.supplied);
 }
 
 // --- what a picker changes ---------------------------------------------------------------

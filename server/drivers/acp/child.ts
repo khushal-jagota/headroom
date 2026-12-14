@@ -563,6 +563,7 @@ export class AcpBackendChild implements BackendChild {
     const parked = turn?.parked_asks.get(ask_id);
     if (!turn || !parked || parked.answer.settled || parked.request_id === null)
       throw new PermissionAnswerWriteFailed(ask_id);
+    if (!parked.options.some((option) => option.optionId === option_id)) return AnswerFate.refused;
     let client: AcpClient;
     try {
       const bound = this.bound();

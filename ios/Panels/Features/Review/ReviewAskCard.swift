@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// An ask card: a worker's question, answered with Send answer, or a permission ask,
-/// answered with Decline or Approve. The answer is saved in the outbox and the card
+/// answered with one of its own options. The answer is saved in the outbox and the card
 /// leaves at once. A key request shows the form Chat shows, which saves and declines
 /// straight to the server. An ask answered elsewhere leaves when the queue drops it.
 struct ReviewAskCard: View {
@@ -38,6 +38,14 @@ struct ReviewAskCard: View {
                             .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
                             .accessibilityIdentifier("review.ask.detail")
                         }
+                        ForEach(permission.options, id: \.optionId) { option in
+                            Button { answer(option) } label: {
+                                Text(option.label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .buttonStyle(ReviewButtonStyle(primary: option.optionKind == "allow_once"))
+                            .disabled(finished || !decision.available)
+                            .accessibilityIdentifier(option.optionKind == "allow_once" ? "review.ask.approve" : "review.ask.option.\(option.optionId)")
+                        }
                     }
                 } else if let input = decision.userInput {
                     askCard(label: "Question") {
@@ -68,20 +76,10 @@ struct ReviewAskCard: View {
                 ReviewButtonRow {
                     Button("Skip") { Haptics.selection(); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished).accessibilityIdentifier("review.skip")
-                    // A key request has its own buttons, and a read with no ask has none to offer.
-                    if item.keyRequest == nil && !decision.foundNoAsk {
-                        if decision.permission != nil {
-                            Button("Decline") { answer(decision.declineOption) }
-                                .buttonStyle(ReviewButtonStyle()).disabled(finished || !decision.available || decision.declineOption == nil)
-                                .accessibilityIdentifier("review.ask.decline")
-                            Button("Approve") { answer(decision.approveOption) }
-                                .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || decision.approveOption == nil)
-                                .accessibilityIdentifier("review.ask.approve")
-                        } else {
-                            Button("Send answer") { sendAnswer() }
-                                .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
-                                .accessibilityIdentifier("review.ask.send")
-                        }
+                    if item.keyRequest == nil && decision.permission == nil && !decision.foundNoAsk {
+                        Button("Send answer") { sendAnswer() }
+                            .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
+                            .accessibilityIdentifier("review.ask.send")
                     }
                 }
             }
@@ -153,8 +151,7 @@ struct ReviewAskCard: View {
         Haptics.success(); finish()
         return true
     }
-    private func answer(_ option: ReviewAskState.PermissionOption?) {
-        guard let option else { return }
+    private func answer(_ option: ReviewAskState.PermissionOption) {
         Haptics.light()
         if decision.answerPermission(option, item: item, api: store.client) { Haptics.success(); finish() } else { ReviewStyle.error() }
     }

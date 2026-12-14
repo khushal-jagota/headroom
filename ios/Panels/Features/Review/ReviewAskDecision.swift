@@ -43,14 +43,6 @@ extension APIClient {
     /// When the view behind the shown ask was fresh; nil when the ask came from a read.
     private var windowFreshAt: Date?
 
-    /// The approving and declining options of a permission ask, once each.
-    var approveOption: ReviewAskState.PermissionOption? { option(prefix: "allow") }
-    var declineOption: ReviewAskState.PermissionOption? { option(prefix: "reject") }
-    private func option(prefix: String) -> ReviewAskState.PermissionOption? {
-        let options = permission?.options.filter { $0.optionKind.hasPrefix(prefix) } ?? []
-        return options.first { $0.optionKind == prefix + "_once" } ?? options.first
-    }
-
     /// The question the composer's words answer.
     var wordsQuestion: ReviewAskState.Question? { userInput?.questions.first { $0.takesWords } }
 
@@ -141,7 +133,7 @@ extension APIClient {
     }
     /// Saves a permission answer with one of the ask's own options.
     func answerPermission(_ option: ReviewAskState.PermissionOption, item: ReviewItem, api: APIClient, now: Date = .now) -> Bool {
-        guard !dropStaleWindowAsk(now: now), available, let ask = permission, let id = item.conversationId, let owner = item.owner else { return false }
+        guard !dropStaleWindowAsk(now: now), available, let ask = permission, ask.options.contains(option), let id = item.conversationId, let owner = item.owner else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
         return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), owner: owner, api: api, waitingSince: item.waitingSince)
     }
