@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Letta Code, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -39,6 +39,14 @@ When Panels selects a different model, Vibe saves `active_model` in its `config.
 Keep the session files and workspace on that machine. If Vibe cannot load the saved session, Panels refuses delivery.
 
 Vibe controls tool permissions and reasoning defaults. Panels shows permission requests and final provider errors. Vibe can retry for several minutes before Panels shows a rate limit. Panels does not show individual retries or account limits. Mid-turn steering is unavailable.
+
+To use [Letta Code](https://docs.letta.com/platform/cli/headless), install `@letta-ai/letta-code` 0.34.98 or later with a compatible Node version. Put `letta` on PATH or set `PLAN_LETTA_EXECUTABLE`. Start Ollama on the same machine and install a model with tool support. Check that `letta model list --backend local` lists its `ollama/` handle. Refresh Backends in Settings and select Letta Code and a model.
+
+Panels runs the local backend with the machine account’s `LETTA_CONFIG_DIR` or `~/.letta` and respects `OLLAMA_BASE_URL`. Keep that directory and the workspace in place. Each new Panels conversation gets its own agent because Letta shares memory across an agent’s conversations.
+
+Letta uses standard permissions. Panels denies interactive tool requests. Tools that Letta already permits can run without a prompt. Use trusted workspaces. Panels supports text and file links. Images, mid-turn steering, reasoning controls and account limits are unavailable.
+
+**Stop leaves messages on hold.** Letta can acknowledge an interrupt while the model still runs. Panels also holds the queue if the CLI exits without a confirmed result. A restart does not release the hold. Check the provider and local tools before you start a fresh conversation. Review the old queue and send only work that still needs to run. Keep `panels-sessions` and `panels-unresolved` under the Letta configuration directory. If Panels loses the saved session ID, the local record prevents a silent switch to a new agent.
 
 To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
 
