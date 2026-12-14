@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi and Oh My Pi. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi and Muse Code. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -39,6 +39,12 @@ To use [Oh My Pi](https://github.com/can1357/oh-my-pi), install the CLI with ACP
 Panels uses `~/.omp/agent` for Oh My Pi’s settings, login and sessions. Set `PLAN_OMP_HOME` to use another agent directory. Keep it separate from Pi’s `PI_CODING_AGENT_DIR`. The ACP process does not inherit server API keys. Keep session files in place for resume. Oh My Pi controls reasoning defaults and can send provider probes. Provider charges apply. Panels does not show account limits or support mid-turn steering.
 
 **Use Oh My Pi only in trusted workspaces.** Its tool rules can allow commands without a prompt. Panels shows permission requests that Oh My Pi sends. Without interactive forms, Oh My Pi omits its `ask` tool and refuses plan approval. A refused plan stays in plan mode.
+
+To use [Muse Code](https://dev.meta.ai/docs/muse-code), install the CLI on the machine that runs the agent. Panels tested version 1.4.28. Put `muse` on PATH or set `PLAN_MUSE_EXECUTABLE` to its full path. Run `muse login` as the machine account. Refresh Backends in Settings and select Muse Code and a model for a new conversation.
+
+Muse reads its login, settings and skills under `~/.config/muse`. For a custom XDG configuration directory, set `PLAN_MUSE_CONFIG_ROOT` to its absolute path, the parent of `muse`. Panels does not pass the server’s `META_API_KEY` to Muse sessions. Cached models can appear while signed out. Only a turn checks model access. Keep Muse’s session files on the machine so conversations can resume.
+
+Panels keeps Muse’s sandbox and approval defaults. It does not grant workspace trust. If Muse asks for approval or interactive input, Panels fails the turn without granting permission. Muse controls reasoning defaults and charges. Panels does not show account limits or support mid-turn steering.
 
 ## Work from your phone
 
