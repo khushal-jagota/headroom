@@ -48,7 +48,9 @@ For notices, it takes every open notice for one recipient and sends them as one 
 - refused or dropped: the notices open again after a short wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
 
-A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. Former-holder notices, completion notices and error alerts can still go out.
+If a machine is offline, its notices wait briefly so other recipients can get theirs. If an online machine is busy, the mover tries again on the next pass.
+
+When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. Former-holder notices, completion notices and error alerts can still go out.
 
 ## Decisions that shape it
 
@@ -63,4 +65,4 @@ A start that start admission refuses returns the notices to open, and the next p
 - `server/needs/mover.ts`: the mover.
 - `server/tickets/core/apply.ts`: the observer that runs the diff after each change.
 
-_Last verified: 2026-12-13._
+_Last verified: 2026-12-14._

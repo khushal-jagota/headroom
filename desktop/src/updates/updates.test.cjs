@@ -229,11 +229,16 @@ test('one confirmed run waits for its server and selected machine, including acr
   run.stop();
 });
 
-test('a current Mac reports no update only after a successful check of the configured server', async () => {
+test('initial checks require success for no update and confirmation for a recovered Mac offer', async () => {
   const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   let server = { status: async () => ({ state: 'check_unavailable', available: null }) };
-  const run = desktopUpdateRun({ server: () => server, checkMac: async () => false, changed: () => {} });
+  let checkMac = async () => false;
+  let installs = 0;
+  const run = desktopUpdateRun({
+    server: () => server, checkMac: () => checkMac(), changed: () => {},
+    installMac: async () => { installs++; return true; },
+  });
   await run.loadOffer();
   assert.equal(run.view().phase, 'check_issue');
   assert.match(run.view().detail, /server could not check/i);
@@ -243,12 +248,23 @@ test('a current Mac reports no update only after a successful check of the confi
   await run.loadOffer();
   assert.match(run.view().detail, /reach.*server/i);
 
-  server = { status: async () => ({ state: 'up_to_date', available: null }) };
-  await run.loadOffer();
-  assert.equal(run.view().phase, 'unavailable');
   server = null;
   await run.loadOffer();
   assert.equal(run.view().phase, 'unavailable');
+  server = { status: async () => ({ state: 'up_to_date', available: null }) };
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'unavailable');
+
+  checkMac = async () => { throw new Error('Feed unavailable'); };
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'check_issue');
+  checkMac = async () => true;
+  await run.retry();
+  assert.equal(run.view().phase, 'offer');
+  assert.equal(installs, 0);
+  run.confirm();
+  assert.equal(installs, 1);
+  run.stop();
 });
 
 test('a Mac-only offer confirms and retries without a server write', async () => {

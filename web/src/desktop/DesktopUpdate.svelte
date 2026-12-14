@@ -48,7 +48,7 @@
     try {
       native = await bridge.desktopUpdate(name);
       error = null;
-      if (name === "open" && native.phase === "offer") {
+      if (native.phase === "offer") {
         await tick();
         await confirmation.open(native.withServer ? native.status ?? undefined : undefined);
       }

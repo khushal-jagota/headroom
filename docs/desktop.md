@@ -79,7 +79,9 @@ The Mac app checks the desktop release feed in the background. It checks again w
 
 Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
 
-One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check fails, the server and machines can still finish. Try again retries only the Mac part.
+Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
+
+One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check failed, the server and machines can still finish. After confirmation, Try again retries only the Mac part.
 
 The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 
@@ -99,4 +101,4 @@ Artifact HTML runs at the screens' own origin, so a script in an artifact can re
 
 `desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/stage/` with `web/src/lib/stage/` for the Stage frame the window shows. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
 
-_Last verified: 2026-12-05._
+_Last verified: 2026-12-14._

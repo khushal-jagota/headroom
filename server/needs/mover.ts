@@ -15,8 +15,8 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  * Memory notices: each open memory notice steers into its Ticket's conversation, as that Ticket's
  * one task at a time.
  *
- * Notices: every open notice for one recipient goes in one message, under one submission id. A
- * start that admission refuses returns the notices to open, and the next pass offers them again.
+ * Notices: every open notice for one recipient goes in one message, under one submission id. An
+ * offline destination waits for the retry delay so other recipients get the next pass.
  */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
@@ -233,7 +233,7 @@ async function deliver_notices(
           check();
           if (running) starts.register_queued(request);
           else if (!starts.try_start(request)) {
-            give_back();
+            give_back(!starts.is_reachable(destination));
             return false;
           }
           admitted_start = true;
