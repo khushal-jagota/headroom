@@ -157,12 +157,17 @@ async function ensure_child(
       ),
     );
   }
+  // A machine normally accepts a prompt command before the start result arrives.
+  const require_session_load =
+    state.interrupted_session !== null ||
+    (state.record.vendor_session_cursor !== null &&
+      instance.capabilities.sessions.requiresVerifiedResume);
   state.preparing_child = child;
   try {
     await host.native_operation(() =>
       child.start(resolved, {
         vendor_session_cursor: state.record.vendor_session_cursor,
-        ...(state.interrupted_session ? { require_session_load: true } : {}),
+        ...(require_session_load ? { require_session_load: true } : {}),
       }),
     );
     if (
@@ -174,7 +179,7 @@ async function ensure_child(
         'Panels cannot confirm that the old turn stopped in this workspace and session.',
       );
   } catch (error) {
-    if (!child.stop_outside_lock || state.interrupted_session) {
+    if (!child.stop_outside_lock || require_session_load) {
       state.child = child;
       state.child_is_quarantined = true;
       await host.discard_child(state, child);
@@ -224,6 +229,7 @@ export async function deliver_prompt(
   state: ConversationState,
   reservation: ReservedTurn,
   batch: readonly Message[],
+  queued: boolean,
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_memory_note);
   const first = batch[0];
@@ -308,11 +314,18 @@ export async function deliver_prompt(
   const had_child = state.child !== null;
   if (reservation.automatic_compaction && !had_child)
     return result({ suppression_reason: 'automatic_compaction_child_stopped' });
+  // A local child implies a live instance. A remote child's backend may have none on this
+  // home; its driver still says how a running child takes the change.
+  const entry = host.options.backend_registry.get(state.record.backend_key);
+  const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
+  // A normal refusal settles the queue rows. Preserve them on an unverified reload.
+  const hold_on_load_failure = queued && planner?.capabilities.sessions.requiresVerifiedResume;
   let child: BackendChild;
   try {
     child = await ensure_child(host, state, reservation, first);
   } catch (error) {
-    if (state.interrupted_session) throw error;
+    if (state.interrupted_session || (hold_on_load_failure && error instanceof SessionLoadFailed))
+      throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -453,10 +466,6 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // A local child implies a live instance. A remote child's backend may have none on this
-    // home; its driver still says how a running child takes the change.
-    const entry = host.options.backend_registry.get(state.record.backend_key);
-    const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({
@@ -544,7 +553,11 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      if (next instanceof PromptWriteFailed) throw next;
+      if (
+        next instanceof PromptWriteFailed ||
+        (hold_on_load_failure && next instanceof SessionLoadFailed)
+      )
+        throw next;
       await host.discard_child(state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
@@ -864,7 +877,7 @@ async function deliver_and_record(
         state.record.conversation_id,
         batch,
       ),
-      () => deliver_prompt(host, state, reservation, batch),
+      () => deliver_prompt(host, state, reservation, batch, queued),
     );
   } catch (error) {
     if (reservation.shutdown_owned)
@@ -901,7 +914,10 @@ async function deliver_and_record(
       );
       return new PromptDeliveryUncertain();
     }
-    if (state.interrupted_session && !reservation.prompt_write_attempted) {
+    if (
+      (state.interrupted_session || (queued && error instanceof SessionLoadFailed)) &&
+      !reservation.prompt_write_attempted
+    ) {
       return state.lock.run(async () => {
         state.stop_hold = 'load_failed';
         host.abandon_reservation(state, reservation, 'idle');

@@ -38,9 +38,9 @@ Hermes Agent uses a new backend key, `hermes_agent`. Old `hermes` transcripts re
 
 The picker lists the models that Hermes reports on the execution machine. Hermes uses its own reasoning defaults and asks for permissions through Panels. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
 
-After a process restart, Panels checks both the public ACP session ID and the internal Hermes session ID against the saved ID. If either ID is missing or differs, Panels blocks the reload and sends no message.
+After a restart, Panels checks the saved session in the Hermes database on the machine that runs the agent. Compression can move the conversation to a new session even when Hermes reports both original IDs. If compression ended the saved session or Panels cannot check it, Panels blocks the reload. An ordinary branch does not block the original session.
 
-When Hermes compresses a conversation, it can assign a new internal ID and keep the same public ID. Panels does not follow that split. Even if both IDs match on reload, the IDs alone cannot prove that Hermes restored the latest context.
+Panels also checks the public ACP session ID and the internal Hermes session ID on reload. If either is absent or differs from the saved ID, Panels refuses to send. In each refusal, the transcript stays readable and queued messages stay in order. Panels never starts a replacement conversation automatically.
 
 Every adapter keeps the same event rules, written in the backend contract. Each event inside a turn names its turn. A prompt or the agent itself can start a turn, and each turn has one ending. Streamed text and tool progress go to the live tail and are never stored. A turn ending says whether the child can take another prompt. An ask is answered only through the child that raised it. A tool call names one of the standard ACP tool kinds and keeps the tool's own name as its title. A replay suite runs the Codex and Claude adapters against recorded wire traffic and checks these rules.
 
