@@ -5,7 +5,7 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 ## What a type declares
 
 - **The ladder.** Every new or revised preset must put the Brief Stage and its result first. The shipped types end with Consequences, then Done. A new type can omit Consequences. Consequences is where the follow-through happens: merge, follow-up Tickets, bookkeeping, and a report. The final decision authorizes this follow-through. The ceiling holder reviews its verified report before the Ticket reaches Done. Deployment stays a separate owner action. The stages between are the type's own argument for how that kind of work should unfold.
-- **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The owner and Worker continue in the same conversation until they agree on the result. Ownership does not decide whether a proposal waits. The [ceiling](tickets.md) does.
+- **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The owner and Worker continue in the same conversation until they share enough context for a proposal. Ownership does not decide whether a proposal waits. The [ceiling](tickets.md) does.
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. The owner can change them in Settings. A change affects future Tickets only.
 
