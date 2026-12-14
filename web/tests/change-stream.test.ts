@@ -1,6 +1,7 @@
 import { QueryObserver } from "@tanstack/svelte-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startChangeStream, stopChangeStream } from "../src/lib/changeStream";
+import { postOwnerSend } from "../src/lib/conversation/ownerSend";
 import { queryClient } from "../src/lib/queryClient";
 import { get } from "svelte/store";
 import { connectionStatus, subscribeLive } from "../src/lib/liveSocket";
@@ -113,6 +114,12 @@ describe("contentless change stream refresh", () => {
     expect(socket.url).toBe("wss://panels.test/api/live");
     socket.change();
     await vi.advanceTimersByTimeAsync(1_000);
+    // A send that the live pane already shows must not add an immediate round
+    // or move the deadline of the change that preceded its HTTP answer.
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ conversation_id: "c", fate: "started" })));
+    await postOwnerSend("/api/chief/conversation/send", {
+      conversation_id: "c", sender_label: "Owner", mode: "queue", content: [{ piece: "text", text: "Hello" }]
+    });
     socket.change();
     await vi.advanceTimersByTimeAsync(499);
     expect(mountedRead).not.toHaveBeenCalled();

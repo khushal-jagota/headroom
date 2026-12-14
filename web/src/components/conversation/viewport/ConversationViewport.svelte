@@ -591,9 +591,11 @@
     pin = null;
     return move(thread, () => {
       const message = heldSentElement(thread) ?? sent;
-      reservedSpacePixels = threadGeometry(thread, reservedSpaceElement).answerRoomPixels(message);
-      flushSync();
-      return resolveTarget(thread, { kind: 'sent', message });
+      const { room, top } = threadGeometry(thread, reservedSpaceElement).sentPlacement(message);
+      // The room follows the last row. It cannot change the measured top.
+      // Let Svelte commit the space after the frame's reads, before paint.
+      reservedSpacePixels = room;
+      return top;
     }, { startOffset });
   }
 
@@ -1368,8 +1370,12 @@
     });
     const observer = new ResizeObserver(() => {
       navigationPending = false;
-      // A layout change no motion frame made (the composer, the dock's own height, the Latest
-      // shelf) lands here before paint.
+      // The active slide already measures this frame's composer and message.
+      if (conversationMotion(thread).active(positionMotion) && sentMessageToPlace !== null) {
+        dirty = true;
+        return;
+      }
+      // A layout change outside the slide lands here before paint.
       if (!canMeasure()) { dirty = true; return; }
       place(thread);
       requestReconciliation();

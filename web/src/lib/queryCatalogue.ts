@@ -146,7 +146,7 @@ export const queries = {
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.
   ticketConversationStartValues: (ticketId: string) =>
-    jsonQuery<ConversationStartValues>(
+    versionedJsonQuery<ConversationStartValues>(
       ["ticket", ticketId, "conversation-start-values"],
       `/api/tickets/${encodeURIComponent(ticketId)}/conversation/start-values`
     ),

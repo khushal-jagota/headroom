@@ -4,7 +4,7 @@ import { copyViewReaderAnchor } from './copyAnchor';
 import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry';
 /** One selected view: bounded pages, one stream, and cancellable demand reads. */
 import { SvelteSet } from 'svelte/reactivity';
-import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewBodyReference, ViewMessageReceipts } from './contracts';
+import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewTailDelta, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
@@ -475,7 +475,7 @@ export class ConversationViewReader {
         }
         const generation = ++this.generation;
         this.loading = true;
-        const query: Record<string, string> = { transcript: String(this.transcript) };
+        const query: Record<string, string> = { transcript: String(this.transcript), status_deltas: 'true' };
         if (this.coverage > 0) {
             query.after = String(this.coverage);
             query.ranges = JSON.stringify(this.pages.filter(p => p.items.length).map(p => ({ scope: p.scope, first: p.items[0]!.order, last: p.items.at(-1)!.order })));
@@ -483,6 +483,8 @@ export class ConversationViewReader {
         return new Promise<'preparing' | 'snapshot-ready' | 'dropped' | void>((resolve, reject) => {
             let settled = false;
             // The live socket delivers parsed frames. A listener is the old stream's event handler.
+            // Only a full status from this subscription can seed its deltas.
+            let base: ConversationViewStatus | null = null;
             const listeners = new Map<string, (data: unknown) => void>();
             let onLost: (loss: LiveLoss) => void = () => { };
             const source = {
@@ -526,6 +528,7 @@ export class ConversationViewReader {
                         this.initialLiveOutput = value.status.live_output ? JSON.stringify(value.status.live_output.reference) : null;
                         this.initialLiveOutputTurn = value.status.live_output ? JSON.stringify([value.status.live_output.runtime_epoch, value.status.live_output.turn_key]) : null;
                     }
+                    base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.restoring) await this.restoreAnchor();
@@ -542,7 +545,12 @@ export class ConversationViewReader {
                 if (!active())
                     return;
                 try {
-                    const value = data as ViewTailChanges;
+                    const frame = data as ViewTailChanges | ViewTailDelta;
+                    let value: ViewTailChanges;
+                    if ('status_delta' in frame) {
+                        if (!base) throw new Error('Missing conversation status');
+                        value = { ...frame, status: { ...base, ...frame.status_delta } };
+                    } else value = frame;
                     if (value.conversation_id !== this.id || value.lens !== this.lens || value.from_sequence !== this.coverage || value.upserts.length > 128)
                         throw new Error('Conversation view gap');
                     const epochChanged = this.status !== null && this.status.runtime_epoch !== value.status.runtime_epoch;
@@ -565,6 +573,7 @@ export class ConversationViewReader {
                     this.resumed(value.status, value.coverage.through_sequence);
                     const hadReadWitness = this.newestReadWitness !== undefined;
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
+                    base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.transcript && (value.upserts.length > 0 || value.removed_keys.length > 0 || value.scope_changes.some(change => change.removed_keys.length > 0) || stoppedChanged)) {

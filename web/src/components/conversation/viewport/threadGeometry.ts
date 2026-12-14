@@ -43,6 +43,7 @@ export type ThreadGeometry = {
   messageAtTheEndScrollTop(message: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
+  sentPlacement(message: Element): { room: number; top: number };
   /** The first row drawn after this message: the answer's words, a tool call, an ask, a turn's end. */
   rowAfter(message: Element): Element | null;
   baseHeight(): number;
@@ -71,6 +72,18 @@ export function threadGeometry(
   /** Where a sent message sits at the top, clear of the fade. */
   function elementAtTheTopScrollTop(element: Element): number {
     return Math.max(0, topWithin(element) - SENT_MESSAGE_TOP_GAP_PIXELS);
+  }
+
+  /** Read the message once, before the thread changes its reply space. */
+  function sentPlacement(message: Element) {
+    const top = topWithin(message);
+    const gap = Number.parseFloat(getComputedStyle(thread).rowGap) || 0;
+    const space = Math.ceil(thread.clientHeight - (newestLineBottom() - top)
+      - SENT_MESSAGE_TOP_GAP_PIXELS - NEWEST_LINE_BOTTOM_GAP_PIXELS - gap);
+    return {
+      room: space > 0 ? space + gap : 0,
+      top: Math.max(0, top - SENT_MESSAGE_TOP_GAP_PIXELS)
+    };
   }
 
   function messageStartScrollTop(message: Element): number {
@@ -203,20 +216,8 @@ export function threadGeometry(
       return Math.max(newestLineBottom(), Number.parseFloat(style.paddingTop) || 0)
         + (Number.parseFloat(style.paddingBottom) || 0);
     },
-    answerRoomPixels(message: Element): number {
-      const gap = Number.parseFloat(getComputedStyle(thread).rowGap) || 0;
-      const space = Math.max(
-        0,
-        Math.ceil(
-          thread.clientHeight
-          - (newestLineBottom() - topWithin(message))
-          - SENT_MESSAGE_TOP_GAP_PIXELS
-          - NEWEST_LINE_BOTTOM_GAP_PIXELS
-          - (Number.parseFloat(getComputedStyle(thread).rowGap) || 0)
-        )
-      );
-      return space > 0 ? space + gap : 0;
-    },
+    answerRoomPixels(message: Element): number { return sentPlacement(message).room; },
+    sentPlacement,
 
     rowAfter(message: Element): Element | null {
       return [...thread.querySelectorAll('[data-conversation-row]')]

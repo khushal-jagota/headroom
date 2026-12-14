@@ -1,5 +1,6 @@
 /** The six selected-conversation view routes. */
 import { is_record as object } from '../../core/records.ts';
+import { isDeepStrictEqual } from 'node:util';
 import { Readable } from 'node:stream';
 import { HttpError } from '../../core/http/errors.ts';
 import type { LiveFrame } from '../../live_updates/contracts.ts';
@@ -29,6 +30,7 @@ import type {
   ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
+  ViewTailDelta,
 } from './contracts.ts';
 import { read_status } from './status.ts';
 import {
@@ -475,7 +477,9 @@ export async function* conversation_view_frames(
   control: {
     close?: () => void;
   } = {},
+  status_deltas = false,
 ): AsyncGenerator<LiveFrame | null> {
+  let previous: ConversationViewStatus | undefined;
   const turn_key = runtime.database.read(
     (sql) =>
       sql.get<{
@@ -493,6 +497,7 @@ export async function* conversation_view_frames(
     if (after === null) {
       const snapshot = await conversation_view_snapshot(runtime, conversation_id, lens, transcript);
       after = snapshot.coverage.through_sequence;
+      if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
       if (snapshot.page.items.length) {
         ranges = [
@@ -556,7 +561,21 @@ export async function* conversation_view_frames(
         return;
       }
       after = result.coverage.through_sequence;
-      yield frame('changes', result);
+      // A resumed subscription has no base, even if its cursor is current. Phones
+      // and older clients require a complete status on every frame.
+      const base = previous;
+      if (base) {
+        const { status, ...rows } = result;
+        const status_delta = Object.fromEntries(
+          Object.entries(status).filter(
+            ([key, value]) => !isDeepStrictEqual(value, base[key as keyof ConversationViewStatus]),
+          ),
+        );
+        yield frame('changes', { ...rows, status_delta } satisfies ViewTailDelta);
+      } else {
+        yield frame('changes', result);
+      }
+      if (status_deltas) previous = result.status;
     }
   } finally {
     subscription.close();
@@ -608,6 +627,7 @@ async function open_view_tail(
     after,
     ranges,
     control,
+    q.status_deltas === 'true',
   );
   return { frames, close: () => control.close?.() };
 }

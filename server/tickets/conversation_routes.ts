@@ -24,6 +24,7 @@ import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_
 import * as data from './data/index.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
+import { ticket_start_values } from './resource_versions.ts';
 import { restart_worker } from './worker_restart.ts';
 import type { EmployeeLaunchConfiguration } from './contracts.ts';
 function conversations(services: AreaServices): ConversationSystem {
@@ -209,8 +210,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       ticket_id: string;
     };
   }>('/tickets/:ticket_id/conversation/start-values', async (request) => {
-    const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
-    return start_values_json(conversation_start.worker_resolve(services.database, ticket));
+    return services.database.read((sql) =>
+      ticket_start_values(sql, services.database, request.params.ticket_id),
+    );
   });
   app.post<{
     Params: {
