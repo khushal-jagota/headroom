@@ -9,6 +9,7 @@ import { hermes_agent_driver } from './hermes_agent/driver.ts';
 import { grok_build_driver } from './grok_build/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
 import { opencode_driver } from './opencode/driver.ts';
+import { pi_driver } from './pi_coding_agent/driver.ts';
 
 /** Card order and the order of the unknown-backend error detail. */
 export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
@@ -19,6 +20,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   hermes_agent_driver,
   grok_build_driver,
   copilot_driver,
+  pi_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */

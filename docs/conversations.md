@@ -34,6 +34,8 @@ The backend's own session id is internal and can be rebound without anything out
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 
+Pi uses its native RPC interface. Panels lists the models from Pi’s account settings and starts Pi in the conversation workspace. Pi runs tools with the machine account’s permissions. Panels streams replies and waits for Pi to finish automatic retries. Stop asks Pi to abort the turn. On restart, Panels checks the saved file and session ID before it sends another prompt.
+
 GitHub Copilot CLI reports its models and default through ACP. Panels hides Auto if Copilot reports that it is unavailable. Permission requests appear as cards. After a restart, Panels requests the saved session ID. If Copilot refuses it, Panels sends no prompt. If Stop lacks confirmation, the queue stays on hold even after a successful reload.
 
 Grok Build uses the unified CLI over ACP. Its Cursor aliases share one choice. Panels checks the unified version label before it requests models or starts a conversation. The picker uses the models and default from a temporary session on the execution machine. The CLI keeps the session history and handles login.

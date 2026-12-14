@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build and GitHub Copilot CLI. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI and Pi. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -27,6 +27,12 @@ Run `grok login` for hosted models and check `grok models`. Refresh Backends in 
 To use [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server), install `@github/copilot` on the machine that runs the agent. Put `copilot` on PATH or set `PLAN_COPILOT_EXECUTABLE` to its full path. Run `copilot login` there or [configure a local provider](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-llm-models) in `providers.json`. Set `COPILOT_OFFLINE=true` for offline use. Check the models with `/model` in Copilot. Refresh Backends in Settings and select GitHub Copilot CLI for a new conversation.
 
 Panels uses `COPILOT_HOME` or `~/.copilot`. The ACP process uses a separate shell home and skips shell profiles, global Git settings and GitHub CLI configuration. Use Copilot’s own login. Copilot controls reasoning defaults and billing. Panels does not show Copilot account limits or support mid-turn steering.
+
+To use [Pi](https://pi.dev/), install `@earendil-works/pi-coding-agent` version 1.1.0 or later on the machine that runs the agent. Put `pi` on PATH or set `PLAN_PI_EXECUTABLE` to its full path. In Pi, use `/login` or [configure a local provider](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md). Check `/model`, refresh Backends in Settings, then select Pi and a model. Oh My Pi is a separate agent.
+
+Panels uses Pi’s settings and credentials in `PI_CODING_AGENT_DIR` or `~/.pi/agent`. The RPC process does not inherit server API keys. Discovery skips project instructions and extensions, so extension-only models can be absent. Pi controls reasoning defaults and provider charges. Panels does not show account limits or support mid-turn steering.
+
+**Use Pi only where you trust the agent with the machine account’s permissions.** [Pi tools can read, write and execute files without a permission prompt](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md). Panels cancels interactive extension dialogs. Keep Pi’s session files on that machine so conversations can resume.
 
 ## Work from your phone
 
