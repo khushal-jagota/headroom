@@ -53,6 +53,7 @@ export async function probe_card(
   const record_cli_version = await cli_version_recorder(parts.driver_kind, executable_path);
   const outcome = await environment.run([executable_path, '--version'], {
     timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+    home: parts.manifest.home,
   });
   record_cli_version(outcome.standard_output, outcome.exit_code);
   const version = parse_version(outcome.standard_output + outcome.standard_error);
@@ -64,6 +65,7 @@ export async function probe_card(
   if (recipe.identity_arguments !== null && parts.read_identity !== null) {
     const answer = await environment.run([executable_path, ...recipe.identity_arguments], {
       timeout_seconds: IDENTITY_PROBE_TIMEOUT_SECONDS,
+      home: parts.manifest.home,
     });
     identity = { ...parts.read_identity(answer), login_command: recipe.login_command };
   }

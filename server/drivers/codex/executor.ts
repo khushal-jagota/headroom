@@ -2,7 +2,6 @@ import { CodexSignInService } from './runtime/login_session.ts';
 import { CodexUsageAdapter } from './runtime/allowance_usage.ts';
 import { read_codex_rate_limits } from './runtime/usage.ts';
 /** Codex on an executor machine: its app-server launch and its model list probe. */
-import { with_machine_environment } from '../core/executor.ts';
 import type { ExecutorDriver } from '../core/executor.ts';
 import {
   codex_app_server_child_launch,
@@ -16,13 +15,11 @@ import { create_codex_status } from './runtime/status.ts';
 export const codex_executor: ExecutorDriver = {
   child_factory(host) {
     return create_codex_backend_child_factory(
-      with_machine_environment(
-        codex_app_server_child_launch({
-          codex_executable: host.executable,
-          panels_server_url: host.panels_server_url,
-        }),
-        host,
-      ),
+      codex_app_server_child_launch({
+        codex_executable: host.executable,
+        panels_server_url: host.panels_server_url,
+        environment: host.environment,
+      }),
       {
         child_processes: host.child_processes,
         worker_supervision: host.worker_supervision,

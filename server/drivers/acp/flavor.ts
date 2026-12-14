@@ -8,7 +8,7 @@ export { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 export interface AcpLaunch {
   readonly argv: readonly string[];
   readonly environment_overrides: readonly (readonly [string, string])[];
-  /** Inherited host environment filtered through INHERITED_ENVIRONMENT_NAMES. Defaults to process.env. */
+  /** Host environment before the system variable filter. Defaults to process.env. */
   readonly inherited_environment?: Readonly<NodeJS.ProcessEnv>;
 }
 /** Taken before a prompt is written. Read once the agent has answered that prompt `end_turn`. */

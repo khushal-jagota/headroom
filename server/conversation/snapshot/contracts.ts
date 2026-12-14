@@ -4,6 +4,7 @@ import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
 import type { JsonNumber } from '../../core/http/numeric_json.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
+import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendCommandOptions } from './commands.ts';
 import type { BackendUsageResult } from '../backend_usage/contracts.ts';
 import type { RemoteCatalogSource } from '../model_resolution/contracts.ts';
@@ -64,6 +65,12 @@ export interface CommandOutcome {
   readonly standard_output: string;
   readonly standard_error: string;
 }
+export interface ProbeCommandOptions extends Pick<
+  BackendCommandOptions,
+  'timeout_seconds' | 'signal'
+> {
+  readonly home?: DriverManifest['home'];
+}
 export interface BackendProbeEnvironment {
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
@@ -71,7 +78,7 @@ export interface BackendProbeEnvironment {
   modified_time_ms?(path: string): number | null;
   user_local_npm_prefix(): string;
   prefix_is_owned_and_writable(prefix: string): boolean;
-  run(argv: readonly string[], options: BackendCommandOptions): Promise<CommandOutcome>;
+  run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome>;
   latest_released_version(
     package_name: string,
     options: { timeout_seconds: number; signal?: AbortSignal },
@@ -128,6 +135,7 @@ export interface BackendCardSource {
   readonly instance_id: BackendInstanceId;
   /** Machine mode runs this executable's `--version` before reusing a kept card. */
   readonly executable_name: string;
+  readonly home?: DriverManifest['home'];
   readonly status: DriverStatus;
 }
 export interface BackendSnapshotServiceOptions {

@@ -34,6 +34,8 @@ The backend's own session id is internal and can be rebound without anything out
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 
+Panels passes basic system variables and the selected profile to each driver. Version checks and model discovery receive no provider keys from the server. They can still use the CLI’s saved login. Conversations also receive the driver’s declared settings and their own Panels identity.
+
 Muse Code uses the Muse Session Protocol. Panels asks for models in an empty folder without shell access, writes or a project session. A cached list does not prove that the account can run a model. Panels streams replies, checks the saved session ID before reuse and waits for Muse to confirm Stop. Interactive requests end the turn without approval.
 
 MastraCode uses its installed SDK. Panels checks the exact thread, workspace, conversation and model before delivery. It disables automatic approval on the session and denies tool requests that need approval. Stop ends the local session. The provider can continue, so Panels holds queued messages across restarts until you review the work.

@@ -13,6 +13,7 @@ import type { CodexChildLaunch } from './adapter.ts';
 
 export function codex_launch(host: DriverHost): CodexChildLaunch {
   const launch = codex_app_server_child_launch({
+    environment: host.environment,
     codex_executable: host.executable_on_path(codex_manifest.executable.name),
     panels_server_url: host.panels_server_url,
   });
@@ -49,6 +50,7 @@ export async function create_codex_instance(
       dispose: async () => {},
     };
   const providers = create_codex_providers({
+    environment: host.environment,
     database: host.database,
     now: host.now,
     one_shot_children: host.one_shot_children,

@@ -1,6 +1,7 @@
 /** One short-lived Claude SDK session for a read that sends no prompt: owned, bounded, reaped. */
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
-import { copy_environment } from '../../../core/environment.ts';
+import { driver_environment } from '../../core/environment.ts';
+import { claude_manifest } from '../manifest.ts';
 import { stop_one_shot_child } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { load_claude_sdk, CLAUDE_AGENT_SDK_VERSION, PANELS_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
@@ -38,7 +39,7 @@ export async function run_claude_probe_session<T>(
     ? AbortSignal.any([children.signal, options.signal])
     : children.signal;
   signal.throwIfAborted();
-  const environment = copy_environment(options.environment ?? process.env);
+  const environment = driver_environment(options.environment ?? process.env, claude_manifest.home);
   const state: {
     owned: OwnedProcess | null;
     cli: Query | null;
@@ -127,7 +128,6 @@ export async function run_claude_probe_session<T>(
         CLAUDE_CODE_ENTRYPOINT: PANELS_CLAUDE_CODE_ENTRYPOINT,
         CLAUDE_AGENT_SDK_VERSION,
       };
-      delete child_environment.CLAUDECODE;
       const { query } = await load_claude_sdk();
       signal.throwIfAborted();
       if (state.expired) throw new session.unavailable(session.timed_out_message);

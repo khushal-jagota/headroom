@@ -1,4 +1,5 @@
 /** One Claude instance: its launch and child factory, card, allowance usage and transcripts. */
+import { conversation_settings } from '../../core/environment.ts';
 import { homedir } from 'node:os';
 import type { DriverCreateInput, DriverInstance } from '../../core/driver.ts';
 import type { DriverHost } from '../../core/host.ts';
@@ -25,6 +26,7 @@ export function claude_launch(host: DriverHost): ClaudeAgentSdkChildLaunch {
         ? host.executable_on_path(claude_manifest.executable.name)
         : expand_path(override),
     environment_overrides: [
+      ...conversation_settings(host.environment, claude_manifest),
       ['PLAN_SERVER_URL', host.panels_server_url],
       worker_process_root_environment(host.worker_process_root),
     ],
@@ -49,7 +51,7 @@ export async function create_claude_instance(
   // A test instance reads no catalog or account. Its card says Claude did not answer.
   if (host.test_mode || backend_io_is_test())
     return { ...base, status: create_claude_status({ catalog: null }), dispose: async () => {} };
-  const catalog = create_claude_catalog_source(host.one_shot_children);
+  const catalog = create_claude_catalog_source(host.one_shot_children, host.environment);
   const launch = claude_launch(host);
   const home = home_path(claude_manifest.home!, host.environment, homedir(), {
     unset: '??',

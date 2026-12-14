@@ -1,4 +1,6 @@
 /** Codex behind the fixed backend seam: one child, one thread, one native turn. */
+import { conversation_settings } from '../../core/environment.ts';
+import { codex_manifest } from '../manifest.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
@@ -85,12 +87,16 @@ export interface CodexChildLaunch {
   environment_overrides?: readonly (readonly [string, string])[];
 }
 export function codex_app_server_child_launch(options: {
+  environment?: Readonly<NodeJS.ProcessEnv>;
   codex_executable: string;
   panels_server_url: string;
 }): CodexChildLaunch {
   return {
     argv: [options.codex_executable, 'app-server'],
-    environment_overrides: [['PLAN_SERVER_URL', options.panels_server_url]],
+    environment_overrides: [
+      ...conversation_settings(options.environment ?? process.env, codex_manifest),
+      ['PLAN_SERVER_URL', options.panels_server_url],
+    ],
   };
 }
 export type CodexClient = Pick<
@@ -189,10 +195,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.sink = options.event_sink;
     this.message_files = options.message_files;
     this.rejection = options.remembered_login_rejection ?? new RememberedCodexLoginRejection();
-    this.home = codex_home({
-      ...process.env,
-      ...Object.fromEntries(options.launch.environment_overrides ?? []),
-    });
+    this.home = codex_home(Object.fromEntries(options.launch.environment_overrides ?? []));
     this.model = options.resolved_start.model;
     this.reasoning_effort = options.resolved_start.reasoning_effort;
     this.client = (options.client_factory ?? ((config) => new CodexAppServerClient(config)))({

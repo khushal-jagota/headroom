@@ -30,7 +30,6 @@ import { spawn_owned_process } from '../../../lifecycle/owned_processes.ts';
 import type { OwnedProcess } from '../../../lifecycle/owned_processes.ts';
 import { AcpClient } from '../../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../../acp/configuration.ts';
-import { acp_child_environment } from '../../acp/environment.ts';
 import type { AcpLaunch } from '../../acp/flavor.ts';
 import {
   SignInReturnUrlRefused,
@@ -39,7 +38,7 @@ import {
 } from '../../core/sign_in.ts';
 import type { DriverSignInController, SignInSession, SignInState } from '../../core/sign_in.ts';
 import { antigravity_driver } from '../driver.ts';
-import { antigravity_acp_launch } from './flavor.ts';
+import { antigravity_probe_environment, antigravity_acp_launch } from './flavor.ts';
 import type { AntigravityLaunchOptions } from './flavor.ts';
 
 export interface AntigravitySignInBounds {
@@ -163,7 +162,7 @@ async function start_agy_login(
       on_created: (created) => {
         held.owned = created;
       },
-      environment: acp_child_environment(launch.environment_overrides, { role_materials: null }),
+      environment: antigravity_probe_environment(launch),
       working_directory: cwd,
     });
   } catch (error) {
@@ -386,11 +385,13 @@ export class AntigravitySignIn implements DriverSignInController {
     const executable = this.dependencies.executable();
     let login: AgyLogin;
     try {
+      const launch = this.launch(executable);
       await ensure_cli_compatible(antigravity_driver.driver_kind, executable, {
         children: this.dependencies.one_shot_children,
+        environment: antigravity_probe_environment(launch),
         signal: this.shutting_down.signal,
       });
-      login = await start_agy_login(this.launch(executable), this.dependencies.child_processes);
+      login = await start_agy_login(launch, this.dependencies.child_processes);
     } catch (error) {
       throw new SignInUnavailable(`Panels could not start agy to sign in: ${reason(error)}`);
     }
@@ -465,7 +466,7 @@ export class AntigravitySignIn implements DriverSignInController {
         on_created: (created) => {
           held.owned = created;
         },
-        environment: acp_child_environment(launch.environment_overrides, { role_materials: null }),
+        environment: antigravity_probe_environment(launch),
         working_directory: cwd,
       });
       owned.child.stderr.resume();

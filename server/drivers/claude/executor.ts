@@ -1,6 +1,7 @@
 import { ClaudeUsageAdapter } from './runtime/allowance_usage.ts';
 /** Claude on an executor machine: its Agent SDK launch and its model list probe. */
-import { with_machine_environment } from '../core/executor.ts';
+import { conversation_settings } from '../core/environment.ts';
+import { claude_manifest } from './manifest.ts';
 import type { ExecutorDriver } from '../core/executor.ts';
 import { create_claude_backend_child_factory } from './runtime/adapter.ts';
 import { ClaudeModelCatalogUnavailable } from './runtime/contracts.ts';
@@ -18,13 +19,13 @@ import { read_claude_usage } from './runtime/usage.ts';
 export const claude_executor: ExecutorDriver = {
   child_factory(host) {
     return create_claude_backend_child_factory(
-      with_machine_environment(
-        {
-          claude_executable: host.executable,
-          environment_overrides: [['PLAN_SERVER_URL', host.panels_server_url]],
-        },
-        host,
-      ),
+      {
+        claude_executable: host.executable,
+        environment_overrides: [
+          ...conversation_settings(host.environment, claude_manifest),
+          ['PLAN_SERVER_URL', host.panels_server_url],
+        ],
+      },
       {
         child_processes: host.child_processes,
         one_shot_children: host.one_shot_children,

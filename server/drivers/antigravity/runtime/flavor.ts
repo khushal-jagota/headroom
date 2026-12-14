@@ -50,6 +50,13 @@ export function antigravity_acp_launch(options: AntigravityLaunchOptions): AcpLa
     ...(options.environment === undefined ? {} : { inherited_environment: options.environment }),
   };
 }
+export function antigravity_probe_environment(launch: AcpLaunch) {
+  return acp_child_environment(
+    launch.environment_overrides,
+    { role_materials: null },
+    launch.inherited_environment,
+  );
+}
 export function antigravity_requires_sign_in(error: unknown): string | null {
   return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
     ? ANTIGRAVITY_SIGN_IN_REQUIRED
@@ -69,15 +76,7 @@ export function create_antigravity_flavor(
       // As Codex and Claude do before each launch. The card's read normally left a verdict.
       await ensure_cli_compatible(antigravity_driver.driver_kind, options.executable, {
         children: one_shot_children,
-        ...(options.environment === undefined
-          ? {}
-          : {
-              environment: acp_child_environment(
-                launch.environment_overrides,
-                { role_materials: null },
-                options.environment,
-              ),
-            }),
+        environment: antigravity_probe_environment(launch),
       });
       return start.access === ConversationAccess.full && ANTIGRAVITY_SKIP_PERMISSIONS
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
