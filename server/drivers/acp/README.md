@@ -1,6 +1,6 @@
 # Shared ACP layer
 
-A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity is its one flavor.
+A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity and OpenCode use it.
 
 ## The backend child
 
@@ -20,7 +20,7 @@ What every child of this base does, whatever its flavor:
 
 ## Flavor hooks
 
-`flavor.ts` holds the contract. `launch(start)` may be asynchronous, so a flavor can check its agent first: Antigravity checks the agy CLI floor there, from the kept verdict, as Codex and Claude do before each launch. Anything it throws fails the start as `BackendSpawnFailed`. Each optional hook serves an observed Antigravity behavior:
+`flavor.ts` holds the contract. `launch(start)` may be asynchronous, so a flavor can check its agent first: Antigravity checks the agy CLI floor there, from the kept verdict, as Codex and Claude do before each launch. Anything it throws fails the start as `BackendSpawnFailed`. OpenCode maps ACP authentication failures to a terminal login instruction. Antigravity also uses these hooks:
 
 - `background_task_description(update)`: Antigravity identifies explicit async commands from `rawInput.CommandLine` and `WaitMsBeforeAsync`. Only candidates still open when their prompt ends become background tasks. agy 1.5.14 wakes itself on completion, so its driver declares that capability. The live subagent probe returned only a launch acknowledgment and agent prose, not a reliable task lifecycle; subagents remain ordinary tool calls.
 - `requires_sign_in(error)`: a signed-out agent does not start (`BackendSpawnFailed`, not a lost session) and a signed-out prompt fails its turn, each with the flavor's sign-in text.
