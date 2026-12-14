@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code and fx. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx and Kimi Code CLI. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -45,6 +45,12 @@ To use [Muse Code](https://dev.meta.ai/docs/muse-code), install the CLI on the m
 Muse reads its login, settings and skills under `~/.config/muse`. For a custom XDG configuration directory, set `PLAN_MUSE_CONFIG_ROOT` to its absolute path, the parent of `muse`. Panels does not pass the server’s `META_API_KEY` to Muse sessions. Cached models can appear while signed out. Only a turn checks model access. Keep Muse’s session files on the machine so conversations can resume.
 
 Panels keeps Muse’s sandbox and approval defaults. It does not grant workspace trust. If Muse asks for approval or interactive input, Panels fails the turn without granting permission. Muse controls reasoning defaults and charges. Panels does not show account limits or support mid-turn steering.
+
+To use [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code), install `@moonshot-ai/kimi-code` on the machine that runs the agent. Use Node.js 24.15 or later for version 2.10.0. Put `kimi` on PATH or set `PLAN_KIMI_EXECUTABLE` to its full path. Check that `kimi --version` reports at least [2.9.0](https://github.com/MoonshotAI/kimi-code/pull/5357). Earlier versions can report a failed turn as successful. The [legacy Python CLI](https://moonshotai.github.io/kimi-code/en/guides/migration) also uses the name `kimi`. Panels does not migrate it.
+
+Run `kimi login` or configure a provider in `~/.kimi-code/config.toml`. For a custom directory, set `KIMI_CODE_HOME` to its absolute path. Check `/model` in Kimi, refresh Backends in Settings, then select Kimi Code CLI and a model. Keep the session files in that directory for resume. Discovery creates a temporary workspace and can leave an empty session in Kimi.
+
+Panels uses Kimi’s own login and settings. The ACP process does not inherit server API keys. Kimi controls permissions and reasoning defaults. Provider charges apply. Panels does not show account limits or support mid-turn steering. A provider filter can leave a completed turn with no reply or error.
 
 To use [fx](https://fx.sh/docs/using-fx/acp), install the fx.sh coding agent on the machine that runs it. Panels tested version 0.0.20 on Linux. Check that `fx --help` lists `acp`. If the JSON viewer also uses the name `fx`, set `PLAN_FX_EXECUTABLE` to the full path of the coding agent. Configure a provider in fx, run `fx login` if it requires a login, and check `fx models`. Refresh Backends in Settings and select fx and a model for a new conversation.
 

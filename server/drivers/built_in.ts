@@ -8,6 +8,7 @@ import { copilot_driver } from './copilot/driver.ts';
 import { hermes_agent_driver } from './hermes_agent/driver.ts';
 import { fx_driver } from './fx/driver.ts';
 import { grok_build_driver } from './grok_build/driver.ts';
+import { kimi_code_driver } from './kimi_code/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
 import { opencode_driver } from './opencode/driver.ts';
 import { pi_driver } from './pi_coding_agent/driver.ts';
@@ -27,6 +28,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   oh_my_pi_driver,
   muse_driver,
   fx_driver,
+  kimi_code_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */
