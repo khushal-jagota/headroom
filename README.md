@@ -42,7 +42,21 @@ Vibe controls tool permissions and reasoning defaults. Panels shows permission r
 
 To use [Maki](https://maki.sh/docs/acp/), install the CLI on the agent machine. Panels tested version 0.7.4. Put `maki` on PATH or set `PLAN_MAKI_EXECUTABLE` to its full path. Run `maki auth login` for your provider and check `maki models`. Refresh Backends in Settings and select Maki and a model. If discovery reports “ACP connection closed”, run `maki --background-timeout 0 acp` in a terminal to see the startup error. Without a provider, Maki exits before the protocol starts.
 
-Maki reads settings under `~/.config/maki`. To change the configuration root, set `PLAN_MAKI_CONFIG_ROOT` to the parent of the `maki` folder. This changes configuration and skills only. The same account still shares saved logins, sessions, folder trust, memories and plans under `~/.local/state/maki`, plus data, logs and caches. Use separate machine accounts for independent state. Panels does not pass server API keys to ACP.
+By default, Panels uses the machine account’s Maki settings in `~/.config/maki` and saved login and sessions in `~/.local/state/maki`. This also applies when the installer sets `PLAN_MAKI_CONFIG_ROOT` to the account’s `.config` path. Panels does not pass server API keys to ACP.
+
+With `--isolated-providers` or a different `PLAN_MAKI_CONFIG_ROOT`, Panels uses that root as both `HOME` and `XDG_CONFIG_HOME` for Maki discovery and conversations. Each root has its own `maki/` settings and skills, `.local/state/maki/` credentials, sessions and folder trust, plus its own data, logs and cache. Tools also see that home. Use the same root for future replies. A custom root that previously held only settings needs its own login.
+
+For an isolated install, use the absolute path from the machine’s `PLAN_MAKI_CONFIG_ROOT` as `root` below. Run the commands as the machine account. Refresh Backends after setup.
+
+```sh
+root=/absolute/path/to/providers/maki
+(
+  unset XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME
+  export HOME="$root" XDG_CONFIG_HOME="$root"
+  maki auth login
+  maki models
+)
+```
 
 Discovery uses a temporary folder and lists models available at session start. Models from a project or a later provider refresh can be absent. Provider access and charges depend on your account. Maki controls reasoning. Account limits and mid-turn steering are unavailable.
 
