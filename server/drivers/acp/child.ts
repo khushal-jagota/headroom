@@ -134,35 +134,31 @@ export class AcpBackendChild implements BackendChild {
       if (error instanceof BackendAdapterError) throw error;
       throw new BackendSpawnFailed(acp_error_text(error), { cause: error });
     }
+    const environment = acp_child_environment(
+      launch.environment_overrides,
+      resolved_start,
+      launch.inherited_environment,
+    );
+    const cursor = options.vendor_session_cursor;
+    if (cursor !== null) await this.flavor.check_resume?.(cursor, environment);
     try {
-      const client = await this.launcher.start(
-        {
-          argv: launch.argv,
-          environment: acp_child_environment(
-            launch.environment_overrides,
-            resolved_start,
-            launch.inherited_environment,
-          ),
+      const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
+        session_update: async (params) => {
+          if (this.quarantined || this.stopped) return;
+          // session/load replays old schedule calls. Their timers died with the old process.
+          if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
+          if (await this.events.take_background_update(params.update)) return;
+          await this.admit_agent_activity(params.update.sessionUpdate);
+          await this.events.session_update(params);
         },
-        resolved_start,
-        {
-          session_update: async (params) => {
-            if (this.quarantined || this.stopped) return;
-            // session/load replays old schedule calls. Their timers died with the old process.
-            if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
-            if (await this.events.take_background_update(params.update)) return;
-            await this.admit_agent_activity(params.update.sessionUpdate);
-            await this.events.session_update(params);
-          },
-          request_permission: async (params, id) => {
-            if (this.quarantined || this.stopped)
-              return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
-            await this.admit_agent_activity('permission');
-            return this.events.request_permission(params, id);
-          },
-          log: (error) => this.log(error),
+        request_permission: async (params, id) => {
+          if (this.quarantined || this.stopped)
+            return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
+          await this.admit_agent_activity('permission');
+          return this.events.request_permission(params, id);
         },
-      );
+        log: (error) => this.log(error),
+      });
       this.client = client;
       const config = new AcpSessionConfiguration(client, this.flavor);
       this.configuration = config;
@@ -186,7 +182,6 @@ export class AcpBackendChild implements BackendChild {
       const binding = new Deferred<void>();
       try {
         let response: NewSessionResponse | LoadSessionResponse;
-        const cursor = options.vendor_session_cursor;
         try {
           response = await client.request(
             cursor === null ? 'session/new' : 'session/load',

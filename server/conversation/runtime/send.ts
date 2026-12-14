@@ -420,8 +420,9 @@ export function hold_prompt(
     ...message,
     // A message held again keeps the identity the queue already showed.
     held_prompt_id: message.held_prompt_id || `held_${randomUUID().replaceAll('-', '')}`,
-    snapshot_sent_at_unix_milliseconds:
-      message.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000),
+    snapshot_sent_at_unix_milliseconds: message.held_prompt_id
+      ? message.snapshot_sent_at_unix_milliseconds
+      : (message.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000)),
   };
   save_held_prompt(
     host.options.store.start_admission_database,
