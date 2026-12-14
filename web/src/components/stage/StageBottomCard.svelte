@@ -79,6 +79,7 @@
   let review = $state<HTMLElement | null>(null);
   let reviewNumber = $state<HTMLElement | null>(null);
   let reviewWords = $state<HTMLElement | null>(null);
+  let wordsWidth = $state(0);
   let wordsFit = $state(true);
   const WORDS_GAP = 6, ICON_GAP = 8;
   $effect(() => {
@@ -88,7 +89,7 @@
       const style = getComputedStyle(card);
       const room = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const icon = card.querySelector(".stage-review-icon")?.getBoundingClientRect().width ?? 0;
-      const wordsWidth = words.scrollWidth;
+      wordsWidth = words.scrollWidth;
       wordsFit = (number ? number.offsetWidth + WORDS_GAP : 0) + wordsWidth + ICON_GAP + icon <= room;
     };
     const sizes = new ResizeObserver(measure);
@@ -129,9 +130,9 @@
       <span class="stage-review-space stage-review-space--lead"></span>
       {#if reviewCount > 0}
         <span class="stage-review-count" data-review-badge bind:this={reviewNumber}>{reviewCount}</span>
-        <span class="stage-review-words" class:stage-review-words--gone={!wordsFit} bind:this={reviewWords}>to review</span>
+        <span class="stage-review-words" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>to review</span>
       {:else}
-        <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} bind:this={reviewWords}>All clear</span>
+        <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>All clear</span>
       {/if}
       <span class="stage-review-space stage-review-space--mid"></span>
       <span class="stage-review-icon"><DestinationIcon name="review" /></span>
@@ -179,8 +180,8 @@
   .stage-review--together .stage-review-space--lead, .stage-review--together .stage-review-space--tail { flex-grow:1; }
   .stage-review--together .stage-review-space--mid { flex-grow:0.0001; }
   .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; color:var(--accent-bright); }
-  .stage-review-words { flex:none; display:inline-block; overflow:hidden; margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
-    transition:margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
+  .stage-review-words { flex:none; display:inline-block; overflow:hidden; max-width:var(--words-width); margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
+    transition:max-width var(--motion-slow) var(--motion-ease), margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-review-words--gone { max-width:0; margin-left:0; opacity:0; }
   .stage-review-clear { margin-left:0; }
   /* The icon sits in this card's own element, so the card's fade reaches it. */
@@ -191,7 +192,7 @@
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
   /* Showing the sidebar: the count and the icon come back first, the words after them. Hiding:
      the words and the icon fade with everything else the card holds. */
-  .stage-card > .stage-review-words { transition:margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
+  .stage-card > .stage-review-words { transition:max-width var(--motion-slow) var(--motion-ease), margin var(--motion-slow) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
   :global(.board-workspace-shell--rail-hidden) .stage-card > :is(.stage-review-words, .stage-review-icon) { transition:opacity var(--motion-fast) var(--motion-ease); }
   /* The Review page: the card keeps its own fill. Its words, count and icon step up. */
   .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }

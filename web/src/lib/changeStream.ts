@@ -12,23 +12,21 @@ import { retryLiveSocket, startLiveSocket, stopLiveSocket } from "./liveSocket";
 // Commits inside one fixed window collapse into one round of refetches. A working agent
 // commits in bursts of dozens, and each round asks the server for everything on screen
 // again. The first commit starts the deadline so a sustained stream cannot keep the visible
-// screen stale. Writes without a live result still refresh immediately.
+// screen stale. Own writes refresh immediately.
 export const INVALIDATE_DEBOUNCE_MS = RESOURCE_REFRESH_DEBOUNCE_MS;
 
 let flushTimer: number | null = null;
 let started = false;
 
-function reconcileResources(): Promise<void> {
-  // A reconnect or a tab return covers the changes queued before it.
+// A write, reconnect or tab return also covers the changes queued before it.
+export function reconcileResources(): Promise<void> {
   if (flushTimer !== null) window.clearTimeout(flushTimer);
   flushTimer = null;
-  ensureDebug().flushes += 1;
+  if (started) ensureDebug().flushes += 1;
   return refreshScreen();
 }
 
-// An open conversation already has a live path for the visible result of a send or
-// a receipt. Its ordinary reads join the same bounded round as the commit signal.
-export function scheduleScreenRefresh(): void {
+function scheduleScreenRefresh(): void {
   if (document.visibilityState === "hidden" || flushTimer !== null) return;
   flushTimer = window.setTimeout(flush, INVALIDATE_DEBOUNCE_MS);
 }

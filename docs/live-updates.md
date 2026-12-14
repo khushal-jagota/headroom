@@ -28,7 +28,7 @@ Two things tell the ordinary reads that the record moved.
 These rules hold for all three channels.
 
 1. **A write ends when the server answers.** A busy mark means that the server did not answer yet, and nothing else. When the answer arrives, the control is free.
-2. **The browser checks ordinary reads immediately after a write.** An open conversation already shows sends and read receipts from live data. Those writes share the next change check. A first send still starts a check at once so the new conversation can open. A control that needs a fresh read waits only briefly. A page editor takes its next revision from the save response.
+2. **The browser checks ordinary reads immediately after a write.** A send or a confirmed read of a new message also covers any pending check. The sidebar clears the unread dot as soon as the receipt covers the latest message. A control that needs a fresh read waits only briefly. A page editor takes its next revision from the save response.
 3. **Ordinary reads have one refresh path.** An own write, the change signal, a reconnect and a return to the tab all run the revision check. No code refreshes everything.
 4. **Every request has a time limit.** A read that passes its limit shows its error line above the data that the screen already has. A write that passes its limit says that the server did not answer. That is not a refusal, because the server can still save the write, and the check that follows shows what happened.
 5. **A failure stays where it is.** One slow or failed read affects only the part of the screen that shows it. It cannot hold a control, stop the revision check, or make the page read everything again.
@@ -61,9 +61,9 @@ The phone follows the same rules, with one known gap: a Ticket action there stil
 
 One authenticated WebSocket carries the change signal, navigation and both conversation feeds. Each server frame has a sequence number. If both sides agree to compression, each direction can reuse earlier frames on that connection.
 
-The browser and desktop app can use the same socket for text prompts in open conversations, read receipts, conversation records and screen checks. The server runs the usual routes and permission checks. Each answer names its request. First sends, files and requests too large for the socket use HTTP. If the socket drops after a send, the page checks delivery by message ID before it offers a retry.
+The browser and desktop app can use the same socket for text prompts in open conversations, read receipts, conversation records and screen checks. The server runs the usual routes and permission checks. Each answer names its request. First sends, files and requests too large for the socket use HTTP. If the socket drops or stays silent, HTTP takes over an identified text send. Both requests use the same message ID and share one receipt.
 
-The server checks current revisions, machine status, update status and composer commands. If a report matches the copy on the page, the server confirms the match without another copy. A new connection starts fresh. Sidebar updates also reuse unchanged lists on the page.
+The server checks current revisions, machine status, update status, artifact summaries and composer commands. If a report matches the copy on the page, the server confirms the match without another copy. A new connection starts fresh. Sidebar updates also reuse unchanged lists on the page.
 
 Each browser subscription starts with full conversation status. Later frames carry only the fields that changed. Other clients still receive full status.
 
@@ -82,7 +82,7 @@ Why: macOS Chromium closes every HTTP/2 connection when a network interface addr
 
 ## What does not move by itself
 
-Inactive ordinary responses remain only within the cache budget. A screen reconciles its resource when it opens. A file written straight into a Ticket's artifact folder has no database revision, so the artifact list refreshes when that Ticket is selected, not because a commit named the file. Each artifact list request reads one folder, so its cost follows that folder and not the whole Ticket folder. A folder sorts by its own modified time. The folder's revision changes when an entry in that folder changes.
+Inactive ordinary responses remain only within the cache budget. A screen reconciles its resource when it opens. A direct file write has no database revision. The closed Artifacts band reads the catalog total on selection and on each change check. Each artifact list request reads one folder, so its cost follows that folder and not the whole Ticket folder. A folder sorts by its own modified time. The folder's revision changes when an entry in that folder changes.
 
 ## Decisions that shape it
 
@@ -109,6 +109,6 @@ Inactive ordinary responses remain only within the cache budget. A screen reconc
 - `web/src/lib/conversation/view/`: the conversation tail reader.
 
 
-An owner update or a server move pauses the whole app. The server's update status owns the pause. A refused write also pauses the app until the next status read, and the status polls while the app is paused. The pause remains until the server admits writes and compatible screens open. A write that the server explicitly refuses before admission retains its input through screen replacement. A lost reply never triggers an automatic retry. Conversation drafts keep their own storage. Other edited text remains readable after replacement for review, rather than a synthetic edit that can trigger an unintended save. Desktop recovery belongs to the native shell, so failed screens cannot hide its retry action.
+An owner update or a server move pauses the whole app. The server's update status owns the pause. A refused write also pauses the app until the next status read, and the status polls while the app is paused. The pause remains until the server admits writes and compatible screens open. A write that the server explicitly refuses before admission retains its input through screen replacement. Only identified text sends can switch transports after dispatch. Conversation drafts keep their own storage. Other edited text remains readable after replacement for review, rather than a synthetic edit that can trigger an unintended save. Desktop recovery belongs to the native shell, so failed screens cannot hide its retry action.
 
-_Last verified: 2026-12-14._
+_Last verified: 2026-12-15._

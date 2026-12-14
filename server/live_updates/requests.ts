@@ -24,6 +24,7 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage, ho
     origin !== 'https://' + upgrade.headers.host
   )
     return null;
+  const forwarded = upgrade.headers['x-forwarded-proto'];
   const login = upgrade.headers['tailscale-user-login'];
   return async (client: ClientIdentity, request: LiveRequest): Promise<LiveResponse> => {
     const { id, path, body, sha } = request;
@@ -39,7 +40,12 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage, ho
     const response = await app.inject({
       method,
       url: path,
+      // The artifact catalog resolves absolute links against the HTTP host
+      // and the scheme from a loopback proxy, just as on the upgrade.
+      remoteAddress: upgrade.socket.remoteAddress,
       headers: {
+        host: upgrade.headers.host,
+        ...(forwarded ? { 'x-forwarded-proto': forwarded } : {}),
         origin,
         ...(login ? { 'tailscale-user-login': login } : {}),
         'x-panels-client': JSON.stringify(client),

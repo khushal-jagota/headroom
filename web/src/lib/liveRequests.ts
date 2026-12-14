@@ -1,8 +1,9 @@
 import { LIVE_MAX_CLIENT_FRAME_BYTES, live_method, live_report, type LiveRequest, type LiveResponse } from "../../../server/live_updates/contracts";
+import { SEND_SOCKET_WAIT_MS } from "./requestLimit/config";
 
 let transport: WebSocket | null = null;
 let nextId = 0;
-// A socket drop discards the last answer for each of the four reports. A request
+// A socket drop discards the last answer for each report. A request
 // keeps its own base, since another answer can overtake it.
 const reports = new Map<string, { digest: string; body: string }>();
 const pending = new Map<number, (answer?: LiveResponse) => void>();
@@ -21,9 +22,10 @@ export function answerLiveRequest(answer: LiveResponse): void {
   pending.get(answer.id)?.(answer);
 }
 
-/** Only an unsent request can take the HTTP path. A lost answer has the same
- * uncertain outcome as a dropped HTTP response, including for owner sends. */
-export function liveRequest(path: string, init: RequestInit, signal: AbortSignal): Promise<Response> | null {
+/** Only an owner send with a durable message ID can switch transports after dispatch.
+ * Both paths submit the same body against the same receipt and share one deadline. */
+export function liveRequest(path: string, init: RequestInit, signal: AbortSignal,
+  sendOverHttp?: () => Promise<Response>): Promise<Response> | null {
   const socket = transport;
   if (!socket || socket.readyState !== WebSocket.OPEN || live_method(path) !== (init.method ?? "GET")) return null;
   const { body } = init;
@@ -43,12 +45,21 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
 
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const abort = () => { pending.delete(id); reject(signal.reason); };
     socket.send(frame);
-    pending.set(id, answer => {
+    const fallback = sendOverHttp && setTimeout(() => complete(), SEND_SOCKET_WAIT_MS);
+    function finish() {
+      clearTimeout(fallback);
       pending.delete(id);
       signal.removeEventListener("abort", abort);
-      if (!answer) return reject(new TypeError("Live connection closed"));
+    }
+    const abort = () => { finish(); reject(signal.reason); };
+    function complete(answer?: LiveResponse) {
+      finish();
+      if (!answer) {
+        if (sendOverHttp) resolve(sendOverHttp());
+        else reject(new TypeError("Live connection closed"));
+        return;
+      }
       if (report && answer.digest && answer.body.length <= LIVE_MAX_CLIENT_FRAME_BYTES) {
         reports.set(report, { digest: answer.digest, body: answer.body });
       }
@@ -57,7 +68,8 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
         status: unchanged ? 200 : answer.status,
         headers: { "content-type": "application/json", ...(answer.refused ? { "x-panels-write-admitted": "false" } : {}) },
       }));
-    });
+    }
+    pending.set(id, complete);
     signal.addEventListener("abort", abort, { once: true });
   });
 }

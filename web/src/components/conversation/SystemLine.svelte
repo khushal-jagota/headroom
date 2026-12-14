@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visibleSpinner } from "../../lib/visibleSpinner";
   /** The conversation's one system line (owner's review, B3): every line that says what
    *  happened rather than what anybody said. "Worked for …", "Working for 2m 14s", "Stopped
    *  before it finished", "This turn failed · …", "From Panels · …",
@@ -43,7 +44,7 @@
   class="cv-system-line cv-system-line--{align}"
   data-conversation-system-line={align}
   {...attributes}
-><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" class:is-turning={turning} data-conversation-live-mark></span>{:else}<span class="cv-system-line-dot" class:is-failure={mark === "failure"}></span>{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
+><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" class:is-turning={turning} use:visibleSpinner={turning} data-conversation-live-mark></span>{:else}<span class="cv-system-line-dot" class:is-failure={mark === "failure"}></span>{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
 
 <style>
   .cv-system-line {
@@ -94,7 +95,7 @@
     border-top-color: #d9d9d9;
     transform: rotate(35deg);
   }
-  .cv-system-line-spinner.is-turning { animation: cv-system-line-spin var(--cv-spin) var(--motion-spin-steps) infinite; }
+  .cv-system-line-spinner.is-turning { animation: cv-system-line-spin var(--cv-spin) linear infinite; }
   @keyframes cv-system-line-spin { to { transform: rotate(395deg); } }
   .cv-system-line-actions {
     flex: none;

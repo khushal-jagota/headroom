@@ -495,15 +495,20 @@
      end: a scroll timeline sets each depth, so an end's fade grows over its first 24px of
      travel and a list that fits shows none. A browser without scroll timelines shows no fade. */
   .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade);
-    -webkit-mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
-    mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
+    mask-image:linear-gradient(to bottom, var(--rail-fade-edge), #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), var(--rail-fade-edge));
     animation:rail-fade-top linear both, rail-fade-bottom linear both;
     animation-timeline:scroll(self), scroll(self);
     animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100%; }
   .active-work-scroll::-webkit-scrollbar { display:none; }
   @property --rail-fade-top { syntax:"<length>"; inherits:false; initial-value:0px; }
   @property --rail-fade-bottom { syntax:"<length>"; inherits:false; initial-value:0px; }
-  @keyframes rail-fade-top { from { --rail-fade-top:0px; } to { --rail-fade-top:var(--rail-edge-fade); } }
+  /* Without a scroll timeline the edge color stays unset, so the mask is
+     absent. A full-column mask costs a composite on every spinner frame. */
+  @keyframes rail-fade-top {
+    from, to { --rail-fade-edge:transparent; }
+    from { --rail-fade-top:0px; }
+    to { --rail-fade-top:var(--rail-edge-fade); }
+  }
   @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
   /* Settled, in the bottom card: its list scrolls once it is half the window tall. */

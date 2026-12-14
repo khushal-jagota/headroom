@@ -311,7 +311,6 @@
   $effect(() => {
     compact; asking; askKey;
     untrack(() => {
-      const collapseDraft = compact && !asking && !askedBefore && displayedText === "";
       const askArrived = asking && !askedBefore;
       askedBefore = asking;
       const frame = box;
@@ -321,23 +320,16 @@
       moversFrom = new Map();
       for (const animation of morphAnimations) animation.cancel();
       morphAnimations = [];
-      frame?.removeAttribute("data-collapse-draft");
-      frame?.style.removeProperty("overflow");
       resizeWritingArea();
       if (frame === null || from === null || !frame.isConnected) return;
       if (asking && !animateAsk) return;
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
       const to = frame.getBoundingClientRect().height;
-      // Give the thread its final height at send time. Only the surface and controls
-      // move back into place, so the thread does not reflow as the draft shrinks.
-      const collapse = collapseDraft && from > to && to > 0;
-      if (collapse) frame.setAttribute("data-collapse-draft", "");
-      else frame.style.overflow = "clip";
-      const timing = { duration: MORPH_MS, easing: MORPH_EASING };
+      // The box's own animation starts first, so each landing place is read with the box at
+      // its starting height.
+      frame.style.overflow = "clip";
       const grow = Math.abs(to - from) < 1 ? null
-        : collapse
-          ? frame.animate([{ transform: `scaleY(${from / to})` }, { transform: "none" }], { ...timing, pseudoElement: "::before" })
-          : frame.animate([{ height: `${from}px` }, { height: `${to}px` }], timing);
+        : frame.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: MORPH_MS, easing: MORPH_EASING });
       const slides = movers(frame).flatMap((element) => {
         const before = rects.get(element);
         if (before === undefined) return [];
@@ -354,7 +346,6 @@
       const release = (): void => {
         if (morphAnimations !== running) return;
         frame.style.removeProperty("overflow");
-        frame.removeAttribute("data-collapse-draft");
         morphAnimations = [];
       };
       if (running.length === 0) release();
@@ -598,23 +589,6 @@
 </div>
 
 <style>
-  .chat-box[data-collapse-draft] {
-    isolation: isolate;
-    background: transparent;
-    border-color: transparent;
-    transition: none;
-  }
-  .chat-box[data-collapse-draft]::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    z-index: -1;
-    background: var(--cv-surface);
-    border: 1px solid var(--cv-control-edge);
-    border-radius: inherit;
-    transform-origin: bottom;
-    pointer-events: none;
-  }
   .chat-ta:disabled { opacity: .6; }
   .sending-attachments { opacity: .6; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 

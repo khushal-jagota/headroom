@@ -44,7 +44,7 @@
     watchOwnerReadAttention
   } from "../../lib/conversation/ownerRead";
   import { queryClient } from "../../lib/queryClient";
-  import { scheduleScreenRefresh } from "../../lib/changeStream";
+  import { reconcileResources } from "../../lib/changeStream";
   import { withinScreenWait } from "../../lib/mutate";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
@@ -371,6 +371,8 @@
           && eligibleSequence <= advancingRead.sequence)
       ) return;
       const reading = view;
+      const previousRead = readThrough;
+      const latestMessage = reader?.status?.rest.latest_owner_message_sequence ?? 0;
       const request = {
         conversationId: reading.conversation_id,
         sequence: eligibleSequence
@@ -381,7 +383,9 @@
           // A confirmed read invalidates its exact conversation before any recovery can
           // reuse older knowledge, even after a pane switch or the Query optimization.
           navigation?.owner.invalidateDurableFact(reading.conversation_id, "message_for_owner", advanced);
-          scheduleScreenRefresh();
+          // Tool progress advances the transcript too. Only a newly read message
+          // changes the lists and counts that need an immediate check.
+          if (latestMessage > previousRead && latestMessage <= advanced) void reconcileResources();
           if (view?.conversation_id === reading.conversation_id) {
             view = {
               ...view,

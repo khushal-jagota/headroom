@@ -88,7 +88,7 @@ export type LiveOpener = (
   sink: LiveSink,
 ) => LiveSubscriptionHandle | Promise<LiveSubscriptionHandle>;
 
-/** One request and one answer on this socket only. A lost answer never replays a write. */
+/** One request and one answer on this socket only. */
 export interface LiveRequest {
   op: 'request';
   id: number;
@@ -108,6 +108,7 @@ export interface LiveResponse {
 /** All other paths, including uploads and arbitrary reads, remain HTTP only. */
 export function live_method(path: string): 'GET' | 'POST' | null {
   if (
+    is_artifact_summary(path) ||
     path === '/api/machines' ||
     path === '/api/updates' ||
     /^\/api\/resource-versions\?keys=[^#\s&]+$/.test(path) ||
@@ -122,8 +123,13 @@ export function live_method(path: string): 'GET' | 'POST' | null {
   return null;
 }
 
+function is_artifact_summary(path: string): boolean {
+  return /^\/api\/artifact-catalog\/(?:ticket|manager)\/[\w-]+\?limit=1$/.test(path);
+}
+
 /** One last answer for each report, independent of how many conversations open. */
 export function live_report(path: string) {
+  if (is_artifact_summary(path)) return 'artifact-summary';
   if (path === '/api/machines' || path === '/api/updates') return path;
   if (path.endsWith('/composer-catalog')) return 'composer-catalog';
   if (path.startsWith('/api/resource-versions?')) return 'resource-versions';

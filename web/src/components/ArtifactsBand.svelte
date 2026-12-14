@@ -10,9 +10,7 @@
   let listReading = $state<ArtifactTotalReading | null>(null);
   const summary = createQuery(() => ({...jsonQuery<ArtifactDirectoryPage>(
     ['artifact-catalog-count',owner?.kind,owner?.id],
-    `/api/artifact-catalog/${owner?.kind}/${encodeURIComponent(owner?.id ?? '')}?limit=1`),
-    // Files can change without a database commit. Read on selection and after the list closes.
-    meta: {resourceBody: true, followsChangeStream: false}, enabled:Boolean(owner) && !open}));
+    `/api/artifact-catalog/${owner?.kind}/${encodeURIComponent(owner?.id ?? '')}?limit=1`),enabled:Boolean(owner) && !open}));
   const summaryReading = $derived(summary.data ? { total: summary.data.total, readAtMs: summary.dataUpdatedAt } : null);
   let count = $derived(owner ? newestArtifactTotal(summaryReading, listReading) : items.length);
 </script>

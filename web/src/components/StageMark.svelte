@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visibleSpinner } from "../lib/visibleSpinner";
   import type { FieldStageVisualState } from "../lib/ui";
 
   let {
@@ -17,6 +18,7 @@
 </script>
 
 <span
+  use:visibleSpinner={state === "current-running"}
   class={`stage-mark stage-mark--${state}${waitingCompatibleClass}${extraClass ? ` ${extraClass}` : ""}`}
   role="img"
   aria-label={state.replace(/-/g, " ")}

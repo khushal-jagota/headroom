@@ -7,6 +7,8 @@ import { get } from 'svelte/store';
 import { noteUpdateRefusal, updatePause, updateRefusal, waitForUpdateWrites } from './updates/writePause';
 import { isUpdateScreenReplacement, retainRefusedWrite, settleRefusedWrite } from './updates/handoff';
 
+export type RequestTransport = "auto" | "http" | "identified-send";
+
 const DEVICE_KEY = 'panels.client-device-id';
 let transientDeviceId: string | null = null;
 
@@ -50,7 +52,7 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
  * Every request has a time limit. A request that names no limit gets the ordinary one.
  * At the limit the request ends with a `RequestLimitError`.
  */
-export async function clientFetch(input: string, init: RequestInit = {}, limitMs = REQUEST_LIMIT_MS, allowLive = true): Promise<Response> {
+export async function clientFetch(input: string, init: RequestInit = {}, limitMs = REQUEST_LIMIT_MS, transport: RequestTransport = "auto"): Promise<Response> {
   const relative = /^\/(api|files)(\/|$)/.test(input);
   const sameServer = typeof location !== 'undefined' && (() => {
     try {
@@ -61,15 +63,16 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
   const local = relative || sameServer;
   return withUpdateWritePause(input, init, () => {
     const signal = signalWithLimit(limitMs, init.signal);
-    const live = allowLive ? liveRequest(input, init, signal) : null;
-    return live ?? fetch(input, {
+    const http = () => fetch(input, {
       ...init, signal,
       ...(local ? { headers: clientIdentityHeaders(init.headers) } : {})
     });
+    if (transport === "http") return http();
+    return liveRequest(input, init, signal, transport === "identified-send" ? http : undefined) ?? http();
   });
 }
 
-/** Fetch and progress uploads share one admission boundary. Transport failures never retry. */
+/** Fetch and progress uploads share one admission boundary. */
 export async function withUpdateWritePause(input: string, init: RequestInit, dispatch: () => Promise<Response>): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   let path = input;
