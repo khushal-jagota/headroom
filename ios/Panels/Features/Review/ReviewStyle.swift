@@ -209,7 +209,7 @@ struct DecisionNoteActions: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
             ReviewButtonRow {
                 if let onSkip {
-                    Button { textEntry?.endEditing(); onSkip() } label: { Text("Skip") }
+                    Button { Haptics.light(); textEntry?.endEditing(); onSkip() } label: { Text("Skip") }
                         .buttonStyle(ReviewButtonStyle()).disabled(!skipEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.skip")
                 }
