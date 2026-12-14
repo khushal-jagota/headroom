@@ -1,6 +1,6 @@
 # Shared ACP layer
 
-A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI and the machine’s installed agent use it.
+A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Oh My Pi and the machine’s installed agent use it.
 
 ## The backend child
 
