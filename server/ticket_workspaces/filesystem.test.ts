@@ -42,7 +42,7 @@ import {
   prepare_workspace,
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
-import { clean_mirrors } from './filesystem/mirror.ts';
+import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
 import { git, ticket_match } from './filesystem/shared.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions } from './contracts.ts';
@@ -634,6 +634,15 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     const mirror_root = join(root, 'cache', 'git-mirrors');
     const mirrored = { ...options, mirror_root };
     await publish('first');
+    // A cache fill must neither replace a populated mirror nor pin the Ticket to the old tip.
+    const url = pathToFileURL(remote).href;
+    const early = { ...options, mirror_root: join(root, 'early') };
+    await warm_mirror(url, early);
+    const cached = join(
+      early.mirror_root,
+      readdirSync(early.mirror_root).find((n) => n.endsWith('.git'))!,
+    );
+    const original_tip = await command(cached, ['rev-parse', 'main']);
     // Gap: successful small fetches never expose the one-minute cold-fetch deadline.
     // Inspect the deadline at the real child boundary, then retain the real Git reuse proof.
     const timeout = vi.spyOn(AbortSignal, 'timeout');
@@ -659,6 +668,16 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     }
     expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toHaveLength(1);
     await publish('second');
+    await warm_mirror(url, early);
+    expect(await command(cached, ['rev-parse', 'main'])).toBe(original_tip);
+    const fresh = 't_23456789';
+    const current = await prepare_workspace(
+      folder(fresh),
+      fresh,
+      { ...repository, repository_url: url },
+      early,
+    );
+    expect(readFileSync(join(current, 'tracked.txt'), 'utf8')).toBe('second');
     const other = 't_89abcdef';
     const retained_mirror = join(
       mirror_root,

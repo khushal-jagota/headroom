@@ -17,12 +17,41 @@ function mirror_name(repository_url: string): string {
 function open_lock(path: string): number {
   return openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
 }
+/** Only fill a missing cache. The launch still refreshes every ref under the same lock. */
+export async function warm_mirror(url: string, options: WorkspaceOptions): Promise<void> {
+  // Avoid speculative remote helpers, inline credentials and interactive SSH.
+  if (!url.startsWith('file:///') && !/^https:\/\/[^/@?#]+\/[^?#]+$/.test(url)) return;
+  if (!options.mirror_root) return;
+  await mkdir(options.mirror_root, { recursive: true });
+  const name = mirror_name(url);
+  const descriptor = open_lock(join(options.mirror_root, `${name}.lock`));
+  try {
+    if (flock(descriptor, 'try-exclusive')) return;
+    const path = join(options.mirror_root, `${name}.git`);
+    if (await entry_stat(path)) return;
+    // Leave credential prompts and helpers to the actual Ticket fetch.
+    const flags = url.startsWith('https://')
+      ? ['-c', 'credential.helper=', '-c', 'credential.interactive=false']
+      : [];
+    if (await fill(path, url, options, flags)) futimesSync(descriptor, new Date(), new Date());
+  } finally {
+    closeSync(descriptor);
+  }
+}
 async function refresh(mirror: string, repository_url: string, options: WorkspaceOptions) {
   if (await entry_stat(mirror)) {
     const fetched = await git(mirror, ['fetch', '--no-tags', 'origin', ...REFSPEC], options);
     if (!fetched.returncode) return true;
     await rm(mirror, { recursive: true, force: true });
   }
+  return fill(mirror, repository_url, options, []);
+}
+async function fill(
+  mirror: string,
+  repository_url: string,
+  options: WorkspaceOptions,
+  flags: string[],
+) {
   const partial = `${mirror}.${token()}.tmp`;
   try {
     for (const args of [
@@ -31,7 +60,10 @@ async function refresh(mirror: string, repository_url: string, options: Workspac
     ]) {
       if ((await git(dirname(mirror), args, options)).returncode) return false;
     }
-    if ((await git(partial, ['fetch', '--no-tags', 'origin', ...REFSPEC], options)).returncode)
+    if (
+      (await git(partial, [...flags, 'fetch', '--no-tags', 'origin', ...REFSPEC], options))
+        .returncode
+    )
       return false;
     await rename(partial, mirror);
     return true;

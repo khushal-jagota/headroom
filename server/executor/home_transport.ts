@@ -443,7 +443,7 @@ export class HomeExecutor {
     identity: ExecutorIdentity,
     after: WireValue<'WaitingConversation'>['oldest_sequence'],
     wait_seconds: number,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; local?: boolean } = {},
   ): Promise<WireValue<'MailboxPollReply'>> {
     this.admit();
     if (after < 0 || !(wait_seconds >= 0 && wait_seconds <= COMMAND_POLL_HOLD_SECONDS))

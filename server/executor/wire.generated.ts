@@ -402,7 +402,7 @@ export type MailboxCommand = {
   preview_request?: PreviewRequest | null;
   work_move_request?: WorkMoveSourceRequest | null;
 };
-export type MailboxPollReply = { commands: MailboxCommand[] };
+export type MailboxPollReply = { commands: MailboxCommand[]; warm_repository?: string };
 export type MessageContent = MessagePiece[];
 export type MessageFile = {
   byte_count: number;

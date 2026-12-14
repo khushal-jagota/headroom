@@ -99,6 +99,10 @@ export class MachinePollLoop {
         } finally {
           await fresh.close();
         }
+        const { warm_repository } = this.dependencies;
+        const url = fresh.warm_repository;
+        if (this.lifetime.alive && warm_repository && url && !fresh.command_count)
+          void this.lifetime.own(() => warm_repository(url, this.lifetime.signal));
         delay = OUTBOX_RETRY_INITIAL_SECONDS;
         if (this.lifetime.alive && count < fresh.command_count) {
           void this.queues.republish();

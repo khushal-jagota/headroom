@@ -40,6 +40,8 @@ export interface WorkspaceOptions {
   mirror_root?: string;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
+    /** A cache fill may be underway on this machine. Only the matching repository waits. */
+    readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
   };
   snapshot_ticket_scratch?: (ticket_id: string) => MaybePromise<readonly string[]>;

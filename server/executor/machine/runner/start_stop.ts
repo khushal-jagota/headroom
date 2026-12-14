@@ -205,6 +205,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           `Canonical skill bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+      // Join a speculative fetch outside the machine-wide lock. Other workspaces stay available.
+      const repository_url = input.workspace_repository?.repository_url;
+      if (ticket_id && repository_url) {
+        const pending = this.options.workspace_git.pending_mirror?.(repository_url);
+        if (pending) await pending;
+      }
       const prepared = await this.options.workspace_lock.run(async () => {
         this.assert_start(entry);
         if (ticket_id !== null && this.options.worker_cleanup.uncertain(ticket_id))

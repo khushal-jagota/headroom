@@ -79,7 +79,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   });
   const runs = new MachineRuns(database, presence, mailbox);
   const incarnation = '11111111-1111-4111-8111-111111111111';
-  await presence.accept_lease({
+  const lease = {
     identity: {
       protocol_version: PROTOCOL_VERSION,
       application_revision: 'synthetic',
@@ -97,8 +97,26 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
-  });
+  };
+  await presence.accept_lease(lease);
   try {
+    // A mirror hint only wakes a local poll. It must leave the real start command untouched.
+    const identity = presence.current_identity()!;
+    const local = mailbox.poll(identity, 0, 2, { local: true });
+    const joined = mailbox.poll(identity, 0, 0.05);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mailbox.warm_repository(project.repository_url!);
+    expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
+    expect(await joined).toEqual({ commands: [] });
+    // A replacement while a local poll is held must fence even an empty cache hint.
+    const retired = mailbox.poll(identity, 0, 2, { local: true });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await presence.accept_lease({
+      ...lease,
+      identity: { ...identity, executor_incarnation: '22222222-2222-4222-8222-222222222222' },
+    });
+    mailbox.warm_repository(project.repository_url!);
+    await expect(retired).rejects.toThrow('not the current one');
     const ticket = create(database, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       manager_id,
