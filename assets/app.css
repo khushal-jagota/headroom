@@ -1930,7 +1930,7 @@ select {
   border-color: var(--accent-surface);
   border-right-color: var(--accent-bright);
   border-top-color: var(--accent-bright);
-  animation: stage-mark-spin var(--motion-loop-spin) linear infinite;
+  animation: stage-mark-spin var(--cv-spin) var(--motion-spin-steps) infinite;
 }
 
 .stage-mark--current-waiting {

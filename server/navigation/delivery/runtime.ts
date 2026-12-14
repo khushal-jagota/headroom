@@ -71,6 +71,7 @@ export function difference(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
   rescope = false,
+  windowDeltas = false,
 ): Record<string, unknown> & { event: string } {
   const { event: _event, mode: _mode, content, ...common } = current;
   if (!rescope && current.content_version === previous.content_version)
@@ -86,7 +87,7 @@ export function difference(
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
-    ...(rescope ? changedWindows(previous, current) : { windows: content.windows }),
+    ...(rescope || windowDeltas ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
   };
 }
@@ -125,6 +126,7 @@ class ScopedStream {
   private readonly abort = new AbortController();
   private unwatch: () => void = () => {};
   private readonly sink: LiveSink;
+  private readonly windowDeltas: boolean;
   private readonly authority: NavigationAuthority;
   private readonly token: CurrentAuthority;
   private snapshot: () => CurrentViewSnapshot;
@@ -138,8 +140,10 @@ class ScopedStream {
     snapshot: () => CurrentViewSnapshot,
     forget: () => void,
     lifetime: HttpRequestScope,
+    windowDeltas: boolean,
   ) {
     this.sink = sink;
+    this.windowDeltas = windowDeltas;
     this.lifetime = lifetime;
     this.authority = authority;
     this.token = token;
@@ -238,7 +242,7 @@ class ScopedStream {
           this.close();
           return;
         }
-        await this.send(frame(difference(this.previous, current)));
+        await this.send(frame(difference(this.previous, current, false, this.windowDeltas)));
         this.previous = current;
         this.keys = new Set(current.content.records.map((row) => key(row.kind, row.id)));
       }
@@ -331,6 +335,7 @@ export class ScopedDelivery {
     token: CurrentAuthority,
     request: ViewRequest,
     snapshot: () => CurrentViewSnapshot,
+    windowDeltas = false,
   ): { close(): void; rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void } {
     let stream: ScopedStream | undefined;
     try {
@@ -346,6 +351,7 @@ export class ScopedDelivery {
           if (stream) this.streams.delete(stream);
         },
         this.lifetime,
+        windowDeltas,
       );
       if (!stream.ended) this.streams.add(stream);
     } catch (error) {
