@@ -3,6 +3,7 @@ import type { AnyAgentDriver } from './core/driver.ts';
 import { default_instance_id_for_driver } from './core/identity.ts';
 import { antigravity_driver } from './antigravity/driver.ts';
 import { claude_driver } from './claude/driver.ts';
+import { cline_driver } from './cline/driver.ts';
 import { codex_driver } from './codex/driver.ts';
 import { copilot_driver } from './copilot/driver.ts';
 import { hermes_agent_driver } from './hermes_agent/driver.ts';
@@ -29,6 +30,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   muse_driver,
   fx_driver,
   kimi_code_driver,
+  cline_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */
