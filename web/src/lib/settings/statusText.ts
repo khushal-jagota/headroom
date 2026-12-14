@@ -17,7 +17,9 @@ export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { refreshing: boolean; refreshError: string | null }
 ): string {
-  const parts = [snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
+  const parts = [snapshot?.machine_agent_name
+    ? `${snapshot.machine_agent_name} · Installed`
+    : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
   if (check.refreshing) parts.push("Checking…");
   else if (snapshot?.installed) {
     const advisory = snapshot.update_advisory;
