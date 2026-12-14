@@ -5,6 +5,7 @@ import { antigravity_driver } from './antigravity/driver.ts';
 import { claude_driver } from './claude/driver.ts';
 import { codex_driver } from './codex/driver.ts';
 import { hermes_agent_driver } from './hermes_agent/driver.ts';
+import { grok_build_driver } from './grok_build/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
 import { opencode_driver } from './opencode/driver.ts';
 
@@ -15,6 +16,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   antigravity_driver,
   opencode_driver,
   hermes_agent_driver,
+  grok_build_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */

@@ -3,6 +3,13 @@ import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   {
+    path: 'web/src/lib/usage/usageProviders.ts',
+    driver_kind: 'grok_build',
+    reason:
+      'Historical grok usage keeps its label even without a Grok Build driver in the registry.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/environments/registry/store.ts',
     driver_kind: 'hermes_agent',
     reason:

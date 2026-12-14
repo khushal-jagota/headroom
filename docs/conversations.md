@@ -34,6 +34,8 @@ The backend's own session id is internal and can be rebound without anything out
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 
+Grok Build uses the unified CLI over ACP. Its Cursor aliases share one choice. Panels checks the unified version label before it requests models or starts a conversation. The picker uses the models and default from a temporary session on the execution machine. The CLI keeps the session history and handles login.
+
 Hermes Agent uses a new backend key, `hermes_agent`. Old `hermes` transcripts remain readable. Old choices and defaults still refuse to launch until someone explicitly selects a new backend. Restart a Ticket on Hermes Agent to start a new conversation.
 
 The picker lists the models that Hermes reports on the execution machine. Hermes uses its own reasoning defaults and asks for permissions through Panels. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
