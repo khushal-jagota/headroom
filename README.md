@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -39,6 +39,14 @@ When Panels selects a different model, Vibe saves `active_model` in its `config.
 Keep the session files and workspace on that machine. If Vibe cannot load the saved session, Panels refuses delivery.
 
 Vibe controls tool permissions and reasoning defaults. Panels shows permission requests and final provider errors. Vibe can retry for several minutes before Panels shows a rate limit. Panels does not show individual retries or account limits. Mid-turn steering is unavailable.
+
+To use [Maki](https://maki.sh/docs/acp/), install the CLI on the agent machine. Panels tested version 0.7.4. Put `maki` on PATH or set `PLAN_MAKI_EXECUTABLE` to its full path. Run `maki auth login` for your provider and check `maki models`. Refresh Backends in Settings and select Maki and a model. If discovery reports “ACP connection closed”, run `maki --background-timeout 0 acp` in a terminal to see the startup error. Without a provider, Maki exits before the protocol starts.
+
+Maki reads settings under `~/.config/maki`. To change the configuration root, set `PLAN_MAKI_CONFIG_ROOT` to the parent of the `maki` folder. This changes configuration and skills only. The same account still shares saved logins, sessions, folder trust, memories and plans under `~/.local/state/maki`, plus data, logs and caches. Use separate machine accounts for independent state. Panels does not pass server API keys to ACP.
+
+Discovery uses a temporary folder and lists models available at session start. Models from a project or a later provider refresh can be absent. Provider access and charges depend on your account. Maki controls reasoning. Account limits and mid-turn steering are unavailable.
+
+Panels leaves [folder trust](https://maki.sh/docs/folder-trust/) and permissions to Maki. Review project settings before you trust a folder. Maki can write inside the workspace without a prompt. Panels shows permission requests that Maki sends. Panels disables Maki background tasks, so explicit background requests run in the foreground. Stop cancels the prompt. If Maki cannot confirm Stop or reload the saved session, Panels holds queued work.
 
 To use [MastraCode](https://code.mastra.ai/headless), install `mastracode` from npm on the agent machine. Panels tested version 0.52.1 with Node 22.23.1. Use Node 22.19 or later. Put the npm executable on PATH or set `PLAN_MASTRACODE_EXECUTABLE` to its full path. Sign in through MastraCode and save your provider credentials there. Refresh Backends in Settings after installation or an upgrade. Select MastraCode and a model.
 

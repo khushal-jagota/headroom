@@ -14,6 +14,7 @@ import { kilo_driver } from './kilo/driver.ts';
 import { qoder_driver } from './qoder/driver.ts';
 import { letta_driver } from './letta/driver.ts';
 import { mastracode_driver } from './mastracode/driver.ts';
+import { maki_driver } from './maki/driver.ts';
 import { vibe_driver } from './vibe/driver.ts';
 import { kimi_code_driver } from './kimi_code/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
@@ -43,6 +44,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   factory_droid_driver,
   letta_driver,
   mastracode_driver,
+  maki_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */
