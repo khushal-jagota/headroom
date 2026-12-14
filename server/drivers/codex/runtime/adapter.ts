@@ -255,7 +255,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: { vendor_session_cursor: string | null; before_thread?: () => Promise<void> },
   ): Promise<void> {
     if (resolved_start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new B.BackendSpawnFailed('executor workspace requires native resolution');
@@ -297,6 +297,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           });
         throw error;
       }
+      // Initialization needs only the Ticket home. Thread creation can read repository files.
+      if (options.before_thread) await options.before_thread();
       const parameters = wire({
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model,
@@ -1396,7 +1398,7 @@ export function create_codex_backend_child_factory(
   },
 ): B.BackendChildFactory {
   const remembered_login_rejection = options.remembered_login_rejection;
-  return (values) =>
+  const factory: B.BackendChildFactory = (values) =>
     new CodexAppServerBackendChild({
       ...values,
       launch,
@@ -1405,4 +1407,5 @@ export function create_codex_backend_child_factory(
       worker_supervision: options.worker_supervision,
       client_factory: options.client_factory,
     });
+  return Object.assign(factory, { can_overlap_checkout: true });
 }

@@ -47,6 +47,7 @@ export interface FreshCommandCursor extends JournalCursor<FreshJournalCommand> {
 }
 /** Worker-decoded commands. Closing after stop leaves undispatched records for recovery. */
 export interface DecodedCommandCursor extends JournalCursor<MailboxCommand> {
+  readonly warm_repository?: string | undefined;
   readonly command_count: number;
 }
 export interface UnpublishedJournalCommand extends FreshJournalCommand {

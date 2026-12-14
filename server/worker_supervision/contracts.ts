@@ -13,6 +13,8 @@ export interface WorkerProcessPrimitives {
   readonly owns_isolated_session_members: boolean;
   readonly requires_containment: boolean;
   host_boot(deadline: number): Promise<LocalHostBootIdentity>;
+  /** A known launch PID needs only its own entry. Discovery still requires the whole table. */
+  read_process?(pid: number, deadline: number): Promise<WorkerProcess | null>;
   snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>>;
   is_absent(process: WorkerProcess, deadline: number): Promise<boolean>;
   signal(process: WorkerProcess, signum: number, deadline: number): Promise<boolean>;

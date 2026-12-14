@@ -11,6 +11,7 @@ import { inspect } from 'node:util';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
+import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../../../ticket_workspaces/filesystem.ts';
 import {
   ARTIFACTS_DIRECTORY,
@@ -121,6 +122,7 @@ async function mapped_workspace(
     throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
+type LocalizationOptions = MachineNativeChildrenOptions & Pick<WorkspaceOptions, 'defer_clone'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -132,7 +134,7 @@ async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -150,6 +152,7 @@ async function localize_ticket_folder(
         repository = { repository_url: null, default_branch: null };
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
+        ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -216,7 +219,7 @@ async function child_folder(
   input: StartRun,
   owner: MachineChildOwner,
   identity: ReadonlyMap<string, string>,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<LocalizedFolder> {
   const role_text = '';
   switch (owner.kind) {
@@ -244,7 +247,7 @@ export async function localize_start(
   reference: ChildReference,
   capability: string,
   generation: string,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<ResolvedConversationStart> {
   const resolved = input.resolved_start;
   const identity = new Map(resolved.role_materials?.identity_environment_variables ?? []);

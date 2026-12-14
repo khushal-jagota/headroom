@@ -17,12 +17,41 @@ function mirror_name(repository_url: string): string {
 function open_lock(path: string): number {
   return openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
 }
+/** Only fill a missing cache. The launch still refreshes every ref under the same lock. */
+export async function warm_mirror(url: string, options: WorkspaceOptions): Promise<void> {
+  // Avoid speculative remote helpers, inline credentials and interactive SSH.
+  if (!url.startsWith('file:///') && !/^https:\/\/[^/@?#]+\/[^?#]+$/.test(url)) return;
+  if (!options.mirror_root) return;
+  await mkdir(options.mirror_root, { recursive: true });
+  const name = mirror_name(url);
+  const descriptor = open_lock(join(options.mirror_root, `${name}.lock`));
+  try {
+    if (flock(descriptor, 'try-exclusive')) return;
+    const path = join(options.mirror_root, `${name}.git`);
+    if (await entry_stat(path)) return;
+    // Leave credential prompts and helpers to the actual Ticket fetch.
+    const flags = url.startsWith('https://')
+      ? ['-c', 'credential.helper=', '-c', 'credential.interactive=false']
+      : [];
+    if (await fill(path, url, options, flags)) futimesSync(descriptor, new Date(), new Date());
+  } finally {
+    closeSync(descriptor);
+  }
+}
 async function refresh(mirror: string, repository_url: string, options: WorkspaceOptions) {
   if (await entry_stat(mirror)) {
     const fetched = await git(mirror, ['fetch', '--no-tags', 'origin', ...REFSPEC], options);
     if (!fetched.returncode) return true;
     await rm(mirror, { recursive: true, force: true });
   }
+  return fill(mirror, repository_url, options, []);
+}
+async function fill(
+  mirror: string,
+  repository_url: string,
+  options: WorkspaceOptions,
+  flags: string[],
+) {
   const partial = `${mirror}.${token()}.tmp`;
   try {
     for (const args of [
@@ -31,7 +60,10 @@ async function refresh(mirror: string, repository_url: string, options: Workspac
     ]) {
       if ((await git(dirname(mirror), args, options)).returncode) return false;
     }
-    if ((await git(partial, ['fetch', '--no-tags', 'origin', ...REFSPEC], options)).returncode)
+    if (
+      (await git(partial, [...flags, 'fetch', '--no-tags', 'origin', ...REFSPEC], options))
+        .returncode
+    )
       return false;
     await rename(partial, mirror);
     return true;
@@ -93,10 +125,13 @@ export async function link_mirror_packs(
   const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version.stdout) ?? []).slice(1).map(Number);
   if (version.returncode || major === 0) throw new Error('Cannot read the Git version');
   const marks = major > 2 || minor >= 48 ? ['.promisor', '.keep'] : ['.keep'];
-  // Pack the mirror's loose objects first, so every object to share sits in a pack.
-  if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
-    throw new Error('Cannot pack the Project mirror');
-  const source = join(mirror, 'objects', 'pack'),
+  // A large fetch already leaves packs. Only loose objects need a repack before we detach.
+  const objects = join(mirror, 'objects');
+  if ((await readdir(objects)).some((name) => /^[0-9a-f]{2}$/.test(name))) {
+    if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
+      throw new Error('Cannot pack the Project mirror');
+  }
+  const source = join(objects, 'pack'),
     target = join(clone, '.git', 'objects', 'pack');
   const present = new Set(await readdir(target));
   for (const name of await readdir(source)) {

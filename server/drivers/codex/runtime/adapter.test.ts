@@ -24,7 +24,11 @@ import { Deferred } from '../../../core/deferred.ts';
 async function setup(
   message_files = {} as ConversationMessageFiles,
   start_agent_turn?: B.BackendEventSink['start_agent_turn'],
-  started: { reasoning_effort?: string | null; vendor_session_cursor?: string | null } = {},
+  started: {
+    reasoning_effort?: string | null;
+    vendor_session_cursor?: string | null;
+    before_thread?: (methods: string[]) => Promise<void>;
+  } = {},
 ) {
   let handler!: CodexServerMessageHandler;
   let next = 0;
@@ -87,7 +91,12 @@ async function setup(
       return client;
     },
   });
-  await child.start(start, { vendor_session_cursor: started.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: started.vendor_session_cursor ?? null,
+    ...(started.before_thread
+      ? { before_thread: () => started.before_thread!(calls.map(([method]) => method)) }
+      : {}),
+  });
   const token = { conversation_id: 'conversation', turn_number: 1 };
   const prompt = () =>
     child.write_prompt(token, text_message_content('hello'), {
@@ -711,7 +720,12 @@ test('tracks code-mode activity without a collaboration tool item', async () => 
 test('admits a native root turn and records its output and ending under its core token', async () => {
   const token = { conversation_id: 'conversation', turn_number: 2 };
   const admit = vi.fn(async () => token);
-  const state = await setup(undefined, admit);
+  // Initialization can overlap Git. No thread or catalog request may cross the admission gate.
+  const gate = vi.fn(async (methods: string[]) => {
+    expect(methods).toEqual(['initialize']);
+  });
+  const state = await setup(undefined, admit, { before_thread: gate });
+  expect(gate).toHaveBeenCalledOnce();
   try {
     await state.handler.on_notification('turn/started', {
       threadId: 'thread',

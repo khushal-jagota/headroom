@@ -45,6 +45,12 @@ export interface ReaderDescriptor {
   reader: number;
   byte_count: number;
 }
+export interface PollCursorDescriptor {
+  cursor: number;
+  command_count: number;
+  fresh_count: number;
+  warm_repository: string | undefined;
+}
 export interface CursorRowDescriptor {
   command_id: string;
   command?: ReaderDescriptor;

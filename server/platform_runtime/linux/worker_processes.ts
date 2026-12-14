@@ -68,6 +68,10 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
       throw error;
     }
   }
+  async read_process(pid: number, deadline: number): Promise<WorkerProcess | null> {
+    if (this.#clock() >= deadline) throw new Error('Worker inspection deadline expired');
+    return this.#read(pid);
+  }
   async snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>> {
     const found = new Map<number, WorkerProcess>();
     for (const entry of readdirSync(this.#proc_root)) {
@@ -79,8 +83,7 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
     return found;
   }
   async is_absent(recorded: WorkerProcess, deadline: number): Promise<boolean> {
-    if (this.#clock() >= deadline) throw new Error('Worker inspection deadline expired');
-    const current = this.#read(recorded.pid);
+    const current = await this.read_process(recorded.pid, deadline);
     return current === null || current.birth !== recorded.birth || current.zombie;
   }
   async signal(recorded: WorkerProcess, signum: number, deadline: number): Promise<boolean> {
