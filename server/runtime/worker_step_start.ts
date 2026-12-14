@@ -218,14 +218,6 @@ async function _admitted_start_ready_worker_step(
       const upload_checks: CheckedVideoUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
-        const prompt = database.read((sql) => {
-          const current_ticket = tickets_data.read_ticket(sql, ticket_id);
-          return compose_worker_step_prompt(current_ticket, {
-            worker_type_definition: claimed.workflow,
-            resume_reason: step_attempts.resume_reason(sql, attempt_id),
-            read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
-          });
-        });
         database.write((sql) => {
           ensure_workspace_activity(sql, ticket_id, options.now());
         });
@@ -250,6 +242,15 @@ async function _admitted_start_ready_worker_step(
             inline_budget.remaining = inline_image_budget(
               feedback.flatMap((row) => decision_attachments(row.command_json)),
             ).remaining;
+            // Read the complete current Brief after any wait for conversation setup.
+            const prompt = database.read((sql) => {
+              const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+              return compose_worker_step_prompt(current_ticket, {
+                worker_type_definition: claimed.workflow,
+                resume_reason: step_attempts.resume_reason(sql, attempt_id),
+                read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
+              });
+            });
             const text = text_message_content(
               [...feedback.map((row) => row.model_text), prompt.model_text].join('\n\n'),
             );

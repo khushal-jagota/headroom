@@ -61,6 +61,26 @@ test('starting branch survives edits and reaches the Worker step', () => {
   ticket = edit(db, ticket, { starting_branch: null });
   expect(read(db, ticket.id).starting_branch).toBeNull();
 });
+// A stage can start after an edit at the top of a long Brief. The branch and legacy
+// cases omit this risk. Reuse their SQLite fixture and check the outgoing prompt.
+test('Implementation receives the full edited Brief, with a full-read fallback for large fields', () => {
+  const db = fixture();
+  const ticket = advance(db, create(db), 'needs_implementation');
+  const prompt = (brief: string) => {
+    const current = edit(db, read(db, ticket.id), {
+      field_values: { brief },
+      replaced_field_values: { brief: read(db, ticket.id).field_values.brief },
+    });
+    return compose_worker_step_prompt(current, { worker_type_definition: current.workflow })
+      .model_text;
+  };
+  const brief = 'New limit at the top.\n' + 'Keep this.\n'.repeat(500) + 'Original last line.';
+  expect(prompt(brief)).toContain(brief);
+  const large = prompt(brief.repeat(5));
+  expect(large).toContain('panels ticket show brief');
+  expect(large).not.toContain('Original last line.');
+  expect(mid_step_memory_loss_prompt(ticket)).toContain('panels-worker-coding');
+});
 // An old Ticket must still load and direct its Worker to a field that exists.
 test('a saved workflow without Brief stays readable but cannot start a new Ticket', () => {
   const db = fixture();

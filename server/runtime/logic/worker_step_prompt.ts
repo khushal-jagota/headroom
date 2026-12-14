@@ -76,7 +76,15 @@ export function compose_worker_step_prompt(
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
-  instruction += ` Read your Ticket first: ${first_read(ticket)}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  const brief = ticket.field_values.brief;
+  // Never send a clipped Brief. Large fields stay available through the CLI.
+  const include_brief = brief && brief.length <= 16_384;
+  instruction += include_brief
+    ? ' Read the complete Brief below first. If you suspect later edits, read panels ticket show brief in full.'
+    : ` Read your Ticket first: ${first_read(ticket)}. Read the entire result in sections if needed.`;
+  if (ticket.workflow.specialist_skill)
+    instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
+  instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
@@ -98,6 +106,7 @@ export function compose_worker_step_prompt(
             },
           ]
         : []),
+      ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
     ],
   });
 }
@@ -108,8 +117,11 @@ function _render_worker_step_input(item: WorkerStepInput): string {
 export function worker_step_memory_loss_prompt(ticket: Ticket): string {
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
-    `Re-read your Ticket with ${first_read(ticket)}, re-load the panels-worker skill, ` +
-    `follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
+    `Re-read your Ticket with ${first_read(ticket)}, read the full result and reload panels and panels-worker. ` +
+    (ticket.workflow.specialist_skill
+      ? `Reload ${ticket.workflow.specialist_skill} in full. `
+      : '') +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]' +
