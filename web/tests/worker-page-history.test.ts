@@ -8,12 +8,14 @@ const lifecycle = buildLifecycle({ worker_type:"coding", label:"Coding", stages:
   { id:"needs_implementation", label:"Implementation", gating_field:"implementation", is_terminal:false, ownership_mode:"worker" },
   { id:"done", label:"Done", gating_field:null, is_terminal:true, ownership_mode:null }
 ], fields:[{ id:"brief", label:"Brief" },{ id:"plan", label:"Plan" },{ id:"implementation", label:"Implementation" }], advance:{}, ceiling_range:[], default_ceiling:"needs_plan", worker_profile_id:"coding", default_backend:"codex", default_model:null, default_reasoning_effort:null });
-const ticket = (stage:string, field_values:Record<string,string> = {}): TicketDetail => ({ stage, field_values } as TicketDetail);
-describe("Worker page occurred steps", () => {
-  it("includes all lifecycle steps and counts only completed steps", () => {
-    expect(workerPageHistory(lifecycle,ticket("needs_plan"))).toEqual({ fields:["brief","plan","implementation"], completed:["brief"] });
+const history = (stage: string) => workerPageHistory(lifecycle, { stage } as TicketDetail);
+describe("Ticket progress", () => {
+  it("shows a settled Brief separately without credit for the first work step", () => {
+    expect(history("needs_brief").settledBrief).toBe(false);
+    expect(history("needs_plan")).toEqual({ settledBrief: true, steps: ["plan", "implementation"], completedCount: 0 });
   });
-  it("retains every completed step when the Ticket is done", () => {
-    expect(workerPageHistory(lifecycle,ticket("done", { obsolete_step: "Preserved historical text" }))).toEqual({ fields:["brief","plan","implementation"], completed:["brief","plan","implementation"] });
+  it("counts completed work from the saved workflow through Done", () => {
+    expect(history("needs_implementation").completedCount).toBe(1);
+    expect(history("done")).toEqual({ settledBrief: true, steps: ["plan", "implementation"], completedCount: 2 });
   });
 });

@@ -37,7 +37,7 @@ struct TicketView: View {
                     masthead(detail)
                     if let presentation {
                         stageCard(presentation)
-                        steps(presentation)
+                        ticketFields(presentation)
                         artifactRow
                     }
                 }
@@ -179,22 +179,30 @@ struct TicketView: View {
         }
     }
 
-    private func steps(_ presentation: TicketPresentation) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
-            Button { stepsOpen.toggle() } label: {
-                HStack {
-                    Text("Steps").fontWeight(.semibold)
-                    Spacer()
-                    Text("\(presentation.completedCount) of \(presentation.manifest.fields.count) done").foregroundStyle(PanelsTheme.Web.tertiary)
-                }.panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                    .foregroundStyle(PanelsTheme.Web.secondary).frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel("Steps")
-                .accessibilityValue("\(presentation.manifest.fields.count) steps, \(stepsOpen ? "expanded" : "collapsed")")
-            if stepsOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(presentation.manifest.fields) { field in TicketStepRow(field: field, presentation: presentation) }
+    private func ticketFields(_ presentation: TicketPresentation) -> some View {
+        let steps = presentation.stepFields
+        let progress = "\(presentation.completedCount) of \(steps.count) done"
+        return VStack(spacing: 0) {
+            if let brief = presentation.settledBrief {
+                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
+                TicketStepRow(field: brief, presentation: presentation)
+            }
+            if !steps.isEmpty {
+                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
+                Button { stepsOpen.toggle() } label: {
+                    HStack {
+                        Text("Steps").fontWeight(.semibold)
+                        Spacer()
+                        Text(progress).foregroundStyle(PanelsTheme.Web.tertiary)
+                    }.panelsScaledFont(size: PanelsTheme.Web.smallSize)
+                        .foregroundStyle(PanelsTheme.Web.secondary).frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Steps")
+                    .accessibilityValue("\(progress), \(stepsOpen ? "expanded" : "collapsed")")
+                if stepsOpen {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(steps) { field in TicketStepRow(field: field, presentation: presentation) }
+                    }
                 }
             }
             Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)

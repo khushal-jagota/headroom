@@ -1,10 +1,13 @@
 import { fieldIsPassedFor, type Lifecycle } from "./lifecycle";
 import type { TicketDetail } from "./types";
 
-/** Show every lifecycle step and report which steps are complete. */
-export function workerPageHistory(lifecycle: Lifecycle, detail: TicketDetail): {
-  fields: string[]; completed: string[];
-} {
-  const fields = [...lifecycle.fieldIds];
-  return { fields, completed: fields.filter((field) => fieldIsPassedFor(lifecycle, field, detail.stage)) };
+/** Brief defines the work. Only the results that follow it count toward progress. */
+export function workerPageHistory(lifecycle: Lifecycle, detail: TicketDetail) {
+  const passed = (field: string) => fieldIsPassedFor(lifecycle, field, detail.stage);
+  const steps = lifecycle.fieldIds.filter(field => field !== "brief");
+  return {
+    settledBrief: lifecycle.fieldIds.includes("brief") && passed("brief"),
+    steps,
+    completedCount: steps.filter(passed).length
+  };
 }

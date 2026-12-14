@@ -36,7 +36,11 @@ struct TicketPresentation {
               let gate = manifest.stages.firstIndex(where: { $0.gatingField == field }) else { return false }
         return current > gate
     }
-    var completedCount: Int { manifest.fields.filter { isComplete($0.id) }.count }
+    var settledBrief: TicketWorkerType.Field? {
+        manifest.fields.first { $0.id == "brief" && isComplete($0.id) }
+    }
+    var stepFields: [TicketWorkerType.Field] { manifest.fields.filter { $0.id != "brief" } }
+    var completedCount: Int { stepFields.filter { isComplete($0.id) }.count }
     var finalApproval: Bool { ReviewWorkerManifest(workflow: manifest).isFinalApproval(at: ticket.stage) }
     var ceilingOptions: [TicketWorkerType.Stage] {
         let start = manifest.stages.firstIndex { $0.id == ticket.stage } ?? 0
