@@ -192,6 +192,10 @@ Values accept fractions between -9007199254740991 and 9007199254740991, inclusiv
 
 A conversation has at most one child process. Its machine code owns that process and its folders. The server records the assignment and uses machine reports for recovery. The server never launches agents. Only a temporary startup path checks and retires processes left by prior direct-launch releases. Unproven cleanup keeps the conversation fenced.
 
+After a restart, a driver can check the saved conversation on the machine that runs the agent. The check covers the original account, workspace, saved session and usable history. A matching session ID alone can hide lost history. Drivers without a check keep their usual reload behavior.
+
+Panels waits for the check before it sends a prompt, even for queued messages and automatic recovery. If the check passes, Panels sends automatically. If it fails, the conversation shows an error. Panels leaves the prompt unsent and keeps queued messages in order. It does not ask for confirmation or start a blank replacement.
+
 An executor agent can keep its process, turn, open asks and capability across a home restart. An idle child is stopped, and the next send resumes the stored session, or is refused if the backend cannot restore it. A local child whose process or wire ended during a turn says so at the turn's end; the core holds new messages, stops that child, and the next message starts a fresh one. A Codex child that died while idle is replaced by the next send. A refusal or failed turn caused by a backend keeps the backend's own error text, with secrets removed, in the notebook and in one log line.
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.

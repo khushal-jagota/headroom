@@ -57,6 +57,8 @@ export class BackendAdapterError extends Error {}
 export class BackendSpawnFailed extends BackendAdapterError {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
+/** Only a check that ran and rejected continuity raises this error. */
+export class SessionContinuityFailed extends SessionLoadFailed {}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
@@ -442,6 +444,12 @@ export interface BackendChild {
    * follow write_prompt's contract.
    */
   resume_prompt_admission?(turn: TurnToken): Promise<BackendPromptAccepted>;
+  /** Observe the original machine start if the home restarted before its reply. */
+  observe_session_load?(): Promise<void>;
+  /** Optional, read-only check on the execution machine. Reject if the original account,
+   * workspace, saved session or usable history cannot be verified. Declare
+   * requiresVerifiedResume so the home waits for the result before dispatch. */
+  check_resume?(start: ResolvedConversationStart, cursor: string): Promise<void>;
   start(
     resolved_start: ResolvedConversationStart,
     options: {

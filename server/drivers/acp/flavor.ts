@@ -20,7 +20,11 @@ export interface AcpFlavor {
   /** The agent's display name, used in the base's own error text. */
   readonly label: string;
   /** Check durable session state before the agent can open or change it. */
-  check_resume?(session_id: string, environment: Readonly<NodeJS.ProcessEnv>): Promise<void>;
+  check_resume?(
+    session_id: string,
+    environment: Readonly<NodeJS.ProcessEnv>,
+    start: ResolvedConversationStart,
+  ): Promise<void>;
   /** Older ACP agents expose models separately from config options. */
   session_models?(
     response: unknown,

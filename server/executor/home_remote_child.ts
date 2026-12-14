@@ -43,6 +43,7 @@ export class LateSteer {
   }
 }
 export interface RemoteChildCommands {
+  start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
   /** Observe the exact durable native result after placement, outside receipt locks. */
   wait_prompt_result(
@@ -82,6 +83,7 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     });
   const errors: Record<string, new (message: string) => backend.BackendAdapterError> = {
     BackendSpawnFailed: backend.BackendSpawnFailed,
+    SessionContinuityFailed: backend.SessionContinuityFailed,
     SessionLoadFailed: backend.SessionLoadFailed,
     PromptWriteFailed: backend.PromptWriteFailed,
     PromptWriteRefused: backend.PromptWriteRefused,
@@ -244,14 +246,16 @@ export class MachineRemoteChild implements BackendChild {
       throw error;
     }
     if (!placed) throw new backend.BackendSpawnFailed(REPLACED_MESSAGE);
-    if (options.require_session_load) {
-      const outcome = await this.commands.wait_prompt_result(command, {
-        signal: this.delivery_cancellation.signal,
-      });
-      raise_for(outcome);
-      if (typeof outcome.result.process_session_identity === 'string')
-        this.process_session_identity = outcome.result.process_session_identity;
-    }
+    if (options.require_session_load) await this.observe_session_load(command);
+  }
+  async observe_session_load(command = this.commands.start_command(this.reference)): Promise<void> {
+    if (!command) throw new backend.SessionLoadFailed('The original start command is missing.');
+    const outcome = await this.commands.wait_prompt_result(command, {
+      signal: this.delivery_cancellation.signal,
+    });
+    raise_for(outcome);
+    if (typeof outcome.result.process_session_identity === 'string')
+      this.process_session_identity = outcome.result.process_session_identity;
   }
   async write_prompt(
     turn: TurnToken,

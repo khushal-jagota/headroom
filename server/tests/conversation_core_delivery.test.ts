@@ -523,19 +523,30 @@ test('a failed admission save releases preparation before any provider starts', 
 });
 
 // A too-old CLI is refused before the launch record, so no custody needs proving afterwards.
-test('the CLI floor check refuses a turn before child custody is written', async () => {
+test('a saved session must pass the CLI floor and continuity check before launch', async () => {
   const custody = () =>
     f.database.read((sql) => sql.all('SELECT state FROM conversation_child_custody'));
   const observed: unknown[] = [];
   const start = vi.fn();
+  const checking = new Deferred<void>();
+  const release = new Deferred<void>();
+  const check_resume = vi.fn(async () => {
+    checking.resolve();
+    await release.promise;
+    throw new Error('The saved account changed.');
+  });
+  let compatible = false;
   const factory: BackendChildFactory = () =>
     ({
       stop_outside_lock: false,
       async confirm_cli_compatible() {
+        if (compatible) return;
         observed.push(custody());
         throw new BackendSpawnFailed('Update Codex to at least 0.148.0.');
       },
+      check_resume,
       start,
+      async stop() {},
     }) as unknown as BackendChild;
   const f = setup({
     core: {
@@ -544,6 +555,8 @@ test('the CLI floor check refuses a turn before child custody is written', async
   });
   try {
     await f.start();
+    const state = f.core.conversations.get('core')!;
+    state.record = new ConversationRecord({ ...state.record, vendor_session_cursor: 'saved' });
     const before = custody();
     expect(before).not.toContainEqual({ state: 'launch_pending' });
     expect(await f.send()).toEqual(
@@ -554,7 +567,30 @@ test('the CLI floor check refuses a turn before child custody is written', async
     expect(observed).toEqual([before]);
     expect(custody()).toEqual(before);
     expect(start).not.toHaveBeenCalled();
+    expect(check_resume).not.toHaveBeenCalled();
+
+    // After the CLI update, a message arrives during the check. A failed
+    // check must prevent the ordinary refusal drain from sending it.
+    compatible = true;
+    const sending = f.send('retry', 'retry');
+    await checking.promise;
+    expect(await f.send('later', 'second')).toBeInstanceOf(PromptDeliveryQueued);
+    release.resolve();
+    expect(await sending).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+    await f.core.wait_until_quiescent();
+    expect(start).not.toHaveBeenCalled();
+    expect(check_resume).toHaveBeenCalledOnce();
+    expect(state.held_prompts.map((message) => message.sender_message_id)).toEqual(['second']);
+    expect(f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored)).toBe(
+      true,
+    );
+    expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
+      kind: 'turn_ended',
+      ending: 'failed',
+      error_summary: expect.stringContaining('The saved account changed.'),
+    });
   } finally {
+    release.resolve();
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
@@ -580,6 +616,7 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       fates.push(await f.send('one', `sender-${index}`));
     return {
       fates,
+      errored: f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
       refusals: f.store
         .read_events_after('core', 0)
         .filter((row) => row.kind === 'prompt_delivery_refused')
@@ -601,6 +638,7 @@ function expect_session_load_refusal(
   attempts: number,
   ...texts: string[]
 ): void {
+  expect(observed.errored).toBe(false);
   expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');

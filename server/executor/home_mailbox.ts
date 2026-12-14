@@ -503,7 +503,11 @@ export class SqliteCommandMailbox {
     return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
   }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
-    return this.read((sql) => data.start_of(sql, child));
+    const command = this.start_command(child);
+    return command?.arguments.kind === 'start' ? command.arguments.resolved_start : null;
+  }
+  start_command(child: WireValue<'ChildReference'>): WireValue<'ChildCommand'> | null {
+    return this.read((sql) => data.start_command(sql, child));
   }
   command_for_input(command_id: string): WireValue<'ChildCommand'> | null {
     return this.read((sql) => data.command_for_input(sql, command_id, this.machine_id));

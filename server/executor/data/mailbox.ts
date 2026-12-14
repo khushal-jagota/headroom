@@ -1219,17 +1219,17 @@ export function command_for_input(
     return null;
   return command;
 }
-export function start_of(
+export function start_command(
   sql: ReadSql,
   child: ChildReference,
-): WireValue<'ResolvedConversationStart'> | null {
+): WireValue<'ChildCommand'> | null {
   const row = sql.get<{ command_json: string }>(
     "SELECT command_json FROM executor_commands WHERE child_id=? AND operation='start' ORDER BY command_sequence DESC LIMIT 1",
     [child.child_id],
   );
   const command = row ? decode_json(row.command_json, 'MailboxCommand').child_command : null;
   return command != null && equivalent(command.child, child) && command.arguments.kind === 'start'
-    ? command.arguments.resolved_start
+    ? command
     : null;
 }
 export function prompt_withdrawn_at_replacement(

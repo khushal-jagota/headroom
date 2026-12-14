@@ -62,6 +62,7 @@ export interface ReservedTurn {
   shutdown_fate: import('../contracts.ts').PromptDeliveryFate | null;
 }
 export interface DeliveryAttempt {
+  readonly continuity_failed?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
   readonly record_refusal: boolean;

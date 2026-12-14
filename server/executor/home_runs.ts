@@ -350,6 +350,9 @@ export class MachineRuns {
         (await this.mailbox.put_child_command(command, { signal: this.cancellation.signal })),
     );
   }
+  start_command(child: ChildReference) {
+    return this.mailbox.start_command(child);
+  }
   wait_prompt_result(
     command: WireValue<'ChildCommand'>,
     options: { signal: AbortSignal },
