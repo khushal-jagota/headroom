@@ -49,37 +49,32 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
   expect(edit(db, ticket, { title: six }).title).toBe(six);
 });
-// Risk: the saved choice or the target instruction can be lost when a Worker step starts.
-test('starting branch survives edits and reaches the Worker step', () => {
+// Earlier coverage checked the branch alone. An edit near the top of the Brief
+// can also be lost before Implementation, even when the last line stays the same.
+test('the Worker prompt keeps the starting branch and reads the entire current Brief', () => {
   const db = fixture();
   let ticket = create(db, { starting_branch: 'feature/shared' });
   expect(read(db, ticket.id).starting_branch).toBe('feature/shared');
-  expect(
-    compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow }).model_text,
-  ).toContain('Target it for the pull request');
   expect(() => edit(db, ticket, { starting_branch: '-bad' })).toThrow();
-  ticket = edit(db, ticket, { starting_branch: null });
-  expect(read(db, ticket.id).starting_branch).toBeNull();
-});
-// A stage can start after an edit at the top of a long Brief. The branch and legacy
-// cases omit this risk. Reuse their SQLite fixture and check the outgoing prompt.
-test('Implementation receives the full edited Brief, with a full-read fallback for large fields', () => {
-  const db = fixture();
-  const ticket = advance(db, create(db), 'needs_implementation');
+  ticket = advance(db, ticket, 'needs_implementation');
   const prompt = (brief: string) => {
-    const current = edit(db, read(db, ticket.id), {
+    ticket = edit(db, ticket, {
       field_values: { brief },
-      replaced_field_values: { brief: read(db, ticket.id).field_values.brief },
+      replaced_field_values: { brief: ticket.field_values.brief },
     });
-    return compose_worker_step_prompt(current, { worker_type_definition: current.workflow })
+    return compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow })
       .model_text;
   };
   const brief = 'New limit at the top.\n' + 'Keep this.\n'.repeat(500) + 'Original last line.';
-  expect(prompt(brief)).toContain(brief);
+  const current = prompt(brief);
+  expect(current).toContain('Target it for the pull request');
+  expect(current).toContain(brief);
   const large = prompt(brief.repeat(5));
   expect(large).toContain('panels ticket show brief');
   expect(large).not.toContain('Original last line.');
   expect(mid_step_memory_loss_prompt(ticket)).toContain('panels-worker-coding');
+  ticket = edit(db, ticket, { starting_branch: null });
+  expect(read(db, ticket.id).starting_branch).toBeNull();
 });
 // An old Ticket must still load and direct its Worker to a field that exists.
 test('a saved workflow without Brief stays readable but cannot start a new Ticket', () => {
