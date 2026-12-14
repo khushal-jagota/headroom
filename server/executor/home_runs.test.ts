@@ -458,8 +458,11 @@ test.each([
 ] as const)(
   'remote admission waits for native %s without an artifact receipt',
   async (disposition, result, fate, status) => {
-    const f = await remote_fixture();
+    // For proven acceptance, commit before waiter registration. The waiter must reread the receipt.
+    const early = 'agent_acceptance_proven' in result && result.agent_acceptance_proven;
+    const f = await remote_fixture(early ? 'early' : 'normal');
     try {
+      expect(f.mailbox.has_waiter(f.command.command_id)).toBe(!early);
       expect(f.state.phase).toBe('starting');
       expect(await f.core.is_running('core')).toBe(false);
       expect(
@@ -504,29 +507,6 @@ test.each([
     }
   },
 );
-
-// A native reply can commit before the initial put observer returns. The result
-// wait must reread that durable result instead of missing its notification.
-test('a proven native result before waiter registration still completes its receipt', async () => {
-  const f = await remote_fixture('early');
-  try {
-    expect(f.mailbox.has_waiter(f.command.command_id)).toBe(false);
-    const fate = await f.finish({
-      command_id: f.command.command_id,
-      child: f.reference,
-      disposition: 'succeeded',
-      result: {
-        kind: 'prompt_accepted',
-        composed_content_delivered: true,
-        agent_acceptance_proven: true,
-      },
-    });
-    expect(fate.constructor.name).toBe('PromptDeliveryStarted');
-    expect(await f.core.is_running('core')).toBe(true);
-  } finally {
-    await f.close();
-  }
-});
 
 // A fetched prompt lacks a result, but Stop must still withdraw observation.
 test('cancel unblocks fetched remote admission without claiming non-delivery', async () => {

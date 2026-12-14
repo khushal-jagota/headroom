@@ -338,39 +338,8 @@ test('publication failure after receipt commit does not append or deliver twice'
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #7: an old turn's terminal event must not end its successor.
-test('a turn ends once and its late terminal event does not end the next turn', async () => {
-  const f = setup();
-  await f.start();
-  await f.send();
-  const child = await f.child;
-  const old = f.core.runtime_turn('core')!.token;
-  await child.finish();
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  await f.send('two', 'second');
-  await child.emit(new TurnEnded({ ending: 'completed' }), old);
-  await child.emit(
-    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
-    old,
-  );
-  await child.emit(
-    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
-    old,
-  );
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
-  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-    'prompt',
-    'turn_ended',
-    'prompt',
-  ]);
-  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-});
-
 // Inventory #16: the queue entry disappears before its receipt, but sender identity must remain.
-test('dequeued sender identity waits for the receipt instead of crossing the wire again', async () => {
+test('a dequeued sender writes once and late events cannot end its turn', async () => {
   const f = setup();
   await f.start();
   await f.send();
@@ -380,6 +349,7 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   );
   const child = await f.child;
   await child.configure('write_prompt', { barrier: 'queued-receipt' });
+  const old = f.core.runtime_turn('core')!.token;
   await child.finish();
   await child.wait_for_barrier('queued-receipt');
   expect(await f.core.held_prompts('core')).toEqual([]);
@@ -393,6 +363,19 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
   ).toHaveLength(2);
+  // The old turn can still send stale terminal, text and tool events after the receipt.
+  await child.emit(new TurnEnded({ ending: 'completed' }), old);
+  await child.emit(
+    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
+    old,
+  );
+  await child.emit(
+    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
+    old,
+  );
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
     'prompt',
     'turn_ended',
@@ -615,9 +598,10 @@ const SESSION_DID_NOT_LOAD = new PromptDeliveryRefused({
 });
 function expect_session_load_refusal(
   observed: Awaited<ReturnType<typeof refused_resume>>,
+  attempts: number,
   ...texts: string[]
 ): void {
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD]);
+  expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
   expect(observed.logged).toHaveLength(1);
@@ -697,43 +681,35 @@ function failing_codex(standard_error: string): BackendChildFactory {
   );
 }
 
-test("a failed Claude resume records Claude's own error text", async () => {
+test('repeated Claude resume failures record the original error once', async () => {
   expect_session_load_refusal(
-    await refused_resume(failing_claude()),
+    await refused_resume(failing_claude(), 2),
+    2,
     'No conversation found with session ID: lost-session',
     'session file is missing',
   );
 });
 
-test("a failed Codex resume records Codex's own error text", async () => {
-  expect_session_load_refusal(
-    await refused_resume(failing_codex('ERROR codex_core: rollout file is missing\n')),
-    'no rollout found for thread lost-session',
-    'rollout file is missing',
-  );
-});
-
 // A refusal detail is shown in place of the friendly sentence, so it must hold no secret.
-test('a backend failure text is redacted in the record and the log', async () => {
+test('Codex resume errors preserve the cause and redact secrets in the record and log', async () => {
   const observed = await refused_resume(
     failing_codex(
-      'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
+      'ERROR codex_core: rollout file is missing\n' +
+        'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
         'token rejected: Bearer BEARERSECRET\n' +
         'config api_key=sk-ASSIGNEDSECRET\n',
     ),
   );
-  expect_session_load_refusal(observed, 'no rollout found for thread lost-session', '[redacted]');
+  expect_session_load_refusal(
+    observed,
+    1,
+    'no rollout found for thread lost-session',
+    'rollout file is missing',
+    '[redacted]',
+  );
   const kept = JSON.stringify(observed.refusals) + observed.logged.join('\n');
   for (const secret of ['QUERYSECRET', 'BEARERSECRET', 'ASSIGNEDSECRET'])
     expect(kept).not.toContain(secret);
-});
-
-// A worker step retries a lost session. Each retry must not add another row and log line.
-test('a repeated identical session-load failure is recorded and logged once', async () => {
-  const observed = await refused_resume(failing_claude(), 2);
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD, SESSION_DID_NOT_LOAD]);
-  expect(observed.refusals).toHaveLength(1);
-  expect(observed.logged).toHaveLength(1);
 });
 
 // The selection plan replaced the adapters' own restart throws, and `reject` has no producer
