@@ -17,7 +17,7 @@
       </a>
     {/each}
   {/each}
-  <a class="settings-sections-item settings-iphone-link" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#panels-for-iphone" target="_blank" rel="noreferrer">
+  <a class="settings-sections-item settings-iphone-link" href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">
     Panels for iPhone
   </a>
 </nav>
