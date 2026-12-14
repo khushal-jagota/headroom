@@ -86,7 +86,7 @@ test.skipIf(process.platform !== 'linux')(
       `#!${process.execPath}\n` +
       [
         "const fs=require('node:fs');",
-        'const marker=process.env.P21_PROBE_MARKER;',
+        "const marker=process.argv.includes('--version') ? __filename+'.json' : process.env.P21_PROBE_MARKER;",
         "fs.writeFileSync(marker+'.tmp',JSON.stringify({parent:process.pid,descendant:process.pid}));",
         "fs.renameSync(marker+'.tmp',marker);",
         "process.stdout.write('2.1.326 (Claude Code)\\n');setInterval(()=>{},1000);",
@@ -138,13 +138,12 @@ test.skipIf(process.platform !== 'linux')(
         } else if (mode === 'shutdown') {
           // All three adapters share the SAME actual-close owner. `ps` resolves
           // only to our private Node script, never a host metrics command.
-          const version_marker = join(root, 'version.json');
+          const version_marker = probe + '.json';
           const status_marker = join(root, 'status.json');
           process.env.PATH = bin + ':' + prior.PATH;
           process.env.P21_PROBE_MARKER = status_marker;
           const version = ensure_cli_compatible('claude', probe, {
             children,
-            environment: { P21_PROBE_MARKER: version_marker },
           }).then(
             () => null,
             (error: unknown) => error,
