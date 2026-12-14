@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI and Cline. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -55,6 +55,12 @@ Panels uses Kimi’s own login and settings. The ACP process does not inherit se
 To use [Cline](https://github.com/cline/cline/blob/main/docs/usage/acp.mdx), install the CLI with `npm install -g cline` on the machine that runs it. Panels tested version 3.0.76 on Linux. Put `cline` on PATH or set `PLAN_CLINE_EXECUTABLE` to its full path. Run `cline auth` with Cline, Cline Pass or ChatGPT. A saved `openai-native` API key alone does not sign you in to Cline ACP. Refresh Backends in Settings, then select Cline and a model.
 
 Cline chooses the provider from its saved logins in `~/.cline` or `CLINE_DIR`. Panels lists the models that Cline offers over ACP. Keep the session files there for resume. When you change models, Panels restarts the Cline client and reloads the same session. Panels leaves the saved provider settings alone. The client does not inherit server API keys. Provider charges apply. Panels does not show Cline account limits or support mid-turn steering or a separate reasoning choice.
+
+To use [Factory Droid](https://docs.factory.com/droid-exec/overview), install the Factory CLI on the machine that runs the agent. Put `droid` on PATH or set `PLAN_DROID_EXECUTABLE` to its full path. Run `droid` as the same account and sign in. Refresh Backends in Settings, then select Factory Droid and a model.
+
+Droid reads its saved login, settings and sessions under `~/.factory`. For a separate profile, set `FACTORY_HOME_OVERRIDE` to the absolute path of the parent of `.factory` for both login and Panels. Keep those sessions for resume. The ACP processes do not inherit the server’s `FACTORY_API_KEY`. Droid 1.33.0 requires authentication before it lists models or opens a session.
+
+Panels shows tool approval requests from Droid. It cannot answer structured questions, steer an active turn or show Factory account limits. Droid controls its own permission defaults and provider charges apply.
 
 To use [fx](https://fx.sh/docs/using-fx/acp), install the fx.sh coding agent on the machine that runs it. Panels tested version 0.0.20 on Linux. Check that `fx --help` lists `acp`. If the JSON viewer also uses the name `fx`, set `PLAN_FX_EXECUTABLE` to the full path of the coding agent. Configure a provider in fx, run `fx login` if it requires a login, and check `fx models`. Refresh Backends in Settings and select fx and a model for a new conversation.
 
