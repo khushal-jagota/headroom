@@ -277,7 +277,18 @@
     </PickerRail>
   {/snippet}
   {#snippet optionContent(choice, selected)}
-    <span class="model-picker-choice-name">{choice.name}</span>
+    {@const icon = (choice as ModelPickerChoice).providerIcon}
+    <span class="model-picker-choice-name">
+      {#if icon}
+        {#key icon.url}
+          <img
+            src={icon.url} alt={icon.label} width="16" height="16"
+            onerror={(event) => event.currentTarget.setAttribute("hidden", "")}
+          />
+        {/key}
+      {/if}
+      {choice.name}
+    </span>
     {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
       <UsageRings
         windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
@@ -303,7 +314,8 @@
   .model-picker-effort { color: var(--text-faint); }
   .model-picker-tools { margin-top: auto; padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
-  .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .model-picker-choice-name img { flex: none; object-fit: contain; }
+  .model-picker-choice-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .model-picker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-picker-foot {
     grid-column: 1 / -1; border-top: var(--border-hairline) solid var(--border-color);

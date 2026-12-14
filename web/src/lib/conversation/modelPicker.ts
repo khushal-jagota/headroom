@@ -8,6 +8,7 @@ import {
 } from "./wire";
 
 export type ModelPickerChoice = Readonly<{
+  providerIcon?: { url: string; label: string };
   value: string;
   name: string;
 }>;
@@ -145,12 +146,17 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const older = new Set(models.filter(candidate => {
     if (!candidate.selected_variant || !candidate.version?.length) return false;
     return models.some(other => other.selected_variant === candidate.selected_variant
+      && other.provider_icon_key === candidate.provider_icon_key
       && compareVersions(other.version ?? [], candidate.version ?? []) > 0);
   }));
-  const choice = (candidate: BackendModel): ModelPickerChoice => ({
-    value: candidate.model_id,
-    name: modelChoiceName(catalogModels, candidate.model_id)
-  });
+  const choice = (candidate: BackendModel): ModelPickerChoice => {
+    const driver = candidate.provider_icon_key && driverFor(candidate.provider_icon_key, input.drivers);
+    return {
+      value: candidate.model_id,
+      name: modelChoiceName(catalogModels, candidate.model_id),
+      providerIcon: driver && driver.icon ? { url: driver.icon.url, label: driver.label } : undefined
+    };
+  };
   return {
     backendKey: input.backendKey,
     backendLocked: input.backendLocked ?? false,

@@ -36,7 +36,7 @@ struct TicketWorkerSetup: View {
             }
             Picker("Model", selection: $model) {
                 Text("Backend default").tag("")
-                ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in ModelChoiceLabel(model: item).tag(item.id) }
             }
             if !efforts.isEmpty {
                 Picker("Reasoning", selection: $effort) {

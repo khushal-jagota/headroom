@@ -587,6 +587,7 @@ struct ConversationThread: View {
 /// A backend's mark in a 16-point frame: the bundled mark, the driver's PNG icon, or its
 /// initials. With no backend at all the frame stays clear, so nothing moves.
 struct ConversationBackendMark: View {
+    var showInitials = true
     let backend: String?
     @Environment(AppStore.self) private var store
     @State private var picture: UIImage?
@@ -610,9 +611,11 @@ struct ConversationBackendMark: View {
                     Image(uiImage: picture.withRenderingMode(template ? .alwaysTemplate : .alwaysOriginal))
                         .renderingMode(template ? .template : .original).resizable().scaledToFit()
                 } else if failedURL == url {
-                    initials(DriverMark.initials(backend ?? ""))
+                    if showInitials {
+                        initials(DriverMark.initials(backend ?? ""))
+                    }
                 } else { Color.clear }
-            case .initials(let text)?: initials(text)
+            case .initials(let text)?: if showInitials { initials(text) }
             case nil: Color.clear
             }
         }
@@ -643,6 +646,18 @@ struct ConversationBackendMark: View {
     static var pictures: [URL: UIImage] = [:]
 }
 
+struct ModelChoiceLabel: View {
+    let model: TicketBackend.Model
+    var body: some View {
+        HStack {
+            if let key = model.providerIconKey {
+                ConversationBackendMark(showInitials: false, backend: key)
+            }
+            Text(model.displayName ?? model.id)
+        }
+    }
+}
+
 struct ConversationModelSheet: View {
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
@@ -654,7 +669,8 @@ struct ConversationModelSheet: View {
     @State private var effort = ""
     @State private var error: String?
     private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var efforts: [String] { selected?.availableModels.first { $0.id == selection }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var selectedModel: TicketBackend.Model? { selected?.availableModels.first { $0.id == selection } }
+    private var efforts: [String] { selectedModel?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
     var body: some View {
         NavigationStack {
             Form {
@@ -673,7 +689,7 @@ struct ConversationModelSheet: View {
                 }
                 Section("Model") {
                     Picker("Model", selection: $selection) {
-                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in ModelChoiceLabel(model: item).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
@@ -683,7 +699,7 @@ struct ConversationModelSheet: View {
                 Button {
                     model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
                     Haptics.selection(); dismiss()
-                } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
+                } label: { Text("Use \(selectedModel?.displayName ?? selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selection.isEmpty)
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }

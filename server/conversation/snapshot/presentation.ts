@@ -126,6 +126,7 @@ export function snapshot_json(
     available_models: snapshot.available_models.map((model) => ({
       model_id: model.model_id,
       display_name: model.display_name,
+      provider_icon_key: model.provider_icon_key,
       selected_variant: model.selected_variant,
       version: model.version,
       resolved_model_id: model.resolved_model_id,

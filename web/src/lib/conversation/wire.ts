@@ -431,6 +431,7 @@ export type BackendIdentity = {
 };
 
 export type BackendModel = {
+  provider_icon_key?: string;
   model_id: string;
   display_name: string | null;
   /** Provider-owned variant and its current concrete model. */

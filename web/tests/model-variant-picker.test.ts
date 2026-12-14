@@ -35,14 +35,23 @@ function card(overrides: Partial<BackendSnapshot>): BackendSnapshot {
 
 describe("current model variants in the shared picker", () => {
 
-  it("keeps an alias as the selection while it shows the server's name for the resolution", () => {
-    const view = picker([{
-      model_id: "opus", display_name: "Opus", enabled: true,
-      selected_variant: "opus", resolved_model_id: "claude-opus-5-5", resolved_display_name: "Opus 5.5"
-    }], "opus");
-    expect(view.modelValue).toBe("opus");
+  it("keeps distinct icons and launch IDs for aliases that resolve to the same model", () => {
+    const alias = {
+      display_name: "Opus", enabled: true, selected_variant: "opus",
+      resolved_model_id: "claude-opus-5-5", resolved_display_name: "Opus 5.5"
+    };
+    const view = picker([
+      { ...alias, model_id: "opus", provider_icon_key: "codex", version: [1] },
+      { ...alias, model_id: "alternate", provider_icon_key: "claude", version: [2] },
+      { ...alias, model_id: "unknown", provider_icon_key: "unlisted" }
+    ], "alternate");
+    expect(view.modelValue).toBe("alternate");
     expect(view.face).toBe("Opus 5.5 medium");
-    expect(view.models).toEqual([{ value: "opus", name: "Opus 5.5" }]);
+    expect(view.models.map(row => [row.value, row.name, row.providerIcon?.url])).toEqual([
+      ["opus", "Opus 5.5", DRIVERS[0].icon.url],
+      ["alternate", "Opus 5.5", DRIVERS[1].icon.url],
+      ["unknown", "Opus 5.5", undefined]
+    ]);
   });
 
   it("preserves catalogue labels when the backend supplies no variant metadata", () => {
