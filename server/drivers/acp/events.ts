@@ -330,11 +330,7 @@ export class AcpEvents {
       return null;
     }
   }
-  /**
-   * Called before the next prompt is written. A turn still current then was ended by the core
-   * without its reply, as after an unanswered cancel. It is abandoned, so its clock cannot fail
-   * the next turn, and its open tool calls are finished as failed, since none will finish later.
-   */
+  /** Detach an unconfirmed turn before its connection closes. */
   async abandon_current(): Promise<void> {
     const turn = this.turn;
     if (!turn) return;

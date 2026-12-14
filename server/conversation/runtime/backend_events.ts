@@ -145,7 +145,8 @@ export async function take_backend_event_with_receipt(
       const current_child =
         token === null &&
         !state.being_killed &&
-        !state.child_is_quarantined &&
+        !state.dispatch_blocked &&
+        state.interrupted_session === null &&
         (options.expected_sink === undefined || state.child_event_sink === options.expected_sink);
       const can_start =
         current_child &&

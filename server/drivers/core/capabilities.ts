@@ -7,6 +7,8 @@ export interface BackendCapabilities {
   readonly turns: {
     /** A prompt can steer the active turn. */
     readonly supportsActiveSteering: boolean;
+    /** A later prompt must wait for the native cancellation result. */
+    readonly requiresCancellationResult?: boolean;
     readonly wakesOnBackgroundCompletion: boolean;
   };
 }
@@ -18,5 +20,9 @@ export interface BackendCapabilities {
  */
 export const ACP_CHILD_CAPABILITIES: BackendCapabilities = {
   sessions: { supportsModelSwitchInSession: true },
-  turns: { supportsActiveSteering: false, wakesOnBackgroundCompletion: false },
+  turns: {
+    requiresCancellationResult: true,
+    supportsActiveSteering: false,
+    wakesOnBackgroundCompletion: false,
+  },
 };

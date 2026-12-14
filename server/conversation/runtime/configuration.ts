@@ -21,3 +21,5 @@ export const WRITE_LOCK_RETRY_MILLISECONDS = 50;
 /** Startup recovery retries release workspace admission during every pause. */
 export const DEPLOY_RECOVERY_FIRST_RETRY_SECONDS = 1;
 export const DEPLOY_RECOVERY_MAX_RETRY_SECONDS = 60;
+
+export const CANCELLED_TURN_ENDING_TIMEOUT_SECONDS = 15;

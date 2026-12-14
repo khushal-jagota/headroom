@@ -1,6 +1,7 @@
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
+  restore_cancellation,
   settle_cancellation,
   settle_cleanup_cancellation,
 } from './cancellations.ts';
@@ -408,6 +409,7 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
+    restore_cancellation(host, state, true);
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;

@@ -105,7 +105,7 @@ A busy agent is not a refusal. The sender picks how a busy agent meets the messa
 
 The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
 
-A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** ends the running turn.
+A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn. For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Panels. If the reply never arrives, Panels closes that connection and ignores late events. Work can resume only after Panels confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Panels keeps the messages and explains the delay.
 
 Panels saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
