@@ -4,7 +4,7 @@ import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
 import { upload_message_files } from './message_attachments.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import { send, send_text, emit, fail_validation, json } from './http.ts';
 import { read_json_input, read_named_file, read_text } from './input.ts';
 import { part, parse_part_names, project_record, render_text } from './record_projection.ts';

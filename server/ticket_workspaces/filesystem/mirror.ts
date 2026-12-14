@@ -93,10 +93,13 @@ export async function link_mirror_packs(
   const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version.stdout) ?? []).slice(1).map(Number);
   if (version.returncode || major === 0) throw new Error('Cannot read the Git version');
   const marks = major > 2 || minor >= 48 ? ['.promisor', '.keep'] : ['.keep'];
-  // Pack the mirror's loose objects first, so every object to share sits in a pack.
-  if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
-    throw new Error('Cannot pack the Project mirror');
-  const source = join(mirror, 'objects', 'pack'),
+  // A large fetch already leaves packs. Only loose objects need a repack before we detach.
+  const objects = join(mirror, 'objects');
+  if ((await readdir(objects)).some((name) => /^[0-9a-f]{2}$/.test(name))) {
+    if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
+      throw new Error('Cannot pack the Project mirror');
+  }
+  const source = join(objects, 'pack'),
     target = join(clone, '.git', 'objects', 'pack');
   const present = new Set(await readdir(target));
   for (const name of await readdir(source)) {

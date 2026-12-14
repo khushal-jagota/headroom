@@ -60,6 +60,13 @@ test('Linux proc identities retain exact birth ticks and unreadable entries neve
   writeFileSync(join(path, '42/stat'), proc_stat());
   const native = new LinuxWorkerProcesses({ proc_root: path, clock: () => 0 });
   expect((await native.snapshot(1)).get(42)).toEqual(process_info);
+  // A launch reads just the requested PID. Discovery must still reject an incomplete table.
+  mkdirSync(join(path, '43'));
+  writeFileSync(join(path, '43/stat'), 'unreadable');
+  expect(await native.read_process(42, 1)).toEqual(process_info);
+  expect(await native.read_process(44, 1)).toBeNull();
+  await expect(native.read_process(42, 0)).rejects.toThrow('deadline');
+  await expect(native.snapshot(1)).rejects.toThrow('unreadable');
   expect(await native.is_absent(process_info, 1)).toBe(false);
   writeFileSync(join(path, '42/stat'), proc_stat('9007199254740994'));
   expect(await native.is_absent(process_info, 1)).toBe(true);

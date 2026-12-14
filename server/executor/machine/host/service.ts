@@ -449,6 +449,8 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        // Load the skill publisher before the first launch. Each start still installs its snapshot.
+        this.skills.start();
         this.lease.start();
       });
     })();

@@ -643,6 +643,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       if (args[1].includes('fetch') && args[0].startsWith(mirror_root)) {
         expect(timeout.mock.calls.at(-1)?.[0]).toBe(30 * 60 * 1000);
         cold_fetches++;
+        // Keep the first fetch packed even with this tiny fixture. The second fetch uses Git defaults.
+        return original_git(args[0], ['-c', 'fetch.unpackLimit=1', ...args[1]], args[2], args[3]);
       }
       return original_git(...args);
     });
@@ -650,6 +652,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     try {
       one = await prepare_workspace(folder(), ticket, repository, mirrored);
       expect(cold_fetches).toBe(1);
+      expect(calls.mock.calls.some((call) => call[1].includes('repack'))).toBe(false);
     } finally {
       calls.mockRestore();
       timeout.mockRestore();
