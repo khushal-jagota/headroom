@@ -12,6 +12,7 @@ import { opencode_driver } from './driver.ts';
 
 export const catalog: AcpCatalog = {
   driver: opencode_driver,
+  launch_args: ['acp'],
   read_models,
   sign_in_error,
   // Keep the probe out of the user's session list. OpenCode 1.19.6 lacks session/delete.
