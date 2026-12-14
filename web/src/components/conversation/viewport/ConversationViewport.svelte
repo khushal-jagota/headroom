@@ -1106,14 +1106,14 @@
           // This move is the answer's arrival, so the arrival does not move the thread again.
           arrivingMessages.clear();
           pendingFullMessageKey = null;
-          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
+          await move(thread, () => resolveTarget(thread, { kind: 'newest' }), { duration: REPLY_LINE_MOVE_MS });
         } else if (pendingFullMessageKey !== null && withTheNewestLineBeforeTheWrite && !latestPending) {
           const key = pendingFullMessageKey;
           const message = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key], [data-conversation-source-key]')].find(node => node.dataset.conversationViewKey === key || node.dataset.conversationSourceKey === key);
           if (message === undefined || !presentationReady(message)) return;
           pendingFullMessageKey = null;
           arrivingMessages.delete(key);
-          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
+          await move(thread, () => resolveTarget(thread, { kind: 'newest' }), { duration: REPLY_LINE_MOVE_MS });
         } else if (arrivingMessages.size > 0 && pendingFullMessageKey === null) {
           // An admitted new message still owns its presentation transaction.
           return;
@@ -1509,6 +1509,7 @@
      back, because a row's hover fill stands that far outside the column and the thread cuts
      what is outside itself. */
   .chat-thread {
+    will-change: scroll-position;
     margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
     padding-inline: var(--cv-s2);
     /* A thread that a dock has just started to open is only a few lines high, and the whole

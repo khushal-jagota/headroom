@@ -7,6 +7,7 @@
  * a read must reveal the spinner while the same actual work continues.
  * Neither a component test nor an API-only test exercises that complete boundary.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Route } from '@playwright/test';
@@ -86,6 +87,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
   await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
@@ -290,6 +292,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     `Please answer this displayed message about ${noteLink}.`,
   );
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openReviewPass(context, server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1440, height: 1000 });

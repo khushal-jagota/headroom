@@ -18,6 +18,7 @@
  * transcript can grow after reveal. The return test covers saved position and lens changes.
  * Each case attaches its measured frames.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { BrowserContext, BrowserContextOptions, Page, TestInfo } from '@playwright/test';
@@ -189,6 +190,7 @@ async function measuredContext(
   options: BrowserContextOptions = {},
 ): Promise<BrowserContext> {
   const context = await newContext({ viewport: { width: 1280, height: 800 }, ...options });
+  await keepHttpRequests(context);
   await context.addInitScript(({ ids, lens }) => {
     for (const id of ids) window.localStorage.setItem(`panels.conversation.lens.${id}`, lens);
   }, { ids: conversations.map((host) => host.conversation), lens });

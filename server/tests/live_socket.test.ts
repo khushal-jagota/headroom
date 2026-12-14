@@ -1,7 +1,9 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { installMiddleware } from '../core/http/middleware.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { fixture } from './ticket_fixture.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -69,6 +71,11 @@ beforeEach(async () => {
   changes = new ChangeSignal();
   const subscriptions = new LiveSubscriptions();
   app = Fastify({ forceCloseConnections: true });
+  installMiddleware(app, config);
+  app.post('/api/chief/conversation/send', async (request: FastifyRequest) => ({
+    principal: requestContext(request).principal.kind,
+    body: request.body,
+  }));
   install_live_socket(app, {
     config,
     database,
@@ -127,7 +134,24 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
     const client = connect(headers(origin ? { Origin: origin } : {}));
     await client.hello();
-    expect((await client.next(0)).kind).toBe('ready');
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
+    if (origin) {
+      // The upgrade alone cannot prove that the write goes through HTTP admission.
+      const request = {
+        op: 'request',
+        path: '/api/chief/conversation/send',
+        body: '{"text":"hello"}',
+      };
+      client.socket.send(JSON.stringify({ ...request, id: 1, sha: 'stale-screens' }));
+      expect(await client.next(1)).toMatchObject({
+        kind: 'response',
+        data: { id: 1, status: 409, refused: true },
+      });
+      client.socket.send(JSON.stringify({ ...request, id: 2 }));
+      const answer = (await client.next(2)).data as { status: number; body: string };
+      expect(answer.status).toBe(200);
+      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', body: { text: 'hello' } });
+    }
     client.socket.close();
     await client.closed;
   }

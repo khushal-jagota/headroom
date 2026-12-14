@@ -20,6 +20,7 @@ export type FetchOptions = {
   headers?: Record<string, string>;
   /** A request that is slow for a known reason names its own time limit. */
   limitMs?: number;
+  allowLive?: boolean;
   /** Optional response evidence. Domain results and error behavior stay unchanged. */
   responseMetadata?: { decodedBytes?: number };
 };
@@ -76,7 +77,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(path, init, options.limitMs);
+    response = await clientFetch(path, init, options.limitMs, options.allowLive);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw noAnswer(method);

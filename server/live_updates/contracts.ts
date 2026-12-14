@@ -2,7 +2,8 @@
  * The live-updates WebSocket contract. `docs/live-updates.md` describes it in prose.
  *
  * A client opens `LIVE_SOCKET_PATH`, sends one `hello` frame, and receives `ready`. After that it
- * receives change pings, and it can open and close subscriptions. Every server frame is one
+ * receives change pings, opens subscriptions and can issue requests when ready advertises them.
+ * Every server frame is one
  * `LiveEnvelope`. A subscription frame carries today's payload, unchanged, in `data`.
  */
 import type { ClientIdentity } from '../client_versions/contracts.ts';
@@ -25,14 +26,13 @@ export const LIVE_HEARTBEAT_MS = 15_000;
 export const LIVE_FIRST_FRAME_MS = 10_000;
 /** The navigation view request alone can be 128 KiB. */
 export const LIVE_MAX_CLIENT_FRAME_BYTES = 192 * 1024;
-/** A server frame below this size goes out plain. A larger one is compressed when the client asks. */
-export const LIVE_COMPRESSION_MIN_BYTES = 1024;
 export const LIVE_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
 export type LiveSubscriptionKind = 'navigation' | 'conversation_view' | 'conversation_events';
 
 /** Client to server. `params` holds the query parameters that the old stream URL took. */
 export type LiveClientFrame =
+  | LiveRequest
   | { op: 'hello'; client: ClientIdentity }
   | {
       op: 'subscribe';
@@ -47,7 +47,7 @@ export type LiveClientFrame =
 
 /**
  * Server to client. `seq` starts at 1 on each socket and grows by one for each frame, so a
- * skipped number means a drop. `sub` is null for socket frames: `ready`, `heartbeat`, `change`.
+ * skipped number means a drop. `sub` is null for socket frames: `ready`, `heartbeat`, `change`, `response`.
  * For a subscription, `kind` is the old stream's event name, and `ended` closes it. `ended`
  * carries `{ reason: 'closed' }`, or `{ status, detail }` when the subscribe failed.
  */
@@ -87,3 +87,45 @@ export type LiveOpener = (
   request: LiveSubscribeRequest,
   sink: LiveSink,
 ) => LiveSubscriptionHandle | Promise<LiveSubscriptionHandle>;
+
+/** One request and one answer on this socket only. A lost answer never replays a write. */
+export interface LiveRequest {
+  op: 'request';
+  id: number;
+  path: string;
+  body?: string;
+  sha?: string;
+  known?: string;
+}
+export interface LiveResponse {
+  id: number;
+  status: number;
+  body: string;
+  refused?: boolean;
+  digest?: string;
+}
+
+/** All other paths, including uploads and arbitrary reads, remain HTTP only. */
+export function live_method(path: string): 'GET' | 'POST' | null {
+  if (
+    path === '/api/machines' ||
+    path === '/api/updates' ||
+    /^\/api\/resource-versions\?keys=[^#\s&]+$/.test(path) ||
+    /^\/api\/conversation\/conversations\/[\w-]+(?:\/composer-catalog)?$/.test(path)
+  )
+    return 'GET';
+  if (
+    /^\/api\/conversation\/conversations\/[\w-]+\/owner-read$/.test(path) ||
+    /^\/api\/(?:chief|(?:tickets|managers)\/[\w-]+)\/conversation\/send$/.test(path)
+  )
+    return 'POST';
+  return null;
+}
+
+/** One last answer for each report, independent of how many conversations open. */
+export function live_report(path: string) {
+  if (path === '/api/machines' || path === '/api/updates') return path;
+  if (path.endsWith('/composer-catalog')) return 'composer-catalog';
+  if (path.startsWith('/api/resource-versions?')) return 'resource-versions';
+  return null;
+}

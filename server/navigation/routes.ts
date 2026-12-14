@@ -153,6 +153,7 @@ export function createRoutes(): PreparedAreaRoutes {
       value: ViewRequest,
       { authority, token }: ReturnType<typeof begin_events>,
       sink: LiveSink,
+      windowDeltas: boolean,
     ) =>
       // As in Python, only authority is captured before stream headers. The initial
       // scoped read is lazy. An invalid durable view then closes the started stream.
@@ -162,11 +163,12 @@ export function createRoutes(): PreparedAreaRoutes {
         token,
         value,
         () => capture(authority, services, value, token).current,
+        windowDeltas,
       );
     services.live_subscriptions?.register('navigation', (request, sink) => {
       const value = view(request.params);
       const begun = begin_events();
-      const stream = open_events(value, begun, sink);
+      const stream = open_events(value, begun, sink, request.params.window_deltas === 'true');
       return {
         close: () => stream.close(),
         // A scope change keeps the subscription. Its answer holds only the rows the client lacks.

@@ -18,6 +18,7 @@ export function postOwnerSend(path: string, body: OwnerSendBody): Promise<Delive
   return mutateJson<DeliveredMessage>(path, {
     method: "POST",
     body,
+    allowLive: body.conversation_id !== null && body.content.every(piece => piece.piece === "text"),
     limitMs: sendRequestLimitMs(body.content)
   }, body.conversation_id === null ? undefined : scheduleScreenRefresh);
 }
