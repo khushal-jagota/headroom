@@ -113,8 +113,6 @@ export interface ConversationCoreOptions {
   readonly monotonic_now?: () => number;
   readonly idle_child_stop_after_seconds?: number;
   readonly idle_child_sweep_interval_seconds?: number;
-  /** Live children that native timers keep past the idle stop, on each machine. */
-  readonly native_timer_slots_per_machine?: number;
   readonly delivery_model_refusal: (
     backend: BackendInstanceId,
     model: string,
