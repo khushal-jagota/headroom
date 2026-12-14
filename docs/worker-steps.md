@@ -69,7 +69,9 @@ An outcome that settles later, for example after a restart, reaches the step own
 
 On a Worker-owned stage the agent runner reports each turn in the Ticket's conversation. The conversation record calls it in the write that changes a turn, and it reports through `apply()` against the open attempt. A turn that starts makes the attempt active and stamps it with that turn. When that turn ends without a proposal, the attempt waits; a later turn, such as a person's message, makes it active again. A turn that fails errors the attempt. Only filing a proposal or a decision ends the attempt. A turn of the attempt that compacts the conversation also reports `conversation_compacted`, and the rule set derives a **memory notice** for that compaction, because nothing in the shortened conversation says that the Worker forgot. The mover sends it once, as a steer into the step's running turn. It never wakes an idle Worker: when the turn has ended, the notice goes in the next one. A backlogged Ticket's notice waits until the backlog ends. Panels' own `/compact` after about 50 minutes without activity runs outside any turn of the attempt, so it sends no notice: the Worker was idle, so there is no step to continue. Before a held notice is delivered, `pre_dispatch_validate` checks that its need is still wanted. A step opener keeps its original message; at delivery Panels adds any needed memory note as a separate input, so replay keeps the opener’s identity.
 
-Panels supplies the Ticket’s own guide at kickoff and after context recovery. At kickoff, resume and context recovery, Panels tells the Worker to read the Brief first. For older Tickets without Brief, it directs the Worker to the saved workflow. Ordinary later stage prompts identify the current step. A Consequences prompt also carries the completion rule and any report returned for verification. The Worker checks existing results before repeating a side effect. Backlog, blockers, errors, and human engagement requirements still apply.
+The first turn includes the shared skills, the specialist skill and the Ticket’s saved guide. Panels sends matching instructions once. If a specialist rule differs, the Worker sees both versions and follows the saved guide where they conflict. Codex receives the Worker role in its session instructions. Other drivers keep the role in the first message.
+
+Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Consequences carries the completion rule and any returned report. The Worker checks existing results before it repeats a side effect.
 
 ## Where it shows up
 
@@ -103,4 +105,4 @@ Database work runs on worker threads, so a database wait does not stop the serve
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
 
-_Last verified: 2026-12-07._
+_Last verified: 2026-12-14._

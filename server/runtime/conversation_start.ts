@@ -46,7 +46,8 @@ import { conversation_execution_refusal } from '../tickets/execution_admission.t
 import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
-import { render_workflow_guide } from '../worker_types/guidance.ts';
+import { has_skill, read_skill_source } from '../skills/data.ts';
+import { render_worker_guide } from '../worker_types/guidance.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
@@ -222,9 +223,16 @@ export function worker_resolve(
     ],
     role_text:
       values.role_materials.role_text +
-      '\n\n[Ticket workflow guidance]\n' +
-      render_workflow_guide(ticket.workflow) +
-      '\n[/Ticket workflow guidance]' +
+      database.read((sql) => {
+        const skill = (name: string | null) =>
+          name && has_skill(sql, name) ? read_skill_source(sql, name) : '';
+        return [
+          '',
+          skill('panels'),
+          skill('panels-worker'),
+          render_worker_guide(ticket.workflow, skill(ticket.workflow.specialist_skill)),
+        ].join('\n\n');
+      }) +
       (ticket.starting_branch
         ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
         : '') +
