@@ -587,7 +587,6 @@ struct ConversationThread: View {
 /// A backend's mark in a 16-point frame: the bundled mark, the driver's PNG icon, or its
 /// initials. With no backend at all the frame stays clear, so nothing moves.
 struct ConversationBackendMark: View {
-    var showInitials = true
     let backend: String?
     @Environment(AppStore.self) private var store
     @State private var picture: UIImage?
@@ -611,9 +610,9 @@ struct ConversationBackendMark: View {
                     Image(uiImage: picture.withRenderingMode(template ? .alwaysTemplate : .alwaysOriginal))
                         .renderingMode(template ? .template : .original).resizable().scaledToFit()
                 } else if failedURL == url {
-                    if showInitials { initials(DriverMark.initials(backend ?? "")) }
+                    initials(DriverMark.initials(backend ?? ""))
                 } else { Color.clear }
-            case .initials(let text)?: if showInitials { initials(text) }
+            case .initials(let text)?: initials(text)
             case nil: Color.clear
             }
         }
@@ -644,55 +643,18 @@ struct ConversationBackendMark: View {
     static var pictures: [URL: UIImage] = [:]
 }
 
-struct ProviderModelPicker: View {
-    let backend: TicketBackend?
-    @Binding var selection: String
-    var allowsDefault = false
-
-    var body: some View {
-        let models = backend?.availableModels.filter(\.enabled) ?? []
-        if models.contains(where: { $0.providerName != nil }) {
-            let groups = Dictionary(grouping: models) { $0.providerName ?? "" }
-            let selected = models.first { $0.id == selection }
-            Menu {
-                if allowsDefault { Button("Backend default") { selection = "" } }
-                ForEach(groups.keys.sorted(), id: \.self) { provider in
-                    Menu {
-                        ForEach(groups[provider] ?? []) { model in
-                            Button(model.displayName ?? model.id) { selection = model.id }
-                        }
-                    } label: {
-                        if let key = groups[provider]?.first?.providerIconKey {
-                            ConversationBackendMark(showInitials: false, backend: key)
-                        }
-                        Text(provider.isEmpty ? "Other models" : provider)
-                    }
-                }
-            } label: {
-                LabeledContent(selected?.providerName ?? "Provider", value: selected?.displayName ?? selected?.id ?? "Choose provider")
-            }
-        } else {
-            Picker("Model", selection: $selection) {
-                if allowsDefault { Text("Backend default").tag("") }
-                ForEach(models) { item in Text(item.displayName ?? item.id).tag(item.id) }
-            }
-        }
-    }
-}
-
 struct ConversationModelSheet: View {
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Binding var backends: [TicketBackend]
+    @State private var backends: [TicketBackend] = []
     @State private var backend = ""
     @State private var selection = ""
     @State private var effort = ""
     @State private var error: String?
     private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var selectedModel: TicketBackend.Model? { selected?.availableModels.first { $0.id == selection } }
-    private var efforts: [String] { selectedModel?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var efforts: [String] { selected?.availableModels.first { $0.id == selection }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
     var body: some View {
         NavigationStack {
             Form {
@@ -710,8 +672,9 @@ struct ConversationModelSheet: View {
                     }.pickerStyle(.segmented).disabled(model.conversationID != nil)
                 }
                 Section("Model") {
-                    ProviderModelPicker(backend: selected, selection: $selection)
-                        .pickerStyle(.inline).labelsHidden()
+                    Picker("Model", selection: $selection) {
+                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                    }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
                     Section("Reasoning") { Picker("Reasoning", selection: $effort) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
@@ -720,7 +683,7 @@ struct ConversationModelSheet: View {
                 Button {
                     model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
                     Haptics.selection(); dismiss()
-                } label: { Text("Use \(selectedModel?.displayName ?? selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
+                } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selection.isEmpty)
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }

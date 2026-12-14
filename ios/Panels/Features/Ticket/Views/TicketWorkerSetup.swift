@@ -34,7 +34,10 @@ struct TicketWorkerSetup: View {
             Picker("Backend", selection: $backend) {
                 ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id).disabled(!item.installed) }
             }
-            ProviderModelPicker(backend: selected, selection: $model, allowsDefault: true)
+            Picker("Model", selection: $model) {
+                Text("Backend default").tag("")
+                ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+            }
             if !efforts.isEmpty {
                 Picker("Reasoning", selection: $effort) {
                     Text("Backend default").tag("")

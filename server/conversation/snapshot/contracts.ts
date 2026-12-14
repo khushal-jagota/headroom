@@ -20,11 +20,6 @@ export interface BackendIdentity {
   readonly login_command: string | null;
 }
 export interface BackendModel {
-  /** Verified provider name for this choice. Omit when unknown.
-   * Each provider choice keeps its own launchable model_id. */
-  readonly provider_name?: string;
-  /** Key of matching artwork in the driver catalog. */
-  readonly provider_icon_key?: string;
   readonly model_id: string;
   readonly display_name: string | null;
   readonly detail: string | null;

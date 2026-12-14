@@ -77,8 +77,6 @@ export type BackendModel = {
   detail?: string | null;
   display_name?: string | null;
   model_id: string;
-  provider_icon_key?: string;
-  provider_name?: string;
   reasoning_effort_options?: string[] | null;
   resolved_model_id?: string | null;
   selected_variant?: string | null;
