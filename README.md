@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -21,6 +21,12 @@ To use [Kilo Code](https://github.com/Kilo-Org/kilocode), install `@kilocode/cli
 Panels runs `kilo acp` with Kilo’s settings and saved credentials. It does not pass server API keys. Discovery uses a temporary workspace, so project-only models can be absent. The provider controls access and charges. Kilo controls reasoning defaults. Panels does not show account limits or support mid-turn steering.
 
 Keep Kilo’s session data on that machine. If Kilo cannot load the saved session, Panels holds the message. Kilo 7.8.40 can call this an “OpenCode service failure” even though Kilo and OpenCode have separate sessions. If Stop lacks confirmation, Panels holds queued work.
+
+To use [Qoder CLI](https://docs.qoder.com/cli/acp), install `@qoder-ai/qodercli` on the machine that runs the agent. Put `qoder` on PATH or set `PLAN_QODER_EXECUTABLE` to its full path. Run `qoder login` there and check `qoder --list-models`. Refresh Backends in Settings and select Qoder CLI and a model.
+
+Panels runs `qoder --acp` with Qoder’s saved login and settings in `QODER_CONFIG_DIR` or `~/.qoder`. [Qoder supports browser and token login](https://docs.qoder.com/cli/authentication). Panels does not forward the server’s `QODER_PERSONAL_ACCESS_TOKEN`. Qoder controls tool permissions, reasoning defaults and charges. Panels shows permission requests that Qoder sends. Account limits and mid-turn steering are unavailable.
+
+Discovery uses a temporary workspace. Qoder can write session logs, a machine ID, bundled resources and cache files in its home. Keep the session files and workspace on that machine. If Qoder cannot load the saved session, Panels holds the message. If Stop lacks confirmation, Panels holds queued work.
 
 To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
 
