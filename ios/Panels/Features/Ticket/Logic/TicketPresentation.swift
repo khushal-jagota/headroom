@@ -21,7 +21,7 @@ struct TicketPresentation {
         case "awaiting_approval", "status_awaiting_approval": prefix = "Waiting at"
         case "blocked": prefix = "Blocked on"
         case "errored": prefix = "Error working on"
-        case "assigned": prefix = "Your step:"
+        case "assigned": prefix = "Paired on"
         default:
             if ticket.stage == "needs_brief" { prefix = "Waiting for" }
             else if agentState == "setting_up" { prefix = "Setting up" }

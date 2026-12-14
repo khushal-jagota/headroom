@@ -54,7 +54,7 @@ export type WorkItemTicketGroupDefinition = {
 export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = [
   { key: "awaiting_approval", label: "Needs your approval", quiet: false, attention: true },
   { key: "awaiting_answer", label: "Needs your answer", quiet: false, attention: true },
-  { key: "assigned", label: "Yours", quiet: false, attention: true },
+  { key: "assigned", label: "Paired", quiet: false, attention: true },
   { key: "errored", label: "Errored", quiet: false, attention: true },
   { key: "backlog", label: "Backlog", quiet: false, attention: false },
   { key: "agent", label: WORKER_STATUS_LABEL, quiet: false, attention: false },

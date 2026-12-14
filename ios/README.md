@@ -819,10 +819,10 @@ recognition, keyboard transitions, or live-server behavior.
 
 Detail pages use the native navigation bar. The system back button and left-edge
 swipe work, including cancelling partway through; ordinary horizontal content drags
-keep their own behavior. Yours marks stage
+keep their own behavior. Paired marks stage
 ownership, separately from a conversation waiting for an answer. Its current field
 is shown for reading rather than as a required answer form. Worker
-rows give Yours the same attention emphasis as desktop.
+rows give Paired the same attention emphasis as desktop.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits

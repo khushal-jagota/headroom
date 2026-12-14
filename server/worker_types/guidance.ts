@@ -1,17 +1,21 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
 import type {
+  StageOwnershipMode,
   WorkflowDefinition,
   WorkerTypeDefinition,
   GuidanceConversionReport,
   GuidanceFragment,
 } from './contracts.ts';
+export function stage_owner_label(mode: StageOwnershipMode | null): string {
+  return mode === 'user' ? 'Paired' : (mode ?? 'terminal');
+}
 export function render_workflow_guide(definition: WorkflowDefinition): string {
   const sections = [`# ${definition.label}`];
   if (definition.guidance) sections.push(definition.guidance);
   for (const stage of definition.stages) {
     sections.push(
-      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage.ownership_mode || 'terminal'}. Result: \`${stage.gating_field || 'none'}\`.`,
+      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
     );
     if (stage.instructions) sections.push(stage.instructions);
   }

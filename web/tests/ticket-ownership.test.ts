@@ -25,8 +25,8 @@ describe("a Stage the owner owns", () => {
   const userOwned = ticketFacts({ stage: "needs_brief", stage_ownership: "user" });
 
   it("reads as his on every screen that says so", () => {
-    expect(workspaceHeading(userOwned)).toBe("Yours");
-    expect(managerHeading(userOwned)).toBe("Yours");
+    expect(workspaceHeading(userOwned)).toBe("Paired");
+    expect(managerHeading(userOwned)).toBe("Paired");
     expect(ticketPageMark(userOwned)).toBe("current-assigned");
   });
 

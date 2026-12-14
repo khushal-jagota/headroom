@@ -27,7 +27,7 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
         switch self {
         case .approval: "Needs Your Approval"
         case .answer: "Needs Your Answer"
-        case .yours: "Yours"
+        case .yours: "Paired"
         case .errored: "Errored"
         case .agent: "Agent owned"
         case .agentApproval: "Awaiting an Agent’s Approval"

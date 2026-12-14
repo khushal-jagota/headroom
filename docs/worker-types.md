@@ -5,13 +5,13 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 ## What a type declares
 
 - **The ladder.** Every new or revised preset must put the Brief Stage and its result first. The shipped types end with Consequences, then Done. A new type can omit Consequences. Consequences is where the follow-through happens: merge, follow-up Tickets, bookkeeping, and a report. The final decision authorizes this follow-through. The ceiling holder reviews its verified report before the Ticket reaches Done. Deployment stays a separate owner action. The stages between are the type's own argument for how that kind of work should unfold.
-- **Stage ownership.** A worker-owned stage is the Worker's to draft. A user-owned stage is collaborative: the Worker gets one automatic opening turn, then the person and the Worker continue in the same conversation until the gate is filled. Ownership does not decide whether a proposal waits. The [ceiling](tickets.md) does.
+- **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The owner and Worker continue in the same conversation until they agree on the result. Ownership does not decide whether a proposal waits. The [ceiling](tickets.md) does.
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. The owner can change them in Settings. A change affects future Tickets only.
 
 ## The shipped types
 
-User-owned stages are marked with `*`.
+Paired stages are marked with `*`.
 
 | Type | For | Stages between Brief and Consequences |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ User-owned stages are marked with `*`.
 | Initiative review | Reviewing a delivered initiative and agreeing follow-up | Review, Feedback\*, Follow-ups |
 | New worker | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
 
-The user-owned stages are where the person's view is the product. Exploration does not race ahead of a shared picture, and does not declare its answer alone. Planning settles open questions with the owner before Tickets are proposed. On types with no user-owned stage, a person stays involved through the ceiling, for example by stopping a coding Ticket at What Changes.
+The Paired stages are where the person's view is the product. Exploration does not race ahead of a shared picture, and does not declare its answer alone. Planning settles open questions with the owner before Tickets are proposed. On types with no Paired stage, a person stays involved through the ceiling, for example by stopping a coding Ticket at What Changes.
 
 A few retired types remain readable on old Tickets. They cannot be used for new work. Automatic report settlement does not grant permission for their human-owned work.
 

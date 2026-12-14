@@ -1138,7 +1138,7 @@ const MANAGERS = [
     pageTable: null,
     artifacts: [],
     tickets: [
-      { id: 't_submit_asc', title: 'Submit Wren 1.0 in App Store Connect', group: 'assigned', sub: 'Your step', mark: 'assigned' }
+      { id: 't_submit_asc', title: 'Submit Wren 1.0 in App Store Connect', group: 'assigned', sub: 'Paired', mark: 'assigned' }
     ],
     backlogged: [],
     done: [
@@ -1292,7 +1292,7 @@ const TICKETS_DB = {
     recap: 'Metadata and screenshots are ready; only Submit for Review remains.',
     steps: [
       { label: 'Prep', status: 'done', by: 'Approved by Manager' },
-      { label: 'Submission', status: 'assigned', by: 'Your step' }
+      { label: 'Submission', status: 'assigned', by: 'Paired' }
     ],
     artifacts: [], convId: 't_post_paywall', lastMsg: 'Ready in App Store Connect. Mark complete once submitted.'
   }
@@ -2429,7 +2429,7 @@ function groupManagerTickets(tickets) {
   const order = [
     { key: 'awaiting_approval', label: 'Needs your approval' },
     { key: 'awaiting_answer', label: 'Needs your answer' },
-    { key: 'assigned', label: 'Yours' },
+    { key: 'assigned', label: 'Paired' },
     { key: 'agent', label: 'Agent' }
   ];
   return order.map(o => ({ label: o.label, items: tickets.filter(t => t.group === o.key) })).filter(g => g.items.length > 0);

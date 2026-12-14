@@ -7,7 +7,7 @@ That narrowness is the design. A Worker can run for a long time, a person can ta
 ## What it is made of
 
 - **The readiness decision.** A read-only check of one Ticket that answers "may a step start now?" or names the reason it may not.
-- **The Step Attempt.** One try at one stage, and the only control fact a Ticket stores about automatic work. Its states are queued (the step is due), active (its opener went out, or a turn runs for it), waiting (its turn ended without a proposal, or a user-owned stage had its opener), errored (with a reason), and closed. Only active and waiting alternate; every other move goes forward. A Ticket has at most one open attempt. Each stage entry, send-back, restart, move or retry opens a new one, so an attempt number never repeats. The attempt also holds its opener's message id and dispatch record. One step owner makes every change, from named events through `apply()`: an opener's outcome, the agent runner's report on a turn, a proposal filed or decided, Done, restart and work move. See [Ticket lifecycle](tickets.md#how-status-is-read).
+- **The Step Attempt.** One try at one stage, and the only control fact a Ticket stores about automatic work. Its states are queued (the step is due), active (its opener went out, or a turn runs for it), waiting (its turn ended without a proposal, or a Paired stage had its opener), errored (with a reason), and closed. Only active and waiting alternate; every other move goes forward. A Ticket has at most one open attempt. Each stage entry, send-back, restart, move or retry opens a new one, so an attempt number never repeats. The attempt also holds its opener's message id and dispatch record. One step owner makes every change, from named events through `apply()`: an opener's outcome, the agent runner's report on a turn, a proposal filed or decided, Done, restart and work move. See [Ticket lifecycle](tickets.md#how-status-is-read).
 - **The mover.** A background pass over the Tickets whose step opener is open. It offers waiting starts in admission order, then new candidates in database order, taking machines in turn. It runs readiness, starts the attempt, and sends. It skips backlogged Tickets. The same pass sends supervisor notices.
 
 ```
@@ -58,8 +58,8 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | Delivery fate | What happens to the attempt |
 | --- | --- |
 | started, queued, or injected, Worker-owned stage | The step counts as started. The attempt stays active. |
-| started or injected, user-owned opener | The attempt waits, so no second automatic opener is sent. |
-| queued, user-owned opener | A send-back with guidance stays active until its receipt. Other queued openers move to waiting. |
+| started or injected, Paired opener | The attempt waits, so no second automatic opener is sent. |
+| queued, Paired opener | A send-back with guidance stays active until its receipt. Other queued openers move to waiting. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
 | any other refusal, or suppressed | The attempt closes and a new queued one opens, so a later pass can try again. |
 | uncertain | The attempt becomes errored. Panels does not resend a prompt that may have arrived. |

@@ -6,7 +6,7 @@ const REASONS: Record<string, string> = {
   awaiting_reply: 'has a message for you',
   awaiting_answer: 'is waiting on your answer',
   awaiting_approval: 'needs your approval',
-  assigned: 'is assigned to you',
+  assigned: 'has a Paired stage',
   errored: 'has an error',
 };
 export function decide_notification(

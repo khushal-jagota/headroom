@@ -242,7 +242,7 @@ describe("manager rail projection", () => {
     expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Approved through this stage, then Chief reviews");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("Approved through Done");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Waiting for your answer at Review"], ["backlog", "In backlog at Review"], ["assigned", "Waiting for you at Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Waiting for your answer at Review"], ["backlog", "In backlog at Review"], ["assigned", "Paired on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });

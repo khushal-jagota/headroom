@@ -135,7 +135,7 @@ describe("the shared Item and Ticket presentation", () => {
     expect(reading(fromWorkspace)).toEqual(reading(fromBoard));
     expect(fromWorkspace.find((group) => group.key === "assigned")?.tickets.map((row) => row.id))
       .toEqual(["newer", "older"]);
-    expect(fromWorkspace.map((group) => group.label)).toEqual(["Yours", "Agent owned"]);
+    expect(fromWorkspace.map((group) => group.label)).toEqual(["Paired", "Agent owned"]);
   });
 
   it("uses complete board Item tickets even when Today has a different classification", () => {

@@ -66,7 +66,7 @@ export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigat
     case 'awaiting_answer': return 'Waiting for your answer at';
     case 'blocked': return 'Blocked on';
     case 'errored': return 'Error working on';
-    case 'assigned': return 'Your step:';
+    case 'assigned': return 'Paired on';
   }
   return row.stage==='needs_brief' ? 'Waiting for'
     : facts.agent_state==='setting_up' ? 'Setting up'
@@ -76,7 +76,7 @@ export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigat
 
 export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string | null {
   const group=ticketSectionFacts(section,view).group;
-  return group==='awaiting_approval' ? 'Awaiting approval' : group==='assigned' ? "You're on it" : null;
+  return group==='awaiting_approval' ? 'Awaiting approval' : group==='assigned' ? "Paired" : null;
 }
 
 const MARKER_STATUS:Partial<Record<TicketPresentation['group'],string>>={

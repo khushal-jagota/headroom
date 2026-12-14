@@ -25,7 +25,7 @@ export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts
 export const TICKETS_CARD_ACTIVE_GROUPS = WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "backlog" && group.key !== "done");
 const FOLDERS = new Set(["backlog", "done"]);
 
-/** "Needs your approval" and "Yours" start open. A reader's choice lasts for the visit. */
+/** "Needs your approval" and "Paired" start open. A reader's choice lasts for the visit. */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
   chosen[key] ?? (key === "awaiting_approval" || key === "assigned");
 

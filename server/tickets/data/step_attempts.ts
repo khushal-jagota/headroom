@@ -544,7 +544,7 @@ export function attempt_started(
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
   if (row.state === 'active' && row.turn_number === turn_number) return;
-  // A user-owned stage's attempt waits once its opener ran. Its turns are the conversation's.
+  // A Paired stage's attempt waits once its opener ran. Its turns are the conversation's.
   if (is_paired_stage(tx, row)) return;
   tx.run(
     "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
