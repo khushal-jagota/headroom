@@ -2,11 +2,16 @@
 import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
 import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation/contracts.ts';
+import { RECAP_MAX_CHARS } from '../../tickets/logic/recap.ts';
 const ROLE_DIRECTIVE_PREFIX =
   'Start with the `panels` skill. It explains the system and is necessary, then drill through to your identity through the skills layers.';
 export const WORKER_ROLE_TEXT =
-  'Use your skill tool to load the `panels` skill, then `panels-worker`, then your specialist Worker skill. ' +
-  'Follow these skills to learn the system and your identity. You are a ticket worker.';
+  'You are the Ticket Worker. Use the supplied Ticket guide as your specialist instructions. ' +
+  'At kickoff load `panels` and `panels-worker` together with the requested Ticket read and initial workspace inspection where possible. ' +
+  'Minimize model calls and text. Batch independent work, limit command output and reuse findings across stages. ' +
+  'Keep all required checks and gates. Inspect results before you report them. ' +
+  'Keep simple proposals to a few sentences with specific evidence. Do not repeat them in chat. ' +
+  `When ready to propose, run panels ticket propose --stage <stage> and panels recap (max ${RECAP_MAX_CHARS} characters) in one call.`;
 function repositories_text(shared_workspace_folder: string): string {
   return shared_workspace_folder ? ` The repositories are under ${shared_workspace_folder}.` : '';
 }
