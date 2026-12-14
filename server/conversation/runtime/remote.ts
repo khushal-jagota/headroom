@@ -27,6 +27,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
 } from '../backends/contracts.ts';
@@ -836,19 +837,26 @@ async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   running: RunningTurn,
+  error?: unknown,
 ): Promise<void> {
+  const failure =
+    error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    await host.end_turn(state, running, 'interrupted', null);
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
+    if (failure) {
+      if (state.held_prompts.length) state.stop_hold = 'load_failed';
+      if (state.child) await host.discard_child(state, state.child);
+    }
     set_phase(state, state.running_turn === null ? 'idle' : 'running');
     return true;
   });
-  if (!interrupted) {
+  if (!interrupted || failure) {
     if (!host.shutting_down)
       await recovery(host).close_rewritten(
         state.record.conversation_id,
         running.token.turn_number,
-        'The turn ended before its message was written again.',
+        failure ?? 'The turn ended before its message was written again.',
       );
     return;
   }
@@ -881,7 +889,7 @@ async function deliver_rewritten(
       `conversation ${state.record.conversation_id}: a fresh machine agent did not take a prompt that never ran`,
       error,
     );
-    await interrupt_rewritten(host, state, running);
+    await interrupt_rewritten(host, state, running, error);
     return;
   }
   await recovery(host).close_rewritten(
@@ -918,25 +926,32 @@ export async function resume_undelivered_prompt(
   await own_settlement(
     state,
     (async () => {
-      if (start_needed) {
-        const previous = state.record.resolved_start();
-        const { ResolvedConversationStart } = await import('../contracts.ts');
-        try {
+      const cursor = state.record.vendor_session_cursor;
+      try {
+        const wait =
+          cursor !== null &&
+          host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
+            .requiresVerifiedResume;
+        if (start_needed) {
+          const previous = state.record.resolved_start();
+          const { ResolvedConversationStart } = await import('../contracts.ts');
           await host.native_operation(() =>
             child.start(
               new ResolvedConversationStart({
                 ...previous,
                 ...selection_change_from_wire(prompt, previous),
               }),
-              { vendor_session_cursor: state.record.vendor_session_cursor },
+              { vendor_session_cursor: cursor, ...(wait ? { require_session_load: true } : {}) },
             ),
           );
-        } catch (error) {
-          if (host.shutting_down && is_shutdown_business_cancellation(error)) return;
-          log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
-          await interrupt_rewritten(host, state, running);
-          return;
+        } else if (wait && child.observe_session_load) {
+          await host.native_operation(() => child.observe_session_load!());
         }
+      } catch (error) {
+        if (host.shutting_down && is_shutdown_business_cancellation(error)) return;
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+        await interrupt_rewritten(host, state, running, error);
+        return;
       }
       await deliver_rewritten(host, state, running, prompt);
     })(),

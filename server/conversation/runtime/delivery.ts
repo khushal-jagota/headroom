@@ -1,4 +1,4 @@
-import { stop_notice } from './cancellations.ts';
+import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   recipient_attempts_for,
@@ -15,6 +15,7 @@ import {
   NeedsRebind,
   PromptWriteRefused,
   PromptWriteFailed,
+  SessionContinuityFailed,
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
@@ -29,7 +30,12 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryStarted,
 } from '../contracts.ts';
-import { PromptDiscardedEventPayload, ModelChangedEventPayload } from '../events.ts';
+import {
+  TurnEndedEventPayload,
+  SystemNoticeEventPayload,
+  PromptDiscardedEventPayload,
+  ModelChangedEventPayload,
+} from '../events.ts';
 import { one_prompt_from } from '../logic/held_line.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
@@ -165,7 +171,7 @@ async function ensure_child(
   state.preparing_child = child;
   try {
     await host.native_operation(() =>
-      child.start(resolved, {
+      start_session(child, resolved, {
         vendor_session_cursor: state.record.vendor_session_cursor,
         ...(require_session_load ? { require_session_load: true } : {}),
       }),
@@ -319,13 +325,16 @@ export async function deliver_prompt(
   const entry = host.options.backend_registry.get(state.record.backend_key);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
   // A normal refusal settles the queue rows. Preserve them on an unverified reload.
-  const hold_on_load_failure = queued && planner?.capabilities.sessions.requiresVerifiedResume;
+  const hold_on_load_failure = (error: unknown) =>
+    queued &&
+    error instanceof SessionLoadFailed &&
+    (error instanceof SessionContinuityFailed ||
+      planner?.capabilities.sessions.requiresVerifiedResume);
   let child: BackendChild;
   try {
     child = await ensure_child(host, state, reservation, first);
   } catch (error) {
-    if (state.interrupted_session || (hold_on_load_failure && error instanceof SessionLoadFailed))
-      throw error;
+    if (state.interrupted_session || hold_on_load_failure(error)) throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -553,11 +562,7 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      if (
-        next instanceof PromptWriteFailed ||
-        (hold_on_load_failure && next instanceof SessionLoadFailed)
-      )
-        throw next;
+      if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
       await host.discard_child(state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
@@ -603,6 +608,11 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return backend_refusal(state, R.write_to_backend_failed, error, false);
   if (error instanceof BackendPromptRejected)
     return backend_refusal(state, R.backend_rejected_prompt, error, true);
+  if (error instanceof SessionContinuityFailed)
+    return {
+      ...backend_refusal(state, R.backend_did_not_start, error, true),
+      continuity_failed: true,
+    };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
   if (error instanceof SessionLoadFailed) {
@@ -922,21 +932,28 @@ async function deliver_and_record(
         state.stop_hold = 'load_failed';
         host.abandon_reservation(state, reservation, 'idle');
         host.finish_held_deliveries(state, batch);
-        await host.persist(state, () =>
-          host.options.store.transition_lifecycle(state.record.conversation_id, [
-            turn_fact(reservation.token, S.unavailable),
-            prompt_fact(reservation.token, S.suppressed),
-          ]),
+        const lifecycle = [
+          turn_fact(reservation.token, S.unavailable),
+          prompt_fact(reservation.token, S.suppressed),
+        ];
+        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+        const notice =
+          error instanceof SessionContinuityFailed
+            ? new TurnEndedEventPayload({
+                ending: 'failed',
+                error_summary: 'Messages remain queued. ' + detail,
+              })
+            : new SystemNoticeEventPayload({
+                notice_text:
+                  'Messages remain queued. Panels could not verify the original session.' +
+                  (detail ? ' ' + detail : ''),
+              });
+        const rows = await host.persist(state, () =>
+          host.options.store.append_events(state.record.conversation_id, [notice], { lifecycle }),
         );
+        host.note_written(state, rows);
         for (const message of [...batch].reverse())
           if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
-        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
-        await stop_notice(
-          host,
-          state,
-          'Messages remain queued. Panels could not verify the original session.' +
-            (detail ? ' ' + detail : ''),
-        );
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
     }
@@ -1019,6 +1036,9 @@ async function deliver_and_record(
       return reservation.shutdown_fate ?? new PromptDeliveryUncertain();
     try {
       if (delivery.refusal_reason !== null) {
+        // A message can arrive while the check runs. Retirement must not drain it past the failure.
+        if (delivery.continuity_failed && state.held_prompts.length)
+          state.stop_hold = 'load_failed';
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
           prompt_fact(reservation.token, S.refused),
@@ -1040,6 +1060,14 @@ async function deliver_and_record(
                     delivery.refusal_reason!,
                     delivery.refusal_detail,
                   ),
+                  ...(index === 0 && delivery.continuity_failed
+                    ? [
+                        new TurnEndedEventPayload({
+                          ending: 'failed',
+                          error_summary: delivery.refusal_detail,
+                        }),
+                      ]
+                    : []),
                 ],
                 {
                   lifecycle: index === 0 ? lifecycle : [],

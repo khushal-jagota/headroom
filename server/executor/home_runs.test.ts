@@ -143,7 +143,11 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     };
     expect(await runs.put(old_start)).toBe(true);
     expect((await mailbox.poll(identity, 0, 0)).commands).toEqual([]);
-    await child.start(resolved_start, { vendor_session_cursor: 'retained-provider-session' });
+    const starting = child.start(resolved_start, {
+      vendor_session_cursor: 'retained-provider-session',
+      require_session_load: true,
+    });
+    await vi.waitFor(() => expect(runs.start_command(child.reference)).not.toBeNull());
     const { commands } = await mailbox.poll(identity, 0, 0);
     expect(commands.map((row) => row.child_command?.arguments)).toMatchObject([
       {
@@ -152,6 +156,20 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         vendor_session_cursor: 'retained-provider-session',
       },
     ]);
+    // A home restart must observe this exact start before rewriting a never-run prompt.
+    const start = commands[0].child_command!;
+    const restored = runs.recover(child.reference)!;
+    const failure = {
+      command_id: start.command_id,
+      child: start.child,
+      disposition: 'refused' as const,
+      result: { error_type: 'SessionContinuityFailed', error_message: 'Saved history is empty.' },
+    };
+    const { SessionContinuityFailed } = await import('../conversation/backends/contracts.ts');
+    const refused = expect(starting).rejects.toBeInstanceOf(SessionContinuityFailed);
+    await mailbox.finish_by_proof(start.command_id, failure);
+    await refused;
+    await expect(restored.observe_session_load()).rejects.toBeInstanceOf(SessionContinuityFailed);
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(stop), presence.stop(stop), mailbox.stop(stop)]);
@@ -251,6 +269,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   let may_have_sent = false;
   let present = true;
   const commands: import('./home_remote_child.ts').RemoteChildCommands = {
+    start_command: () => null,
     async put(command) {
       if (command.operation === 'write_prompt') {
         prompts.push(command);

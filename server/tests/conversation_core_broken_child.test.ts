@@ -3,6 +3,7 @@
  */
 import { afterEach, expect, test, vi } from 'vitest';
 import { performance } from 'node:perf_hooks';
+import { conversation_attention } from '../notifications/attention.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -141,7 +142,7 @@ test('Stop holds queued and immediate messages until the original report complet
 
 // A successful load proves neither process ownership nor that an external agent stopped.
 // Reopen the private record to check that losing the in-memory child cannot release work.
-test.each(['match', 'missing', 'mismatch', 'load refused'])(
+test.each(['match', 'missing', 'mismatch', 'load refused', 'empty history'])(
   'Stop recovery with %s session evidence',
   async (evidence) => {
     const f = setup();
@@ -157,6 +158,13 @@ test.each(['match', 'missing', 'mismatch', 'load refused'])(
           process_session_identity:
             starts.length && evidence === 'mismatch' ? 'different workspace' : 'original workspace',
         });
+      if (evidence === 'match' || evidence === 'empty history') {
+        child.check_resume = async (start, cursor) => {
+          expect(start.workspace_folder).toBe('/workspace');
+          expect(cursor).toBe('original');
+          if (evidence === 'empty history') throw new Error('Saved history is empty.');
+        };
+      }
       const write = child.write_prompt.bind(child);
       child.write_prompt = (...args) => {
         writes();
@@ -194,8 +202,18 @@ test.each(['match', 'missing', 'mismatch', 'load refused'])(
       ).toBeInstanceOf(PromptDeliveryQueued);
       expect(starts).toEqual([null]);
       retired.resolve();
-      await vi.waitFor(() => expect(starts).toEqual([null, 'original']));
+      await vi.waitFor(() => expect(f.children).toHaveLength(2));
       await f.core.wait_until_quiescent();
+      expect(starts).toEqual(evidence === 'empty history' ? [null] : [null, 'original']);
+      expect(
+        f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
+      ).toBe(evidence === 'empty history');
+      if (evidence === 'empty history')
+        expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
+          kind: 'turn_ended',
+          ending: 'failed',
+          error_summary: expect.stringContaining('Saved history is empty.'),
+        });
       if (evidence === 'match') {
         expect((await f.children[1].inspect()).delivered_text).toEqual([
           expect.stringMatching(/queued[\s\S]*immediate/),

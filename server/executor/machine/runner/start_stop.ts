@@ -1,4 +1,5 @@
 /** Native starts and stops retain custody independently of command/result retries. */
+import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -312,7 +313,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const cursor = input.vendor_session_cursor ?? null;
         if (!clone) {
           invoking();
-          await child.native.start(child.localized_start, { vendor_session_cursor: cursor });
+          await start_session(child.native, child.localized_start, {
+            vendor_session_cursor: cursor,
+          });
         } else {
           const root = ticket_folder(this.options.paths.ticket_folders, ticket_id!);
           const verify = () => {

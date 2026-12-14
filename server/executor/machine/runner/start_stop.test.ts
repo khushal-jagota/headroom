@@ -99,6 +99,11 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              async check_resume(resolved, cursor) {
+                expect(resolved.workspace_folder).toBe(root);
+                expect(cursor).toBe('retained-session');
+                events.push('checked');
+              },
               async start(_resolved, options) {
                 expect(options.vendor_session_cursor).toBe('retained-session');
                 events.push(`start${attempt}`);
@@ -145,8 +150,10 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       expect(vi.mocked(pause).mock.calls.map((call) => call[0])).toEqual(
         mode === 'other' ? [] : [5000, 5000],
       );
-      expect(events.slice(0, 4)).toEqual(
-        mode === 'other' ? ['start1', 'stop1'] : ['start1', 'stop1', 'start2', 'stop2'],
+      expect(events.slice(0, 6)).toEqual(
+        mode === 'other'
+          ? ['checked', 'start1', 'stop1']
+          : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();

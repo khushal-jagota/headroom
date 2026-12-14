@@ -1,4 +1,5 @@
 /** One ACP agent child and session behind the conversation core's fixed backend contract. */
+import { check_session_continuity } from '../../conversation/backends/session.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk/unstable';
@@ -140,7 +141,10 @@ export class AcpBackendChild implements BackendChild {
       launch.inherited_environment,
     );
     const cursor = options.vendor_session_cursor;
-    if (cursor !== null) await this.flavor.check_resume?.(cursor, environment);
+    if (cursor !== null && this.flavor.check_resume)
+      await check_session_continuity(() =>
+        this.flavor.check_resume!(cursor, environment, resolved_start),
+      );
     try {
       const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
         session_update: async (params) => {
