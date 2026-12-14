@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Letta Code, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -39,6 +39,14 @@ When Panels selects a different model, Vibe saves `active_model` in its `config.
 Keep the session files and workspace on that machine. If Vibe cannot load the saved session, Panels refuses delivery.
 
 Vibe controls tool permissions and reasoning defaults. Panels shows permission requests and final provider errors. Vibe can retry for several minutes before Panels shows a rate limit. Panels does not show individual retries or account limits. Mid-turn steering is unavailable.
+
+To use [MastraCode](https://code.mastra.ai/headless), install `mastracode` from npm on the agent machine. Panels tested version 0.52.1 with Node 22.23.1. Use Node 22.19 or later. Put the npm executable on PATH or set `PLAN_MASTRACODE_EXECUTABLE` to its full path. Sign in through MastraCode and save your provider credentials there. Refresh Backends in Settings after installation or an upgrade. Select MastraCode and a model.
+
+Panels loads the SDK from that installation. It uses `MASTRA_APP_DATA_DIR` or `~/.local/share/mastracode`. Set the directory explicitly if your installation uses another path. The catalog lists models with configured credentials. Provider access and charges depend on your account. Panels excludes executor API keys and disables project `.env` loading and automatic thread titles. Text and file links work. Images, mid-turn steering, reasoning controls and account limits are unavailable.
+
+Panels disables automatic approval on the active session and denies approval requests. Tools that MastraCode already allows can still run. Use trusted projects and settings. The CLI flag `--permission-mode deny` alone allowed a file write in our test. The SDK saves the disabled preference in thread metadata. It left the global approval preference unchanged in our checks. MastraCode can create `settings.json` and update model use counts.
+
+Keep the workspace and MastraCode data directory in place, including `panels-sessions` and `panels-unresolved`. Panels refuses delivery if it cannot recover the exact thread. **Stop leaves queued messages on hold across restarts.** The provider can continue after the local session ends. Check provider and tool activity before you start a fresh conversation. Review the old queue and resend only unfinished work.
 
 To use [Letta Code](https://docs.letta.com/platform/cli/headless), install `@letta-ai/letta-code` 0.34.98 or later with a compatible Node version. Put `letta` on PATH or set `PLAN_LETTA_EXECUTABLE`. Start Ollama on the same machine and install a model with tool support. Check that `letta model list --backend local` lists its `ollama/` handle. Refresh Backends in Settings and select Letta Code and a model.
 
