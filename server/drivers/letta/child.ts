@@ -1,4 +1,4 @@
-import { mkdir, writeFile, unlink, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, unlink, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -106,6 +106,7 @@ export class LettaChild implements BackendChild {
   private turn?: Turn;
   private readonly ready = new Deferred<void>();
   private readonly marker: string;
+  private readonly binding: string;
   private identity = '';
   private stderr = '';
   constructor(host: Host, options: Options, root?: string) {
@@ -115,18 +116,16 @@ export class LettaChild implements BackendChild {
     this.environment.PLAN_SERVER_URL = host.panels_server_url;
     const home =
       this.environment.LETTA_CONFIG_DIR || join(this.environment.HOME ?? homedir(), '.letta');
-    this.marker = join(
-      home,
-      'panels-unresolved',
-      createHash('sha256').update(options.resolved_start.conversation_id).digest('hex'),
-    );
+    const key = createHash('sha256').update(options.resolved_start.conversation_id).digest('hex');
+    this.marker = join(home, 'panels-unresolved', key);
+    this.binding = join(home, 'panels-sessions', key);
     const records = root ?? host.environment[RECORD_ROOT_ENV];
     if (records) this.environment[RECORD_ROOT_ENV] = records;
   }
 
   async start(
     start: ResolvedConversationStart,
-    { vendor_session_cursor: cursor }: { vendor_session_cursor: string | null },
+    { vendor_session_cursor: cursor, require_session_load }: Parameters<BackendChild['start']>[1],
   ) {
     if (start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new BackendSpawnFailed('executor workspace requires native resolution');
@@ -151,7 +150,18 @@ export class LettaChild implements BackendChild {
       'stream-json',
       '--include-partial-messages',
     ];
+    let binding: string | null;
     try {
+      binding = await readFile(this.binding, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (cursor === null && (require_session_load || binding !== null))
+        throw new Error(
+          'The saved Letta Code session is missing. Restore the original conversation before sending.',
+        );
+      if (binding !== null && binding !== cursor)
+        throw new Error('The saved Letta Code session does not match this conversation.');
       await mkdir(dirname(this.marker), { recursive: true, mode: 0o700 });
       if (
         await stat(this.marker).catch((error) => {
@@ -227,6 +237,11 @@ export class LettaChild implements BackendChild {
           null,
           new VendorSessionCursorRebound({ vendor_session_cursor: this.identity }),
         );
+      // Keep proof of a binding across successful turns. A failed launch must still allow a first send.
+      if (binding === null) {
+        await mkdir(dirname(this.binding), { recursive: true, mode: 0o700 });
+        await writeFile(this.binding, this.identity, { flag: 'wx', mode: 0o600, flush: true });
+      }
     } catch (cause) {
       await this.stop();
       const Failure = cursor === null ? BackendSpawnFailed : SessionLoadFailed;

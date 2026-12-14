@@ -46,7 +46,7 @@ Panels runs the local backend with the machine account’s `LETTA_CONFIG_DIR` or
 
 Letta uses standard permissions. Panels denies interactive tool requests. Tools that Letta already permits can run without a prompt. Use trusted workspaces. Panels supports text and file links. Images, mid-turn steering, reasoning controls and account limits are unavailable.
 
-**Stop leaves messages on hold.** Letta can acknowledge an interrupt while the model still runs. Panels also holds the queue if the CLI exits without a confirmed result. A restart does not release the hold. Check the provider and local tools before you start a fresh conversation. Review the old queue and send only work that still needs to run. Keep the records in `panels-unresolved` under the Letta configuration directory.
+**Stop leaves messages on hold.** Letta can acknowledge an interrupt while the model still runs. Panels also holds the queue if the CLI exits without a confirmed result. A restart does not release the hold. Check the provider and local tools before you start a fresh conversation. Review the old queue and send only work that still needs to run. Keep `panels-sessions` and `panels-unresolved` under the Letta configuration directory. If Panels loses the saved session ID, the local record prevents a silent switch to a new agent.
 
 To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
 
