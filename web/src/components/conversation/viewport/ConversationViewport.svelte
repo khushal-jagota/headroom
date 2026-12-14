@@ -1506,7 +1506,6 @@
      back, because a row's hover fill stands that far outside the column and the thread cuts
      what is outside itself. */
   .chat-thread {
-    will-change: scroll-position;
     margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
     padding-inline: var(--cv-s2);
   }

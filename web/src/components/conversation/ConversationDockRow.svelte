@@ -47,7 +47,7 @@
   <div class="c2-rest-row">
     <span class="c2-rest-status" aria-hidden={opened || undefined}>
       <!-- The shared system line, unchanged: the mark and words start at the column's edge, exactly as the working line does in the opened conversation. -->
-      <SystemLine turning={!opened} mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
+      <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
     </span>
     {#if opened}
       {#if notices}<span class="c2-rest-notices">{@render notices()}</span>{/if}

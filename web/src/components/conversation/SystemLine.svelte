@@ -14,7 +14,6 @@
 
   let {
     mark = null,
-    turning = true,
     align = "start",
     children,
     actions,
@@ -23,8 +22,6 @@
   }: {
     /** The leading mark, if any. "failure" is the one red dot. */
     mark?: "spinner" | "dot" | "failure" | null;
-    /** Whether a spinner turns. */
-    turning?: boolean;
     /** A caption under a person's message keeps the bubble's right edge; "center" is the
      *  empty conversation's one line. Everything else starts at the column's left edge. */
     align?: "start" | "end" | "center";
@@ -44,7 +41,7 @@
   class="cv-system-line cv-system-line--{align}"
   data-conversation-system-line={align}
   {...attributes}
-><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" class:is-turning={turning} use:visibleSpinner={turning} data-conversation-live-mark></span>{:else}<span class="cv-system-line-dot" class:is-failure={mark === "failure"}></span>{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
+><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" use:visibleSpinner={true} data-conversation-live-mark></span>{:else}<span class="cv-system-line-dot" class:is-failure={mark === "failure"}></span>{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
 
 <style>
   .cv-system-line {
@@ -95,7 +92,7 @@
     border-top-color: #d9d9d9;
     transform: rotate(35deg);
   }
-  .cv-system-line-spinner.is-turning { animation: cv-system-line-spin var(--cv-spin) linear infinite; }
+  .cv-system-line-spinner { animation: cv-system-line-spin var(--cv-spin) linear infinite; }
   @keyframes cv-system-line-spin { to { transform: rotate(395deg); } }
   .cv-system-line-actions {
     flex: none;
@@ -129,6 +126,6 @@
   }
   .cv-system-line-actions :global(button:disabled) { color: var(--cv-system-ink); cursor: default; }
   @media (prefers-reduced-motion: reduce) {
-    .cv-system-line-spinner.is-turning { animation: none; }
+    .cv-system-line-spinner { animation: none; }
   }
 </style>

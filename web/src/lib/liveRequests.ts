@@ -5,7 +5,7 @@ let transport: WebSocket | null = null;
 let nextId = 0;
 // A socket drop discards the last answer for each report. A request
 // keeps its own base, since another answer can overtake it.
-const reports = new Map<string, { digest: string; body: string }>();
+const reports = new Map<string, { path: string; digest: string; body: string }>();
 const pending = new Map<number, (answer?: LiveResponse) => void>();
 
 export function openLiveRequests(socket: WebSocket): void {
@@ -34,7 +34,8 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
   if (headers.has("authorization")) return null;
   const id = ++nextId;
   const report = live_report(path);
-  const previous = report ? reports.get(report) : undefined;
+  const cached = report ? reports.get(report) : undefined;
+  const previous = cached?.path === path ? cached : undefined;
   const request: LiveRequest = {
     op: "request", id, path, known: previous?.digest, body: body ?? undefined,
     sha: headers.get("x-panels-app-sha") ?? undefined,
@@ -61,7 +62,7 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
         return;
       }
       if (report && answer.digest && answer.body.length <= LIVE_MAX_CLIENT_FRAME_BYTES) {
-        reports.set(report, { digest: answer.digest, body: answer.body });
+        reports.set(report, { path, digest: answer.digest, body: answer.body });
       }
       const unchanged = answer.status === 304 && previous;
       resolve(new Response(unchanged ? previous.body : answer.body, {
