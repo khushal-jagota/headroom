@@ -25,7 +25,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Alpha',
       gating_field: 'alpha',
       is_terminal: false,
-      ownership_mode: 'worker',
+      ownership_mode: 'paired',
       instructions: '',
     },
     {
@@ -94,6 +94,10 @@ test('conversion accounts for exact prose and stage instructions', () => {
       render_workflow_guide(converted),
     ),
   ).toContain(render_workflow_guide(converted));
+  // The display name for user must not select the instructions for saved paired stages.
+  const guide = render_workflow_guide(converted);
+  expect(guide).toContain('Stage: `needs_beta`. Owner: user (display name Paired).');
+  expect(guide).toContain('Stage: `needs_alpha`. Owner: paired (saved mode).');
   const changed = {
     ...converted,
     stages: converted.stages.map((s) =>

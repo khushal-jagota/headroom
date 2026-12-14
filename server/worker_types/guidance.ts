@@ -8,7 +8,10 @@ import type {
   GuidanceFragment,
 } from './contracts.ts';
 export function stage_owner_label(mode: StageOwnershipMode | null): string {
-  return mode === 'user' ? 'Paired' : (mode ?? 'terminal');
+  // Workers need the saved value because the display name also names a distinct mode.
+  if (mode === 'user') return 'user (display name Paired)';
+  if (mode === 'paired') return 'paired (saved mode)';
+  return mode ?? 'terminal';
 }
 export function render_workflow_guide(definition: WorkflowDefinition): string {
   const sections = [`# ${definition.label}`];

@@ -21,10 +21,10 @@ describe("a Stage the worker owns", () => {
   });
 });
 
-describe("a Stage the owner owns", () => {
+describe("a Paired stage", () => {
   const userOwned = ticketFacts({ stage: "needs_brief", stage_ownership: "user" });
 
-  it("reads as his on every screen that says so", () => {
+  it("uses the same label in both lists", () => {
     expect(workspaceHeading(userOwned)).toBe("Paired");
     expect(managerHeading(userOwned)).toBe("Paired");
     expect(ticketPageMark(userOwned)).toBe("current-assigned");
