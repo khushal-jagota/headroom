@@ -24,7 +24,7 @@ export interface DesktopUpdateRun {
   view(): DesktopUpdateView;
   loadOffer(): Promise<void>;
   confirm(): void;
-  retry(): void;
+  retry(): Promise<void>;
   dismiss(): boolean;
   current(): boolean;
   stop(): void;

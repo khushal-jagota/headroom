@@ -11,6 +11,7 @@ import { PromptDiscardedEventPayload } from '../conversation/events.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   fixture,
+  manager,
   fixture_path,
   requeue_step,
   fail_step,
@@ -38,6 +39,9 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { message_content_text } from '../conversation/message_content.ts';
+import { manager_agent_key } from '../managers/data.ts';
+import { notice_recipients, write_delivery_failure_notice } from '../needs/data.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
 import { prepare_background_loops } from '../core/loops.ts';
 import { dirname } from 'node:path';
@@ -103,6 +107,37 @@ function setup() {
   };
   return { db, system, options };
 }
+
+test('offline Managers leave the next pass free for a Manager on another machine', async () => {
+  const { db, system } = setup();
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  Object.assign(system, { start_admission: starts });
+  const loop = mover(db, system, undefined, { clock });
+  for (let i = 0; i <= starts.limit; i++) {
+    const id = manager(db, `Manager ${i}`);
+    db.write((tx) => {
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
+        manager_agent_key(id),
+        i < starts.limit ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID,
+      ]);
+      write_delivery_failure_notice(tx, {
+        submission_id: id,
+        sender: { kind: 'manager', id },
+        summary: i < starts.limit ? 'Offline' : 'Online',
+        now: now - starts.limit + i,
+      });
+    });
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    await loop.poll_once();
+    await loop.drain();
+  }
+  expect(
+    vi.mocked(system.send).mock.calls.map(([, content]) => message_content_text(content)),
+  ).toEqual([expect.stringContaining('Online')]);
+  expect(db.read((sql) => notice_recipients(sql, { now: now + 5 }))).toHaveLength(starts.limit);
+});
 
 // Python restart ports: the existing sequential HTTP list cannot interleave a
 // Worker proposal or replacement claim with an awaited kill, or race the link lock.

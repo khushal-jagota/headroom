@@ -187,13 +187,9 @@ export function desktopUpdateRun({
       changed();
       begin(false);
     },
-    retry: () => {
-      if ((view.phase !== 'failed' && view.phase !== 'check_issue') || !view.retry) return;
-      if (!active) {
-        active = true;
-        changed();
-      }
-      begin(true);
+    async retry() {
+      if (view.phase === 'check_issue' && view.retry) return this.loadOffer();
+      if (view.phase === 'failed' && view.retry) begin(true);
     },
     dismiss: () => {
       if (view.phase === 'running' || view.phase === 'late') return false;

@@ -316,7 +316,7 @@ function answerBridgeCalls(): void {
       case 'open': await updateRun.loadOffer(); break;
       case 'status': break;
       case 'confirm': updateRun.confirm(); break;
-      case 'retry': updateRun.retry(); break;
+      case 'retry': await updateRun.retry(); break;
       case 'dismiss':
         if (updateRun.dismiss()) returnFromUpdate();
         break;
