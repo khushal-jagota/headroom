@@ -17,11 +17,15 @@ Panels sends the complete guide at kickoff. Read it again with `panels ticket sh
 
 ### Who owns the current Stage
 
-Every non-terminal Stage has a default ownership mode.
+Read the saved mode in the Ticket’s guide and follow the stage instructions.
 
-- **Worker** — You run this stage front to back, proposing something to the user.
-- **User** — the stage is for the user to complete..
-- **Paired** — Send an opening message and work with the user to do this stage. Only propsoe once user has agreed explicitly in chat.
+- **Worker** (`worker`) — Draft the result and propose it.
+- **Paired** (`user`) — Open or resume the discussion with the user. Ask specific questions and wait for the answers you need. Propose once you and the user share enough context to state the result.
+- **Saved mode `paired`** — Follow the start prompt and the saved stage instructions. This mode is distinct from `user`, which Panels displays as Paired.
+
+Neither label alone requires explicit agreement in chat. For every mode, obtain any explicit agreement that the stage instructions require before you propose.
+
+Panels automatically accepts proposals below the ceiling. At or beyond the ceiling, the proposal waits for the ceiling holder.
 
 ### The CLI
 
