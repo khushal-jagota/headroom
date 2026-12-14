@@ -42,6 +42,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
   return {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
+    ...(driver.client.machine_named ? { machine_named: true } : {}),
     icon: {
       url: `/api/drivers/${encodeURIComponent(driver.driver_kind)}/icon?v=${icon.version}`,
       media_type: icon.media_type,

@@ -219,8 +219,10 @@ const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
 
 // A moved Manager home must send the retained session and the relocated path in one request.
-test('a relocated workspace loads its existing ACP session', async () => {
-  const peer = scripted({}, ordinary);
+test('a relocated workspace loads its ACP session and keeps the agent defaults', async () => {
+  const peer = scripted({ use_agent_defaults: true }, (method) =>
+    method === 'session/load' ? { result: {} } : ordinary(method),
+  );
   const start = new ResolvedConversationStart({
     ...peer.resolved,
     workspace_folder: '/private/files/managers/m_manager',
@@ -231,6 +233,8 @@ test('a relocated workspace loads its existing ACP session', async () => {
       { params: { sessionId: SESSION, cwd: start.workspace_folder } },
     ]);
     expect(peer.requests('session/new')).toEqual([]);
+    await peer.prompt();
+    expect(peer.requests('session/set_config_option')).toEqual([]);
   } finally {
     await peer.child.stop();
   }

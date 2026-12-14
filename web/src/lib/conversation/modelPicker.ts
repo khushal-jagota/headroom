@@ -1,6 +1,6 @@
 import { effortOptionsFor, modelDisplayName, reasoningDescriptor } from "./composer";
 import type { DriverPresentation } from "../drivers/contracts";
-import { backendLabel, backendMark, type BackendMarkPresentation } from "../drivers/presentation";
+import { backendLabel, backendMark, driverFor, type BackendMarkPresentation } from "../drivers/presentation";
 import {
   type BackendModel,
   type BackendSnapshot,
@@ -88,7 +88,18 @@ function railKeys(input: ModelPickerInput): ConversationBackendKey[] {
     if (!keys.includes(key)) keys.push(key);
   }
   if (input.backendKey !== null && !keys.includes(input.backendKey)) keys.push(input.backendKey);
-  return keys;
+  return keys.filter(key => key === input.backendKey
+    || !driverFor(key, input.drivers)?.machine_named
+    || input.backends.some(card => card.backend_key === key && card.installed));
+}
+
+function pickerLabel(key: string, input: ModelPickerInput): string {
+  if (driverFor(key, input.drivers)?.machine_named) {
+    const card = input.backends.find(candidate => candidate.backend_key === key);
+    const name = card?.available_models[0]?.display_name;
+    if (card?.installed && name) return name;
+  }
+  return backendLabel(key, input.drivers);
 }
 
 /** A face names the resolution the server gives a readable name, else the resolved id. */
@@ -118,7 +129,9 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const defaultModel = input.defaultModel ?? snapshot?.default_model_id ?? null;
   const modelValue = input.model ?? defaultModel ?? "";
   const modelName = modelDisplayName(catalogModels, modelValue === "" ? null : modelValue) ?? "";
-  const modelFace = modelChoiceName(catalogModels, modelValue);
+  const missingAgent = input.backendKey !== null && driverFor(input.backendKey, input.drivers)?.machine_named
+    && modelValue !== "" && !catalogModels.some(model => model.model_id === modelValue);
+  const modelFace = missingAgent ? "Agent unavailable" : modelChoiceName(catalogModels, modelValue);
   const efforts = offersReasoning ? effortOptionsFor(
     catalogModels,
     modelValue === "" ? null : modelValue,
@@ -127,7 +140,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const defaultReasoningEffort =
     input.defaultReasoningEffort ?? snapshot?.default_reasoning_effort ?? null;
   const reasoningEffort = offersReasoning ? input.reasoningEffort ?? "" : "";
-  const name = input.backendKey === null ? "" : backendLabel(input.backendKey, input.drivers);
+  const name = input.backendKey === null ? "" : pickerLabel(input.backendKey, input);
 
   const older = new Set(models.filter(candidate => {
     if (!candidate.selected_variant || !candidate.version?.length) return false;
@@ -152,7 +165,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     effortFace: reasoningEffort,
     backends: railKeys(input).map((key) => {
       const candidate = input.backends.find((item) => item.backend_key === key);
-      const label = backendLabel(key, input.drivers);
+      const label = pickerLabel(key, input);
       const lockedReason = input.backendLocked && key !== input.backendKey
         ? `This conversation runs on ${name}.`
         : null;

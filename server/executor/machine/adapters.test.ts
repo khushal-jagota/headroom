@@ -107,7 +107,11 @@ test('the shared Linux executor host still names the resolved Claude folder', ()
 test('a backend this build has no driver for is refused, not launched as another', () => {
   const host = mac_host({});
   const kinds = host.drivers.map((driver) => driver.driver_kind);
-  expect(kinds).toEqual(BUILT_IN_DRIVERS.map((driver) => driver.driver_kind));
+  expect(kinds).toEqual(
+    BUILT_IN_DRIVERS.filter((driver) => !driver.client.machine_named).map(
+      (driver) => driver.driver_kind,
+    ),
+  );
   expect(kinds).not.toContain('hermes');
   const start = { backend_key: 'hermes' } as ResolvedConversationStart;
   expect(() => host.factory(start)).toThrow(BackendSpawnFailed);

@@ -20,17 +20,18 @@ export interface LoadedExecutorDriver {
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
 }
-/** Every driver's executor half, in BUILT_IN_DRIVERS order. */
+/** Only advertise drivers configured on this machine. */
 export async function load_executor_drivers(
   drivers: readonly AnyAgentDriver[] = BUILT_IN_DRIVERS,
+  machine_id?: string,
 ): Promise<readonly LoadedExecutorDriver[]> {
-  return Promise.all(
-    drivers.map(async (driver) => ({
-      driver_kind: driver.driver_kind,
-      manifest: driver.manifest,
-      executor: await driver.executor(),
-    })),
+  const loaded = await Promise.all(
+    drivers.map(async ({ driver_kind, manifest, executor }) => {
+      const local = await executor(machine_id);
+      return local ? { driver_kind, manifest, executor: local } : null;
+    }),
   );
+  return loaded.filter((driver) => driver !== null);
 }
 export interface MachineAdapterOptions {
   readonly drivers: readonly LoadedExecutorDriver[];
