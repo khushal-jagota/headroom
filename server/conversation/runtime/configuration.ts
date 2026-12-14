@@ -8,8 +8,6 @@ export const AUTOMATIC_COMPACTION_PROMPT = '/compact';
 export const AUTOMATIC_COMPACTION_SENDER_LABEL = 'Panels';
 export const IDLE_CHILD_STOP_AFTER_SECONDS = 30 * 60;
 export const IDLE_CHILD_SWEEP_INTERVAL_SECONDS = 5 * 60;
-/** A conservative first limit, not a measured memory budget. */
-export const NATIVE_TIMER_SLOTS_PER_MACHINE = 4;
 export const LOST_BACKGROUND_TASK_SENDER_LABEL = 'Panels';
 export const PANELS_NOTICE_SENDER_LABEL = 'Panels';
 export const BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN = new Set(['completed', 'failed', 'ambient']);

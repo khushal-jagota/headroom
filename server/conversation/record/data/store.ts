@@ -54,7 +54,6 @@ import {
   conversation_event_payload_to_canonical_json,
 } from '../codec.ts';
 import { ConversationRecord, ConversationRecordMissing } from '../contracts.ts';
-import type { NativeTimerSlotReservation } from '../contracts.ts';
 import type {
   ConversationRecordValues,
   SessionUpdate,
@@ -1554,36 +1553,15 @@ export class ConversationStore
     return this.#participants.may_start_turn?.(tx, conversation_id, null, 'native_timer') ?? null;
   }
 
-  /**
-   * Keep this conversation's live child past the idle stop. One slot serves every timer in the
-   * child. The machine's slots are counted and taken in this one transaction.
-   */
-  reserve_native_timer_slot_in_transaction(
-    tx: TransactionSql,
-    conversation_id: string,
-    slots_per_machine: number,
-  ): NativeTimerSlotReservation {
-    if (
-      tx.get('SELECT 1 FROM conversation_native_timer_slots WHERE conversation_id=?', [
-        conversation_id,
-      ]) !== undefined
-    )
-      return 'held';
-    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return 'not_permitted';
-    const machine_id = tx.get<{ machine_id: string }>(
-      'SELECT machine_id FROM conversations WHERE conversation_id=?',
-      [conversation_id],
-    )!.machine_id;
-    const taken = tx.get<{ taken: number }>(
-      'SELECT COUNT(*) AS taken FROM conversation_native_timer_slots WHERE machine_id=?',
-      [machine_id],
-    )!.taken;
-    if (taken >= slots_per_machine) return 'machine_full';
+  /** One record keeps the child past the idle stop while any of its timers can fire. */
+  reserve_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
+    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return;
     tx.run(
-      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) VALUES (?,?,?)',
-      [conversation_id, machine_id, this.integer_now()],
+      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) ' +
+        'SELECT conversation_id,machine_id,? FROM conversations WHERE conversation_id=? ' +
+        'ON CONFLICT(conversation_id) DO NOTHING',
+      [this.integer_now(), conversation_id],
     );
-    return 'reserved';
   }
 
   release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
