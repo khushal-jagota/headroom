@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -29,6 +29,16 @@ Panels runs `qoder --acp` with Qoder’s saved login and settings in `QODER_CONF
 Qoder controls tool permissions, reasoning defaults and charges. Panels shows permission requests that Qoder sends. Account limits and mid-turn steering are unavailable.
 
 Discovery uses a temporary workspace. Qoder can write session logs, a machine ID, bundled resources and cache files in its home. Keep the session files and workspace on that machine. If Qoder cannot load the saved session, Panels holds the message. If Stop lacks confirmation, Panels holds queued work.
+
+To use [Mistral Vibe](https://github.com/mistralai/mistral-vibe), install `mistral-vibe` on the machine that runs the agent. Panels tested version 3.2.3. Put `vibe-acp` on PATH or set `PLAN_VIBE_EXECUTABLE` to its full path. Run `vibe --setup` or configure a local provider. Refresh Backends in Settings, then select Mistral Vibe and a model.
+
+Panels starts `vibe-acp` with Vibe’s saved login and settings in `VIBE_HOME` or `~/.vibe`. The ACP session does not inherit server API keys. Discovery uses a temporary workspace. Vibe can write to its home during discovery. The model check left `config.toml` unchanged.
+
+When Panels selects a different model, Vibe saves `active_model` in its `config.toml`. Future CLI sessions that share this home use the new default unless they override it. A separate open session kept its previous model in our check. Use a separate Vibe home if you need independent defaults.
+
+Keep the session files and workspace on that machine. If Vibe cannot load the saved session, Panels refuses delivery.
+
+Vibe controls tool permissions and reasoning defaults. Panels shows permission requests and final provider errors. Vibe can retry for several minutes before Panels shows a rate limit. Panels does not show individual retries or account limits. Mid-turn steering is unavailable.
 
 To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
 
