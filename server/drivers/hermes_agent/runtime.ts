@@ -51,6 +51,7 @@ export function session_models(response: unknown, session_id: string) {
 export const { executor, create_instance } = acp_runtime(
   {
     driver: hermes_agent_driver,
+    launch_args: ['acp'],
     async environment(env, cwd) {
       // session/new writes state.db. Share the machine's provider setup, never its session database.
       const scratch = join(cwd, '.hermes');
