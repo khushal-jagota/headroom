@@ -25,6 +25,9 @@ function child_factory(
   return create_acp_child_factory(
     {
       label: 'OpenCode',
+      // This release runs the prompt service in the server created by the acp command.
+      // See the source links in the shared ACP README. Other agents need their own proof.
+      turn_ends_with_process: (agent) => agent.name === 'OpenCode' && agent.version === '1.19.6',
       launch: () => ({
         argv: [host.executable, 'acp'],
         environment_overrides: overrides,

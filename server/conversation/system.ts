@@ -1,3 +1,4 @@
+import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -156,6 +157,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       ...read_held_prompts(this.options.store.start_admission_database, conversation_id),
     );
     remote.restore_retained_run(this, state);
+    restore_cancellation(this, state);
     if (this.options.store.blocked_local_conversations.has(conversation_id))
       state.child_is_quarantined = true;
     this.conversations.set(conversation_id, state);

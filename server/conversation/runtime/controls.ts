@@ -1,6 +1,10 @@
+import { observe_promise } from '../../core/promise_observer.ts';
+import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
 import type { CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
+  await_cancellation_result,
+  stop_notice,
   begin_cleanup_cancellation,
   settle_cancellation,
 } from './cancellations.ts';
@@ -126,6 +130,8 @@ export async function cancel_and_end_running_turn(
   await host.revoke_turn_requests(state, running);
   const child = state.child;
   let cancel_fact: LifecycleFact | null = null;
+  let follow: (() => void) | undefined;
+  let waiting = false;
   await lease.unlocked(async () => {
     const cancellation = await begin_cancellation(
       host,
@@ -136,12 +142,48 @@ export async function cancel_and_end_running_turn(
       origin,
     );
     if (!child) return;
-    const attempt = await host.begin_attempt(state, running.token, O.cancel);
-    let admitted: void | boolean;
+    const entry = host.options.backend_registry.get(state.record.backend_key);
+    const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
+    const needs_result = driver?.capabilities.turns.requiresCancellationResult;
+    const attempt = await host.begin_attempt(
+      state,
+      running.token,
+      O.cancel,
+      needs_result ? cancellation.id : null,
+    );
+    let admitted: Awaited<ReturnType<BackendChild['cancel_running_turn']>>;
     try {
-      admitted = await host.native_operation(() => child.cancel_running_turn(cancellation.command));
+      const command = cancellation.command;
+      const request = host.native_operation(() => child.cancel_running_turn(command));
+      if (needs_result && command) {
+        // Placement in the mailbox is not confirmation from the agent. Observe the same
+        // command after the deadline and across reconnects, without another cancel.
+        const completion = request.then((placed) =>
+          placed === false || !child.observe_cancellation
+            ? ('unconfirmed' as const)
+            : child.observe_cancellation(command),
+        );
+        const result = await observe_promise(
+          completion,
+          CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000,
+        );
+        admitted = result.completed ? result.value : { completion };
+      } else admitted = await request;
     } catch (error) {
       if (host.shutting_down) throw error;
+      if (needs_result) {
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+        follow = () =>
+          await_cancellation_result(
+            host,
+            state,
+            child,
+            cancellation,
+            Promise.resolve('unconfirmed'),
+          );
+        cancel_fact = { ...attempt, status: S.unknown };
+        return;
+      }
       await host.persist(state, () =>
         settle_cancellation(
           host,
@@ -154,13 +196,34 @@ export async function cancel_and_end_running_turn(
       cancel_fact = { ...attempt, status: S.unknown };
       return;
     }
-    if (admitted === false || !cancellation.command)
+    if (
+      typeof admitted === 'object' ||
+      admitted === 'unconfirmed' ||
+      admitted === 'publication_failed'
+    ) {
+      waiting = typeof admitted === 'object';
+      const completion =
+        typeof admitted === 'object' ? admitted.completion : Promise.resolve(admitted);
+      follow = () => await_cancellation_result(host, state, child, cancellation, completion);
+      cancel_fact = { ...attempt, status: admitted === 'unconfirmed' ? S.unknown : S.accepted };
+      return;
+    }
+    if (admitted === false || !cancellation.command || needs_result)
       await host.persist(state, () =>
         settle_cancellation(host, cancellation, admitted === false ? 'failed' : 'succeeded'),
       );
     cancel_fact = { ...attempt, status: admitted === false ? S.refused : S.accepted };
   });
   await host.end_turn(state, running, 'interrupted', null, cancel_fact);
+  follow?.();
+  if (waiting)
+    await stop_notice(
+      host,
+      state,
+      child?.reference
+        ? 'Messages are queued until the machine confirms the previous turn and its final report.'
+        : 'The agent finished. Messages are queued until Panels publishes the final report.',
+    );
 }
 export async function interrupt(
   host: SqliteProcessConversationSystem,
@@ -259,7 +322,7 @@ export async function kill(
       if (
         !succeeded &&
         !state.restart_retired &&
-        !state.child_is_quarantined &&
+        !state.dispatch_blocked &&
         !host.options.store.blocked_local_conversations.has(state.record.conversation_id)
       )
         host.schedule_drain(state);
@@ -349,7 +412,8 @@ export async function send_now(
       // A prompt that started during recovery preparation can carry the same context.
       if (
         state.being_killed ||
-        state.child_is_quarantined ||
+        state.dispatch_blocked ||
+        (state.interrupted_session !== null && state.held_prompts.length > 0) ||
         state.held_prompts.some((entry) => entry.delivery_uncertain) ||
         state.running_turn?.automatic_compaction ||
         (state.running_turn !== null && message.recovery_references.length > 0)
@@ -371,7 +435,7 @@ export async function send_now(
           throw error;
         }
       }
-      if (state.child_is_quarantined) {
+      if (state.dispatch_blocked) {
         settle_phase(state);
         return host.hold_prompt(state, message);
       }
@@ -716,7 +780,7 @@ export function active_steer_hold_reason(
     return PromptQueueReason.attachment;
   if (message.selection_change !== null) return PromptQueueReason.run_change;
   if (
-    state.child_is_quarantined ||
+    state.dispatch_blocked ||
     state.held_prompts.some((entry) => entry.delivery_uncertain) ||
     state.running_turn === null ||
     state.child === null ||
@@ -744,7 +808,7 @@ export async function steer(
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
     if (state.being_killed) queued = host.hold_prompt(state, message);
     else if (
-      !state.child_is_quarantined &&
+      !state.dispatch_blocked &&
       state.phase === 'idle' &&
       state.held_prompts.length === 0 &&
       state.late_steers.size === 0
@@ -847,7 +911,7 @@ export async function promote_held_prompt(
     if (index < 0) return null;
     message = state.held_prompts[index];
     if (message.delivery_uncertain) return new PromptDeliveryUncertain();
-    if (state.child_is_quarantined || state.held_prompts.some((entry) => entry.delivery_uncertain))
+    if (state.dispatch_blocked || state.held_prompts.some((entry) => entry.delivery_uncertain))
       return new PromptDeliveryQueued({ queue_position: index + 1 });
     if (mode === 'send_now') {
       if (!host.start_admission.begin_queued([message.sender_message_id])) {
@@ -864,7 +928,7 @@ export async function promote_held_prompt(
           throw error;
         }
       }
-      if (state.child_is_quarantined) {
+      if (state.dispatch_blocked) {
         settle_phase(state);
         return new PromptDeliveryQueued({ queue_position: index + 1 });
       }

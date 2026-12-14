@@ -1,3 +1,4 @@
+import { stop_notice } from './cancellations.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   recipient_attempts_for,
@@ -23,6 +24,7 @@ import {
   ResolvedConversationStart,
   PromptDeliveryMode,
   PromptDeliveryUncertain,
+  PromptDeliveryQueued,
   PromptDeliverySuppressed,
   PromptDeliveryRefused,
   PromptDeliveryStarted,
@@ -107,15 +109,25 @@ async function ensure_child(
   message: Message,
 ): Promise<BackendChild> {
   await host.ensure_local_custody(state);
-  if (state.child_is_quarantined)
+  if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The agent stopped after an earlier failure and was not replaced yet.',
     );
-  if (state.child !== null) return state.child;
+  if (state.child !== null) {
+    if (
+      state.interrupted_session &&
+      (!state.interrupted_session.process_identity ||
+        state.child.process_session_identity !== state.interrupted_session.process_identity)
+    )
+      throw new SessionLoadFailed('The previous agent is still present.');
+    return state.child;
+  }
   if (waits_for_recorded_source(state))
     throw new BackendSpawnFailed(
       'An agent process that the server started earlier is not proven ended. Select Stop to end it, then send your message again.',
     );
+  if (state.interrupted_session && !state.record.vendor_session_cursor)
+    throw new SessionLoadFailed('The original session identifier is missing.');
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -148,10 +160,21 @@ async function ensure_child(
   state.preparing_child = child;
   try {
     await host.native_operation(() =>
-      child.start(resolved, { vendor_session_cursor: state.record.vendor_session_cursor }),
+      child.start(resolved, {
+        vendor_session_cursor: state.record.vendor_session_cursor,
+        ...(state.interrupted_session ? { require_session_load: true } : {}),
+      }),
     );
+    if (
+      state.interrupted_session &&
+      (!state.interrupted_session.process_identity ||
+        child.process_session_identity !== state.interrupted_session.process_identity)
+    )
+      throw new SessionLoadFailed(
+        'Panels cannot confirm that the old turn stopped in this workspace and session.',
+      );
   } catch (error) {
-    if (!child.stop_outside_lock) {
+    if (!child.stop_outside_lock || state.interrupted_session) {
       state.child = child;
       state.child_is_quarantined = true;
       await host.discard_child(state, child);
@@ -289,6 +312,7 @@ export async function deliver_prompt(
   try {
     child = await ensure_child(host, state, reservation, first);
   } catch (error) {
+    if (state.interrupted_session) throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -416,6 +440,7 @@ export async function deliver_prompt(
       ),
     );
     state.child_selection = { child: target, selection };
+    state.interrupted_session = null;
     reservation.prompt_accepted = true;
     if (accepted.agent_acceptance_proven && state.child === target)
       await host.accept_automatic_start(state, reservation.token);
@@ -453,6 +478,11 @@ export async function deliver_prompt(
     return await write(child);
   } catch (error) {
     if (!(error instanceof NeedsRebind)) return refusal_or_throw(state, error);
+    if (state.interrupted_session) {
+      // Only a proven pre-write refusal can return this batch to the queue.
+      reservation.prompt_write_attempted = false;
+      throw error;
+    }
     if (reservation.automatic_compaction)
       return result({ suppression_reason: 'automatic_compaction_child_requires_rebind' });
     // A failed child is a backend failure even when a fresh child takes the prompt.
@@ -870,6 +900,29 @@ async function deliver_and_record(
         error instanceof BackendAdapterError ? recorded_failure_detail(error.message) : null,
       );
       return new PromptDeliveryUncertain();
+    }
+    if (state.interrupted_session && !reservation.prompt_write_attempted) {
+      return state.lock.run(async () => {
+        state.stop_hold = 'load_failed';
+        host.abandon_reservation(state, reservation, 'idle');
+        host.finish_held_deliveries(state, batch);
+        await host.persist(state, () =>
+          host.options.store.transition_lifecycle(state.record.conversation_id, [
+            turn_fact(reservation.token, S.unavailable),
+            prompt_fact(reservation.token, S.suppressed),
+          ]),
+        );
+        for (const message of [...batch].reverse())
+          if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
+        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+        await stop_notice(
+          host,
+          state,
+          'Messages remain queued. Panels could not verify the original session.' +
+            (detail ? ' ' + detail : ''),
+        );
+        return new PromptDeliveryQueued({ queue_position: 1 });
+      });
     }
     const recovery_messages = batch.filter((message) => message.recovery_references.length > 0);
     if (recovery_messages.length > 0) {

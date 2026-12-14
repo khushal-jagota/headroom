@@ -241,11 +241,7 @@ async function send_owned(
           host.start_admission.uncertain(message.sender_message_id);
       } else await host.settle_automatic_ids(state, [message.sender_message_id]);
     }
-    if (
-      fate instanceof PromptDeliveryQueued &&
-      state.phase === 'idle' &&
-      !state.child_is_quarantined
-    )
+    if (fate instanceof PromptDeliveryQueued && state.phase === 'idle' && !state.dispatch_blocked)
       host.schedule_drain(state);
     finish_recipient_delivery(host.options.store.start_admission_database, recipient_attempt, fate);
     return fate;
@@ -372,7 +368,7 @@ export async function queue(
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
     if (
       state.being_killed ||
-      state.child_is_quarantined ||
+      state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length > 0 ||
       state.late_steers.size > 0
@@ -466,7 +462,7 @@ export function mark_eligible_held(
 ): void {
   if (
     !['idle', 'draining'].includes(state.phase) ||
-    state.child_is_quarantined ||
+    state.dispatch_blocked ||
     state.late_steers.size ||
     state.held_prompts.some((message) => message.delivery_uncertain)
   ) {
@@ -483,7 +479,7 @@ export function defer_start_drain(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): void {
-  if (host.shutting_down || state.child_is_quarantined) return;
+  if (host.shutting_down || state.dispatch_blocked) return;
   host.deferred_start_conversations.add(state.record.conversation_id);
   if (host.deferred_start_timer !== null) return;
   host.deferred_start_timer = setTimeout(
@@ -559,7 +555,7 @@ export async function drain_held_prompts(
     if (state.restart_retired) return false;
     if (
       state.being_killed ||
-      state.child_is_quarantined ||
+      state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length === 0 ||
       state.held_prompts.some((held) => held.delivery_uncertain) ||
@@ -580,7 +576,7 @@ export async function drain_held_prompts(
         deprioritize_held(host, state);
         return null;
       }
-      if (state.being_killed || state.child_is_quarantined || state.held_prompts.length === 0) {
+      if (state.being_killed || state.dispatch_blocked || state.held_prompts.length === 0) {
         set_phase(state, 'idle');
         host.mark_eligible_held(state);
         return null;

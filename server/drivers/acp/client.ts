@@ -70,6 +70,8 @@ export interface AcpRequest<T> {
 export interface AcpRequestOptions {
   timeout_ms?: number;
   signal?: AbortSignal;
+  /** Receipt of a correlated frame precedes SDK validation and response settlement. */
+  on_reply?: () => void;
   /** Complete caller-owned reply effects before the next inbound frame. Raw response stays independent. */
   after_response?: () => Promise<void>;
 }
@@ -82,6 +84,7 @@ interface WriteReceipt {
   write_started: boolean;
 }
 interface ResponseEffect {
+  on_reply?: () => void;
   readonly pending: Deferred<void>;
   completed: boolean;
   id?: JsonRpcId;
@@ -120,9 +123,11 @@ export class AcpClient {
               const message = next.value;
               if (rpc.isRequestMessage(message) || rpc.isNotificationMessage(message))
                 this.gate = new Deferred<void>();
-              else
-                this.gate =
-                  'id' in message ? (this.response_effects.get(message.id)?.pending ?? null) : null;
+              else {
+                const effect = 'id' in message ? this.response_effects.get(message.id) : undefined;
+                effect?.on_reply?.();
+                this.gate = effect?.pending ?? null;
+              }
               controller.enqueue(message);
             } catch (error) {
               controller.error(error);
@@ -262,7 +267,11 @@ export class AcpClient {
     options: AcpRequestOptions = {},
   ): AcpRequest<T> {
     const written = new Deferred<void>();
-    const effect: ResponseEffect = { pending: new Deferred<void>(), completed: false };
+    const effect: ResponseEffect = {
+      on_reply: options.on_reply,
+      pending: new Deferred<void>(),
+      completed: false,
+    };
     const receipt: WriteReceipt = {
       method,
       params,
@@ -373,6 +382,10 @@ export interface AcpLauncherOptions {
 export class AcpLauncher {
   private readonly child_processes: OwnedChildProcesses;
   private readonly worker_supervision: WorkerSupervisionRuntime;
+  // Only this supervision contract requires an empty descendant cgroup for a successful stop.
+  get stop_requires_empty_group(): boolean {
+    return this.worker_supervision.primitives.requires_containment === true;
+  }
   private readonly custody_sink: BackendEventSink | undefined;
   private readonly label: string;
   constructor(

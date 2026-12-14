@@ -1,6 +1,7 @@
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
+  restore_cancellation,
   settle_cancellation,
   settle_cleanup_cancellation,
 } from './cancellations.ts';
@@ -408,6 +409,7 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
+    restore_cancellation(host, state, true);
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;
@@ -557,6 +559,18 @@ function resume_pending_admission(
           );
           host.note_written(state, rows);
         }
+        // A restart can restore the old Stop before this replacement's admission commits.
+        // Match the same later start that excludes that Stop on a fresh startup.
+        const hold = state.stop_hold;
+        if (
+          accepted !== null &&
+          hold !== null &&
+          typeof hold === 'object' &&
+          run.turn.turn_number > hold.interrupted_turn &&
+          same_reference(state.retained_child_reference, prompt.child) &&
+          same_turn(prompt.turn, run.turn)
+        )
+          state.stop_hold = null;
         state.has_delivered_prompt ||= accepted !== null;
         state.delivery_uncertain = accepted === null && !refused;
         state.child_is_quarantined = state.delivery_uncertain;

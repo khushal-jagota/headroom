@@ -591,6 +591,7 @@ export class MachineRuns {
     if (
       child.operation !== 'cancel_running_turn' ||
       outcome.disposition === 'succeeded' ||
+      outcome.result.cancellation === 'unconfirmed' ||
       outcome.result.reason === CommandSettlementReason.executor_process_replaced ||
       outcome.result.reason === CommandSettlementReason.cancel_turn_no_longer_active
     )

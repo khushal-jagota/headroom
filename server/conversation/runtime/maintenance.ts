@@ -33,7 +33,7 @@ function automatic_compaction_is_due(
   state: ConversationState,
 ): boolean {
   return (
-    !state.child_is_quarantined &&
+    !state.dispatch_blocked &&
     due_for_automatic_compaction(host, state.record.conversation_id).length > 0
   );
 }
@@ -139,6 +139,7 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
       await state.lock.run(async () => {
         const child = state.child;
         if (child === null || state.phase !== 'idle') return;
+        if (state.stop_hold !== null) return;
         const was_quarantined = state.child_is_quarantined;
         if (!was_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;

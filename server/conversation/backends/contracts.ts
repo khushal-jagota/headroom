@@ -419,10 +419,16 @@ export type SteerFilePreparation =
   | { kind: 'unavailable' }
   | { kind: 'refused'; reason: string };
 
+export type CancellationResult = 'published' | 'unconfirmed' | 'publication_failed';
+export interface PendingCancellation {
+  readonly completion: Promise<CancellationResult>;
+}
 export interface BackendChild {
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
   readonly stop_outside_lock: boolean;
+  /** Same value only for the same workspace and session, when process exit ends all turn work. */
+  readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
   confirm_cli_compatible?(): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;
@@ -442,6 +448,7 @@ export interface BackendChild {
       vendor_session_cursor: string | null;
       /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
       before_thread?: () => Promise<void>;
+      require_session_load?: boolean;
     },
   ): Promise<void>;
   /** Resolves only after native acceptance, never merely mailbox placement.
@@ -476,7 +483,10 @@ export interface BackendChild {
       prepared_files_command_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
-  cancel_running_turn(cancellation?: ExecutorCancellation): Promise<void | boolean>;
+  cancel_running_turn(
+    cancellation?: ExecutorCancellation,
+  ): Promise<void | boolean | CancellationResult | PendingCancellation>;
+  observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   answer_permission_ask(
     ask_id: string,
     option_id: string,

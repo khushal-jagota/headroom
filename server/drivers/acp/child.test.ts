@@ -33,7 +33,7 @@ import { text_message_content } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 import { AcpBackendChild } from './child.ts';
-import { AcpClient, AcpLauncher } from './client.ts';
+import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
@@ -74,9 +74,11 @@ function scripted(
   answer: (method: string, params: unknown) => Answer,
   options: {
     hold_prompt_write?: Promise<void>;
+    publication?: () => Promise<void>;
     start_agent_turn?: BackendEventSink['start_agent_turn'];
   } = {},
 ) {
+  let callbacks!: AcpHandlers;
   let input!: ReadableStreamDefaultController<AnyMessage>;
   const writes: AnyMessage[] = [];
   const events: BackendEventValue[] = [];
@@ -88,6 +90,7 @@ function scripted(
     ...flavor_hooks,
   };
   vi.spyOn(AcpLauncher.prototype, 'start').mockImplementation(async (_spawn, _start, handlers) => {
+    callbacks = handlers!;
     return new AcpClient(
       {
         readable: new ReadableStream<AnyMessage>({
@@ -135,7 +138,10 @@ function scripted(
         async report(_turn, event) {
           tokens.push(_turn);
           events.push(event);
-          if (event instanceof TurnEnded) ended.resolve(event);
+          if (event instanceof TurnEnded) {
+            ended.resolve(event);
+            await options.publication?.();
+          }
         },
       },
       message_files: {} as ConversationMessageFiles,
@@ -145,6 +151,9 @@ function scripted(
     writes.filter((message) => 'method' in message && message.method === method);
   return {
     child,
+    get callbacks() {
+      return callbacks;
+    },
     resolved,
     writes,
     events,
@@ -191,9 +200,10 @@ function scripted(
     prompt(
       text = 'hello',
       selection_change: { model: string; reasoning_effort: string | null } | null = null,
+      turn_number = 1,
     ) {
       const content = text_message_content(text);
-      return child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
+      return child.write_prompt({ conversation_id: 'scripted', turn_number }, content, {
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
@@ -219,7 +229,7 @@ const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
 
 // A moved Manager home must send the retained session and the relocated path in one request.
-test('a relocated workspace loads its ACP session and keeps the agent defaults', async () => {
+test('a relocated session keeps agent defaults and requests rebind if the agent exits while idle', async () => {
   const peer = scripted({ use_agent_defaults: true }, (method) =>
     method === 'session/load' ? { result: {} } : ordinary(method),
   );
@@ -235,23 +245,17 @@ test('a relocated workspace loads its ACP session and keeps the agent defaults',
     expect(peer.requests('session/new')).toEqual([]);
     await peer.prompt();
     expect(peer.requests('session/set_config_option')).toEqual([]);
+    peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await peer.ended;
+    peer.end();
+    await tick();
+    const refused = await peer.prompt('next', null, 2).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(NeedsRebind);
+    expect((refused as NeedsRebind).failed_child_recovery).toBe(true);
+    expect(peer.requests('session/prompt')).toHaveLength(1);
   } finally {
     await peer.child.stop();
   }
-});
-
-// Risk: an agent that ended while idle fails the next prompt instead of being replaced. The core
-// rebinds only on NeedsRebind with failed_child_recovery (as Codex and Claude raise it).
-test('a child whose agent ended while idle asks the core for a fresh child', async () => {
-  const peer = scripted({}, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  peer.end();
-  await tick();
-  const refused = await peer.prompt().catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(NeedsRebind);
-  expect((refused as NeedsRebind).failed_child_recovery).toBe(true);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
 });
 
 // Risk: the wire fails for a reason other than the agent dying while the prompt's write is in the
@@ -454,55 +458,6 @@ test('a silent agent fails its turn and its child; an allowed tool call holds th
   );
   expect(peer.requests('$/cancel_request')).toHaveLength(1);
   await expect(peer.prompt()).rejects.toBeInstanceOf(NeedsRebind);
-  await peer.child.stop();
-});
-
-// Risk: a turn the core ended without its reply (a cancel the agent never answered) keeps its
-// silence clock, which then fails the next turn on the same child and breaks its wire.
-test('a turn ended without its reply cannot fail the next turn on the same child', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const peer = scripted({ prompt_inactivity_timeout_ms: 1000 }, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  await peer.prompt('hangs');
-  peer.update({ sessionUpdate: 'tool_call', toolCallId: 'hung', title: 'Run', status: 'pending' });
-  await vi.advanceTimersByTimeAsync(500);
-  await peer.prompt('next');
-  // The abandoned turn's tool call will never be finished by the agent.
-  expect(peer.events.filter((event) => event instanceof ToolCallFinished)).toMatchObject([
-    { tool_call_id: 'hung', tool_call_status: 'failed' },
-  ]);
-  // The first turn's limit has passed, the second's has not.
-  await vi.advanceTimersByTimeAsync(700);
-  expect(turn_ended(peer)).toBe(false);
-  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-  const ended = await peer.ended;
-  expect([ended.ending, ended.child_disposition]).toEqual(['completed', 'reusable']);
-  expect(peer.requests('$/cancel_request')).toHaveLength(0);
-  await peer.child.stop();
-});
-
-// Risk: a tool call the agent leaves open at end_turn (agy 1.5.10's ask_question stays pending)
-// shows as running forever, because Panels never ends a tool call by itself.
-test('a tool call still open when its turn ends is finished before the turn ends', async () => {
-  const peer = scripted({}, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  await peer.prompt();
-  peer.update({
-    sessionUpdate: 'tool_call',
-    toolCallId: 'ask',
-    title: 'Run ask_question',
-    kind: 'other',
-    status: 'in_progress',
-  });
-  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', status: 'pending' });
-  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-  await peer.ended;
-  const finished = peer.events.findIndex((event) => event instanceof ToolCallFinished);
-  expect(peer.events[finished]).toMatchObject({
-    tool_call_id: 'ask',
-    tool_call_status: 'completed',
-  });
-  expect(finished).toBe(peer.events.findIndex((event) => event instanceof TurnEnded) - 1);
   await peer.child.stop();
 });
 
@@ -770,4 +725,111 @@ test('only unfinished async tools become background tasks and late completion ne
   expect(start_agent_turn).not.toHaveBeenCalled();
   expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
   await peer.child.stop();
+});
+
+// Session updates have no turn ID. No new prompt can safely reuse an unanswered connection.
+test('an unanswered Stop retires the wire before the next write', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const start_agent_turn = vi.fn(async () => null);
+  const peer = scripted({}, ordinary, { start_agent_turn });
+  try {
+    await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+    await peer.prompt('first');
+    peer.update({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'Old', status: 'pending' });
+    await tick();
+    const stop = peer.child.cancel_running_turn();
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await stop).toBe('unconfirmed');
+    await expect(peer.prompt('second', null, 2)).rejects.toBeInstanceOf(NeedsRebind);
+    // Frames already read before close can reach the callbacks after retirement.
+    const count = peer.events.length;
+    await peer.callbacks.session_update!({
+      sessionId: SESSION,
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OLD' } },
+    });
+    await peer.callbacks.session_update!({
+      sessionId: SESSION,
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'old', status: 'completed' },
+    });
+    const late = await peer.callbacks.request_permission!(
+      { sessionId: SESSION, toolCall: { toolCallId: 'old' }, options: [] },
+      'old',
+    );
+    expect(await late.answer).toEqual({ outcome: { outcome: 'cancelled' } });
+    expect(peer.events).toHaveLength(count);
+    expect(peer.requests('session/prompt')).toHaveLength(1);
+    expect(peer.events.filter((event) => event instanceof ToolCallFinished)).toMatchObject([
+      { tool_call_id: 'old', tool_call_status: 'failed' },
+    ]);
+    expect(peer.tokens.some((token) => token?.turn_number === 2)).toBe(false);
+    expect(start_agent_turn).not.toHaveBeenCalled();
+  } finally {
+    await peer.child.stop();
+  }
+});
+
+// The response gate orders incoming frames, but cannot delay an outgoing prompt.
+test('a delayed report releases one write and a failed report blocks further writes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const publication = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  const reporting = Promise.withResolvers<void>();
+  const peer = scripted({}, ordinary, {
+    publication: vi
+      .fn()
+      .mockReturnValueOnce(publication.promise)
+      .mockImplementationOnce(() => {
+        reporting.resolve();
+        return failed.promise;
+      }),
+  });
+  try {
+    await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+    await peer.prompt();
+    const stop = peer.child.cancel_running_turn();
+    await vi.advanceTimersByTimeAsync(14999);
+    peer.reply('session/prompt', { result: { stopReason: 'cancelled' } });
+    await peer.ended;
+    await vi.advanceTimersByTimeAsync(2);
+    const result = await stop;
+    if (typeof result !== 'object') throw new Error('Expected pending publication');
+    const next = peer.prompt('next', null, 2);
+    await tick();
+    expect(peer.requests('session/prompt')).toHaveLength(1);
+    publication.resolve();
+    expect(await result.completion).toBe('published');
+    await next;
+    expect(peer.requests('session/prompt')).toHaveLength(2);
+    expect(peer.requests('session/cancel')).toHaveLength(1);
+    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
+
+    // A pending ask_question must finish before the second report, even if publication fails.
+    peer.update({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'ask',
+      title: 'Run ask_question',
+      kind: 'other',
+      status: 'in_progress',
+    });
+    peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', status: 'pending' });
+    peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await reporting.promise;
+    expect(peer.events.at(-1)).toBeInstanceOf(TurnEnded);
+    const finished = peer.events.findIndex((event) => event instanceof ToolCallFinished);
+    expect(peer.events[finished]).toMatchObject({
+      tool_call_id: 'ask',
+      tool_call_status: 'completed',
+    });
+    expect(finished).toBe(peer.events.length - 2);
+    const secondStop = peer.child.cancel_running_turn();
+    failed.reject(new Error('report failed'));
+    expect(await secondStop).toBe('publication_failed');
+    await expect(peer.prompt('third', null, 3)).rejects.toThrow('previous turn report failed');
+    expect(peer.requests('session/cancel')).toHaveLength(1);
+    expect(peer.requests('session/prompt')).toHaveLength(2);
+  } finally {
+    publication.resolve();
+    failed.resolve();
+    await peer.child.stop();
+  }
 });
