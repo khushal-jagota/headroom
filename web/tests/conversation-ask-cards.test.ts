@@ -61,11 +61,16 @@ describe("the permission ask", () => {
     expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
 
-  it("still answers an ask that offered nothing, with the answers Panels supplies", () => {
-    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, options: [] }, onAnswer: () => {} } });
-    const order = [...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1]);
-    expect(order).toEqual(["allow_once", "reject_once"]);
-    expect(body).toContain('data-conversation-ask-supplied="false"');
+  it("never substitutes a broader grant or invents an answer when one-time approval is absent", () => {
+    const options = [
+      { option_id: "plan_bypass", option_kind: "allow_plan_bypass", label: "Bypass plan once" },
+      ...ask.options.slice(0, 2)
+    ];
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, options }, onAnswer: () => {} } });
+    expect([...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map(match => match[1]))
+      .toEqual(["plan_bypass", "always", "deny"]);
+    expect(body).not.toContain('aria-keyshortcuts="1"');
+    expect(body).not.toContain('data-conversation-ask-emphasis="primary"');
   });
 });
 

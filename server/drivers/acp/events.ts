@@ -29,12 +29,7 @@ import {
 } from '../../conversation/backends/contracts.ts';
 import type { BackendEventSink, TurnToken } from '../../conversation/backends/contracts.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../conversation/contracts.ts';
-import {
-  ConversationTurnEnding,
-  PermissionAskOption,
-  PlanEntry,
-  ToolCallStatus,
-} from '../../conversation/events.ts';
+import { ConversationTurnEnding, PlanEntry, ToolCallStatus } from '../../conversation/events.ts';
 import { joined_runs_of_text, MessageText } from '../../conversation/message_content.ts';
 import type { MessagePiece } from '../../conversation/message_content.ts';
 import { normalized_failure_summary } from '../../conversation/backends/failure_summary.ts';
@@ -43,6 +38,7 @@ import type { AcpRequest } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor, AcpPromptOutcomeWatch } from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
+import { permission_choice, permission_scope } from './permission.ts';
 import { acp_error_text } from './session_configuration.ts';
 
 export interface ParkedPermissionAsk {
@@ -295,11 +291,12 @@ export class AcpEvents {
     const tool = params.toolCall;
     const ask_id = `${tool.toolCallId}:${++this.asks_raised}`;
     const answer = new Deferred<RequestPermissionResponse>();
+    const { detail, offered } = permission_scope(params);
     turn.parked_asks.set(ask_id, {
       answer,
       request_id: id,
       tool_call_id: tool.toolCallId,
-      options: params.options,
+      options: offered,
     });
     await this.sink.report(
       turn.token,
@@ -307,15 +304,8 @@ export class AcpEvents {
         ask: new BackendPermissionAsk({
           ask_id,
           title: tool.title || tool.toolCallId,
-          detail: tool_call_detail(tool.content),
-          options: params.options.map(
-            (option) =>
-              new PermissionAskOption({
-                option_id: option.optionId,
-                label: option.name,
-                option_kind: option.kind,
-              }),
-          ),
+          detail: [detail, tool_call_detail(tool.content)].filter(Boolean).join('\n'),
+          options: offered.map(permission_choice),
         }),
       }),
     );

@@ -373,7 +373,9 @@ import XCTest
         let answer = ReviewAskDecision()
         await answer.load(item: ask, api: api, viewFreshAt: Date())
         XCTAssertTrue(answer.available)
-        XCTAssertTrue(answer.answerPermission(try XCTUnwrap(answer.approveOption), item: ask, api: api))
+        let unoffered = ReviewAskState.PermissionOption(optionId: "always", label: "Always allow", optionKind: "allow_always")
+        XCTAssertFalse(answer.answerPermission(unoffered, item: ask, api: api))
+        XCTAssertTrue(answer.answerPermission(try XCTUnwrap(answer.permission?.options.first), item: ask, api: api))
         ReviewMessageProtocol.state.offline = false
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.count < 2, ContinuousClock.now < deadline {
@@ -451,7 +453,7 @@ import XCTest
         // A tap past the hour on a card still showing the view's ask puts it back to waiting.
         let shown = ReviewAskDecision()
         await shown.load(item: item, api: api, viewFreshAt: now, now: now)
-        let allow = try XCTUnwrap(shown.approveOption)
+        let allow = try XCTUnwrap(shown.permission?.options.first)
         XCTAssertFalse(shown.answerPermission(allow, item: item, api: api, now: now.addingTimeInterval(2 * 60 * 60)))
         XCTAssertNil(shown.permission)
         XCTAssertFalse(shown.loaded)

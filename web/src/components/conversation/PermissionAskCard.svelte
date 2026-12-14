@@ -3,8 +3,8 @@
    * composer's own frame while it waits.
    *
    * The ask is read first: its title, then the command in a well, then the answers as one
-   * list of numbered tiles, the same tiles a question's choices are. Allow once leads and is
-   * chosen by default (key 1); the standing permissions follow, and decline comes last, a
+   * list of numbered tiles, the same tiles a question's choices are. Only a one-time grant gets
+   * key 1. The standing permissions follow, and decline comes last, a
    * tone down. v10 (4): there is no confirm pill: each row is the action, docked or not. A
    * click or its number answers at once. No row is pre-highlighted; hover and keyboard focus
    * light a row. The turn is stopped from the footer's "Stop turn" (the composer draws it).
@@ -56,7 +56,7 @@
 
   let shape = $derived(askShape(ask));
   let rows = $derived(shape === "question"
-    ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const, supplied: true }))
+    ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const }))
     : permissionAnswerRows(ask));
   let detail = $derived(readableConversationDetail(ask.detail));
   /** v17 (7): the command wraps only at spaces. Each run of non-space characters is one
@@ -120,10 +120,8 @@
         data-conversation-ask-choice={row.optionId}
         data-conversation-ask-action={shape === "question" ? undefined : row.optionId}
         data-conversation-ask-emphasis={shape === "question" ? undefined : row.emphasis}
-        data-conversation-ask-supplied={row.supplied ? "true" : "false"}
         data-conversation-ask-shortcut={row.shortcutDigit ?? undefined}
         aria-keyshortcuts={row.shortcutDigit === null ? undefined : String(row.shortcutDigit)}
-        title={row.supplied ? undefined : "Panels supplied this answer; the backend may not take it"}
         disabled={busy || !answerAvailable}
         onclick={() => pick(row.optionId)}
       >
@@ -146,8 +144,7 @@
 
   {#if shape === "shapeless"}
     <p class="c2-ask-note" data-conversation-ask-fallback>
-      This ask did not offer the usual answers, so Panels offers these. Stopping the turn
-      always works.
+      The agent offered no answers. Stop the turn to cancel the request.
     </p>
   {/if}
   {#if note}

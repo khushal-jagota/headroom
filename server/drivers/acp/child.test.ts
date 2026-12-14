@@ -175,15 +175,21 @@ function scripted(
       });
     },
     /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
-    ask(tool_call_id: string) {
+    ask(tool_call_id: string, paths: string[] = [tool_call_id]) {
       input.enqueue({
         jsonrpc: '2.0',
         id: `ask-${tool_call_id}`,
         method: 'session/request_permission',
         params: {
           sessionId: SESSION,
-          toolCall: { toolCallId: tool_call_id, title: `Edit ${tool_call_id}` },
+          toolCall: {
+            toolCallId: tool_call_id,
+            title: 'Edit file',
+            kind: 'edit',
+            locations: paths.map((path) => ({ path })),
+          },
           options: [
+            { optionId: 'plan_bypass', name: 'Continue', kind: 'allow_once' },
             { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
             { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
           ],
@@ -463,8 +469,17 @@ test('a tool call is open only while the agent runs it', async () => {
   const peer = scripted({ prompt_inactivity_timeout_ms: 1000 }, ordinary);
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
   await peer.prompt();
-  peer.ask('allowed');
+  peer.ask('allowed', ['/work/notes.txt']);
   await tick();
+  expect(peer.events.find((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
+    detail: 'Access: edit\nFile: /work/notes.txt',
+    options: [
+      { option_id: 'plan_bypass', option_kind: 'allow_plan_bypass' },
+      { option_id: 'allow', option_kind: 'allow_once' },
+      { option_id: 'deny', option_kind: 'reject_once' },
+    ],
+  });
+  expect(await peer.child.answer_permission_ask('allowed:1', 'invented')).toBe('refused');
   expect(await peer.child.answer_permission_ask('allowed:1', 'allow')).toBe('applied');
   peer.update({
     sessionUpdate: 'tool_call',
@@ -472,8 +487,13 @@ test('a tool call is open only while the agent runs it', async () => {
     title: 'Edit allowed',
     status: 'completed',
   });
-  peer.ask('denied');
+  peer.ask('denied', []);
   await tick();
+  expect(peer.events.findLast((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
+    detail: expect.stringContaining('did not specify a target'),
+    options: [{ option_id: 'deny' }],
+  });
+  expect(await peer.child.answer_permission_ask('denied:2', 'allow')).toBe('refused');
   expect(await peer.child.answer_permission_ask('denied:2', 'deny')).toBe('applied');
   // Nothing is open, so one limit of silence ends the turn.
   await vi.advanceTimersByTimeAsync(1000);
