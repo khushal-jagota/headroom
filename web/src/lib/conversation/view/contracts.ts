@@ -474,6 +474,11 @@ export interface ViewTailChanges {
   status: ConversationViewStatus;
 }
 
+/** On one ordered subscription only. The first frame always carries a full status. */
+export type ViewTailDelta = Omit<ViewTailChanges, "status"> & {
+  status_delta: Partial<ConversationViewStatus>;
+};
+
 export interface ViewTailStatus {
   kind: "status";
   conversation_id: string;
@@ -487,7 +492,7 @@ export interface ViewTailReset {
   reason: "gap" | "overflow" | "projection_changed" | "runtime_changed";
 }
 
-export type ConversationViewTail = ViewTailChanges | ViewTailStatus | ViewTailReset;
+export type ConversationViewTail = ViewTailChanges | ViewTailDelta | ViewTailStatus | ViewTailReset;
 
 export interface ViewBodyChunk {
   reference: ViewBodyReference;

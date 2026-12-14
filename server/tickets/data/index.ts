@@ -913,7 +913,7 @@ export function unclassify_ticket(
   );
 }
 /** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
-export function ticket_run_choice(t: Ticket): RunChoice {
+export function ticket_run_choice(t: EmployeeLaunchConfiguration & { id: string }): RunChoice {
   if (t.employee_launch_model === null)
     throw new PlannerError('validation', 'this Ticket has no saved model', { ticket_id: t.id });
   return {

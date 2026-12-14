@@ -93,7 +93,7 @@ export function createRoutes(): PreparedAreaRoutes {
     let closed = false;
     begin = () => {
       if (closed) throw new Error('Navigation delivery is shut down');
-      delivery.start();
+      delivery.start(services.changes);
     };
     app.addHook('onClose', async () => {
       closed = true;

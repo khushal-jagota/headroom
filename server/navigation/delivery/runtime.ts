@@ -1,4 +1,5 @@
 /** Scoped wire-3 delivery over the committed navigation projection. */
+import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
   CurrentAuthority,
@@ -281,16 +282,24 @@ export class ScopedDelivery {
   private previous: Coverage | null = null;
   private readonly streams = new Set<ScopedStream>();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe?: () => void;
+  private pendingPoll?: ReturnType<typeof setTimeout>;
   private retention: ReturnType<typeof setInterval> | undefined;
   private readonly database: Database;
   constructor(database: Database, lifetime = new HttpRequestScope()) {
     this.database = database;
     this.lifetime = lifetime;
   }
-  start(): void {
+  start(changes?: AreaServices['changes']): void {
     if (this.timer) throw new Error('scoped navigation delivery already started');
     this.database.write(prune, { changeSignal: 'silent' });
     this.previous = this.database.read((sql) => coverage(sql));
+    // A burst of commits needs one journal read for all open sidebars.
+    // The periodic poll still covers silent writes and missed announcements.
+    this.unsubscribe = changes?.subscribe(() => {
+      if (!this.streams.size || this.pendingPoll) return;
+      this.pendingPoll = setTimeout(() => this.poll(), DELIVERY.commitBatchMilliseconds);
+    });
     this.timer = setInterval(() => this.poll(), DELIVERY.pollMilliseconds);
     this.retention = setInterval(() => {
       try {
@@ -301,6 +310,8 @@ export class ScopedDelivery {
     }, DELIVERY.retentionMilliseconds);
   }
   private poll(): void {
+    clearTimeout(this.pendingPoll);
+    this.pendingPoll = undefined;
     try {
       const value = this.database.read((sql) => notice(sql, this.previous));
       const changed = compact(this.previous) !== compact(value.coverage);
@@ -347,6 +358,10 @@ export class ScopedDelivery {
     };
   }
   close(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    clearTimeout(this.pendingPoll);
+    this.pendingPoll = undefined;
     clearInterval(this.timer);
     clearInterval(this.retention);
     this.timer = undefined;

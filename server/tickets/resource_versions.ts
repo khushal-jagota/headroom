@@ -1,11 +1,42 @@
 import type { FastifyRequest } from 'fastify';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { TicketChange } from './core/apply.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
+import { content_snapshot } from '../resource_versions/content.ts';
+import { worker_workspace } from '../runtime/conversation_start.ts';
+import { ticket_run_choice } from './data/index.ts';
+import type { EmployeeLaunchConfiguration } from './contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { TICKET_PROJECT_ID } from './data/project.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
 import * as step_attempts from './data/step_attempts.ts';
+
+/** Only these saved choices and the home workspace enter the worker's start values.
+ * A version check needs neither the Ticket fields nor the role and skill text. */
+export function ticket_start_values(sql: ReadSql, database: Database, ticket_id: string) {
+  const ticket = sql.get<EmployeeLaunchConfiguration & { id: string }>(
+    'SELECT id,employee_backend,employee_launch_model,employee_launch_reasoning_effort FROM tickets WHERE id=?',
+    [ticket_id],
+  );
+  if (!ticket) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
+  const [folder, workspace_path_policy] = worker_workspace(database);
+  return {
+    ...ticket_run_choice(ticket),
+    workspace_folder: workspace_path_policy === 'executor_default' ? null : folder,
+    workspace_path_policy,
+  };
+}
+
+export function ticket_start_resources(database: Database): ResourceProvider {
+  return {
+    capture(sql, _request, key) {
+      const match = /^\/api\/tickets\/([^/?]+)\/conversation\/start-values$/.exec(key);
+      if (!match) return null;
+      const body = ticket_start_values(sql, database, decodeURIComponent(match[1]));
+      return content_snapshot(body);
+    },
+  };
+}
 
 export class TicketWorkspaceResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {

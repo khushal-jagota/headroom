@@ -214,14 +214,17 @@ it('publishes unknown runtime status when an established stream fails', async ()
 // own trouble, and it must subscribe again at once from where it got to, with no timer.
 it('subscribes again at once after a drop, from its coverage, without trouble', async () => {
   const reader = await start();
-  reader.status = { ...reader.status!, turn_running: true };
+  const { status, ...rows } = viewChanges(snapshot(), 1);
+  Source.all.at(-1)!.send('changes', { ...rows, status_delta: { turn_running: true, turn_key: 'active' } });
+  expect(reader.status).toEqual({ ...status, turn_running: true, turn_key: 'active' });
   Source.all.at(-1)!.drop();
   expect(reader.trouble).toBe(false);
   expect(reader.status?.authority).toBe('unknown');
   expect(Source.all).toHaveLength(2);
   expect(new URL(Source.all[1].url, 'https://panels.test').searchParams.get('after')).toBe('1');
-  Source.all[1].send('snapshot', snapshot());
-  expect(reader.status?.authority).toBe('current');
+  // A resume starts from the server's full status, not the pre-drop turn.
+  Source.all[1].send('changes', viewChanges(snapshot(), 1));
+  expect(reader.status).toEqual(status);
   // A drop before the first snapshot keeps the first connect waiting for the next socket.
   const fresh = new ConversationViewReader('c', 'focus', true); readers.push(fresh);
   const connected = fresh.connect();

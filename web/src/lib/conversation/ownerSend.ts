@@ -1,4 +1,5 @@
 import { fetchJson } from "../api";
+import { scheduleScreenRefresh } from "../changeStream";
 import { mutateJson } from "../mutate";
 import { sendRequestLimitMs } from "./outgoing";
 import type { DeliveredMessage, OwnerSendBody, OwnerSendOutcome } from "./wire";
@@ -18,7 +19,7 @@ export function postOwnerSend(path: string, body: OwnerSendBody): Promise<Delive
     method: "POST",
     body,
     limitMs: sendRequestLimitMs(body.content)
-  });
+  }, body.conversation_id === null ? undefined : scheduleScreenRefresh);
 }
 
 /** What home knows about one owner message, or null when it does not know the ID. */

@@ -28,18 +28,22 @@ Two things tell the ordinary reads that the record moved.
 These rules hold for all three channels.
 
 1. **A write ends when the server answers.** A busy mark means that the server did not answer yet, and nothing else. When the answer arrives, the control is free.
-2. **After its own write, the app starts the revision check at once and does not wait for it.** It is the same check that any change causes. A control that shows its result from a read waits a short, limited time for it, so that the old state does not flash. A page editor takes the document revision for its next edit from the server's answer to its own write, so that edit does not wait for a read.
+2. **The browser checks ordinary reads immediately after a write.** An open conversation already shows sends and read receipts from live data. Those writes share the next change check. A first send still starts a check at once so the new conversation can open. A control that needs a fresh read waits only briefly. A page editor takes its next revision from the save response.
 3. **Ordinary reads have one refresh path.** An own write, the change signal, a reconnect and a return to the tab all run the revision check. No code refreshes everything.
 4. **Every request has a time limit.** A read that passes its limit shows its error line above the data that the screen already has. A write that passes its limit says that the server did not answer. That is not a refusal, because the server can still save the write, and the check that follows shows what happened.
 5. **A failure stays where it is.** One slow or failed read affects only the part of the screen that shows it. It cannot hold a control, stop the revision check, or make the page read everything again.
 
 ## How it behaves
 
-Passive wakes are gathered into short bursts, so a busy agent's stream of commits does not stampede the browser. A read that a part of the screen already shows is not sent again when another part mounts it, so one click sends each read once. The conversation pane reads its record when it opens, and again only when the tail passes what the record holds or the machine's presence moves. Callers that read the same record in one task share one request. Screens keep no timer for machine presence: the server announces each presence move as a change. A timer runs only while something moves without a change: an update in progress, a machine update, a work move or a server move. A hidden tab reads nothing, and its return runs one revision check. Nothing shows while the first socket opens, because that is a start. After that, a dropped socket shows "Can't reach Panels" and dims the screen at once. The card is the one signal for a drop. The navigation line and a conversation's trouble mark show only when their own feed fails while the socket is live. The page reopens the socket after one second, or after three seconds if the last socket never became ready. It also asks the server once, for the connection log, and the card ends when the new socket is ready. If the operating system reports no network, it says "This device is offline" instead. The server sends a heartbeat frame every 15 seconds and states that interval in its ready frame. A socket that sends no frame for 2.5 times that interval is dropped and reopened. The reconnect runs the check. Drafts and outgoing messages live outside the cache, so a re-read never overwrites what the person types. A sent message that got no answer says so on its bubble and offers to send the same words again.
+The browser combines bursts of changes and shares reads across the visible screen. The conversation pane reads its record on open and reconnect. The live feed supplies new rows. Changes to the queue, turn, asks or machine presence can require details from the record.
+
+The server announces machine presence changes. A screen polls only while an update or a move can progress without such a signal. A hidden tab checks revisions when it returns.
+
+After a socket drop, the page dims and shows "Can't reach Panels" until the socket returns. If the operating system reports no network, the card says "This device is offline". The browser reopens the socket, checks revisions and asks for the connection log. The navigation and conversation indicators report individual feed failures while the socket stays live. Drafts and outgoing messages survive a refresh.
 
 Model pickers follow revisions of their saved source facts for the selected machine. A revision check calls no machine. A picker body and its revision come from the same saved state, so its own read cannot cause repeated refreshes. [Usage](usage.md) describes discovery and explicit Refresh.
 
-The server looks for navigation index changes on a short timer, so the rail can follow a write by a moment. The conversation tail does not wait for the change signal.
+After a burst of writes, the server checks the navigation index once for all open sidebars. A periodic check covers missed signals. The conversation tail sends text immediately.
 
 The server counts open live streams for each declared client identity, and counts open live sockets the same way, one for each socket. An unusually high count produces one warning with totals by route. The warning resets after the count falls. This diagnostic does not refuse or end streams.
 
@@ -55,7 +59,9 @@ The phone follows the same rules, with one known gap: a Ticket action there stil
 
 ## The live socket
 
-One authenticated WebSocket, `/api/live`, carries the four live feeds: the change signal, the navigation feed, the conversation view tail and the conversation tail. A socket frame wraps each payload in an envelope with its subscription, its kind and a sequence number. The browser, the desktop app and the iPhone app use the socket, and no other live stream exists for them. An iPhone build below 16 and a desktop bridge below 3 followed the earlier event streams, so the server refuses them with "update needed". The frame names, the close codes and the limits are in `server/live_updates/contracts.ts`. The server compresses a frame of 8 KiB or more when the client offers `permessage-deflate`, and sends every other frame plain. A client that does not offer it, such as the current iPhone build, gets plain frames.
+One authenticated WebSocket carries the change signal, navigation and both conversation feeds. Each frame has a sequence number. If the client offers compression, the server compresses frames of at least 1 KiB.
+
+The browser asks for a full conversation status at the start of each subscription, even after a reconnect. Later frames carry only the fields that changed. Other clients still receive full status.
 
 Why: macOS Chromium closes every HTTP/2 connection when a network interface address changes, and four open streams then die together. A WebSocket runs on its own HTTP/1.1 connection through `tailscale serve` and survived the same event in the Mac 1 proof.
 
@@ -101,4 +107,4 @@ Inactive ordinary responses remain only within the cache budget. A screen reconc
 
 An owner update or a server move pauses the whole app. The server's update status owns the pause. A refused write also pauses the app until the next status read, and the status polls while the app is paused. The pause remains until the server admits writes and compatible screens open. A write that the server explicitly refuses before admission retains its input through screen replacement. A lost reply never triggers an automatic retry. Conversation drafts keep their own storage. Other edited text remains readable after replacement for review, rather than a synthetic edit that can trigger an unintended save. Desktop recovery belongs to the native shell, so failed screens cannot hide its retry action.
 
-_Last verified: 2026-12-12._
+_Last verified: 2026-12-14._
