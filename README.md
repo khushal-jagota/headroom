@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode and Hermes Agent. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent and Grok Build. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -19,6 +19,10 @@ Panels reads the machine’s OpenCode defaults and lists each provider’s model
 To use Hermes Agent, install the CLI with ACP support on the machine that runs it. Put `hermes` on PATH or set `PLAN_HERMES_EXECUTABLE` to its full path. Run `hermes setup` there and check that `hermes acp` starts. Panels uses `HERMES_HOME` or `~/.hermes`. Refresh Backends in Settings, then select Hermes Agent and a model for a new conversation.
 
 Panels lists the models Hermes reports for its configured provider. The provider controls access and billing. Older Hermes conversations stay readable. To start fresh, explicitly select Hermes Agent when you restart the work.
+
+To use [Grok Build](https://docs.grok.com/build/overview), install the unified CLI on the machine that runs the agent. Check that `grok --version` reports version 2.0.0 or later and `[unified]`. Put `grok` on PATH or set `PLAN_GROK_EXECUTABLE` to the full path of the unified executable. Its `agent` and `cursor-agent` aliases work through the same override. Older Cursor and Grok clients need an upgrade.
+
+Run `grok login` for hosted models and check `grok models`. Refresh Backends in Settings and select Grok Build for a new conversation. Panels uses the local login and settings in `GROK_HOME` or `~/.grok`. The ACP session does not inherit server API keys. The CLI controls reasoning defaults. Panels supports Stop and session reload. Mid-turn steering and account limits are unavailable.
 
 ## Work from your phone
 

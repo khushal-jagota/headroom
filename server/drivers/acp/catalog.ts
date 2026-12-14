@@ -8,6 +8,7 @@ import {
   type NewSessionResponse,
   type SetSessionConfigOptionResponse,
 } from '@agentclientprotocol/sdk/unstable';
+import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { answer } from '../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../conversation/snapshot/identity.ts';
@@ -25,6 +26,7 @@ import type { AnyAgentDriver } from '../core/driver.ts';
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes'>;
 export interface AcpCatalog {
   driver: AnyAgentDriver;
+  readonly launch_args: readonly string[];
   environment(
     environment: Host['environment'],
     cwd: string,
@@ -34,6 +36,10 @@ export interface AcpCatalog {
     choose: (id: string, value: string) => Promise<SetSessionConfigOptionResponse>,
   ): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
+}
+
+export function acp_command(catalog: AcpCatalog, executable: string) {
+  return [executable, ...catalog.launch_args];
 }
 
 async function probe(
@@ -53,7 +59,7 @@ async function probe(
       host.environment,
     );
     signal.throwIfAborted();
-    owned = await spawn_owned_process([executable, 'acp'], {
+    owned = await spawn_owned_process(acp_command(catalog, executable), {
       child_processes: host.child_processes,
       working_directory: cwd,
       environment,
@@ -129,9 +135,10 @@ export function create_catalog(
       return await pending;
     } catch (error) {
       if (catalog.sign_in_error?.(error)) return answer({ identity: identity('unauthenticated') });
+      const command = acp_command(catalog, executable).map(shell_quote).join(' ');
       return answer({
         diagnoses: [
-          `${catalog.driver.client.label} could not list models. Check \`${catalog.driver.manifest.executable.name} acp\`: ${error instanceof Error ? error.message : String(error)}`,
+          `${catalog.driver.client.label} could not list models. Check \`${command}\`: ${error instanceof Error ? error.message : String(error)}`,
         ],
       });
     } finally {

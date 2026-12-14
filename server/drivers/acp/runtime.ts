@@ -1,5 +1,5 @@
 import type { AcpFlavor } from './flavor.ts';
-import { create_catalog, type AcpCatalog } from './catalog.ts';
+import { acp_command, create_catalog, type AcpCatalog } from './catalog.ts';
 import {
   backend_io_is_test,
   executable_override,
@@ -29,7 +29,7 @@ export function acp_runtime(
       {
         ...flavor,
         launch: () => ({
-          argv: [host.executable, 'acp'],
+          argv: acp_command(source, host.executable),
           environment_overrides: overrides,
           inherited_environment: host.environment,
         }),

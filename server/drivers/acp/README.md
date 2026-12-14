@@ -1,12 +1,12 @@
 # Shared ACP layer
 
-A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity, OpenCode, Hermes Agent and the machine’s installed agent use it.
+A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity, OpenCode, Hermes Agent, Grok Build and the machine’s installed agent use it.
 
 ## The backend child
 
 `AcpBackendChild` launches the flavor's command with the shared environment (`environment.ts`: six inherited variables, the flavor's own values, then the conversation identity; nothing else of the server's environment, credentials included, reaches the agent). It sends `initialize`, then `session/new` or `session/load`, then sets the model and the reasoning effort through the session's config options, by category: `model` first, then `thought_level`, each against the options the previous reply returned. The child takes the session's current model and effort from those options' `currentValue`, so it skips a value the session already has and can put a previous one back. After a change it keeps the value the agent reports. Prompts carry the sender label inside the composed text. A one-piece message that names an advertised command, and the core's `/compact`, go to the agent as typed.
 
-Hermes Agent 0.18.2 exposes `models` and `session/set_model`. The SDK strips that legacy field by default. The driver reads it after SDK validation and checks both session IDs in `_meta.hermes.sessionProvenance`. Hermes replies with an empty object for a missing session. Panels refuses that reply before any prompt. The model probe shares the provider configuration and uses a temporary session database. Hermes makes no claim that process exit ends the turn.
+Hermes Agent 0.18.2 exposes `models` and `session/set_model`. The SDK strips that legacy field by default. The driver reads it after SDK validation and checks both session IDs in `_meta.hermes.sessionProvenance`. Before a reload, the driver checks the saved ACP session in the execution machine’s `state.db`. A compression split can leave both IDs unchanged on reload. If compression ended the session or the check fails, the machine refuses to launch. The home waits for the reload result before it sends a prompt. The model probe shares the provider configuration and uses a temporary session database. Hermes makes no claim that process exit ends the turn.
 
 The installed agent keeps its own defaults. The picker uses a machine-specific selection ID for its one entry. The ACP child never sends that ID as a model. It refuses model and effort changes.
 

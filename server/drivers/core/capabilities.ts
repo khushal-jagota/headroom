@@ -3,6 +3,8 @@ export interface BackendCapabilities {
   readonly sessions: {
     /** The driver sends the Worker role as session instructions on start and resume. */
     readonly providesWorkerRole?: boolean;
+    /** Wait for a verified reload before dispatch. Keep queued prompts on hold if it fails. */
+    readonly requiresVerifiedResume?: boolean;
     /** A running session can take a new model without a restart. */
     readonly supportsModelSwitchInSession: boolean;
   };

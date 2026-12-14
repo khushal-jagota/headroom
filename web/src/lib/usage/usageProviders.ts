@@ -1,8 +1,7 @@
 /** Adapted from T3 mobile usageProviders.ts. See T3-LICENSE.
  *
- * Usage sources are named and coloured by the server's drivers. Grok is a usage source,
- * not a driver, so it keeps its own name and colour here. Panels tokens.css defines one
- * dark appearance, so these are the dark colours.
+ * Drivers supply usage names and colours. The historical grok source has its own key,
+ * so it keeps its name and colour even when the conversation driver is unavailable.
  */
 import type { UsageProviderKind } from "@t3tools/contracts";
 import type { DriverPresentation } from "../drivers/contracts";

@@ -31,7 +31,10 @@ export const hermes_agent_driver: AgentDriver<null> = {
     },
   },
   home_instructions_file: 'AGENTS.md',
-  capabilities: ACP_CHILD_CAPABILITIES,
+  capabilities: {
+    ...ACP_CHILD_CAPABILITIES,
+    sessions: { ...ACP_CHILD_CAPABILITIES.sessions, requiresVerifiedResume: true },
+  },
   config: NO_DRIVER_CONFIG,
   models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: acp_selection_transition,

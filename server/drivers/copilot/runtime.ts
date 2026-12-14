@@ -29,6 +29,7 @@ function sign_in_error(error: unknown) {
 
 export const catalog: AcpCatalog = {
   driver: copilot_driver,
+  launch_args: ['--acp', '--stdio'],
   sign_in_error,
   async environment(env) {
     return configuration(env);

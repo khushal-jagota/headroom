@@ -100,8 +100,9 @@ Swipe left past 30% of the screen to skip, or use Skip. The swipe never approves
 The card follows a leftward finger drag; releasing short of the threshold returns it
 without bounce. Skip fades the card out over 120ms and the next card fades in over
 200ms. Reduce Motion keeps direct finger tracking and uses 120ms fades. Writes give
-light feedback on submission and success or error feedback on response. Skip uses
-selection feedback; crossing the swipe threshold uses a light impact.
+light feedback on submission and success or error feedback on response. Skip gives
+a light impact on proposals and selection feedback on messages and asks. Crossing the swipe
+threshold gives a light impact.
 
 The next cards are read ahead, three at a time with the shown one: a proposal with its
 worker manifest, a message with its unread run, an ask with its wording. Each read is
