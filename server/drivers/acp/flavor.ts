@@ -19,6 +19,7 @@ export interface AcpPromptOutcomeWatch {
 export interface AcpFlavor {
   /** The agent's display name, used in the base's own error text. */
   readonly label: string;
+  readonly use_agent_defaults?: boolean;
   /** A candidate async tool. It becomes background work only if it outlives its prompt. */
   background_task_description?(update: SessionNotification['update']): string | null;
   /** True for the agent's call that schedules a timer. The call stays open while the timer lives. */

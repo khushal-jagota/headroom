@@ -197,7 +197,7 @@ export class AcpBackendChild implements BackendChild {
         binding.resolve();
       }
       this.require_running();
-      await config.start_values(resolved_start);
+      if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);
       this.ready = true;
     } catch (error) {
       try {
@@ -355,6 +355,10 @@ export class AcpBackendChild implements BackendChild {
     // Composed before the selection changes, so a message that cannot be sent changes nothing.
     const prompt = await this.messages.prompt_blocks(content);
     const { config } = this.bound();
+    if (this.flavor.use_agent_defaults && options.selection_change !== null)
+      throw new PromptWriteRefused(
+        'The installed agent uses its own model and reasoning defaults.',
+      );
     const previous = [config.model, config.reasoning_effort] as const;
     try {
       if (options.selection_change !== null)

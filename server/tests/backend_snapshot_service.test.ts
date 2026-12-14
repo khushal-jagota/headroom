@@ -457,11 +457,16 @@ test('test compositions cannot acquire production catalogs, login, updates, or u
     executable_on_path: (name: string) => name,
   } as unknown as DriverHost;
   for (const driver of BUILT_IN_DRIVERS) {
-    const instance = await driver.create(
+    const creation = driver.create(
       { instance_id: parse_backend_instance_id(driver.driver_kind), config: null },
       host,
       new AbortController().signal,
     );
+    if (driver.client.machine_named) {
+      await expect(creation).rejects.toThrow('Only the execution machine');
+      continue;
+    }
+    const instance = await creation;
     expect([instance.sign_in, instance.allowance_usage]).toEqual([undefined, undefined]);
     const card = await instance.status.probe({
       environment,

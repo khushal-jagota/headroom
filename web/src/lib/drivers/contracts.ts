@@ -14,6 +14,7 @@ export type DriverIconPresentation = {
 export type DriverPresentation = {
   driver_kind: string;
   label: string;
+  machine_named?: boolean;
   icon: DriverIconPresentation;
   accent_color: string;
   /** Panels reads this backend's latest version and can run its updater. */

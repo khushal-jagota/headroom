@@ -118,7 +118,7 @@ export async function run_machine_service(
       production_bindings(
         configuration,
         environment,
-        await load_executor_drivers(),
+        await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
         replacing,
         await driver_transcript_sources(BUILT_IN_DRIVERS, environment),
       ),
