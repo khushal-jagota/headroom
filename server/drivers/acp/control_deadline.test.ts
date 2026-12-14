@@ -32,7 +32,7 @@ test('hung ordered persistence bounds configuration without failing other reques
       },
     },
   );
-  const config = new AcpSessionConfiguration(client, 'Synthetic');
+  const config = new AcpSessionConfiguration(client, { label: 'Synthetic' });
   config.bind('synthetic', {
     configOptions: [
       {

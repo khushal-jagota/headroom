@@ -36,6 +36,7 @@ import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { session_models } from '../hermes_agent/runtime.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
@@ -309,77 +310,70 @@ test('start sets the model, then the effort the new model offers', async () => {
   await peer.child.stop();
 });
 
-// Risk: the agent takes the new model and refuses its effort. The prompt is refused while the
-// child stays on the new model and the record still shows the old one.
-test('a model taken before its effort was refused is put back before the prompt is refused', async () => {
+// A refused effort must restore the model or retire the child with the original error.
+test('a refused effort rolls back the model or requires a fresh child', async () => {
   const options = (model: string) => [
     MODEL_OPTION(model, ['plain', 'deep']),
     EFFORT_OPTION('medium', ['medium']),
   ];
-  const peer = scripted({}, (method, params) => {
-    if (method === 'session/new')
-      return { result: { sessionId: SESSION, configOptions: options('plain') } };
-    if (method !== 'session/set_config_option') return ordinary(method);
-    const { configId, value } = params as { configId: string; value: string };
-    return configId === 'thought_level'
-      ? { error: { code: -32602, message: `${value} is not offered` } }
-      : { result: { configOptions: options(value) } };
-  });
-  // The session already reports `plain`, so the start sets nothing.
-  await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
-    vendor_session_cursor: null,
-  });
-  const refused = await peer
-    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
-    .catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(PromptWriteRefused);
-  expect(
-    peer.requests('session/set_config_option').map((message) => {
-      const { configId, value } = (message as { params: { configId: string; value: string } })
-        .params;
-      return [configId, value];
-    }),
-  ).toEqual([
-    ['model', 'deep'],
-    ['thought_level', 'xhigh'],
-    ['model', 'plain'],
-  ]);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
+  for (const can_restore of [true, false]) {
+    const peer = scripted({}, (method, params) => {
+      if (method === 'session/new')
+        return { result: { sessionId: SESSION, configOptions: options('plain') } };
+      if (method !== 'session/set_config_option') return ordinary(method);
+      const { configId, value } = params as { configId: string; value: string };
+      if (configId === 'thought_level')
+        return { error: { code: -32602, message: `${value} is not offered` } };
+      return value === 'deep' || can_restore
+        ? { result: { configOptions: options(value) } }
+        : { error: { code: -32602, message: 'the model cannot change now' } };
+    });
+    await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
+      vendor_session_cursor: null,
+    });
+    const refused = await peer
+      .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(PromptWriteRefused);
+    expect((refused as Error).message).toBe('xhigh is not offered');
+    expect(peer.requests('session/set_config_option')).toMatchObject([
+      { params: { configId: 'model', value: 'deep' } },
+      { params: { configId: 'thought_level', value: 'xhigh' } },
+      { params: { configId: 'model', value: 'plain' } },
+    ]);
+    if (!can_restore) {
+      const next = await peer.prompt().catch((error: unknown) => error);
+      expect(next).toBeInstanceOf(NeedsRebind);
+      expect((next as NeedsRebind).failed_child_recovery).toBe(true);
+    }
+    expect(peer.requests('session/prompt')).toHaveLength(0);
+    await peer.child.stop();
+  }
 });
 
-// Risk: the model cannot be put back either. A rebind would start a fresh agent on the refused
-// selection, whose start then fails as a lost session and hides the agent's refusal.
-test('a refused effort whose model cannot be put back refuses with the agent’s text and retires the child', async () => {
-  const options = (model: string) => [
-    MODEL_OPTION(model, ['plain', 'deep']),
-    EFFORT_OPTION('medium', ['medium']),
-  ];
-  const peer = scripted({}, (method, params) => {
-    if (method === 'session/new')
-      return { result: { sessionId: SESSION, configOptions: options('plain') } };
-    if (method !== 'session/set_config_option') return ordinary(method);
-    const { configId, value } = params as { configId: string; value: string };
-    if (configId === 'thought_level')
-      return { error: { code: -32602, message: `${value} is not offered` } };
-    return value === 'deep'
-      ? { result: { configOptions: options(value) } }
-      : { error: { code: -32602, message: 'the model cannot change now' } };
+// An empty load is a valid ACP reply even when the requested Hermes session is gone.
+test('Hermes requires exact session provenance before it can select a model', async () => {
+  const loaded = (id: string) => ({
+    _meta: { hermes: { sessionProvenance: { acpSessionId: SESSION, currentHermesSessionId: id } } },
+    models: { currentModelId: 'plain', availableModels: [{ modelId: 'family', name: 'Family' }] },
   });
-  await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
-    vendor_session_cursor: null,
-  });
-  const refused = await peer
-    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
-    .catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(PromptWriteRefused);
-  expect((refused as Error).message).toBe('xhigh is not offered');
-  // The child no longer matches its record, so the next prompt goes to a fresh child.
-  const next = await peer.prompt().catch((error: unknown) => error);
-  expect(next).toBeInstanceOf(NeedsRebind);
-  expect((next as NeedsRebind).failed_child_recovery).toBe(true);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
+  for (const id of [null, 'other', SESSION]) {
+    const peer = scripted({ session_models }, (method) =>
+      method === 'session/load' ? { result: id === null ? {} : loaded(id) } : ordinary(method),
+    );
+    const start = peer.child.start(peer.resolved, { vendor_session_cursor: SESSION });
+    if (id === SESSION) {
+      await start;
+      expect(peer.requests('session/set_model')).toMatchObject([
+        { params: { sessionId: SESSION, modelId: 'family' } },
+      ]);
+    } else {
+      await expect(start).rejects.toThrow('could not confirm the requested session');
+      expect(peer.requests('session/set_model')).toEqual([]);
+    }
+    expect(peer.requests('session/new')).toEqual([]);
+    await peer.child.stop();
+  }
 });
 
 // Hook requires_sign_in. Risk: a signed-out agent reads as a lost session (retried forever) or

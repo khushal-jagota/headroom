@@ -19,6 +19,11 @@ export interface AcpPromptOutcomeWatch {
 export interface AcpFlavor {
   /** The agent's display name, used in the base's own error text. */
   readonly label: string;
+  /** Older ACP agents expose models separately from config options. */
+  session_models?(
+    response: unknown,
+    session_id: string,
+  ): { current: string; ids: readonly string[] };
   readonly use_agent_defaults?: boolean;
   /** An ordinary ACP load alone says nothing about work in another process. */
   turn_ends_with_process?(agent: { name: string; version: string }): boolean;
