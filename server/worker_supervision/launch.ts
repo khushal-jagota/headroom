@@ -1,10 +1,10 @@
+import { read_launch_process } from './identity.ts';
 import { failure_message } from './inspection.ts';
 /** Standalone child bootstrap commits exact custody before replacing itself with the backend. */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename } from 'node:path';
 import { ChildProcesses, OneShotChildren } from '../lifecycle/owned_processes.ts';
 import { LinuxWorkerProcesses } from '../platform_runtime/linux/worker_processes.ts';
-import { DarwinWorkerProcesses } from '../platform_runtime/darwin/worker_processes.ts';
 import { WorkerCgroups } from '../platform_runtime/linux/worker_cgroups.ts';
 import { execve } from '../environments/release/posix.ts';
 import { copy_environment } from '../core/environment.ts';
@@ -29,7 +29,7 @@ export async function prepare_launch(
           throw new Error('Worker launch authorization was revoked before backend execution');
         try {
           const deadline = runtime.clock() + INSPECTION_SECONDS;
-          let root = (await runtime.primitives.snapshot(deadline)).get(process.pid);
+          let root = await read_launch_process(runtime.primitives, process.pid, deadline);
           if (!root) throw new Error('Worker bootstrap process identity is unavailable');
           Object.assign(record, {
             root,
@@ -54,7 +54,7 @@ export async function prepare_launch(
           }
           // Only a Worker yields CPU and memory; an older record without the field is a Worker's.
           runtime.primitives.prepare_launch({ lower_priority: record.worker_priority !== false });
-          root = (await runtime.primitives.snapshot(deadline)).get(process.pid);
+          root = await read_launch_process(runtime.primitives, process.pid, deadline);
           if (!root) throw new Error('Worker bootstrap process identity is unavailable');
           Object.assign(record, {
             root,
@@ -90,7 +90,9 @@ async function main(): Promise<void> {
     primitives:
       process.platform === 'linux'
         ? new LinuxWorkerProcesses()
-        : new DarwinWorkerProcesses({ children: probes }),
+        : new (
+            await import('../platform_runtime/darwin/worker_processes.ts')
+          ).DarwinWorkerProcesses({ children: probes }),
     ...(process.platform === 'linux' ? { cgroups: new WorkerCgroups() } : {}),
   });
   try {

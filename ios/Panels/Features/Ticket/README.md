@@ -31,7 +31,7 @@ Proposal text is selectable and read-only. The phone never submits edited propos
 text.
 
 Otherwise the stage card shows the stage and its approval limit. The approval-limit
-sheet retains its existing behavior. Done shows only Done. User-owned field values
+sheet retains its existing behavior. Done shows only Done. Field values for Paired stages
 remain readable. Worker setup, Artifacts, and the conversation line keep their
 existing actions.
 

@@ -498,7 +498,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         try {
           return typed_reply(
             reply,
-            await endpoint.poll(identity, after, wait, { signal: cancellation.signal }),
+            await endpoint.poll(identity, after, wait, {
+              signal: cancellation.signal,
+              local: is_executor_link_connection(request.raw.socket),
+            }),
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
           );

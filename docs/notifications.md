@@ -5,7 +5,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 ## What it is made of
 
 - **Subjects.** Tickets, the Chief, Managers, and Panels itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
-- **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track assignments and approvals. An available user stage stays assigned to the owner unless the Chief or a Manager holds its proposal for review. That handoff also stops queued assignment alerts. Only proposals that await the owner's decision trigger approval alerts.
+- **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
 - **Edges.** A flag flipping from false to true is an edge. Apart from the Panels alarms below, an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Panels home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.

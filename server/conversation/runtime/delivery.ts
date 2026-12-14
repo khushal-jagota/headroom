@@ -40,6 +40,7 @@ import type { MessageContent } from '../message_content.ts';
 import type { DeliveryAttempt, DeliveryServices, Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 import { ROLE_TEXT_PROMPT_SEPARATOR } from './configuration.ts';
+import { worker_ticket_id } from '../../worker_supervision/logic/worker_launch.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { same_turn, set_phase } from './state.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
@@ -201,6 +202,13 @@ async function compose(
 ): Promise<MessageContent> {
   const role = state.record.role_text;
   if (role === null || state.has_delivered_prompt) return content;
+  const entry = host.options.backend_registry.get(state.record.backend_key);
+  const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
+  if (
+    driver?.capabilities.sessions.providesWorkerRole &&
+    worker_ticket_id(state.record.resolved_start())
+  )
+    return content;
   if (
     await host.persist(state, () =>
       host.options.store.has_delivered_prompt(state.record.conversation_id),

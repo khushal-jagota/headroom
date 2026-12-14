@@ -18,7 +18,7 @@ import {
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
 /** Role variables remain context. Only the launch credential authenticates transport. */

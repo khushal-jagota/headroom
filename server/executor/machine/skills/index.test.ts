@@ -37,6 +37,10 @@ test('publication links into the home skills folder the driver names', async () 
     throw error;
   });
   try {
+    publisher.start();
+    expect(readlinkSync(join(home, 'agent', 'skills', 'panels'))).toBe(
+      join(server, 'skills', 'panels'),
+    );
     await publisher.install_native_skill_snapshot(
       {
         required_skill_names: ['panels', 'panels-worker'],

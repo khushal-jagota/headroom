@@ -1,7 +1,17 @@
 /** New local custody always uses exact native birth evidence, including libproc on macOS. */
 import type { LocalChildIdentity } from '../conversation/local_child_contracts.ts';
+import type { WorkerProcess, WorkerProcessPrimitives } from './contracts.ts';
 import { INSPECTION_SECONDS } from './config.ts';
 import type { WorkerSupervisionRuntime } from './runtime.ts';
+
+export async function read_launch_process(
+  primitives: WorkerProcessPrimitives,
+  pid: number,
+  deadline: number,
+): Promise<WorkerProcess | undefined> {
+  if (primitives.read_process) return (await primitives.read_process(pid, deadline)) ?? undefined;
+  return (await primitives.snapshot(deadline)).get(pid);
+}
 
 export function local_process_identity(
   pid: number,

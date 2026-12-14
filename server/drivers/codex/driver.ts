@@ -12,7 +12,7 @@ export const codex_driver: AgentDriver<null> = {
   manifest: codex_manifest,
   home_instructions_file: 'AGENTS.md',
   capabilities: {
-    sessions: { supportsModelSwitchInSession: true },
+    sessions: { supportsModelSwitchInSession: true, providesWorkerRole: true },
     turns: { supportsActiveSteering: true, wakesOnBackgroundCompletion: false },
   },
   plan_selection_transition: codex_selection_transition,

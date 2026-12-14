@@ -1,6 +1,8 @@
-/** T3 names and grouping, with only the fields Panels reads. All required: each driver decides each one. */
+/** T3 names and grouping, with only the fields Panels reads. Drivers declare their session and turn behavior. */
 export interface BackendCapabilities {
   readonly sessions: {
+    /** The driver sends the Worker role as session instructions on start and resume. */
+    readonly providesWorkerRole?: boolean;
     /** A running session can take a new model without a restart. */
     readonly supportsModelSwitchInSession: boolean;
   };

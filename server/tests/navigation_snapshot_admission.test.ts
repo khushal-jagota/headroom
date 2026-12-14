@@ -439,7 +439,7 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     );
     expect(blocked.pending_proposal).not.toBeNull();
     expect(blocked.ticket_status).toBe('blocked');
-    // The Chief's proposal alone cannot expose a user Stage that leaks into Yours.
+    // The Chief's proposal alone cannot expose a stage that leaks into Paired.
     // Use the same blocker and snapshot to check the Manager's group and sidebar totals.
     const parent = { kind: 'manager', id: manager(f.database, 'Example') };
     const reaction = create(f.database, {

@@ -6,7 +6,7 @@ import { TICKET_NEEDS, type TicketNeed } from '../tickets/contracts.ts';
 const OWNER_NEEDS: Partial<Record<TicketNeed, string>> = {
   owner_approval: 'Owner: approve',
   owner_answer: 'Owner: answer',
-  owner_stage: 'Owner: stage',
+  owner_stage: 'Paired',
   owner_reply: 'Owner: reply',
 };
 /** `holder_kind` is the Ticket's `ceiling_holder.kind`; without it an agent approval names no role. */

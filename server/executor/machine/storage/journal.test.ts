@@ -484,6 +484,13 @@ async function stored_outputs(journal: AsyncCommandJournal) {
 test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
   const f = await fixture();
   let journal = await open_production_journal(f.owner);
+  // An optional cache hint travels only with an empty reply and consumes no journal sequence.
+  const hint = { commands: [], warm_repository: 'file:///example' };
+  const received = await journal.record_decoded_poll_reply(JSON.stringify(hint), 'inc', 0);
+  expect(received.warm_repository).toBe(hint.warm_repository);
+  expect(received.command_count).toBe(0);
+  await received.close();
+  expect(await journal.poll_cursor()).toBe(0);
   const child = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c' };
   const prompt: MailboxCommand = {
     command_id: 'prompt',

@@ -143,14 +143,13 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
   );
   if (user.length)
     parts.push(
-      'User involvement is required at ' +
+      'Paired stages with automatic proposal acceptance: ' +
         user.map((s) => s.label).join(', ') +
-        ', even though its proposals auto-accept.',
+        '.',
     );
   if (review) {
     parts.push(`First parks for review at ${review.label}, with ${recipient}.`);
-    if (review.ownership_mode === 'user')
-      parts.push(`${review.label} requires user involvement before its proposal review.`);
+    if (review.ownership_mode === 'user') parts.push(`${review.label} is a Paired stage.`);
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
