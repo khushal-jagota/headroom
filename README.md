@@ -8,7 +8,7 @@ Panels keeps the priorities, plans, conversations, and approvals together. You c
 
 ## Use the agents you already use
 
-Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI and Pi. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
+Panels supports Codex, Claude Code, Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi and Oh My Pi. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
 Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -33,6 +33,12 @@ To use [Pi](https://pi.dev/), install `@earendil-works/pi-coding-agent` version 
 Panels uses Pi’s settings and credentials in `PI_CODING_AGENT_DIR` or `~/.pi/agent`. The RPC process does not inherit server API keys. Discovery skips project instructions and extensions, so extension-only models can be absent. Pi controls reasoning defaults and provider charges. Panels does not show account limits or support mid-turn steering.
 
 **Use Pi only where you trust the agent with the machine account’s permissions.** [Pi tools can read, write and execute files without a permission prompt](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md). Panels cancels interactive extension dialogs. Keep Pi’s session files on that machine so conversations can resume.
+
+To use [Oh My Pi](https://github.com/can1357/oh-my-pi), install the CLI with ACP support on the machine that runs it. Panels tested version 19.6.0. Put `omp` on PATH or set `PLAN_OMP_EXECUTABLE` to its full path. In `omp`, use `/login` or configure a local provider in `models.yml`. Check `/model`, refresh Backends in Settings, then select Oh My Pi and a model.
+
+Panels uses `~/.omp/agent` for Oh My Pi’s settings, login and sessions. Set `PLAN_OMP_HOME` to use another agent directory. Keep it separate from Pi’s `PI_CODING_AGENT_DIR`. The ACP process does not inherit server API keys. Keep session files in place for resume. Oh My Pi controls reasoning defaults and can send provider probes. Provider charges apply. Panels does not show account limits or support mid-turn steering.
+
+**Use Oh My Pi only in trusted workspaces.** Its tool rules can allow commands without a prompt. Panels shows permission requests that Oh My Pi sends. Without interactive forms, Oh My Pi omits its `ask` tool and refuses plan approval. A refused plan stays in plan mode.
 
 ## Work from your phone
 
