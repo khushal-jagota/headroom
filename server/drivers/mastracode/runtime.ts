@@ -67,7 +67,7 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
   const reads = new Set<Promise<unknown>>();
 
   const status: DriverStatus = {
-    // The machine cache would otherwise launch an unsanitized --version.
+    // The version comes from the package, not the CLI.
     version_detects_upgrade: false,
     probe: (context) => {
       // The card only requests --version. Use the same package as the session.

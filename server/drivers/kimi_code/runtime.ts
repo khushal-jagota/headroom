@@ -36,6 +36,7 @@ function source(host: Host): AcpCatalog {
     async environment(env) {
       await ensure_cli_compatible(driver.driver_kind, host.executable, {
         children: host.one_shot_children,
+        environment: env,
       });
       return configuration(env);
     },

@@ -113,3 +113,38 @@ test('the proxy CONNECT agent receives the same abort signal as the rates reques
     vi.clearAllMocks();
   }
 });
+
+// Recorded card answers bypass the real runner, which used to restore both environments at spawn.
+test('a version command keeps its profile without machine or parent credentials', async () => {
+  vi.stubEnv('VITEST', undefined);
+  vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
+  vi.stubEnv('PLAN_TEST_MODE', '0');
+  vi.stubEnv('PARENT_API_KEY', 'synthetic');
+  const environment = new SubprocessBackendProbeEnvironment(new OneShotChildren(), {
+    PATH: '/synthetic/bin',
+    DRIVER_HOME: '/selected',
+    OTHER_HOME: '/other',
+    MACHINE_API_KEY: 'synthetic',
+  });
+  try {
+    await expect(
+      environment.run(['recorded-provider', '--version'], {
+        timeout_seconds: 1,
+        home: {
+          environment_name: 'DRIVER_HOME',
+          default_path: '~',
+          isolated_directory_name: 'driver',
+        },
+      }),
+    ).rejects.toThrow('Unexpected recorded subprocess call');
+    expect(recording.spawn).toHaveBeenCalledWith(
+      'recorded-provider',
+      ['--version'],
+      expect.objectContaining({ env: { PATH: '/synthetic/bin', DRIVER_HOME: '/selected' } }),
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+    await environment.shutdown();
+  }
+});

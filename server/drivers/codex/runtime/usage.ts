@@ -1,4 +1,3 @@
-import { copy_environment } from '../../../core/environment.ts';
 /** One bounded usage probe with a JSON rate-limit result. */
 import { homedir } from 'node:os';
 import { stringify_numeric_json } from '../../../core/http/numeric_json.ts';
@@ -57,7 +56,7 @@ export async function read_codex_rate_limits(
     await client.start({
       argv: [executable, 'app-server'],
       environment: child_environment({
-        overrides: Object.entries(copy_environment(dependencies.environment ?? {})),
+        inherited: dependencies.environment ?? process.env,
       }),
       working_directory: homedir(),
     });

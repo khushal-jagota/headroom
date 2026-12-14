@@ -92,7 +92,14 @@ test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to
 
 test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   const configured = '/synthetic/configured-claude';
-  const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured });
+  const launch = claude_launch({
+    CLAUDE_CONFIG_DIR: configured,
+    ANTHROPIC_API_KEY: 'selected',
+    OPENAI_API_KEY: 'other',
+  });
+  expect(launch.environment.get('ANTHROPIC_API_KEY')).toBe('selected');
+  expect(launch.environment.has('OPENAI_API_KEY')).toBe(false);
+  expect(launch.environment.has('CODEX_HOME')).toBe(false);
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);

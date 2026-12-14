@@ -1,5 +1,4 @@
 /** A driver's executor half: what a Mac or Linux executor machine needs to run it. */
-import { copy_environment } from '../../core/environment.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ModelCatalogCleanupFailed } from '../../conversation/backends/catalog_cleanup.ts';
 import type {
@@ -50,16 +49,4 @@ export interface ExecutorDriver {
   /** A fresh child factory for one start. */
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   catalog(host: ExecutorDriverHost, custody: ExecutorCatalogCustody): ExecutorCatalogSource;
-}
-/** A launch whose child inherits the machine's environment before its own overrides. */
-export function with_machine_environment<
-  T extends { readonly environment_overrides?: readonly (readonly [string, string])[] },
->(launch: T, host: ExecutorDriverHost): T {
-  return {
-    ...launch,
-    environment_overrides: [
-      ...Object.entries(copy_environment(host.environment)),
-      ...(launch.environment_overrides ?? []),
-    ],
-  };
 }

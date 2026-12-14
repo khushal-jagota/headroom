@@ -24,7 +24,7 @@ Keep Kilo’s session data on that machine. If Kilo cannot load the saved sessio
 
 To use [Qoder CLI](https://docs.qoder.com/cli/acp), install `@qoder-ai/qodercli` on the machine that runs the agent. Put `qoder` on PATH or set `PLAN_QODER_EXECUTABLE` to its full path. Use a dedicated home directory for the machine account that runs Qoder. Run `qoder login` there to save the CLI login. Check `qoder --list-models`. Refresh Backends in Settings and select Qoder CLI and a model.
 
-Panels runs `qoder --acp` with Qoder’s saved login and settings in `QODER_CONFIG_DIR` or `~/.qoder`. [Qoder supports browser and token login](https://docs.qoder.com/cli/authentication). The `qoder --acp` processes for model discovery and conversations exclude the server’s `QODER_PERSONAL_ACCESS_TOKEN`. The separate `qoder --version` check inherits the server environment, including that token if set.
+Panels runs `qoder --acp` with Qoder’s saved login and settings in `QODER_CONFIG_DIR` or `~/.qoder`. [Qoder supports browser and token login](https://docs.qoder.com/cli/authentication). Version checks, model discovery and conversations exclude the server’s `QODER_PERSONAL_ACCESS_TOKEN`.
 
 Qoder controls tool permissions, reasoning defaults and charges. Panels shows permission requests that Qoder sends. Account limits and mid-turn steering are unavailable.
 

@@ -47,6 +47,7 @@ function registry_backends(registry: DriverRegistry): RuntimeBackends {
     sources: live.map(({ driver, instance }) => ({
       instance_id: instance.instance_id,
       executable_name: driver.manifest.executable.name,
+      home: driver.manifest.home,
       status: instance.status,
     })),
     usage: new Map(
@@ -93,6 +94,7 @@ function built_in_backends(): RuntimeBackends {
     sources: BUILT_IN_MANIFESTS.map((driver) => ({
       instance_id: default_instance_id_for_driver(driver.driver_kind),
       executable_name: driver.manifest.executable.name,
+      home: driver.manifest.home,
       status: manifest_only_status(driver),
     })),
     usage: new Map(
