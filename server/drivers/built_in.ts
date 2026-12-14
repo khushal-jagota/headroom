@@ -10,6 +10,7 @@ import { grok_build_driver } from './grok_build/driver.ts';
 import { installed_acp_driver } from './installed_acp/driver.ts';
 import { opencode_driver } from './opencode/driver.ts';
 import { pi_driver } from './pi_coding_agent/driver.ts';
+import { muse_driver } from './muse_code/driver.ts';
 import { oh_my_pi_driver } from './oh_my_pi/driver.ts';
 
 /** Card order and the order of the unknown-backend error detail. */
@@ -23,6 +24,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   copilot_driver,
   pi_driver,
   oh_my_pi_driver,
+  muse_driver,
   installed_acp_driver,
 ];
 /** The backend a conversation starts on when nothing chooses one. */

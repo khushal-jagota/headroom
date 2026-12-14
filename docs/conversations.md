@@ -34,6 +34,8 @@ The backend's own session id is internal and can be rebound without anything out
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 
+Muse Code uses the Muse Session Protocol. Panels asks for models in an empty folder without shell access, writes or a project session. A cached list does not prove that the account can run a model. Panels streams replies, checks the saved session ID before reuse and waits for Muse to confirm Stop. Interactive requests end the turn without approval.
+
 Pi uses its native RPC interface. Panels lists the models from Pi’s account settings and starts Pi in the conversation workspace. Pi runs tools with the machine account’s permissions. Panels streams replies and waits for Pi to finish automatic retries. Stop asks Pi to abort the turn. On restart, Panels checks the saved file and session ID before it sends another prompt.
 
 Oh My Pi uses `omp acp` for model discovery and conversations. Both Pi clients read `PI_CODING_AGENT_DIR`. Panels sets it to Oh My Pi’s own directory only in the Oh My Pi process. Panels waits for Oh My Pi to load the saved session before it sends a prompt. Stop waits for the cancellation result. Tool permissions use the existing cards. Interactive forms and plan approval are unavailable.
