@@ -23,7 +23,7 @@ import {
   canonicalReviewAddress,
   messageWaitingSince,
   record,
-  reviewMessageItems,
+  ticketReviewMessage,
   reviewOwnerIsLive,
 } from './review.ts';
 export { record } from './review.ts';
@@ -60,7 +60,8 @@ export function askWaitingSince(
 /** One index row per Ticket or conversation, one badge count per web card. */
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
-    const waiting = reviewMessageItems(sql, id).map((message) => Number(message.waiting_since));
+    const message = ticketReviewMessage(sql, id, value);
+    const waiting = message ? [message.waiting_since] : [];
     if (eligibleForOwnerReview(value)) waiting.push(Number(value.proposal_created_at));
     const ask = askWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);

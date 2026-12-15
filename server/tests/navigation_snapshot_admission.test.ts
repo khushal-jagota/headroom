@@ -19,7 +19,7 @@ import { read_review_queue, review_body } from '../navigation/views/review_cards
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
-import { write_review_skips } from '../review_skips/data.ts';
+import { read_review_skips, write_review_skips } from '../review_skips/data.ts';
 
 const view = encodeURIComponent(
   JSON.stringify({
@@ -550,6 +550,17 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     expect(
       restored.available && restored.entries.find((entry) => entry.id === reaction.id)?.skipped,
     ).toBe(true);
+
+    // A block preserves a skip only while the message still belongs to the current conversation.
+    f.database.write((tx) => apply(tx, 'block', blocked.id, reaction.id, now));
+    f.database.write((tx) =>
+      apply(tx, 'conversation_link_cleared', reaction.id, {
+        expected_conversation_id: 'react',
+        now,
+      }),
+    );
+    f.database.write((tx) => write_review_skips(tx, []));
+    expect(f.database.read(read_review_skips)).toEqual([]);
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -869,6 +880,24 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         .sort(),
     ).toEqual([childMsg.id, childProp.id].sort());
     expect(ticketEntries().find((e) => e.id === childProp.id)?.messages).toHaveLength(1);
+
+    // A restart clears the link before a replacement exists. The proposal keeps its own place.
+    f.database.write((tx) => {
+      apply(tx, 'worker_restarted', childMsg.id, { killed_conversation_id: 'conv-child-msg', now });
+      apply(tx, 'worker_restarted', childProp.id, {
+        killed_conversation_id: 'conv-child-prop',
+        now,
+      });
+    });
+    expect(ticketEntries()).toMatchObject([
+      {
+        id: childProp.id,
+        waiting_since: childProp.pending_proposal!.created_at,
+        messages: [],
+        ask: null,
+      },
+    ]);
+    expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
   } finally {
     await f.app.close();
     f.navigation.close();

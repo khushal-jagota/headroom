@@ -23,7 +23,6 @@ import {
   expect,
   openPage,
   openReviewPass,
-  startReviewNew,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -481,24 +480,23 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     'This message arrives after the displayed read boundary.',
   );
   await expect(badge).toHaveText('1');
-  await card.locator('[data-review-mark-read]').click();
-  await expect(page.locator('[data-review-item-type=message]')).toHaveCount(0);
-  await expect(page.locator('[data-review-ticket-card]')).toHaveCount(0);
-  // A reset leaves the old unread run addressable. Open must not follow the new pointer.
+  // Replace the conversation while its unread card is open. History still opens the exact thread.
   const replacement = 'review-replacement-proof';
+  await captureSuccess(page, 'review-before-replacement.png');
   await post(server, `/api/test/signals/${replacement}/start`);
   await bindConversation(server, 'ticket', identity, replacement);
-  await connectedMessage(server, conversation, sender, 'An unread message in the earlier conversation.');
-  await page.reload();
-  await startReviewNew(page);
-  const historical = page.locator('[data-review-item-type="message"]');
-  await expect(historical).toHaveAttribute('data-conversation-id', conversation);
-  // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.
-  await page.locator('[data-review-item-type="message"] [data-open-conversation], [data-stage-top-line] [data-open-conversation]').first().click();
+  await expect(page.locator('[data-review-final-count="0"]')).toBeVisible({ timeout: WAIT_MS });
+  await expect(badge).toHaveText('');
+  await expect(ticketCard).toHaveCount(0);
+  snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
+  expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
+  await captureSuccess(page, 'review-after-replacement.png');
+  await page.goto(`${server.base}/#/workspace/${identity}?conversation=${conversation}`);
   const pane = page.locator('[data-conversation-pane]');
   await expect(pane).toHaveAttribute('data-conversation-id', conversation);
   await expect(pane).toHaveAttribute('data-conversation-read-only', 'true');
   await expect(pane).toHaveAttribute('data-conversation-state', 'opened');
+  await captureSuccess(page, 'review-earlier-conversation.png');
 });
 
 // Before one activity value, a running turn with an open ask read "Working for X" in the dock
