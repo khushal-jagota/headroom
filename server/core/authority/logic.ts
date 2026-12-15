@@ -1,3 +1,4 @@
+import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { is_record } from '../records.ts';
 
@@ -10,7 +11,7 @@ export type Target =
 export const panels: Target = { kind: 'panels', id: 'panels' };
 export type Supervisor = (ticketId: string) => string | null;
 
-export function scopeOf(actor: Principal) {
+function scopeOf(actor: Principal) {
   return {
     everything: actor.kind === 'owner' || actor.kind === 'chief',
     manager: actor.kind === 'manager' ? actor.id : null,
@@ -20,8 +21,7 @@ export function scopeOf(actor: Principal) {
 
 /** One rule for every target. Authorship identifies who is speaking, even for the owner. */
 export function standsAbove(actor: Principal, target: Target, supervisor: Supervisor): boolean {
-  if (target.kind === 'author')
-    return actor.kind === target.author.kind && actor.id === target.author.id;
+  if (target.kind === 'author') return sameAuthor(actor, target.author);
   const scope = scopeOf(actor);
   if (scope.everything) return true;
   const subject = target.kind === 'work' ? target.owner : target;
@@ -36,6 +36,22 @@ export function standsAbove(actor: Principal, target: Target, supervisor: Superv
   );
 }
 
+export function sameAuthor(actor: Principal, author: Principal): boolean {
+  return actor.kind === author.kind && actor.id === author.id;
+}
+export function ownerReceipt(sender: Principal | null | undefined): boolean {
+  return !!sender && sameAuthor(sender, OWNER);
+}
+export function defaultSupervisor(actor: Principal): Principal {
+  return actor.kind === 'manager' ? actor : CHIEF;
+}
+export function manualManager(actor: Principal): string | null {
+  return scopeOf(actor).manager;
+}
+export function searchScope(actor: Principal) {
+  const { everything, manager, ticket } = scopeOf(actor);
+  return { chief: everything, managers: everything || manager !== null, manager, ticket };
+}
 export function owned(owner: Principal): Target {
   return { kind: 'work', owner };
 }
@@ -55,10 +71,10 @@ export function workTarget(raw: unknown): Target {
 
 export interface TargetFacts {
   conversation(id: string): Target;
-  upload(id: string): unknown;
+  upload(id: string): { destination: unknown; uploader: Principal } | undefined;
   credentialRequest(id: string): Target;
   source(id: string): Principal;
-  output(kind: 'measures' | 'datasets', id: string): string | null;
+  output(kind: 'measures' | 'datasets', id: string): Principal | null;
   responsible(raw: unknown): Principal;
 }
 
@@ -71,7 +87,8 @@ export function commandTarget(
   params: Record<string, string>,
   body: Record<string, unknown>,
   facts: TargetFacts,
-): Target | null {
+  actor: Principal,
+): Target | Target[] | null {
   const [family, section, action] = route.replace(/^\/(api\/)?/, '').split('/');
   const read = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
   const fallback = read ? null : panels;
@@ -81,7 +98,7 @@ export function commandTarget(
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
     if (!id) {
-      const parent = workTarget(body.manager);
+      const parent = workTarget('manager' in body ? body.manager : defaultSupervisor(actor));
       return parent.kind === 'manager' ? owned({ kind: 'manager', id: parent.id }) : panels;
     }
     if (route.endsWith('/propose')) return proposalTarget(id);
@@ -126,12 +143,16 @@ export function commandTarget(
     return route.endsWith('/save') ? panels : facts.credentialRequest(params.request_id);
   }
   if (family === 'conversation') {
+    if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;
     if (section === 'video-uploads') {
-      const dest = params.upload_id ? facts.upload(params.upload_id) : body.destination;
-      if (is_record(dest) && dest.kind === 'conversation' && typeof dest.id === 'string')
-        return facts.conversation(dest.id);
-      return workTarget(dest);
+      const upload = params.upload_id ? facts.upload(params.upload_id) : undefined;
+      const dest = params.upload_id ? upload?.destination : body.destination;
+      const target =
+        is_record(dest) && dest.kind === 'conversation' && typeof dest.id === 'string'
+          ? facts.conversation(dest.id)
+          : workTarget(dest);
+      return upload ? [target, { kind: 'author', author: upload.uploader }] : target;
     }
     if (section === 'owner-sends' || route.endsWith('/owner-read')) return panels;
     if (
@@ -143,14 +164,24 @@ export function commandTarget(
       return owned({ kind: 'ticket', id: body.ticket_id });
     if (section === 'voice-transcriptions') return null;
   }
-  if (family === 'measure-sources' && !read)
-    return owned(
-      params.source_id ? facts.source(params.source_id) : facts.responsible(body.responsible),
-    );
+  if (family === 'measure-sources' && !read) {
+    if (!params.source_id) return owned(facts.responsible(body.responsible));
+    const current = owned(facts.source(params.source_id));
+    return action === 'responsible'
+      ? [current, owned(facts.responsible(body.responsible))]
+      : current;
+  }
   if ((family === 'measures' || family === 'datasets') && !read) {
     const id = params.measure_id ?? params.dataset_id;
-    const source = id ? facts.output(family, id) : body.source_id;
-    return typeof source === 'string' ? owned(facts.source(source)) : panels;
+    if (id) {
+      const owner = facts.output(family, id);
+      return owner ? owned(owner) : panels;
+    }
+    if (family === 'measures' && body.origin === 'manual') {
+      const manager = manualManager(actor);
+      return manager ? owned({ kind: 'manager', id: manager }) : panels;
+    }
+    return typeof body.source_id === 'string' ? owned(facts.source(body.source_id)) : panels;
   }
   if (
     family === 'previews' ||

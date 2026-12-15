@@ -5,14 +5,14 @@ import type { FastifyRequest } from 'fastify';
 import { PlannerError } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { requestContext } from './identity.ts';
-import { requireAbove, refuse } from './service.ts';
+import { requireAbove } from './service.ts';
 import { commandTarget, workTarget, type TargetFacts } from './logic.ts';
 import type { AuthoritySql } from './service.ts';
 import { current_manager_id } from '../../managers/id_replacements.ts';
 function object(value: unknown): Record<string, unknown> {
   return is_record(value) ? value : {};
 }
-function principal(raw: unknown): Principal {
+export function principal(raw: unknown): Principal {
   if (!is_record(raw)) throw new PlannerError('validation', 'target must be a principal object');
   const value = object(raw),
     kind = value.kind;
@@ -34,7 +34,7 @@ function principal(raw: unknown): Principal {
 export interface AdmissionDependencies {
   /** Supplied by the measure area when it registers its routes. */
   sourceResponsible?: (sql: AuthoritySql, sourceId: string) => Principal;
-  measureSource?: (sql: AuthoritySql, kind: 'measures' | 'datasets', id: string) => string | null;
+  outputOwner?: (sql: AuthoritySql, kind: 'measures' | 'datasets', id: string) => Principal | null;
   parseSourceResponsible?: (value: unknown) => Principal;
 }
 function required<T>(value: T | undefined, name: string): T {
@@ -43,12 +43,11 @@ function required<T>(value: T | undefined, name: string): T {
 }
 /** A message does not act on its recipient, so any identified caller may message anyone. */
 export function admitMessage(caller: Principal, recipient: Principal): void {
-  if (recipient.kind === 'unidentified')
-    throw new PlannerError('validation', 'unknown message recipient kind', {
-      kind: recipient.kind,
-    });
-  if (recipient.kind === 'owner' || recipient.kind === 'chief') return;
-  if (caller.kind === 'unidentified') refuse(caller, { kind: recipient.kind, id: recipient.id });
+  if (
+    recipient.kind === 'unidentified' ||
+    (caller.kind === 'unidentified' && unidentifiedCommandRefusal({ target: recipient }))
+  )
+    throw new PlannerError('validation', 'unsupported message principal kind');
 }
 function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
   return {
@@ -62,11 +61,13 @@ function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
       return workTarget(ticket && { kind: 'ticket', id: ticket.id });
     },
     upload(id) {
-      const row = sql.get<{ destination_json: string }>(
-        'SELECT destination_json FROM conversation_video_uploads WHERE upload_id=?',
+      const row = sql.get<{ destination_json: string; uploader: string }>(
+        'SELECT destination_json,uploader FROM conversation_video_uploads WHERE upload_id=?',
         [id],
       );
-      return row && JSON.parse(row.destination_json);
+      return (
+        row && { destination: JSON.parse(row.destination_json), uploader: JSON.parse(row.uploader) }
+      );
     },
     credentialRequest(id) {
       return workTarget(
@@ -77,7 +78,7 @@ function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
       );
     },
     source: (id) => required(deps.sourceResponsible, 'sourceResponsible')(sql, id),
-    output: (kind, id) => required(deps.measureSource, 'measureSource')(sql, kind, id),
+    output: (kind, id) => required(deps.outputOwner, 'outputOwner')(sql, kind, id),
     responsible: (raw) => required(deps.parseSourceResponsible, 'parseSourceResponsible')(raw),
   };
 }
@@ -93,8 +94,9 @@ export function admitCommand(
   if (is_body_read(method, route)) return;
   if (route === '/api/messages/send' && method === 'POST')
     admitMessage(caller, principal(body.target));
-  const target = commandTarget(method, route, params, body, facts(sql, deps));
-  if (target) requireAbove(sql, caller, target);
+  const target = commandTarget(method, route, params, body, facts(sql, deps), caller);
+  if (target)
+    for (const item of Array.isArray(target) ? target : [target]) requireAbove(sql, caller, item);
 }
 export function unidentifiedWriteRefusal(
   request: FastifyRequest,

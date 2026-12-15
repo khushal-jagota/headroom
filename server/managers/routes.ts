@@ -56,9 +56,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const configuration = parse_launch_configuration(request.body);
     return database.write((tx) =>
-      launch_configuration_json(
-        data.update_launch_defaults(tx, configuration, services.identity(request).principal),
-      ),
+      launch_configuration_json(data.update_launch_defaults(tx, configuration)),
     );
   });
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/launch-defaults', async (request) =>
@@ -309,6 +307,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             body.sender_message_id,
             { kind: 'manager', id: item.id, expected_conversation_id: body.conversation_id },
             target,
+            identity.principal,
           );
           const delivered = await send_message(
             system,

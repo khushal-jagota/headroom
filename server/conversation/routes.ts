@@ -587,6 +587,7 @@ export function createConversationRoutes(
             body.sender_message_id,
             { kind: 'conversation', id, expected_conversation_id: id },
             { kind: 'owner', id: 'owner' },
+            services.identity(request).principal,
           );
           try {
             await admission?.preflight(id);
@@ -744,6 +745,7 @@ export function createConversationRoutes(
             operation_id,
             answers,
             uploads,
+            services.identity(request).principal,
             new VideoUploadService(services.database, services.config.db_path),
           ),
         );

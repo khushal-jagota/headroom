@@ -89,7 +89,7 @@ export function createVideoUploadRoutes(
       upload_answer(() => {
         const body = reserve_body(request.body);
         authorize(body.destination);
-        return service.reserve(body);
+        return service.reserve(services.identity(request).principal, body);
       }),
     );
     app.get<{ Params: { upload_id: string } }>('/:upload_id', async (request) =>

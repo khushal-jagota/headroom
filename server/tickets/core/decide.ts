@@ -276,6 +276,7 @@ export function apply(
         ids.add(id);
         try {
           uploads.preflight(
+            actor,
             id,
             { kind: 'ticket', id: ticket_id, expected_conversation_id: current.conversation_id },
             'decision-upload:' + operation_id,

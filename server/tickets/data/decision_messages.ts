@@ -1,4 +1,5 @@
 /** The words a decision sends the Worker. They travel on the attempt the decision opens. */
+import { actor_name } from '../../agent_identity/data.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Ticket } from '../contracts.ts';
@@ -9,15 +10,6 @@ export function validate_request(message: string | null, proposal_id: number | b
   if (message !== null) validate_revision_guidance(message);
   if ((typeof proposal_id !== 'bigint' && !Number.isInteger(proposal_id)) || proposal_id <= 0)
     throw new PlannerError('validation', 'proposal_id must be a positive integer');
-}
-export function actor_name(sql: ReadSql, principal: Principal): string {
-  if (principal.kind === 'owner') return 'User';
-  if (principal.kind === 'chief') return 'Chief';
-  if (principal.kind === 'manager') {
-    const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
-    return row ? `Manager ${row.title}` : 'Manager';
-  }
-  return 'Worker';
 }
 /** "User sent back the Plan proposal with this note: …", as the next opener says it. */
 export function note_text(

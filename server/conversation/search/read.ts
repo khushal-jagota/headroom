@@ -1,4 +1,4 @@
-import { scopeOf } from '../../core/authority/logic.ts';
+import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
@@ -42,11 +42,10 @@ const MANAGER_CONVERSATIONS = `
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id)`;
 
-function scope_sql(caller: SearchCaller): string {
-  const scope = scopeOf(caller);
-  const personal = scope.everything
+function scope_sql(scope: ReturnType<typeof searchScope>): string {
+  const personal = scope.chief
     ? [CHIEF_CONVERSATIONS, MANAGER_CONVERSATIONS].join(' UNION ')
-    : scope.manager !== null
+    : scope.managers
       ? MANAGER_CONVERSATIONS
       : '';
   const ownership =
@@ -134,10 +133,11 @@ function search_hits(
   caller: SearchCaller,
   query: SearchQuery,
 ): IndexedHit[] | null {
-  const scope = scope_sql(caller);
+  const visible = searchScope(caller);
+  const scope = scope_sql(visible);
   let match = query.match.expression;
   // Workers have a narrow scope. Intersect its postings before visiting the matches.
-  if (scopeOf(caller).ticket !== null) {
+  if (visible.ticket !== null) {
     const keys = database
       .prepare<unknown[], { key: string }>(
         `WITH ${scope} SELECT DISTINCT hex(conversation_id) AS key FROM scope`,
@@ -153,7 +153,7 @@ function search_hits(
     cursor_time,
     cursor_id,
     cursor_sequence,
-    caller_id: scopeOf(caller).everything ? null : caller.id,
+    caller_id: visible.manager ?? visible.ticket,
     from: query.from,
     since: query.since,
     before: query.before,

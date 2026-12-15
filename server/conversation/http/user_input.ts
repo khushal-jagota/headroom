@@ -1,3 +1,4 @@
+import type { Principal } from '../../core/contracts.ts';
 /** Answer uploads use the same managed files and aggregate limits as ordinary messages. */
 import { HttpError } from '../../core/http/errors.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
@@ -59,6 +60,7 @@ export async function keep_answer_attachments(
   operation_id: string | null,
   answers: readonly UserInputAnswer[],
   uploads: ReadonlyMap<string, SentAnswerAttachment[]>,
+  sender: Principal,
   service?: VideoUploadService,
 ): Promise<{
   answers: UserInputAnswer[];
@@ -105,6 +107,7 @@ export async function keep_answer_attachments(
         checked.set(
           piece.upload_id,
           service.preflight(
+            sender,
             piece.upload_id,
             { ...destination, expected_conversation_id: conversation_id },
             JSON.stringify(['answer', request_id, operation_id]),

@@ -9,7 +9,6 @@ import { registerArea } from '../core/authority/register.ts';
 import { routes } from '../credentials/routes.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
-import { OWNER } from '../core/contracts.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import {
   create_credential_in_transaction,
@@ -81,7 +80,7 @@ test('Python-produced cipher vectors pin exact associated data and decrypt with 
 test('wrong keys and stale revisions leave ciphertext and metadata unchanged', () => {
   const database = fixture();
   const key = key_path();
-  const options = { principal: OWNER, now: 100, key_path: key };
+  const options = { now: 100, key_path: key };
   const metadata = database.write((tx) =>
     create_credential_in_transaction(
       tx,
@@ -135,7 +134,7 @@ test('wrong keys and stale revisions leave ciphertext and metadata unchanged', (
 test('a saved key loses the spaces and the Bearer prefix that a paste brings', () => {
   const database = fixture();
   const key = key_path();
-  const options = { principal: OWNER, now: 100, key_path: key };
+  const options = { now: 100, key_path: key };
   const stored = (name: string) =>
     database.read(
       (sql) =>

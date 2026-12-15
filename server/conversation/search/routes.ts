@@ -22,11 +22,6 @@ export function createConversationSearchRoutes(
       '/search',
       async (request, reply) => {
         const { principal } = services.identity(request);
-        if (principal.kind === 'unidentified')
-          throw new PlannerError(
-            'agent_forbidden',
-            'conversation search requires a Panels identity',
-          );
         const query = search_query(scalarQueries(request.query));
         if (active)
           return reply.code(429).send({

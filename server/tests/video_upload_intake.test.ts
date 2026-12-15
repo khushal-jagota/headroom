@@ -1,3 +1,4 @@
+import { OWNER } from '../core/contracts.ts';
 /** A successful transfer cannot prove cleanup when shutdown interrupts a waiting stream. */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,7 +60,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       progress_record_bytes: 8,
     },
   });
-  const reserved = service.reserve({
+  const reserved = service.reserve(OWNER, {
     destination: { kind: 'chief', id: 'chief', expected_conversation_id: null },
     filename: 'synthetic.mp4',
     byte_count: 12,

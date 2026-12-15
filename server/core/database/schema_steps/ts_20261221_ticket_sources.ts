@@ -5,6 +5,17 @@ export const ticket_sources_step: SchemaStepBody = {
   revision: 'ts_20261221_ticket_sources',
   apply(tx) {
     tx.run(
+      "ALTER TABLE measures ADD COLUMN manual_manager_id TEXT REFERENCES managers(id) ON DELETE SET NULL CHECK(manual_manager_id IS NULL OR origin='manual')",
+    );
+    // Only the owner could reserve browser uploads. CLI uploads already recorded their sender.
+    tx.run(
+      `ALTER TABLE conversation_video_uploads ADD COLUMN uploader TEXT NOT NULL DEFAULT '{"kind":"owner","id":"owner"}' CHECK(json_valid(uploader))`,
+    );
+    tx.run(`UPDATE conversation_video_uploads SET uploader=json_object(
+      'kind',json_extract(json_extract(destination_json,'$.message_scope'),'$[0]'),
+      'id',json_extract(json_extract(destination_json,'$.message_scope'),'$[1]'))
+      WHERE json_extract(destination_json,'$.message_scope') IS NOT NULL`);
+    tx.run(
       'ALTER TABLE measure_source_runs ADD COLUMN requested_by TEXT CHECK(requested_by IS NULL OR json_valid(requested_by))',
     );
     tx.run(`CREATE TABLE measure_sources_next (

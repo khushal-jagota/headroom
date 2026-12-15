@@ -25,7 +25,7 @@ interface OwnerOptions {
 export function origin_conversation(sql: ReadSql, ctx: RequestContext): string {
   const principal = ctx.principal;
   const origin = ctx.conversationId;
-  if (principal.kind === 'owner' || !origin)
+  if (!origin)
     throw new PlannerError(
       'agent_forbidden',
       'credential requests require the employee conversation identity',

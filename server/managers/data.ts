@@ -1,4 +1,3 @@
-import { panels } from '../core/authority/logic.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -118,9 +117,7 @@ export function read_launch_defaults(sql: ReadSql): ManagerLaunchConfiguration {
 export function update_launch_defaults(
   tx: TransactionSql,
   configuration: ManagerLaunchConfiguration,
-  principal: Principal,
 ): ManagerLaunchConfiguration {
-  requireAbove(tx, principal, panels);
   validate_launch_configuration(tx, configuration);
   tx.run(
     'UPDATE manager_launch_defaults SET employee_backend=?, employee_launch_model=?, employee_launch_reasoning_effort=? WHERE singleton=1',

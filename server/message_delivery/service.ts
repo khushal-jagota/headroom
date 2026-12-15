@@ -1,4 +1,6 @@
-import { scopeOf } from '../core/authority/logic.ts';
+import { admitMessage } from '../core/authority/intake.ts';
+import { isAbove } from '../core/authority/service.ts';
+import { workTarget, sameAuthor } from '../core/authority/logic.ts';
 import { require_recipient_available } from './data/lifecycles.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 /** Resolve a Panels recipient through its canonical conversation send door. */
@@ -114,17 +116,9 @@ async function send_message_owned(
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;
-  const kinds = new Set(['owner', 'chief', 'manager', 'ticket']);
-  const caller_may_send =
-    kinds.has(caller.kind) || (caller.kind === 'unidentified' && recipient.kind === 'chief');
-  if (!caller_may_send || !kinds.has(recipient.kind)) {
-    throw new PlannerError('validation', 'unsupported message principal kind');
-  }
+  admitMessage(caller, recipient);
   const system_message = options.system_message ?? false;
-  if (
-    options.owner_read_through_sequence != null &&
-    (!scopeOf(caller).everything || system_message)
-  ) {
+  if (options.owner_read_through_sequence != null && system_message) {
     throw new Error('this sender cannot acknowledge messages with a reply');
   }
   if (system_message && recipient.kind === 'owner') {
@@ -153,7 +147,7 @@ async function send_message_owned(
   const sender = system_message ? null : caller;
   const admission = options.admission ?? null;
   if (recipient.kind === 'owner') {
-    if (caller.kind === 'owner') {
+    if (sameAuthor(caller, recipient)) {
       throw new PlannerError('validation', 'the owner cannot send a message to the owner');
     }
     const record = async () => {
@@ -203,10 +197,7 @@ async function send_message_owned(
         .conversation_link_lock(`ticket:${recipient.id}`)
         .run(async () => {
           const ticket = database.read((sql) => read_ticket(sql, recipient.id));
-          const target =
-            options.conversation_id != null && caller.kind === 'owner'
-              ? options.conversation_id
-              : ticket.conversation_id;
+          const target = options.conversation_id ?? ticket.conversation_id;
           if (admission !== null) {
             const prior = await admission.preflight(
               database.read((sql) => read_ticket(sql, recipient.id).conversation_id),
@@ -242,10 +233,7 @@ async function send_message_owned(
             if (prior !== null) return prior;
           }
           const current = conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
-          const target =
-            options.conversation_id != null && caller.kind === 'owner'
-              ? options.conversation_id
-              : current;
+          const target = options.conversation_id ?? current;
           const pick = pick_against(target, () =>
             database.read(conversation_start.chief_run_choice),
           );
@@ -283,10 +271,7 @@ async function send_message_owned(
               const prior = await admission.preflight(current);
               if (prior !== null) return prior;
             }
-            const target =
-              options.conversation_id != null && caller.kind === 'owner'
-                ? options.conversation_id
-                : current;
+            const target = options.conversation_id ?? current;
             const pick = pick_against(target, () => conversation_start.manager_run_choice(item));
             const resolved = conversation_start.manager_resolve(database, item, pick);
             const explicit_choice = pick !== null;
@@ -314,7 +299,7 @@ async function send_message_owned(
               },
             );
             if (
-              scopeOf(caller).everything &&
+              database.read((sql) => isAbove(sql, caller, workTarget(recipient))) &&
               ((current === null && result.conversation_id !== null) ||
                 (explicit_choice &&
                   (result.fate instanceof PromptDeliveryStarted ||

@@ -3,8 +3,7 @@ import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { fixture, create, propose, accept } from '../tests/ticket_fixture.ts';
 import { TestClock } from '../core/clock.ts';
-import { OWNER } from '../core/contracts.ts';
-import type { AreaServices } from '../core/authority/register.ts';
+import { registerArea, type AreaServices } from '../core/authority/register.ts';
 import { live_activity_payload, plan_live_activity, read_review_cards } from './live_activity.ts';
 import {
   LIVE_ACTIVITY_LIFETIME_SECONDS,
@@ -473,8 +472,8 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   );
 });
 
-// In-memory Fastify injection proves schema, registration handshake, and the owner-only diagnostic route.
-test('HTTP reports require the new inventory contract and diagnostics require authenticated owner access', async () => {
+// In-memory Fastify injection proves schema, registration handshake, and the authenticated diagnostic route.
+test('HTTP reports require the new inventory contract and diagnostics require authenticated access', async () => {
   const f = setup();
   const app = Fastify();
   app.decorateRequest('authenticatedOwner', false);
@@ -482,11 +481,11 @@ test('HTTP reports require the new inventory contract and diagnostics require au
     (request as typeof request & { authenticatedOwner: boolean }).authenticatedOwner =
       request.headers['x-test-owner'] === 'yes';
   });
-  await app.register(routes, {
+  registerArea(app, { prefix: '', routes }, {
     database: f.database,
     clock: new TestClock('2026-12-03T00:00:00Z'),
-    identity: () => ({ principal: OWNER, conversationId: null }),
     config: {
+      trusted_ingress_provider: 'test',
       apns: { bundle_ids: [device.bundle_id] },
       trusted_ingress_canonical_origin: 'https://test.invalid',
     },

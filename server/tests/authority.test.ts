@@ -40,6 +40,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  const admitted = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
   registerArea(
     app,
     {
@@ -48,6 +50,14 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.patch('/tickets/:ticket_id', async (request) => ({
           principal: services.identity(request).principal,
         }));
+        // Stop between the HTTP check and the write. A completed handoff must win.
+        scope.post('/tickets/:ticket_id/backlog', async () => {
+          admitted.resolve();
+          await resume.promise;
+          return services.database.write((tx) =>
+            tx.run("UPDATE tickets SET updated_at=9 WHERE id='t'"),
+          );
+        });
         scope.post('/conversation/conversations/:conversation_id/interrupt', async () => ({
           ok: true,
         }));
@@ -158,6 +168,22 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         })
       ).statusCode,
     ).toBe(400);
+    const delayed = app
+      .inject({
+        method: 'POST',
+        url: '/api/tickets/t/backlog',
+        headers: managerHeaders,
+        payload: {},
+      })
+      .then((response) => response.json());
+    await admitted.promise;
+    db.write((tx) => tx.run("UPDATE tickets SET manager_id='other' WHERE id='t'"));
+    resume.resolve();
+    expect((await delayed).error.code).toBe('agent_forbidden');
+    expect(db.read((sql) => sql.get("SELECT updated_at FROM tickets WHERE id='t'"))).toEqual({
+      updated_at: null,
+    });
+    db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
     // Distinct credential risk: hashes persist, rotation revokes, and current associations govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(

@@ -5,7 +5,7 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 ## What it is made of
 
 - **Measures.** A name, unit, Project, and timezone. Kind (reading, running total, period count) and period are descriptive. They do not restrict arithmetic.
-- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source belongs to the Chief, a Manager or a Ticket. Its owner and anyone above it can edit and run it. A Worker can build a source under its Ticket until a Manager takes it over. A queued request checks the requester’s authority again before it runs.
+- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source belongs to the Chief, a Manager or a Ticket. Its owner and anyone above it can edit and run it. A transfer requires authority over both the current and new assignments. A Worker can build a source under its Ticket until a Manager takes it over. A queued request checks the requester’s authority again before it runs.
 - **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Page charts read both. A dataset can also feed a page table.
 - **Credentials.** Named API keys that scripts look up by name. [Credentials](credentials.md) owns how they are stored and requested.
 
@@ -14,12 +14,12 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 ```
  source script ───────────────► taken ─────┐
  formula over other measures ─► assembled ─┼─► retained dated values ─► page charts
- owner or Chief entry ────────► manual ────┘
+ direct entry         ────────► manual ────┘
 ```
 
 - **Taken.** Collected by a source script. Each value points to the run that wrote it.
 - **Assembled.** Calculated from other measures: constants, references with day offsets, arithmetic, minimums and maximums, elapsed days, date-based phases, and daily sums over a day, week, or month. It reads retained values only, never a provider, and cycles are refused. Chart expectation lines use the same evaluator.
-- **Manual.** Typed in by the owner or Chief.
+- **Manual.** A Manager owns the manual measures it creates and can enter values. The owner and Chief can enter values for any manual measure. If the Manager is deleted, the measure belongs to Panels.
 
 ## How collection works
 

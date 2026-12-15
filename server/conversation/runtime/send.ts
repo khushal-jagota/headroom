@@ -1,4 +1,4 @@
-import { scopeOf } from '../../core/authority/logic.ts';
+import { ownerReceipt } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   admit_recipient_delivery,
@@ -102,8 +102,7 @@ async function send_owned(
   const mode = options.mode ?? PromptDeliveryMode.queue;
   const boundary = await state.lock.run(() => {
     if (options.owner_read_through_sequence != null) {
-      if (!options.sender || !scopeOf(options.sender).everything)
-        throw new Error('this sender cannot acknowledge messages with a reply');
+      if (!options.sender) throw new Error('this sender cannot acknowledge messages with a reply');
       if (
         options.owner_read_through_sequence < 0 ||
         options.owner_read_through_sequence > state.record.latest_sequence
@@ -111,7 +110,7 @@ async function send_owned(
         throw new Error('owner read boundary is outside this conversation');
       return options.owner_read_through_sequence;
     }
-    return options.sender?.kind === 'owner' ? state.record.latest_sequence : null;
+    return ownerReceipt(options.sender) ? state.record.latest_sequence : null;
   });
   const message: Message = {
     requested_mode: mode,

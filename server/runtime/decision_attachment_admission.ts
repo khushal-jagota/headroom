@@ -1,3 +1,4 @@
+import type { Principal } from '../core/contracts.ts';
 /** An accepted decision owns its uploads across Worker claims and conversation creation. */
 import type { SentPiece } from '../conversation/http.ts';
 import { adopt_upload_piece } from '../conversation/video_send_admission.ts';
@@ -9,6 +10,7 @@ export function decision_attachment_admission(
   service: VideoUploadService | undefined,
   ticket_id: string,
   decision_id: string,
+  sender: Principal,
   sent: readonly SentPiece[],
   checks: CheckedVideoUpload[],
   budget: { remaining: number },
@@ -34,6 +36,7 @@ export function decision_attachment_admission(
       if (status.destination.kind !== 'ticket' || status.destination.id !== ticket_id)
         throw new Error('The upload belongs to another Ticket.');
       const checked = service.preflight(
+        sender,
         piece.upload_id,
         status.destination,
         'decision-upload:' + decision_id,

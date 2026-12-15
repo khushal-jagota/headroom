@@ -265,6 +265,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             body.sender_message_id,
             { kind, id: target.id, expected_conversation_id: body.conversation_id },
             target,
+            identity.principal,
           );
           const delivered = await send_message(
             system,

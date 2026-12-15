@@ -1,3 +1,4 @@
+import { actor_name } from '../agent_identity/data.ts';
 import { randomUUID } from 'node:crypto';
 import { apply } from '../tickets/core/apply.ts';
 import { answer_at_acceptance } from './acceptance.ts';
@@ -11,7 +12,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { workTarget } from '../core/authority/logic.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import { read_manager, update_manager } from '../managers/data.ts';
+import { update_manager } from '../managers/data.ts';
 import { update_chief_recap_in_transaction } from '../worker_settings/service.ts';
 import type { MessageDeliveryResult } from './contracts.ts';
 import { send_message } from './service.ts';
@@ -55,15 +56,10 @@ export async function request_recap(
       );
     }
   };
-  database.read((sql) => {
+  const requester = database.read((sql) => {
     requireAbove(sql, context.principal, workTarget(recipient));
+    return actor_name(sql, context.principal);
   });
-  const requester =
-    context.principal.kind === 'owner'
-      ? 'the owner'
-      : context.principal.kind === 'chief'
-        ? 'Chief'
-        : `Manager ${database.read((sql) => read_manager(sql, context.principal.id).item.title)}`;
   const submission_id = `recap_${randomUUID()}`;
   return answer_at_acceptance(
     (recording_receipt) =>

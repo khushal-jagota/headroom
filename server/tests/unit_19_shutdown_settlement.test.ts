@@ -1,3 +1,4 @@
+import { OWNER } from '../core/contracts.ts';
 /** A timed-out lifecycle observer must not release the actual resource join. */
 import { mkdirSync } from 'node:fs';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -47,7 +48,7 @@ test('four service deadlines reject without completing their actual settlement',
       progress_record_bytes: 4,
     },
   });
-  const reserved = video.reserve({
+  const reserved = video.reserve(OWNER, {
     destination: { kind: 'chief', id: 'chief', expected_conversation_id: null },
     filename: 'synthetic.mp4',
     byte_count: 4,

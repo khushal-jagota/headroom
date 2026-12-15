@@ -2,7 +2,7 @@
 import type { Database } from '../core/database/contracts.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { admitMessage } from '../core/authority/intake.ts';
+import { admitMessage, principal } from '../core/authority/intake.ts';
 import { is_record } from '../core/records.ts';
 import { VideoSendAdmission } from '../conversation/video_send_admission.ts';
 import {
@@ -12,30 +12,7 @@ import {
 import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 
-export function principal(raw: unknown): Principal {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new PlannerError('validation', 'target must be a principal object');
-  }
-  const value = raw as Record<string, unknown>;
-  const kind = value.kind;
-  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'ticket'].includes(kind)) {
-    throw new PlannerError(
-      'validation',
-      'recipient kind must be owner, chief, manager, or ticket',
-      {
-        kind: kind ?? null,
-      },
-    );
-  }
-  const id = value.id;
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new PlannerError('validation', `${kind} recipient id is required`, { id: id ?? null });
-  }
-  if ((kind === 'owner' || kind === 'chief') && id.trim() !== kind) {
-    throw new PlannerError('validation', `${kind} principal id must be ${kind}`, { id });
-  }
-  return { kind: kind as Principal['kind'], id: id.trim() };
-}
+export { principal };
 function destination(
   context: RequestContext,
   target: Principal,
@@ -78,7 +55,11 @@ export async function receive_message_attachment(
     throw new PlannerError('validation', 'An attachment needs its byte count.');
   const target = destination(context, principal(query), query.message_id);
   try {
-    const reserved = uploads.reserve({ destination: target, filename: query.filename, byte_count });
+    const reserved = uploads.reserve(context.principal, {
+      destination: target,
+      filename: query.filename,
+      byte_count,
+    });
     const ready = await uploads.transfer(reserved.upload_id, chunks);
     return { upload_id: ready.upload_id };
   } catch (error) {
@@ -112,5 +93,6 @@ export function scoped_message_attachments(
     ],
     message_id,
     target,
+    context.principal,
   );
 }

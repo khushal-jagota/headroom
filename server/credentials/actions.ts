@@ -1,6 +1,3 @@
-import { requireAbove } from '../core/authority/service.ts';
-import { panels } from '../core/authority/logic.ts';
-import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { newId } from '../core/ids.ts';
@@ -41,7 +38,6 @@ function require_unused_name(
     throw invalid('credential reference already exists');
 }
 export interface CredentialWriteOptions {
-  principal: Principal;
   now: number;
   key_path: string;
 }
@@ -51,7 +47,6 @@ export function create_credential_in_transaction(
   write: CredentialWrite,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  requireAbove(tx, options.principal, panels);
   write = { ...write, secret: pasted_secret(write.secret) };
   validate_write(write);
   require_unused_name(tx, write.reference);
@@ -100,7 +95,6 @@ export function replace_credential_in_transaction(
   expected_revision: number,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  requireAbove(tx, options.principal, panels);
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
   secret = pasted_secret(secret);
@@ -124,7 +118,6 @@ export function rename_credential(
   expected_revision: number,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  requireAbove(tx, options.principal, panels);
   text(name, MAX_NAME_LENGTH);
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
