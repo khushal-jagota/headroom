@@ -1,3 +1,4 @@
+import { sender_event } from './sender.ts';
 import {
   record_cancellation,
   finish_cancellation,
@@ -391,13 +392,7 @@ export class ConversationStorePrimitives {
     sender_message_id: string,
   ): StoredConversationEvent | null {
     return this.database.read((sql) => {
-      const row = sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-          "WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? " +
-          "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','message_to_owner') " +
-          'ORDER BY sequence DESC LIMIT 1',
-        [conversation_id, sender_message_id],
-      );
+      const row = sender_event(sql, conversation_id, sender_message_id, 'DESC');
       return row === undefined ? null : stored_event(row);
     });
   }

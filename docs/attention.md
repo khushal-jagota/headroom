@@ -1,6 +1,6 @@
 # Historical attention
 
-Historical attention shows where the owner spent recorded attention between two dates. Chief uses it to compare Projects, then look at the work behind one, before discussing another commitment. It looks backward only. It does not report what is waiting now, and it does not forecast capacity. [Review](review.md) and [Notifications](notifications.md) use the word "attention" for what is waiting on the owner now. This page is the history.
+Historical attention shows where the owner spent recorded attention between two dates. Chief uses it to compare Projects, then look at the work behind one, before discussing another commitment. A separate thread reads a snapshot so that the server can answer other requests during the calculation. It does not report what is waiting now, and it does not forecast capacity. [Review](review.md) and [Notifications](notifications.md) use the word "attention" for what is waiting on the owner now. This page is the history.
 
 ## What it counts
 
@@ -40,4 +40,4 @@ Only through `panels attention summary` and `GET /api/attention/summary`. No scr
 
 `server/attention/`: history capture, the calculator in `logic/`, the CLI, and the collection setup.
 
-_Last verified: 2026-12-13._
+_Last verified: 2026-12-16._

@@ -35,7 +35,7 @@ import { leading_run_that_can_share_a_turn } from '../logic/held_line.ts';
 import { contention_only_write } from './synchronization.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
-import type { ConversationEventKind } from '../events.ts';
+import { sender_event } from '../record/data/sender.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export function publish_held_prompts_changed(
@@ -679,13 +679,7 @@ export async function record_message_to_owner(
             const previous =
               options.sender_message_id == null
                 ? undefined
-                : tx.get<{
-                    kind: ConversationEventKind;
-                    payload: string;
-                  }>(
-                    "SELECT kind,payload FROM conversation_events WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence LIMIT 1",
-                    [conversation_id, options.sender_message_id],
-                  );
+                : sender_event(tx, conversation_id, options.sender_message_id, 'ASC');
             if (previous !== undefined) {
               const payload = conversation_event_payload_from_canonical_json(
                 previous.kind,

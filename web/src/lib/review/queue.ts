@@ -25,7 +25,7 @@ import type {
 } from '../navigation/contracts';
 
 export interface WebReviewCard {
-  /** Stable card key inside Review (`ticket:<id>`, `message:<conv>`, `ask:<conv>:<time>`). */
+  /** Stable card key inside Review (`ticket:<id>`, `message:<conv>`, `ask:<request>`). */
   key: string;
   /** The item shape consumed by Review card components. */
   item: NavigationReviewItem;
@@ -42,8 +42,11 @@ export interface LocalReviewMasks {
   pendingSkips: Readonly<Record<string, ReviewSkipEntry>>;
 }
 
-export function askKey(ask: Pick<ReviewAskItem, 'conversation_id' | 'waiting_since'>): string {
-  return `${ask.conversation_id}:${ask.waiting_since}`;
+// Two asks in one conversation can share a timestamp. The server stamps each
+// question with its own skip mark, so an answer only hides that request.
+export function askKey(ask: ReviewQueueAsk | ReviewAskItem): string {
+  const identity = 'skip_mark' in ask ? Object.keys(ask.skip_mark.asks)[0] : ask.request_identity;
+  return JSON.stringify([ask.conversation_id, ask.waiting_since, identity]);
 }
 
 export function itemKey(item: NavigationReviewItem): string {
@@ -99,6 +102,7 @@ function toMessageItem(message: ReviewQueueMessage): ReviewMessageItem {
     title: message.title,
     waiting_since: message.waiting_since,
     latest_sequence: message.latest_sequence,
+    owner_read_through_sequence: message.owner_read_through_sequence,
     recap: message.recap,
     recap_reference: message.recap_reference,
   };
@@ -116,6 +120,7 @@ function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
     recap: ask.recap,
     recap_reference: ask.recap_reference,
     pending_ask: ask.pending_ask,
+    request_identity: Object.keys(ask.skip_mark.asks)[0],
   };
 }
 
