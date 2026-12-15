@@ -53,18 +53,34 @@ interface Frame {
 test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, newContext }) => {
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Deck proof' });
-  // Both cards are taller than the page, so either can be the one that is scrolled.
+  // All three cards are tall, so the first can scroll in any queue order.
   await waitingTicket(server, String(project.id), 'Card A', LONG_PROPOSAL);
   await waitingTicket(server, String(project.id), 'Card B', LONG_PROPOSAL);
 
-  const page = await openReviewPass(await newContext(), server, '[data-review-ticket-card]');
+  await waitingTicket(server, String(project.id), 'Card C', LONG_PROPOSAL);
+  const queue = await api.get(server, '/api/review/queue');
+  const [, next, slow] = queue.entries as { id: string; title: string }[];
+  const context = await newContext();
+  const workspace = (id: string) => (url: URL) => url.searchParams.get('key') === `/api/tickets/${id}/workspace`;
+  let nextReads = 0;
+  context.on('request', request => {
+    if (workspace(next.id)(new URL(request.url()))) nextReads++;
+  });
+  const prepared = context.waitForEvent('requestfinished', request => workspace(next.id)(new URL(request.url())));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await context.route(workspace(slow.id), async route => {
+    await gate;
+    await route.continue();
+  });
+  const page = await openReviewPass(context, server, '[data-review-ticket-card] [data-accept]');
+  await prepared;
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 720 });
   const scroller = page.locator('[data-deck-scroll]');
   const first = page.locator('[data-deck-item]:not([data-deck-leaving])');
   const title = first.locator('.review-ticket-title');
-  await expect(title).toContainText(/Card [AB]/);
-  const shownFirst = (await title.innerText()).trim();
+  await expect(title).toContainText(/Card [ABC]/);
 
   // The page enters with a short slide. Where a card stands is only fixed once that has ended.
   await page.evaluate(async () => {
@@ -99,7 +115,8 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
       const title = node.querySelector('.review-ticket-title')?.getBoundingClientRect();
       return {
         left: box.left, top: box.top, width: box.width, height: box.height,
-        opacity: Number(getComputedStyle(node).opacity),
+        // A hidden item can still have full opacity and a bounding box.
+        opacity: title?.height && getComputedStyle(node).visibility === 'visible' ? Number(getComputedStyle(node).opacity) : 0,
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
       };
     };
@@ -112,7 +129,8 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     requestAnimationFrame(tick);
   });
   await page.keyboard.press('s');
-  await expect(title).not.toContainText(shownFirst);
+  await expect(title).toHaveText(next.title);
+  await expect(first.locator('[data-accept]')).toBeVisible();
   // The move has ended once the leaving card is gone and the arrival has finished.
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   await settleAnimations(page);
@@ -155,6 +173,22 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     expect(Math.max(frame.leaving?.opacity ?? 0, frame.arriving?.opacity ?? 0)).toBeGreaterThan(0);
   // Nothing is left behind when the move ends.
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+
+  expect(nextReads, 'Skip reuses the prepared proposal').toBe(1);
+
+  // The next body cannot arrive yet. Its own title must remain after the old
+  // card leaves, with no way to approve the previous proposal.
+  try {
+    await page.keyboard.press('s');
+    await expect(title).toHaveText(slow.title);
+    await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
+    await expect(title).toBeVisible();
+    await expect(first.locator('[data-accept]')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(first.locator('[data-accept]')).toBeVisible();
+  await settleAnimations(page);
 
   // For a person who prefers reduced motion every change is a fade, and nothing travels.
   await page.emulateMedia({ reducedMotion: 'reduce' });

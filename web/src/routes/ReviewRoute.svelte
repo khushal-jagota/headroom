@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, setContext } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -14,6 +14,7 @@
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
+  import ReviewProposalRead from "../components/ReviewProposalRead.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
@@ -25,6 +26,7 @@
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
   import { reviewSkips } from "../lib/review/skipStore.svelte";
+  import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
@@ -155,6 +157,21 @@
   });
 
   const waitingCards = $derived(cards.filter((card) => !hidden(card)));
+  // The same oldest eligible card that chooseShown will select. Keep the proposal
+  // observed across the handoff so its revision stays live and mount reuses the read.
+  const nextItem = $derived.by(() => {
+    if (!currentCard) return;
+    const next = chooseShown(choiceQueue(), currentCard.key);
+    return next.kind === 'card' ? cardsByKey.get(next.key)?.item : undefined;
+  });
+  const proposals = $derived([currentItem, nextItem].flatMap(item =>
+    item?.review_item_type === 'ticket' && item.proposal ? [item.proposal] : []));
+  createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
+  createQueries(() => {
+    const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
+    return { queries: (ask ? [ask] : []).map(reviewQuestion) };
+  });
+
   // The top line's place: "Review", then where the shown card stands among those in this pass.
   const placeFacts = $derived.by(() => {
     const waiting = waitingCards;
@@ -552,6 +569,10 @@
 {/snippet}
 
 <svelte:window onkeydown={artifact.closeOnEscape} />
+
+{#each proposals as proposal (reviewProposalIdentity(proposal))}
+  <ReviewProposalRead {proposal} />
+{/each}
 
 <div class="review-root" data-review-root bind:this={rootElement}>
   <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->

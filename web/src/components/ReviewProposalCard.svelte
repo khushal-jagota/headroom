@@ -1,6 +1,5 @@
 <script lang="ts">
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   /** One waiting proposal, as a card.
    *
@@ -124,8 +123,6 @@
   let manifestMissingWorkerType = $derived(Boolean(healthyDetail && !healthyDetail.workflow));
 
   let waitingForDetail = $derived(!detail.error && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
-  // The card arrives once its Ticket has been read, so it does not grow after it is shown.
-  holdDeckWhile(() => waitingForDetail);
 
   /** The field to accept against, or null when this Ticket's Worker type has no
    *  such field — the decision is then not a Ticket field at all. */

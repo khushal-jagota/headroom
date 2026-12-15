@@ -643,6 +643,7 @@ export interface NavigationReviewProposalItem {
 }
 
 export interface ReviewMessageItem {
+  owner_read_through_sequence: number;
   review_item_type: "message";
   conversation_id: string;
   address_id: string;
@@ -667,6 +668,7 @@ export interface ReviewTicketItem {
 
 /** A question, permission ask or key request waits on an answer only the owner can give. */
 export interface ReviewAskItem {
+  request_identity: string;
   review_item_type: "ask";
   conversation_id: string;
   /** The Manager's or Chief's canonical address, which is how the queue holds this card. A Ticket's ask is held by the Ticket. */

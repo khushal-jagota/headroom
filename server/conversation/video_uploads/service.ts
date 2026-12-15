@@ -1,3 +1,4 @@
+import { PROMPT_OUTCOMES } from '../record/data/sender.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 /** Durable bounded intake, atomic adoption, and conservative recovery. */
@@ -581,7 +582,7 @@ export class VideoUploadService {
           const accepted = tx.get(
             `
             SELECT 1 FROM conversation_events
-            WHERE conversation_id=? AND kind='prompt'
+            WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND kind='prompt'
               AND json_extract(payload,'$.sender_message_id')=?
             LIMIT 1
           `,

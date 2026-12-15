@@ -112,3 +112,12 @@ export function summary_request(values: Partial<SummaryRequest> = {}): SummaryRe
     ...values,
   };
 }
+
+export interface SummaryJob {
+  path: string;
+  input: SummaryRequest;
+  now: number;
+}
+export type SummaryResult =
+  | { report: ReturnType<typeof import('./actions.ts').read_summary> }
+  | { error: { code: string; message: string; detail: Record<string, unknown> } };

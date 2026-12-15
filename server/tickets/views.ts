@@ -210,9 +210,11 @@ interface SummaryRecord {
   field_values: string;
   pending_proposal: string | null;
 }
-function summary_records(sql: ReadSql): SummaryRecord[] {
+function summary_records(sql: ReadSql, search: string | null): SummaryRecord[] {
+  // Only a text search needs the bodies. The navigation record already carries the recap.
+  const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
   return sql.all<SummaryRecord>(
-    "SELECT r.id,r.value,p.name AS project_name,m.title AS manager_title,t.recap,t.field_values,t.pending_proposal FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY json_extract(r.value,'$.created_at'),r.id",
+    `SELECT r.id,r.value,p.name AS project_name,m.title AS manager_title${text} FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY json_extract(r.value,'$.created_at'),r.id`,
   );
 }
 function summary_row(row: SummaryRecord, v: Json): Json {
@@ -256,7 +258,7 @@ export function list_ticket_summaries_by_flags(
 ): { tickets: Json[]; page: ReturnType<typeof pageFacts> } {
   checkPage(page);
   const matches: Json[] = [];
-  for (const row of summary_records(sql)) {
+  for (const row of summary_records(sql, filters.search)) {
     const v = JSON.parse(row.value) as Json;
     if (!in_manager(filters, v)) continue;
     if (
@@ -324,7 +326,7 @@ export function list_ticket_summaries(
   project_id: string | null,
   manager_id: string | null,
 ): { matches: TicketSummaryMatch[]; not_shown: { backlog: number; done: number } | null } {
-  const records = summary_records(sql);
+  const records = summary_records(sql, filters.search);
   const matches: TicketSummaryMatch[] = [];
   const not_shown = filters.scope === 'live' ? { backlog: 0, done: 0 } : null;
   const wanted = (need: TicketNeed) => !filters.needs.length || filters.needs.includes(need);

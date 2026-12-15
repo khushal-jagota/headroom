@@ -8,7 +8,6 @@
 </script>
 
 <script lang="ts">
-  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
@@ -17,11 +16,13 @@
   import type { ReviewMessageItem } from '../lib/types';
   import { queries } from '../lib/queryCatalogue';
   import { selectedRecap } from '../lib/navigation/views/recap.svelte';
-  import { readConversation, readEventsAfter, advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
+  import { queryClient } from '../lib/queryClient';
+  import { reviewMessages } from '../lib/review/prepare';
+  import { advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { unreadOwnerMessages, reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
+  import { reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -70,9 +71,8 @@
   let ownerReadThrough = $state<number | null>(null);
   let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => true);
+  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
-  holdDeckWhile(() => embedded ? false : item.owner_kind === 'chief' ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -87,18 +87,14 @@
     resolve(settled);
   });
 
-  // The card arrives once its messages have loaded, so it does not grow after it is shown.
-  holdDeckWhile(() => !loaded && !error && !replyOnly);
-
   async function load(): Promise<void> {
     error = null;
     try {
-      const view = await readConversation(conversationId);
-      const rows = await readEventsAfter(conversationId, view.owner_read_through_sequence);
+      const { messages, after } = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
-      events = unreadOwnerMessages(rows, view.owner_read_through_sequence);
+      events = messages;
       cardLoaded = true;
-      ownerReadThrough = view.owner_read_through_sequence;
+      ownerReadThrough = after;
       onShown?.(through);
     } catch (problem) { if (!destroyed) error = problem; }
   }
