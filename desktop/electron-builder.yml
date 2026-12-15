@@ -18,6 +18,9 @@ mac:
     - target: zip
       arch: arm64
   hardenedRuntime: true
+  # Keep electron-builder's runtime defaults and add audio input for the app and its helpers.
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
   notarize: true
 dmg:
   artifactName: Panels-mac-${arch}.${ext}
