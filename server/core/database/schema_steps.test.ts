@@ -589,7 +589,7 @@ it('the release chain brings a used database to the exact seed and preserves its
   const { responsible_goal_id, ...kept } = measure_sources_before![0] as Record<string, unknown>;
   assert.equal(responsible_goal_id, 'goal_codex');
   assert.deepEqual(measure_sources_after, [
-    { ...kept, responsible_kind: 'chief', responsibility_revision: 2 },
+    { ...kept, responsible_kind: 'chief', responsible_ticket_id: null, responsibility_revision: 2 },
   ]);
   // The rest of the chain must also keep the navigation rows.
   assert.deepEqual(ordered_rows(path), ordered_before);

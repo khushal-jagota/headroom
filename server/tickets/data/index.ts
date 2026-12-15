@@ -1,3 +1,6 @@
+import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
+import { isAbove, requireAbove } from '../../core/authority/service.ts';
+import { proposalTarget } from '../../core/authority/logic.ts';
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { same_principal } from '../logic/review_transfer.ts';
 import { validate_recap } from '../logic/recap.ts';
@@ -524,12 +527,7 @@ export function file_current_proposal(
     expected_stage?: string | null;
   },
 ): Ticket {
-  if (o.principal.kind !== 'ticket' || o.principal.id !== id)
-    throw new PlannerError(
-      'agent_forbidden',
-      "only the Ticket's own Worker can file its proposal",
-      { ticket_id: id },
-    );
+  requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
   if (o.expected_stage != null && o.expected_stage !== t.stage)
     throw new PlannerError(
@@ -1091,7 +1089,7 @@ function ticket_turn_refusal(
       is_backlogged: !!ticket.is_backlogged,
       is_blocked: blocks.is_blocked(sql, ticket_id),
     },
-    sender,
+    sender !== null && isAbove(sql, sender, { kind: 'ticket', id: ticket_id }),
   );
 }
 
@@ -1150,6 +1148,7 @@ export function delete_ticket_records(
     manager_id: string | null;
   }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
+  require_sources_handed_off(tx, id);
   if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
     throw new PlannerError('already_running', 'ticket activity is still running', {
       ticket_id: id,
@@ -1193,6 +1192,7 @@ export function delete_ticket(
   },
 ): TicketDeletion {
   load_ticket_for_write(tx, id);
+  requireAbove(tx, o.principal, { kind: 'ticket', id });
   return delete_ticket_records(tx, id, o);
 }
 export function ticket_record_sha256(sql: ReadSql, id: string): string {

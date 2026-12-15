@@ -97,7 +97,6 @@ test('video adoption publishes bytes and accepted retries preserve their convers
     sender_message_id,
     { ...destination, expected_conversation_id: conversation_id },
     { kind: 'ticket', id: destination.id },
-    OWNER,
   );
   expect(admission).not.toBeNull();
   expect(await admission!.preflight(conversation_id)).toBeNull();
@@ -199,7 +198,6 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
     ],
     'image-pair',
     destination,
-    OWNER,
     OWNER,
   )!;
   await admission.preflight(null);

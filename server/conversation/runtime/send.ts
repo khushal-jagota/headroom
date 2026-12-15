@@ -1,3 +1,4 @@
+import { scopeOf } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   admit_recipient_delivery,
@@ -101,8 +102,8 @@ async function send_owned(
   const mode = options.mode ?? PromptDeliveryMode.queue;
   const boundary = await state.lock.run(() => {
     if (options.owner_read_through_sequence != null) {
-      if (options.sender?.kind !== 'owner')
-        throw new Error('only the owner can acknowledge messages with a reply');
+      if (!options.sender || !scopeOf(options.sender).everything)
+        throw new Error('this sender cannot acknowledge messages with a reply');
       if (
         options.owner_read_through_sequence < 0 ||
         options.owner_read_through_sequence > state.record.latest_sequence

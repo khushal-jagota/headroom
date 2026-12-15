@@ -225,9 +225,10 @@ test('an agent request runs its route once as the child and keeps that one recei
   expect(agent_response_json(200, '42', { 'content-type': 'text/markdown' })).toEqual({
     text: '42',
   });
-  expect(agent_response_json(200, '{"a":1}', { 'content-type': 'application/json' })).toEqual({
-    a: 1,
-  });
+  const move = { moved: true, error: null };
+  expect(
+    agent_response_json(200, JSON.stringify(move), { 'content-type': 'application/json' }),
+  ).toEqual(move);
 });
 
 // Risk: a generic conversation's child, which has no Panels identity, makes the canonical writes

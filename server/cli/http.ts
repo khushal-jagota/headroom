@@ -1,3 +1,4 @@
+import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
 import { cli_client_identity } from './client_identity.ts';
@@ -68,9 +69,13 @@ export function fail_validation(
     { cause: options.cause },
   );
 }
+// A move result also has an error field, containing text or null.
+export function is_failure_response(data: unknown): boolean {
+  return is_record(data) && is_record(data.error);
+}
 /** The error payload of a failed route response. The executor relay returns the same payload. */
 export function failure_payload(status: number, data: any, text: string): any {
-  return data && typeof data === 'object' && 'error' in data
+  return is_failure_response(data)
     ? data
     : { error: { code: 'http_error', message: `HTTP ${status}`, detail: data ?? text } };
 }
@@ -487,8 +492,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
     });
   }
   if (response.error !== null) fail_response(inv, 400, { error: response.error }, '');
-  if (response.result !== null && 'error' in response.result)
-    fail_response(inv, 400, response.result, '');
+  if (is_failure_response(response.result)) fail_response(inv, 400, response.result, '');
   return response.result;
 }
 export async function executor_request(
@@ -582,7 +586,7 @@ function json_response(
   } catch {
     /* A non-JSON response has no decoded data. */
   }
-  if (response.ok && !(data && typeof data === 'object' && 'error' in data)) return data;
+  if (response.ok && !is_failure_response(data)) return data;
   return fail_response(inv, response.status, data, text);
 }
 export async function upload_attachment(

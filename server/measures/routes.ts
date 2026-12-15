@@ -14,11 +14,10 @@ import * as actions from './actions.ts';
 import { invalid } from './logic/dates.ts';
 import { parse_formula } from './logic/formulas.ts';
 import { parse_write } from './logic/manual.ts';
-import { read_state, write_value, manager_manual_measure } from './manual.ts';
+import { read_state, write_value } from './manual.ts';
 export const admission = {
   sourceResponsible: data.source_responsible,
   measureSource: data.measure_source,
-  managerManualMeasure: manager_manual_measure,
 };
 function text(b: Record<string, unknown>, key: string): string {
   if (typeof b[key] !== 'string')

@@ -26,11 +26,11 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled.
 
-The owner can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
+The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
 
 ## What a Manager does
 
-A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It cannot move a Ticket to another Manager. Only the owner and Chief can.
+A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It can move a Ticket to a different machine or hand it to another Manager or the Chief. A handoff ends its authority over the Ticket.
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
 
@@ -90,7 +90,6 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 ## Decisions that shape it
 
 - **No private API.** A Manager's power is exactly what the authority rule gives it over its current children.
-- **Assignment is not re-assignable by the assignee.** Handing a Ticket away would let a Manager give away authority it holds, so only the owner and Chief move work.
 - **Notices are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
 - **Settlement hides. It does not stop.** Work in flight always finishes or fails on its own terms.
 

@@ -68,7 +68,7 @@ _Last verified: 2026-12-06._
 
 ## Desktop app
 
-The desktop app holds one live stream, `GET /api/notifications/desktop`, while it runs. Only the owner can open it. After the delivery pass decides an edge, every open stream gets the same title, preview, link and tag that the other paths get, if the attention is still current and fresh. The app's native side shows it through macOS, and a click opens the link in the app. Nothing is stored or retried for the desktop: a notification decided while no app is connected reaches the other devices only. See [The desktop app](desktop.md).
+The desktop app holds one live stream, `GET /api/notifications/desktop`, while it runs. The owner and Chief can open it. After the delivery pass decides an edge, every open stream gets the same title, preview, link and tag that the other paths get, if the attention is still current and fresh. The app's native side shows it through macOS, and a click opens the link in the app. Nothing is stored or retried for the desktop: a notification decided while no app is connected reaches the other devices only. See [The desktop app](desktop.md).
 
 ## Native iOS push
 

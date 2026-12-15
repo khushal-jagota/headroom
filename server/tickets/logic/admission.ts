@@ -1,17 +1,6 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { RETIRED_WORKER_TYPES, type WorkflowDefinition } from '../../worker_types/contracts.ts';
 import type { DecisionCommand } from '../contracts.ts';
-export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
-  'title',
-  'project_id',
-  'manager_id',
-  'manager',
-  'field_values',
-  'replaced_field_values',
-  'ceiling',
-  'ceiling_holder',
-]);
-export const TICKET_FIELD_THAT_MOVES_THE_PARENT = 'manager_id';
 export function validate_manager(manager: Principal): void {
   if (!['chief', 'manager'].includes(manager.kind))
     throw new PlannerError('validation', 'manager must name Chief or a Manager');

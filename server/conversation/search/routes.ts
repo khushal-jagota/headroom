@@ -22,14 +22,10 @@ export function createConversationSearchRoutes(
       '/search',
       async (request, reply) => {
         const { principal } = services.identity(request);
-        if (
-          principal.kind !== 'chief' &&
-          principal.kind !== 'manager' &&
-          principal.kind !== 'ticket'
-        )
+        if (principal.kind === 'unidentified')
           throw new PlannerError(
             'agent_forbidden',
-            'conversation search is available to Workers, Managers, and the Chief',
+            'conversation search requires a Panels identity',
           );
         const query = search_query(scalarQueries(request.query));
         if (active)

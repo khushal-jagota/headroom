@@ -1,3 +1,5 @@
+import { CHIEF, OWNER } from '../core/contracts.ts';
+import { isAbove, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import {
   authenticate_launch_token,
@@ -46,6 +48,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.patch('/tickets/:ticket_id', async (request) => ({
           principal: services.identity(request).principal,
         }));
+        scope.post('/conversation/conversations/:conversation_id/interrupt', async () => ({
+          ok: true,
+        }));
         scope.post('/projects', async () => ({ ok: true }));
         scope.post('/review-skips', async () => ({ ok: true }));
         scope.get('/identity-proof', async (request) => services.identity(request));
@@ -63,6 +68,29 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const workerHeaders = launch_headers(db, 'c_worker');
   const otherHeaders = launch_headers(db, 'c_other');
   try {
+    // Every operation resolves to one of these targets. Neither caller can speak for a Worker.
+    const targets: Record<Target['kind'], Target> = {
+      ticket: { kind: 'ticket', id: 't' },
+      manager: { kind: 'manager', id: 'm' },
+      chief: { kind: 'chief', id: 'chief' },
+      panels: { kind: 'panels', id: 'panels' },
+      work: { kind: 'work', owner: { kind: 'ticket', id: 't' } },
+      author: { kind: 'author', author: { kind: 'ticket', id: 't' } },
+    };
+    for (const caller of [CHIEF, OWNER])
+      for (const target of Object.values(targets))
+        expect(db.read((sql) => isAbove(sql, caller, target))).toBe(target.kind !== 'author');
+    // A Ticket ID and its saved conversation must resolve to the same current supervisor.
+    for (const headers of [chiefHeaders, managerHeaders, otherHeaders, workerHeaders]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/conversation/conversations/c_worker/interrupt',
+        headers,
+      });
+      expect(response.statusCode).toBe(
+        headers === otherHeaders || headers === workerHeaders ? 400 : 200,
+      );
+    }
     const owner = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
@@ -300,7 +328,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(owner_malformed.statusCode).toBe(422);
     expect(owner_malformed.json().detail[0].type).toBe('json_invalid');
-    // Review skips are the owner's own: an agent cannot skip cards for them.
+    // A Worker has no control over Panels settings or the owner's inbox.
     for (const url of ['/api/projects', '/api/review-skips'])
       expect(
         (

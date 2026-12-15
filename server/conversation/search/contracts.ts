@@ -8,7 +8,7 @@ export type SearchSenderKind = (typeof SEARCH_SENDER_KINDS)[number];
 
 export const SEARCH_SORTS = ['relevance', 'newest'] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
-export type SearchCaller = { kind: 'chief' | 'manager' | 'ticket'; id: string };
+export type SearchCaller = { kind: 'owner' | 'chief' | 'manager' | 'ticket'; id: string };
 export type SearchCursor = [created_at: number, conversation_id: string, sequence: number];
 export interface SearchQuery {
   match: MessageMatch;

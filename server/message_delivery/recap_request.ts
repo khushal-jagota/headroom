@@ -8,7 +8,7 @@ import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { requireOwner } from '../core/authority/identity.ts';
+import { workTarget } from '../core/authority/logic.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { read_manager, update_manager } from '../managers/data.ts';
@@ -36,12 +36,7 @@ export async function request_recap(
     );
   }
   const clear_recap = (tx: TransactionSql) => {
-    if (recipient.kind === 'chief') requireOwner(context);
-    else
-      requireAbove(tx, context.principal, {
-        kind: recipient.kind as 'ticket' | 'manager',
-        id: recipient.id,
-      });
+    requireAbove(tx, context.principal, workTarget(recipient));
     if (recipient.kind === 'ticket') {
       apply(tx, 'edit', recipient.id, {
         edit: { recap: '' },
@@ -61,12 +56,7 @@ export async function request_recap(
     }
   };
   database.read((sql) => {
-    if (recipient.kind === 'chief') requireOwner(context);
-    else
-      requireAbove(sql, context.principal, {
-        kind: recipient.kind as 'ticket' | 'manager',
-        id: recipient.id,
-      });
+    requireAbove(sql, context.principal, workTarget(recipient));
   });
   const requester =
     context.principal.kind === 'owner'

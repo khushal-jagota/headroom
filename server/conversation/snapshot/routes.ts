@@ -8,7 +8,6 @@ import type { BackendRequest } from '../../executor/wire.generated.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
-import { requireOwner } from '../../core/authority/identity.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { JsonNumber } from '../../core/http/numeric_json.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -382,8 +381,6 @@ export function createBackendRoutes(
       );
     });
     app.post('/backends', async (request, reply) => {
-      // Context validates identity only. This route has no owner-only rule.
-      services.identity(request);
       const refresh_requested = refresh(request.query);
       if (!dictionaryBody(request.body, reply)) return;
       const raw = request.body;
@@ -476,7 +473,6 @@ export function createBackendRoutes(
     );
     app.post('/backends/:backend_key/update', async (request) => {
       const key = backend(runtime, request.params);
-      requireOwner(services.identity(request));
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)
         return decode_machine_update(

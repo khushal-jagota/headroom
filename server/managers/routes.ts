@@ -3,7 +3,6 @@ import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
 import {
@@ -51,12 +50,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
-    requireOwnerOrChief(services.identity(request));
     return database.read((sql) => launch_configuration_json(data.read_launch_defaults(sql)));
   });
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    requireOwnerOrChief(services.identity(request));
     const configuration = parse_launch_configuration(request.body);
     return database.write((tx) =>
       launch_configuration_json(
@@ -312,7 +309,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             body.sender_message_id,
             { kind: 'manager', id: item.id, expected_conversation_id: body.conversation_id },
             target,
-            identity.principal,
           );
           const delivered = await send_message(
             system,

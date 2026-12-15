@@ -1024,9 +1024,7 @@ async function deliver_and_record(
   // A drain credits only the successful admission envelopes returned by delivery.
   // A definite refusal returns none. The remaining refused rows never carry read credit.
   const drain_bounds = delivery.messages
-    .filter(
-      (message) => message.sender?.kind === 'owner' && message.owner_read_through_sequence !== null,
-    )
+    .filter((message) => message.owner_read_through_sequence !== null)
     .map((message) => message.owner_read_through_sequence!);
   const drain_read_through = drain_bounds.length > 0 ? Math.max(...drain_bounds) : null;
   let receipt_save_gave_up = false;
@@ -1105,10 +1103,7 @@ async function deliver_and_record(
           ? null
           : new ModelChangedEventPayload({ ...first.selection_change });
       const owner_bounds = survivors
-        .filter(
-          (message) =>
-            message.sender?.kind === 'owner' && message.owner_read_through_sequence !== null,
-        )
+        .filter((message) => message.owner_read_through_sequence !== null)
         .map((message) => message.owner_read_through_sequence!);
       const boundary = queued
         ? owner_bounds.length

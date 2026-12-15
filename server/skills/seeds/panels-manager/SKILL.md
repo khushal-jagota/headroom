@@ -59,8 +59,7 @@ Day membership operations are retired. Assign Workers explicitly to Chief or a M
 
 `panels manager artifact list`, `write`, and `delete` manage Item artifacts.
 
-The ceiling is what the Worker does unsupervised, and the holder is whoever supervises it:
-you, the owner, or a Manager.
+The ceiling sets the stage where a proposal waits for review. The owner or the Ticket’s direct supervisor can hold that review. The owner, Chief and current Manager can decide it.
 
 These commands own lifecycle facts. Do not simulate them with a message or an acknowledgement.
 
@@ -78,7 +77,7 @@ any time.
 
 Keep the recaps current on the Tickets you supervise too. Workers write their own recaps. You can write one with `panels ticket edit` when the current situation changes. Use the same five-to-fifteen-word target and twenty-word maximum.
 
-Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. Send necessary direction with `panels send-message --ticket <ticket-id>` before approval, and check with `panels ticket history <ticket-id>` that the Worker received it. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. No command stops a Worker. For an immediate stop, ask the owner to press Stop on the Ticket's conversation in the browser.
+Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. Send necessary direction with `panels send-message --ticket <ticket-id>` before approval, and check with `panels ticket history <ticket-id>` that the Worker received it. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
 
 Scale the checking to the size of what you took on. A small change earns the tests around
 it. A task that changes something shared, or runs across many Tickets, needs more. Run the

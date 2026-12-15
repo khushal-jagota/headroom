@@ -109,7 +109,7 @@ which preserves their journals and outboxes.
 
 Machine code also owns provider sign-in, allowance reads, and application previews. Backend cards and actions select one machine. Provider credentials stay on that machine. Preview traffic reaches the reader through the server's existing HTTPS address and a restricted connection that machine code opens. HTTP streams and WebSockets use that connection. Native process checks stay with the application. See [Previews](previews.md) and [Usage](usage.md).
 
-After a server move, the owner can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
+After a server move, the owner or Chief can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
 
 A machine that supports preparation for attachment steers advertises it in its lease. Home asks that machine to verify the files before it sends the steer to the exact active turn. The file transfer uses the existing authenticated input route and runs outside the native command queue. Older machines keep the ordinary held path for attachments.
 
@@ -127,7 +127,7 @@ Each executor uses the shared Worker supervisor. It records exact process owners
 
 ## Moving the server
 
-The owner can move the server to another attached machine: Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Panels checks the address before the switch.
+The owner and Chief can move the server to another attached machine. The owner uses Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Panels checks the address before the switch.
 
 ```
  Old server                               New machine (its machine code)

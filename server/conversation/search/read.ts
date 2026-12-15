@@ -1,3 +1,4 @@
+import { scopeOf } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
@@ -35,23 +36,23 @@ const CHIEF_CONVERSATIONS = `
 const MANAGER_CONVERSATIONS = `
   SELECT a.conversation_id, 'manager', m.id, m.title FROM managers m
     JOIN agents a ON a.agent_key='manager_' || m.id
-    WHERE m.id=@caller_id AND a.conversation_id IS NOT NULL
+    WHERE (@caller_id IS NULL OR m.id=@caller_id) AND a.conversation_id IS NOT NULL
   UNION
   SELECT h.conversation_id, 'manager', m.id, m.title FROM managers m
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
-    WHERE m.id=@caller_id`;
+    WHERE (@caller_id IS NULL OR m.id=@caller_id)`;
 
 function scope_sql(caller: SearchCaller): string {
-  const personal =
-    caller.kind === 'chief'
-      ? CHIEF_CONVERSATIONS
-      : caller.kind === 'manager'
-        ? MANAGER_CONVERSATIONS
-        : '';
+  const scope = scopeOf(caller);
+  const personal = scope.everything
+    ? [CHIEF_CONVERSATIONS, MANAGER_CONVERSATIONS].join(' UNION ')
+    : scope.manager !== null
+      ? MANAGER_CONVERSATIONS
+      : '';
   const ownership =
-    caller.kind === 'manager'
+    scope.manager !== null
       ? "AND t.manager_kind='manager' AND t.manager_id=@caller_id"
-      : caller.kind === 'ticket'
+      : scope.ticket !== null
         ? 'AND t.id=@caller_id'
         : '';
   return `scope(conversation_id,source_kind,source_id,title) AS MATERIALIZED (
@@ -136,7 +137,7 @@ function search_hits(
   const scope = scope_sql(caller);
   let match = query.match.expression;
   // Workers have a narrow scope. Intersect its postings before visiting the matches.
-  if (caller.kind === 'ticket') {
+  if (scopeOf(caller).ticket !== null) {
     const keys = database
       .prepare<unknown[], { key: string }>(
         `WITH ${scope} SELECT DISTINCT hex(conversation_id) AS key FROM scope`,
@@ -152,7 +153,7 @@ function search_hits(
     cursor_time,
     cursor_id,
     cursor_sequence,
-    caller_id: caller.id,
+    caller_id: scopeOf(caller).everything ? null : caller.id,
     from: query.from,
     since: query.since,
     before: query.before,

@@ -183,13 +183,11 @@ export function video_send_admission(
   sender_message_id: string | null,
   destination: UploadDestination,
   recipient: Principal,
-  principal: Principal,
 ): VideoSendAdmission | null {
   const videos = sent.filter(
     (piece) => piece.piece === 'video_upload' || piece.piece === 'attachment_upload',
   );
   if (!videos.length) return null;
-  if (principal.kind !== 'owner') throw new HttpError(403, 'only the owner can attach files');
   if (!sender_message_id) throw new HttpError(422, 'attachments require sender_message_id');
   return new VideoSendAdmission(
     database,

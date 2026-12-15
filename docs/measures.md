@@ -5,7 +5,7 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 ## What it is made of
 
 - **Measures.** A name, unit, Project, and timezone. Kind (reading, running total, period count) and period are descriptive. They do not restrict arithmetic.
-- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source has a responsible Chief or Manager. That owner, and Workers it authorizes, edit and run it.
+- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source belongs to the Chief, a Manager or a Ticket. Its owner and anyone above it can edit and run it. A Worker can build a source under its Ticket until a Manager takes it over. A queued request checks the requester’s authority again before it runs.
 - **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Page charts read both. A dataset can also feed a page table.
 - **Credentials.** Named API keys that scripts look up by name. [Credentials](credentials.md) owns how they are stored and requested.
 
@@ -14,7 +14,7 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 ```
  source script ───────────────► taken ─────┐
  formula over other measures ─► assembled ─┼─► retained dated values ─► page charts
- owner or agent entry ────────► manual ────┘
+ owner or Chief entry ────────► manual ────┘
 ```
 
 - **Taken.** Collected by a source script. Each value points to the run that wrote it.
@@ -35,7 +35,7 @@ A source runs daily or on request. Daily schedules use the server’s local cloc
 
 A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
 
-A failed collection keeps the prior values and notifies the responsible agent. The agent can fix the script and rerun, or ask the owner for information or a new key. Only a successful collection clears it.
+A failed collection keeps the prior values and notifies the responsible agent or, for a Ticket, its current supervisor. The agent can fix the script and rerun, or ask the owner for information or a new key. Only a successful collection clears it.
 
 ## Missing and partial
 
@@ -51,7 +51,7 @@ There is no measures screen. Values appear on Chief and Manager pages, and manua
 - Trusted scripts, not a sandbox.
 - Retained values are the one thing charts read. Reads never reach providers.
 - Missing is never zero.
-- A source's authority follows its responsible Chief or Manager.
+- Measures and datasets follow their source. Measures without one owner belong to Panels. Displaying a chart grants no authority over its data.
 
 ## Code
 

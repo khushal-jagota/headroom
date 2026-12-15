@@ -1,14 +1,11 @@
-import type { FastifyRequest } from 'fastify';
-/** Only the owner can relocate work. Ordinary agent authority does not grant this action. */
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyRequest, FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { WorkMoveOwner, WorkMoveRequest } from './contracts.ts';
 import { work_move_status } from './data.ts';
 import { move_work, move_everything } from './service.ts';
-import { create_operation, read_operations, work_move_runtime } from './operations.ts';
+import { create_operation, visible_operations, work_move_runtime } from './operations.ts';
 
 function machine_input(input: unknown): string {
   if (!is_record(input) || typeof input.machine_id !== 'string' || !input.machine_id)
@@ -55,11 +52,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     };
   };
   app.get('/work-moves/operations', (request) => {
-    requireOwner(services.identity(request));
-    return { operations: services.database.read(read_operations) };
+    const actor = services.identity(request).principal;
+    return { operations: services.database.read((sql) => visible_operations(sql, actor)) };
   });
   app.post('/work-moves/operations', (request, reply) => {
-    requireOwner(services.identity(request));
     runtime.assert_open();
     const machine_id = machine_input(request.body);
     const body = request.body as Record<string, unknown>;
@@ -72,15 +68,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return reply.code(202).send(operation);
   });
   app.get('/work-moves', (request) => {
-    requireOwner(services.identity(request));
     return services.database.read(work_move_status);
   });
   app.post('/work-moves', async (request) => {
-    requireOwner(services.identity(request));
     return move_work(move_services(request), request_input(request.body));
   });
   app.post('/work-moves/everything', async (request) => {
-    requireOwner(services.identity(request));
     const machine_id = machine_input(request.body);
     if (Object.keys(request.body as object).length !== 1)
       throw new PlannerError('validation', 'Select one destination for Move everything.');

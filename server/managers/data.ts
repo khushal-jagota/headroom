@@ -1,3 +1,4 @@
+import { panels } from '../core/authority/logic.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -119,12 +120,7 @@ export function update_launch_defaults(
   configuration: ManagerLaunchConfiguration,
   principal: Principal,
 ): ManagerLaunchConfiguration {
-  if (principal.kind !== 'owner' && principal.kind !== 'chief') {
-    throw new PlannerError(
-      'agent_forbidden',
-      'Only the owner or Chief can change Manager defaults',
-    );
-  }
+  requireAbove(tx, principal, panels);
   validate_launch_configuration(tx, configuration);
   tx.run(
     'UPDATE manager_launch_defaults SET employee_backend=?, employee_launch_model=?, employee_launch_reasoning_effort=? WHERE singleton=1',

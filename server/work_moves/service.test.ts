@@ -1,3 +1,5 @@
+import { registerArea } from '../core/authority/register.ts';
+import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** Gap: work relocation spans cleanup proof, identity, workflow gates and the actual prompt.
  * The existing SQLite fixture and in-memory conversation host prove this without a browser.
  */
@@ -6,6 +8,7 @@ import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import {
   fixture,
+  edit,
   fixture_path,
   create,
   read,
@@ -281,7 +284,7 @@ test('bulk moves require a completed server move and preserve individual refusal
   ).toBe(true);
 });
 
-test('work move routes refuse an agent before any machine request', async () => {
+test('move authority follows a handoff, including work queued before it', async () => {
   const services = setup();
   const config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
@@ -293,27 +296,50 @@ test('work move routes refuse an agent before any machine request', async () => 
     if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
     else reply.send(error);
   });
-  let principal = CHIEF;
-  await app.register(routes, {
-    database: services.database,
-    config,
-    clock: buildClock(config),
-    conversationSystem: services.system,
-    identity: () => ({ principal, conversationId: null }),
+  const { database } = services;
+  const first = { kind: 'manager' as const, id: manager(database, 'First') };
+  const next = { kind: 'manager' as const, id: manager(database, 'Next') };
+  const ticket = create(database, { manager_id: first.id, stated_holder: OWNER });
+  let principal: typeof OWNER = next;
+  app.addHook('onRequest', async (request) => {
+    Object.assign(request.raw, {
+      [IN_PROCESS_REQUEST_CONTEXT]: { principal, conversationId: null },
+    });
   });
+  registerArea(
+    app,
+    { prefix: '', routes },
+    {
+      database: services.database,
+      config,
+      clock: buildClock(config),
+      conversationSystem: services.system,
+    },
+  );
   try {
-    const payload = { owner: { kind: 'chief' }, machine_id: ORIGINAL_MAC_MACHINE_ID };
-    expect((await app.inject({ method: 'POST', url: '/work-moves', payload })).statusCode).toBe(
-      400,
-    );
-    expect(
-      (await app.inject({ method: 'POST', url: '/work-moves/operations', payload })).statusCode,
-    ).toBe(400);
-    expect((await app.inject({ method: 'GET', url: '/work-moves/operations' })).statusCode).toBe(
-      400,
-    );
+    const owner = { kind: 'ticket' as const, id: ticket.id };
+    const payload = { owner, machine_id: ORIGINAL_MAC_MACHINE_ID };
+    const move = (url = '/work-moves') => app.inject({ method: 'POST', url, payload });
+    const denied = async () => {
+      for (const path of ['/work-moves', '/work-moves/operations'])
+        expect((await move(path)).json().error.code).toBe('agent_forbidden');
+    };
+    await denied();
+    principal = first;
+    const { create_operation, run_operation } = await import('./operations.ts');
+    const queued = { ...services, principal };
+    const operation = create_operation(queued, payload.machine_id, owner);
+    edit(database, ticket, { manager_id: next.id }, first);
+    await denied();
+    await run_operation(queued, operation);
+    expect((await app.inject('/work-moves/operations')).json().operations).toEqual([]);
     expect(services.registry.work_move_source).not.toHaveBeenCalled();
-    principal = OWNER;
+    principal = next;
+    expect((await app.inject('/work-moves/operations')).json().operations).toHaveLength(1);
+    expect((await move()).json()).toMatchObject({ moved: true, error: null });
+    for (principal of [CHIEF, OWNER]) {
+      expect((await move()).json()).toMatchObject({ moved: false, error: null });
+    }
     expect(
       (
         await app.inject({

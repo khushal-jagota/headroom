@@ -187,7 +187,7 @@ test('a saved key loses the spaces and the Bearer prefix that a paste brings', (
 
 // JSON comparison lists cannot send malformed raw UTF-8 or prove parser error privacy.
 // Fastify injection reuses the existing fixture; no browser or network host is needed.
-test('private HTTP parsing rejects malformed bytes without secret reflection and checks owner first', async () => {
+test('private HTTP parsing rejects malformed bytes without secret reflection for the owner and Chief', async () => {
   const database = fixture();
   const key = key_path();
   const config = loadConfig(join(dirname(key), 'absent.yaml'), {
@@ -246,13 +246,7 @@ test('private HTTP parsing rejects malformed bytes without secret reflection and
       },
       payload: 'not-json',
     });
-    expect(chief.json()).toEqual({
-      error: {
-        code: 'agent_forbidden',
-        message: 'only the owner can submit credential secrets',
-        detail: {},
-      },
-    });
+    expect(chief.json()).toEqual(malformed.json());
     const plaintext = await app.inject({
       method: 'POST',
       url: '/api/credentials',

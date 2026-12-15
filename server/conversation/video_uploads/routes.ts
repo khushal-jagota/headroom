@@ -2,7 +2,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Readable } from 'node:stream';
 import type { AreaServices } from '../../core/authority/register.ts';
-import { requireOwner } from '../../core/authority/identity.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
@@ -65,7 +64,6 @@ export function createVideoUploadRoutes(
   runtime: ConversationHttpRuntime | null,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    app.addHook('preHandler', async (request) => requireOwner(services.identity(request)));
     const authorize = (destination: UploadDestination) => {
       if (destination.kind === 'ticket')
         services.database.read((sql) => read_ticket(sql, destination.id));

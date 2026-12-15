@@ -105,7 +105,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.post('/credentials', async (request) => {
     const settings = options(request);
-    actions.require_plaintext_owner(settings.principal);
     const raw = private_body(request.body, ['scheme', 'name', 'auth_kind', 'secret']);
     if (
       raw.scheme !== 'local' ||
@@ -126,7 +125,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/credentials/:credential_id/secret',
     async (request) => {
       const settings = options(request);
-      actions.require_plaintext_owner(settings.principal);
       const raw = private_body(request.body, ['expected_revision', 'secret']);
       return services.database.write((tx) => {
         const metadata = data.read_metadata(tx, request.params.credential_id);
@@ -144,7 +142,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/credentials/:credential_id',
     async (request) => {
       const settings = options(request);
-      actions.require_plaintext_owner(settings.principal);
       const raw = private_body(request.body, ['name', 'expected_revision']);
       const name = text(raw.name, MAX_NAME_LENGTH);
       const expected = revision(raw.expected_revision);

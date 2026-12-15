@@ -285,6 +285,8 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   world.take();
   expect(world.attention(ticket).on).toEqual([]);
+  for (const actor of [world.manager(second), world.worker(ticket)])
+    expect((await actor.approve(ticket)).body.error.code).toBe('agent_forbidden');
   expect((await world.chief().move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
   // The old Manager can no longer act, so the proposal returns to the owner, as attention.
@@ -321,6 +323,8 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);
+  expect((await world.manager(first).approve(ticket)).body.error.code).toBe('agent_forbidden');
+  expect((await world.manager(second).approve(ticket)).status).toBe(200);
 });
 
 // Only `apply()` moves these revisions now. A missed move leaves an open workspace showing the

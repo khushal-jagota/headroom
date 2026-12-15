@@ -1,10 +1,12 @@
+import { isAbove, requireAbove } from '../core/authority/service.ts';
+import { panels, workTarget } from '../core/authority/logic.ts';
 /** Durable browser progress; the existing move service remains the relocation authority. */
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { read_machine } from '../machines/data.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
 import { read_work, unfinished_work, work_move_status } from './data.ts';
 import { move_work } from './service.ts';
@@ -16,6 +18,14 @@ export function read_operations(sql: ReadSql): WorkMoveOperation[] {
       'SELECT operation_json FROM work_move_operations ORDER BY started_at_ms DESC,operation_id',
     )
     .map((row) => JSON.parse(row.operation_json) as WorkMoveOperation);
+}
+export function visible_operations(sql: ReadSql, actor: Principal): WorkMoveOperation[] {
+  const operations = read_operations(sql);
+  if (isAbove(sql, actor, panels)) return operations;
+  return operations.flatMap((operation) => {
+    const items = operation.items.filter((item) => isAbove(sql, actor, workTarget(item.owner)));
+    return items.length ? [{ ...operation, items }] : [];
+  });
 }
 /** Delivery events only inspect active moves, not retained operation history. */
 export function read_active_operations(sql: ReadSql): WorkMoveOperation[] {
@@ -91,6 +101,7 @@ export function create_operation(
   owner?: WorkMoveOwner,
 ): WorkMoveOperation {
   return services.database.write((tx) => {
+    requireAbove(tx, services.principal, workTarget(owner));
     read_machine(tx, machine_id);
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(

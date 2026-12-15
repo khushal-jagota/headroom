@@ -287,20 +287,14 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     expect(repaired.ceiling_holder).toEqual(OWNER);
   }
 });
-test('declared_ticket_authority_never_admits_a_review_holder', () => {
+test('a Worker cannot decide another Ticket or hold a review', () => {
   const db = fixture(),
     reviewer = park(db, OWNER),
     holder = worker(reviewer.id),
-    target = park(db, OWNER, 20); // Python replaces chain_facts. Inject the same declaration at the pure-rule seam.
-  const targetScope = { kind: 'ticket' as const, id: target.id };
-  expect(
-    db.read((sql) =>
-      authority.standsAbove(holder, targetScope, {
-        ...authority.chainFacts(sql, holder, targetScope),
-        callerDeclaredTargets: [{ kind: 'ticket', id: '*' }],
-      }),
-    ),
-  ).toBe(true);
+    target = park(db, OWNER, 20);
+  expect(db.read((sql) => authority.isAbove(sql, holder, { kind: 'ticket', id: target.id }))).toBe(
+    false,
+  );
   const before = dump(db);
   for (const operation of ['create', 'edit', 'accept']) {
     expect(() => {

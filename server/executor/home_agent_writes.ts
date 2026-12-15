@@ -9,7 +9,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
-import { failure_payload } from '../cli/http.ts';
+import { failure_payload, is_failure_response } from '../cli/http.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
@@ -146,7 +146,7 @@ export function agent_response_json(
   } catch {
     parsed = false;
   }
-  const refused = is_json_object(data) && Object.hasOwn(data, 'error');
+  const refused = is_failure_response(data);
   if (status < 200 || status >= 300 || refused) {
     const payload = failure_payload(status, data, body) as Json;
     // A receipt and an IPC error carry an error object, never bare text.
@@ -227,8 +227,6 @@ export function write_ticket_mutation(
   if (typeof ticket_id !== 'string')
     throw new PlannerError('validation', 'ticket mutation needs ticket_id');
   if (write.operation === 'ticket.propose') {
-    if (principal.kind !== 'ticket' || principal.id !== ticket_id)
-      throw new PlannerError('agent_forbidden', "only the Ticket's Worker can propose");
     if (typeof body.body !== 'string')
       throw new PlannerError('validation', 'proposal body must be text');
     if (body.expected_stage != null && typeof body.expected_stage !== 'string')
@@ -668,7 +666,7 @@ export class AgentWrites {
     // the database closes. An HTTP observation timeout must not discard the final receipt.
     const response = await inject_agent_request(this.app, context, reserved.request);
     const result = agent_response_json(response.statusCode, response.body, response.headers);
-    const disposition = Object.hasOwn(result, 'error') ? 'refused' : 'accepted';
+    const disposition = is_failure_response(result) ? 'refused' : 'accepted';
     return this.store.database.write((tx) =>
       this.finish_dispatch(tx, envelope, result, disposition),
     );

@@ -556,12 +556,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!dictionaryBody(request.body, reply)) return;
       const principal = services.identity(request).principal,
         id = request.params.ticket_id;
-      if (principal.kind !== 'ticket' || principal.id !== id)
-        throw new PlannerError(
-          'agent_forbidden',
-          "only the Ticket's own Worker can file its proposal",
-          { ticket_id: id },
-        );
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();

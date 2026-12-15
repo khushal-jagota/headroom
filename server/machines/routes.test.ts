@@ -1,3 +1,5 @@
+import { registerArea } from '../core/authority/register.ts';
+import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** New boundary: Settings must not issue credentials before owner/config admission.
  * Reuse the synthetic Ticket database and Fastify injection, with no listener or provider.
  */
@@ -41,12 +43,20 @@ test('join command refuses invalid admission before issuance and registers after
   });
   // This route awaits admission but does not consume the executor it returns.
   app.decorate('executor_registry', { ensure } as unknown as HomeExecutorRegistry);
-  await app.register(routes, {
-    database,
-    config,
-    clock: buildClock(config),
-    identity: () => ({ principal, conversationId: null }),
+  app.addHook('onRequest', async (request) => {
+    Object.assign(request.raw, {
+      [IN_PROCESS_REQUEST_CONTEXT]: { principal, conversationId: null },
+    });
   });
+  registerArea(
+    app,
+    { prefix: '', routes },
+    {
+      database,
+      config,
+      clock: buildClock(config),
+    },
+  );
   const count = () =>
     database.read(
       (sql) => sql.get<{ count: number }>('SELECT count(*) AS count FROM machines')!.count,
@@ -55,7 +65,7 @@ test('join command refuses invalid admission before issuance and registers after
   const request = (payload: Record<string, unknown> = { name: 'Build Mac' }) =>
     app.inject({ method: 'POST', url: '/machines/join-command', payload });
   try {
-    principal = CHIEF;
+    principal = { kind: 'manager', id: 'm' };
     const forbidden = await request();
     expect(forbidden.statusCode).toBe(400);
     expect(forbidden.json().error.code).toBe('agent_forbidden');
@@ -74,6 +84,7 @@ test('join command refuses invalid admission before issuance and registers after
     expect(count()).toBe(before);
     expect(ensure).not.toHaveBeenCalled();
     config.app_sha = revision;
+    principal = CHIEF;
     const response = await request();
     expect(response.statusCode).toBe(200);
     const result = response.json();

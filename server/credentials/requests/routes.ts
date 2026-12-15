@@ -1,7 +1,6 @@
-/** Employee metadata requests and the private owner-only credential entry path. */
+/** Employee metadata requests and the private credential entry path. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
-import { requireOwner } from '../../core/authority/identity.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { private_body, read_private_body } from '../routes.ts';
@@ -54,7 +53,6 @@ export function createCredentialRequestRoutes(
       async (request) => {
         const current = active();
         const ctx = services.identity(request);
-        requireOwner(ctx);
         const raw = private_body(request.body, ['name', 'value', 'expected_revision']);
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
@@ -78,7 +76,6 @@ export function createCredentialRequestRoutes(
       async (request) => {
         const current = active();
         const ctx = services.identity(request);
-        requireOwner(ctx);
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
         return await current.shield_operation(async () => {
@@ -97,7 +94,6 @@ export function createCredentialRequestRoutes(
       async (request) => {
         const current = active();
         const ctx = services.identity(request);
-        requireOwner(ctx);
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
         return await current.shield_operation(async () =>
@@ -115,7 +111,6 @@ export function createCredentialRequestRoutes(
       async (request) => {
         const current = active();
         const ctx = services.identity(request);
-        requireOwner(ctx);
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
         return await current.shield_operation(async () => {

@@ -1,3 +1,4 @@
+import { scopeOf } from '../core/authority/logic.ts';
 import { require_recipient_available } from './data/lifecycles.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 /** Resolve a Panels recipient through its canonical conversation send door. */
@@ -120,8 +121,11 @@ async function send_message_owned(
     throw new PlannerError('validation', 'unsupported message principal kind');
   }
   const system_message = options.system_message ?? false;
-  if (options.owner_read_through_sequence != null && (caller.kind !== 'owner' || system_message)) {
-    throw new Error('only the owner can acknowledge messages with a reply');
+  if (
+    options.owner_read_through_sequence != null &&
+    (!scopeOf(caller).everything || system_message)
+  ) {
+    throw new Error('this sender cannot acknowledge messages with a reply');
   }
   if (system_message && recipient.kind === 'owner') {
     throw new PlannerError('validation', 'a system message cannot be addressed to the owner');
@@ -310,7 +314,7 @@ async function send_message_owned(
               },
             );
             if (
-              caller.kind === 'owner' &&
+              scopeOf(caller).everything &&
               ((current === null && result.conversation_id !== null) ||
                 (explicit_choice &&
                   (result.fate instanceof PromptDeliveryStarted ||

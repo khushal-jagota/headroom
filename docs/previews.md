@@ -6,7 +6,7 @@ A preview lets the owner open a running application from a Ticket. The applicati
 
 - **A registry.** One preview per Ticket, each with a fresh generation in its address: `/dev/tickets/<ticket-id>/<generation>/` on the existing tailnet HTTPS origin.
 - **A proxy inside Panels.** It routes that generation to the assigned machine. Machine code forwards requests to the Worker's dev server on loopback. It does not rewrite pages or strip the prefix, so the app must serve under that exact base path.
-- **The preview commands.** `panels preview prepare`, `register`, `show`, and `stop`. Only the Chief runs them, and each names the Ticket with `--ticket`. Workers and Managers do not publish previews: the CLI refuses them, and the server admits only the Chief. A Worker sends its port to the Chief. The steps are in [ops/runbooks/application-preview.md](../ops/runbooks/application-preview.md).
+- **The preview commands.** `panels preview prepare`, `register`, `show`, and `stop`. Each command names the Ticket with `--ticket`. Publication uses the shared Panels origin, so the server admits the owner and Chief. A Worker sends its port to the Chief. The steps are in [ops/runbooks/application-preview.md](../ops/runbooks/application-preview.md).
 
 ```
  Chief ── panels preview … --ticket T ──► server ──command mailbox──► machine code of T's machine

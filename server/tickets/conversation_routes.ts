@@ -1,3 +1,4 @@
+import { require_sources_handed_off } from '../measure_sources/responsibility.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
@@ -164,10 +165,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       }
     }
     const principal = services.identity(request).principal;
-    const even_while_running = force || principal.kind === 'manager';
-    const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
+    const ticket = services.database.read((sql) => {
+      require_sources_handed_off(sql, request.params.ticket_id);
+      return data.read_ticket(sql, request.params.ticket_id);
+    });
     if (ticket.conversation_id !== null) {
-      if (even_while_running)
+      if (force)
         await conversations(services).kill(ticket.conversation_id, {
           reason: 'ticket_deleted',
           principal,
@@ -182,7 +185,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       apply(tx, 'delete', ticket.id, {
         principal,
         now: services.clock.nowUnix(),
-        even_while_running,
+        even_while_running: force,
       }),
     );
     return { ok: true, ...deleted };
@@ -262,7 +265,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             body.sender_message_id,
             { kind, id: target.id, expected_conversation_id: body.conversation_id },
             target,
-            identity.principal,
           );
           const delivered = await send_message(
             system,
