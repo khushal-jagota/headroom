@@ -6,6 +6,7 @@ struct TicketStepRow: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
+    private var isBrief: Bool { field.id == "brief" }
     private var complete: Bool { presentation.isComplete(field.id) }
     private var fieldResource: ResourceHandle<TicketFieldBody> { store.resources.handle(TicketResources.field(presentation.ticket.id, field.id)) }
 
@@ -16,15 +17,19 @@ struct TicketStepRow: View {
                 withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    TicketStepMark(field: field.id, presentation: presentation)
-                    Text(field.label).panelsScaledFont(size: PanelsTheme.Web.bodySize)
-                        .foregroundStyle(PanelsTheme.Web.secondary)
+                    if isBrief {
+                        Text(field.label).panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .semibold)
+                    } else {
+                        TicketStepMark(field: field.id, presentation: presentation)
+                        Text(field.label).panelsScaledFont(size: PanelsTheme.Web.bodySize)
+                    }
                     Spacer(minLength: 0)
                     if let approval = presentation.ticket.fieldApprovals[field.id] {
                         Text(approval.displayLabel).panelsScaledFont(size: PanelsTheme.Web.smallSize)
                             .foregroundStyle(PanelsTheme.Web.tertiary)
                     }
-                }.frame(minHeight: 40).padding(.horizontal, 8).contentShape(Rectangle())
+                }.foregroundStyle(PanelsTheme.Web.secondary)
+                    .frame(minHeight: isBrief ? 44 : 40).padding(.horizontal, 8).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("ticket-step-\(field.id)")
                 .accessibilityValue(complete ? (expanded ? "Expanded" : "Collapsed") : "")
             if expanded && complete {

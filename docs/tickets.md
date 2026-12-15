@@ -7,7 +7,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 ## What a Ticket is made of
 
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
-- **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
+- **Stage text.** Each stage before Done has one result. Once that result settles, the Ticket advances. Brief defines the job and its boundaries. Once it settles, the Ticket shows it above Steps. Only the work after Brief counts toward progress.
 - **A ceiling and a holder.** Choose the current stage or a later stage from the Ticket’s workflow. At that stage, the next proposal waits for the holder to review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
 - **A conversation**, the Worker's only input. Workers send ordinary messages to an explicit recipient, separate from the ceiling holder. See [Conversations](conversations.md).

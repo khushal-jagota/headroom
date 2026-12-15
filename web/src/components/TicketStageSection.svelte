@@ -54,6 +54,7 @@
     ? "Approved by Manager"
     : approval?.display_label);
   let fieldLabel = $derived(fieldLabelFor(lifecycle, name));
+  let isBrief = $derived(name === "brief");
   let isGating = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   let passed = $derived(fieldIsPassedFor(lifecycle, name, ticketStage));
   let defaultOpen = $derived(readerLeftItOpen ?? isGating);
@@ -61,7 +62,8 @@
 </script>
 
 <Disclosure
-  variant="stage"
+  variant={isBrief ? "brief" : "stage"}
+  class={isBrief ? "disclosure-band" : ""}
   lazy
   {defaultOpen}
   {onReaderToggle}
@@ -70,7 +72,7 @@
   data-stage-state={stageState}
 >
   {#snippet summary()}
-    <StageMark state={stageState} />
+    {#if !isBrief}<StageMark state={stageState} />{/if}
     <span class="disclosure-stage-name">{fieldLabel}</span>
     {#if approvalLabel}
       <span class="ticket-field-approval">{approvalLabel}</span>

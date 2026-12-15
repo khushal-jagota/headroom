@@ -392,8 +392,6 @@
           {#if section}
             {@const currentField = section.record.value.gating_field}
             {@const history = workerPageHistory(lc, detail)}
-            {@const completedFields = history.completed}
-            {@const stepFields = history.fields}
             {#if currentField}
               <section class:worker-live-card={detail.pending_proposal?.field !== currentField} class="worker-current" data-worker-live-card data-proposal-created-at={detail.pending_proposal?.created_at} data-proposal-id={detail.pending_proposal?.proposal_id}>
                 {#if detail.pending_proposal?.field === currentField}
@@ -419,25 +417,32 @@
                 {/if}
               </section>
             {/if}
-            <div class="worker-bands">
-              <details class="worker-steps" data-stage-fold bind:open={stepsOpen}>
-                <summary data-stage-fold-open>Steps<span class="band-count">{completedFields.length} of {lc.fieldIds.length} done</span></summary>
-                {#if stepsOpen}
-                <div class="worker-step-rows">
-                  {#each stepFields as name (`${detail.id}:${name}`)}
-                    {@const stageState = ticketSectionFieldState(section,currentView,name)}
-                    <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
-                      approval={detail.field_approvals?.[name]}
-                      {stageState} lifecycle={lc} ticketStage={detail.stage}
-                      emptyText={emptyTicketFieldText} editableValue={true}
-                      readerLeftItOpen={readerStageFolds.get(name) ?? false}
-                      onReaderToggle={(open) => readerStageFolds.set(name, open)}
-                      runLabel={name === currentField ? ticketSectionRunLabel(section,currentView) : null}
-                      onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
-                  {/each}
-                </div>
-                {/if}
-              </details>
+            {#snippet fieldSection(name: string)}
+              <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+                approval={detail.field_approvals?.[name]}
+                stageState={ticketSectionFieldState(section,currentView,name)} lifecycle={lc} ticketStage={detail.stage}
+                emptyText={emptyTicketFieldText} editableValue={true}
+                readerLeftItOpen={readerStageFolds.get(name) ?? false}
+                onReaderToggle={(open) => readerStageFolds.set(name, open)}
+                runLabel={name === currentField ? ticketSectionRunLabel(section,currentView) : null}
+                onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
+            {/snippet}
+            <div class="worker-bands disclosure-bands">
+              {#if history.settledBrief}
+                {#key detail.id}{@render fieldSection("brief")}{/key}
+              {/if}
+              {#if history.steps.length}
+                <details class="disclosure-band" data-stage-fold bind:open={stepsOpen}>
+                  <summary data-stage-fold-open>Steps<span class="disclosure-band-trailing">{history.completedCount} of {history.steps.length} done</span></summary>
+                  {#if stepsOpen}
+                    <div class="worker-step-rows disclosure-band-body">
+                      {#each history.steps as name (`${detail.id}:${name}`)}
+                        {@render fieldSection(name)}
+                      {/each}
+                    </div>
+                  {/if}
+                </details>
+              {/if}
               <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
             </div>
           {/if}
@@ -531,18 +536,10 @@
   .worker-ceiling-line { margin-top:var(--space-3); }
   .worker-ceiling-line :global([data-scope-ceiling]) { font-family:var(--font-ui); font-size:var(--type-body); line-height:20px; color:var(--tone-secondary); padding:var(--space-2) var(--space-3); margin-inline:calc(-1 * var(--space-3)); border:0; border-radius:var(--radius-md); background:transparent; box-shadow:none; text-align:left; }
   .worker-ceiling-line :global([data-scope-ceiling]:hover) { background-image:var(--interaction-hover); }
-  /* Steps and Artifacts are staging's two bands between hairlines: the label at the left in
-     Small print, its count at the right. */
-  .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
-  .worker-steps { border-top:var(--border-hairline) solid var(--border-color); }
-  .worker-steps > summary { display:flex; align-items:center; gap:var(--space-3); padding:14px var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-sm); font-size:var(--type-small); font-weight:var(--weight-title); color:var(--tone-secondary); cursor:pointer; list-style:none; }
-  .worker-steps > summary::-webkit-details-marker { display:none; }
-  .worker-steps > summary:hover { background-image:var(--interaction-hover); color:var(--tone-strong); }
-  .band-count { margin-left:auto; font-weight:var(--weight-small); color:var(--tone-tertiary); }
-  .worker-step-rows { padding-bottom:var(--space-4); }
+  .worker-bands { margin-top:var(--space-6); padding-bottom:var(--space-7); }
   .worker-step-rows :global(.disclosure--stage) { margin:0; border:0; }
   .worker-step-rows :global(.disclosure--stage > .disclosure-summary) { padding:var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-md); font-size:var(--type-body); color:var(--tone-secondary); }
   .worker-step-rows :global(.disclosure--stage > .disclosure-summary:hover) { background-image:var(--interaction-hover); color:var(--tone-strong); }
-  .worker-step-rows :global(.disclosure--stage > .disclosure-body) { padding:var(--space-2) var(--space-2) var(--space-5); font-family:var(--font-ui); font-size:var(--type-body); color:var(--tone-primary); }
+  .worker-bands :global(.disclosure--stage > .disclosure-body), .worker-bands :global(.disclosure--brief > .disclosure-body) { padding:var(--space-2) var(--space-2) var(--space-5); font-family:var(--font-ui); font-size:var(--type-body); color:var(--tone-primary); }
   .worker-step-rows :global(.disclosure-stage-name) { text-transform:none; font-size:var(--type-body); letter-spacing:normal; }
 </style>
