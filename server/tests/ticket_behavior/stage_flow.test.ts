@@ -285,7 +285,9 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   world.take();
   expect(world.attention(ticket).on).toEqual([]);
-  expect((await world.chief().move(ticket, { manager: second })).status).toBe(200);
+  for (const actor of [world.manager(second), world.worker(ticket)])
+    expect((await actor.approve(ticket)).body.error.code).toBe('agent_forbidden');
+  expect((await world.manager(first).move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
   // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
@@ -298,29 +300,22 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
     raised: { awaiting_approval: 1 },
   });
   const notices = world.take();
-  expect(notices).toHaveLength(2);
-  expect(notices).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        to: `manager:${second}`,
-        kind: 'notice',
-        ticket,
-        text: expect.stringContaining(
-          `The Chief moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
-        ),
-      }),
-      expect.objectContaining({
-        to: `manager:${first}`,
-        kind: 'notice',
-        text: expect.stringContaining(
-          `The Chief moved the What Changes review of Ticket \`${ticket}\` (Behavior Ticket) to the user. You no longer decide whether to approve this stage.`,
-        ),
-      }),
-    ]),
-  );
+  // The former reviewer initiated this move and does not need a notice.
+  expect(notices).toMatchObject([
+    {
+      to: 'manager:' + second,
+      kind: 'notice',
+      ticket,
+      text: expect.stringContaining(
+        `Manager First Manager moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
+      ),
+    },
+  ]);
   await world.settle();
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);
+  expect((await world.manager(first).approve(ticket)).body.error.code).toBe('agent_forbidden');
+  expect((await world.manager(second).approve(ticket)).status).toBe(200);
 });
 
 // Only `apply()` moves these revisions now. A missed move leaves an open workspace showing the

@@ -25,7 +25,7 @@ interface OwnerOptions {
 export function origin_conversation(sql: ReadSql, ctx: RequestContext): string {
   const principal = ctx.principal;
   const origin = ctx.conversationId;
-  if (principal.kind === 'owner' || !origin)
+  if (!origin)
     throw new PlannerError(
       'agent_forbidden',
       'credential requests require the employee conversation identity',
@@ -206,7 +206,6 @@ export function save(
     key_path: string;
   },
 ): Result {
-  credential_actions.require_plaintext_owner(options.principal);
   const body = data.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   const name = text(options.name, 200).trim();
@@ -253,7 +252,6 @@ export function save(
   return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
 }
 export function reject(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  credential_actions.require_plaintext_owner(options.principal);
   const body = data.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   body.state = 'rejected';
@@ -265,7 +263,6 @@ export function review(
   request_id: string,
   options: OwnerOptions,
 ): EventMutation<CredentialRequestRowBody> {
-  credential_actions.require_plaintext_owner(options.principal);
   const body = data.read(tx, request_id);
   const replacement = body.replacement;
   if (body.state !== 'pending' || replacement === null) return { value: body, payloads: [] };
@@ -281,7 +278,6 @@ export function review(
   return { value: body, payloads: [data.update(tx, body, options.now)] };
 }
 export function retry(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  credential_actions.require_plaintext_owner(options.principal);
   const body = data.read(tx, request_id);
   if (body.delivery === null || body.delivery.status !== 'refused')
     return { value: [body, null], payloads: [] };

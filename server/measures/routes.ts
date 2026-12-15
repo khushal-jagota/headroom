@@ -14,11 +14,10 @@ import * as actions from './actions.ts';
 import { invalid } from './logic/dates.ts';
 import { parse_formula } from './logic/formulas.ts';
 import { parse_write } from './logic/manual.ts';
-import { read_state, write_value, manager_manual_measure } from './manual.ts';
+import { read_state, write_value } from './manual.ts';
 export const admission = {
   sourceResponsible: data.source_responsible,
-  measureSource: data.measure_source,
-  managerManualMeasure: manager_manual_measure,
+  outputOwner: data.output_owner,
 };
 function text(b: Record<string, unknown>, key: string): string {
   if (typeof b[key] !== 'string')
@@ -127,7 +126,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, s) => {
       source_id: source as string | null,
       formula: b.formula == null ? null : parse_formula(b.formula),
     };
-    return s.database.write((sql) => actions.create_measure(sql, body, s.clock.nowUnix()));
+    return s.database.write((sql) =>
+      actions.create_measure(sql, body, s.clock.nowUnix(), s.identity(req).principal),
+    );
   });
   app.patch<{ Params: { measure_id: string } }>('/measures/:measure_id', async (req, reply) => {
     if (!dictionaryBody(req.body, reply)) return;

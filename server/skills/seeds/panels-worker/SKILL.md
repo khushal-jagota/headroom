@@ -92,7 +92,7 @@ Use the artifact folder in your Worker prompt. It is on the machine that runs th
 
 ### Preview servers you leave running
 
-When a Ticket's work is a running app, you cannot publish it yourself. Only the Chief publishes previews. Do these steps:
+When a Ticket's work is a running app, you cannot publish it yourself. The owner and Chief can publish previews. Ask the Chief to publish yours.
 
 1. Ask the Chief of Staff for a preview of your Ticket. Add one line on what the user will see.
 2. The Chief sends you a base path, for example `/dev/tickets/<ticket-id>/<generation>/`. Start the app from your Ticket worktree. Bind it to `127.0.0.1` on an available port, and serve it under that exact base path.

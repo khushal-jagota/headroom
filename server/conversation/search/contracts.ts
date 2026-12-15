@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { PlannerError } from '../../core/contracts.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import { message_match, type MessageMatch } from './match.ts';
 
@@ -8,7 +8,7 @@ export type SearchSenderKind = (typeof SEARCH_SENDER_KINDS)[number];
 
 export const SEARCH_SORTS = ['relevance', 'newest'] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
-export type SearchCaller = { kind: 'chief' | 'manager' | 'ticket'; id: string };
+export type SearchCaller = Principal;
 export type SearchCursor = [created_at: number, conversation_id: string, sequence: number];
 export interface SearchQuery {
   match: MessageMatch;

@@ -1,3 +1,4 @@
+import { ownerReceipt } from '../core/authority/logic.ts';
 import { createHash } from 'node:crypto';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
@@ -296,7 +297,7 @@ export function run_owner_send(
   send: SendOperation,
 ): Promise<Delivery> {
   const message_id = body.sender_message_id;
-  if (principal.kind !== 'owner' || message_id === null)
+  if (!ownerReceipt(principal) || message_id === null)
     return send(body, (content) => content, null);
   const keys: Keys = [target.kind, target.id, message_id];
   const lock_key = JSON.stringify(keys);

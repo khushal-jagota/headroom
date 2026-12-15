@@ -1,3 +1,5 @@
+import { owned } from '../core/authority/logic.ts';
+import { isAbove } from '../core/authority/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -34,12 +36,14 @@ function admit(
     trigger,
     history,
     now,
+    requested_by,
     slot = null,
   }: {
     mode: RunMode;
     trigger: RunTrigger;
     history: HistoryWindow | null;
     now: number;
+    requested_by: Principal | null;
     slot?: [string, string] | null;
   },
 ): SourceRun {
@@ -52,7 +56,7 @@ function admit(
   sql.run(
     `INSERT INTO measure_source_runs(id,source_id,mode,trigger,status,source_revision,
  script_revision,script_sha256,frozen_at,required_outputs,history_first_date,history_last_date,
- schedule_date,schedule_time,created_at,dataset_outputs) VALUES (?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)`,
+ schedule_date,schedule_time,created_at,dataset_outputs,requested_by) VALUES (?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       source.id,
@@ -69,6 +73,7 @@ function admit(
       slot?.[1] ?? null,
       now,
       encode_record(datasets),
+      requested_by && JSON.stringify(requested_by),
     ],
   );
   return data.read_run(sql, id);
@@ -80,6 +85,7 @@ export function request_run(
     mode,
     history,
     expected_script_revision,
+    principal,
     now,
   }: {
     mode: RunMode;
@@ -92,7 +98,13 @@ export function request_run(
   const source = data.read_source(sql, id);
   if (selected_script(source).revision !== expected_script_revision)
     throw new PlannerError('stale_claim', 'selected source script changed');
-  return admit(sql, source, { mode, trigger: mode === 'test' ? 'test' : 'manual', history, now });
+  return admit(sql, source, {
+    requested_by: principal,
+    mode,
+    trigger: mode === 'test' ? 'test' : 'manual',
+    history,
+    now,
+  });
 }
 export function admit_scheduled_run(
   sql: TransactionSql,
@@ -111,6 +123,7 @@ export function admit_scheduled_run(
   return admit(sql, source, {
     mode: 'collection',
     trigger: 'scheduled',
+    requested_by: null,
     history: null,
     now,
     slot: [date, time],
@@ -154,6 +167,22 @@ export function claim_run(
         : null;
     const label = slot === null ? null : source_slot(slot);
     if (label === null || run.schedule_date !== label[0] || run.schedule_time !== label[1]) {
+      fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
+      return null;
+    }
+  } else {
+    const { requested_by } = sql.get<{ requested_by: string | null }>(
+      'SELECT requested_by FROM measure_source_runs WHERE id=?',
+      [id],
+    )!;
+    if (
+      !requested_by ||
+      !isAbove(
+        sql,
+        JSON.parse(requested_by),
+        owned(data.read_source(sql, run.source_id).responsible),
+      )
+    ) {
       fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
       return null;
     }

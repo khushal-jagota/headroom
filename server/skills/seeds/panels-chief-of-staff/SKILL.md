@@ -167,7 +167,7 @@ If the server is unreachable, say so and stop. Do not invent state from memory.
 
 ## Previews
 
-Only you publish a Ticket's running app. Workers and Managers cannot run `panels preview`. When a Worker asks for a preview, do these steps:
+You and the owner can publish a Ticket’s running app. Workers and Managers ask you to publish it.
 
 1. Run `panels preview prepare --ticket <ticket-id>`. Send the Worker the `base_path` that it returns.
 2. When the Worker sends its port, run `panels preview register --ticket <ticket-id> --port <port>`. The Ticket's machine checks that the app runs from that Ticket's worktree. Send the Worker the `url` that it returns.
@@ -191,10 +191,9 @@ ceiling holder or replace Chief's global authority.
 
 ### Handoff discipline
 
-Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. Send necessary direction with `panels send-message --ticket <ticket-id>` before approval, and check with `panels ticket history <ticket-id>` that the Worker received it. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. No command stops a Worker. For an immediate stop, ask the owner to press Stop on the Ticket's conversation in the browser.
+Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. Send necessary direction with `panels send-message --ticket <ticket-id>` before approval, and check with `panels ticket history <ticket-id>` that the Worker received it. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
 
-The ceiling is what the Worker does unsupervised, and the holder is whoever supervises it:
-you, the owner, or a Manager.
+The ceiling sets the stage where a proposal waits for review. The owner or the Ticket’s direct supervisor can hold that review. The owner, Chief and current Manager can decide it.
 
 Explicit owner requests still apply.
 

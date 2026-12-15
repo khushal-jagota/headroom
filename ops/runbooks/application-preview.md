@@ -1,7 +1,7 @@
 # Share a running application through a preview
 
-Only the Chief publishes previews. `panels preview` refuses Workers and Managers on every
-machine, and the server admits only the Chief. Every command names the Ticket with
+The owner and Chief can publish previews. Workers and Managers ask the Chief to publish theirs.
+Every command names the Ticket with
 `--ticket <ticket-id>`. The design, the trust boundary, and the limits are in
 [docs/previews.md](../../docs/previews.md).
 Only put code you trust behind a preview: it runs in Panels's own browser origin.

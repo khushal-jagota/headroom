@@ -11,18 +11,13 @@ import type {
   SourceScriptBody,
 } from './contracts.ts';
 import { parse_local_time } from './logic/local_time.ts';
-import { set_responsible as transfer_responsibility } from './responsibility.ts';
+import { responsibility, set_responsible as transfer_responsibility } from './responsibility.ts';
 type ActorTime = { principal: Principal; now: number };
 function revision(source: MeasureSource, expected: number): void {
   if (!Number.isInteger(expected) || expected !== source.source_revision)
     throw new PlannerError('stale_claim', 'source revision changed');
 }
-function responsibility(sql: TransactionSql, p: Principal): void {
-  if (!['chief', 'manager'].includes(p.kind) || (p.kind === 'chief' && p.id !== 'chief'))
-    throw new PlannerError('validation', 'a source needs Chief or Manager responsibility');
-  if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
-    throw new PlannerError('validation', 'responsible Manager does not exist');
-}
+
 export function create_source(
   sql: TransactionSql,
   request: SourceCreate,
@@ -42,8 +37,8 @@ export function create_source(
     p = request.responsible;
   sql.run(
     `INSERT INTO measure_sources(id,name,project_id,account,responsible_kind,
- responsible_manager_id,responsibility_revision,source_revision,
- created_at,updated_at) VALUES (?,?,?,?,?,?,1,1,?,?)`,
+ responsible_manager_id,responsible_ticket_id,responsibility_revision,source_revision,
+ created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,1,?,?)`,
     [
       id,
       request.name.trim(),
@@ -51,6 +46,7 @@ export function create_source(
       request.scope.account,
       p.kind,
       p.kind === 'manager' ? p.id : null,
+      p.kind === 'ticket' ? p.id : null,
       now,
       now,
     ],

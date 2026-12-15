@@ -4,9 +4,9 @@ Review shows everything waiting on the owner, oldest first.
 
 ## What it holds
 
-- **Proposals parked for the owner.** A proposal whose holder is Chief or a Manager is that agent's to decide, in its own conversation. It is not in this queue. See [Ticket lifecycle](tickets.md).
+- **Proposals parked for the owner.** The holder determines where the proposal appears. The owner, Chief and current Manager can decide it. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
-- **Asks for the owner.** Questions and permissions end with the turn. A [key request](credentials.md) can outlast it.
+- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
 
 Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
 
@@ -40,7 +40,7 @@ On iPhone, Review and its badge share a snapshot of saved outgoing work. If the 
 
 The server keeps one skipped list for the owner, and the browser, the desktop app and the iPhone all use it. A skip on one device skips the card on every device, and a card that becomes new again is new on every device. The iPhone skips each of its cards on its own, because it splits a Ticket into cards; see [Review on iOS](../ios/Review.md). The list has no owner part on purpose: Panels has one owner per server.
 
-A device sends the mark from the card to `POST /api/review-skips`. The server keeps each skipped request and the latest proposal and message marks. A retry or a skip from another device cannot undo a skip. Each write discards skips for resolved cards. A temporary block preserves skips for the held items. Only the owner can write. The server holds at most 500 skips.
+A device sends the mark from the card to `POST /api/review-skips`. The server keeps each skipped request and the latest proposal and message marks. A retry or a skip from another device cannot undo a skip. Each write discards skips for resolved cards. A temporary block preserves skips for the held items. The owner and Chief can skip cards. The server holds at most 500 skips.
 
 A skip goes into the device's unsent skips first, and the device sends them at once. Unsent skips survive a reload or a relaunch, so a skip made offline is sent when the server answers again. A skip the server refuses is dropped. The page shows the server's skipped flags, and an unsent skip hides only the exact mark that it skipped. Browser tabs share unsent skips for each server. The browser saves each Ticket or conversation separately, so a skip in one tab cannot erase another Ticket’s skip. Unsent skips of a server that nobody has used for 30 days are removed. If storage is blocked, unsent skips last for the visit only.
 

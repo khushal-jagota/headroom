@@ -642,7 +642,7 @@ async function record_steer_outcome(
         native_message_admission: { fate },
         recording_receipt: message.recording_receipt,
         owner_read_through_sequence:
-          message.sender?.kind === 'owner' && (accepted || message.acknowledge_owner_on_failure)
+          accepted || message.acknowledge_owner_on_failure
             ? message.owner_read_through_sequence
             : null,
       }),
@@ -655,9 +655,7 @@ async function record_steer_outcome(
   }
   host.note_written(state, rows);
   const boundary =
-    message.sender?.kind === 'owner' && (accepted || message.acknowledge_owner_on_failure)
-      ? message.owner_read_through_sequence
-      : null;
+    accepted || message.acknowledge_owner_on_failure ? message.owner_read_through_sequence : null;
   if (boundary !== null)
     state.record = new ConversationRecord({
       ...state.record,

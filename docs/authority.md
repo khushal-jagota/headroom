@@ -1,6 +1,6 @@
 # Who may act
 
-One sentence decides almost every guarded write in Panels: you may act on anything strictly below you.
+**An actor may do anything the owner can do to something under that actor.**
 
 The owner, Chief, Managers, and Workers all call the same routes. There is no separate interface for agents. Who the caller is, and where the target sits, decides whether the call is admitted.
 
@@ -24,60 +24,37 @@ A server without trusted ingress, such as staging or a local checkout, retains o
 
 This catches accidents, not deliberate impersonation by a process running as the same Unix user. Such a process could read another process’s launch credential or fake the Tailscale header at the loopback listener. Separate Unix users remain outside this boundary.
 
-## Position
+## What sits under whom
 
 ```text
-Owner ───┬─ everything
-Chief ───┘
-
-Manager ─ its current child Tickets
-
-Ticket ─── nothing
+Owner and Chief    Everything, including Panels itself
+Manager            Its work and its current Tickets
+Ticket             Work belonging to the Ticket
 ```
 
-A Manager stands above a Ticket because the Ticket is assigned to it. Move the Ticket and the old Manager no longer stands above it. A Ticket stands above nothing, so its Worker cannot decide its own proposal. That is the rule answering, not an extra ban. (A Worker type could declare something its Tickets stand above. No current type does.)
+A Ticket sits under its supervisor. Its Worker can file a proposal and cannot approve it. The [holder](tickets.md#ceiling-holder-and-assignment) receives the review. The owner, Chief and current Manager can decide it even when the owner holds it.
 
-The owner or any Chief can [settle or reopen](managers.md#settlement) an ordinary Manager. Managers cannot settle themselves or other Managers. Workers cannot settle Managers. Nobody can settle a Chief.
+Creating a Ticket acts on the selected supervisor’s work. A handoff acts on the Ticket under its current supervisor. Its Manager can hand it away and immediately loses control. The new Manager gains control. A machine move changes where the work runs and leaves that relationship intact.
 
-Only the owner and the Chief stand above skills, Worker types and projects. Before a [skill change](skills.md), the Chief must get the owner's explicit approval in chat for the exact change. The server checks the caller's role. The Chief checks consent.
+## What an action affects
 
-## Your own record
+- **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
+- **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. A message speaks for its sender and grants no control over either party. Only the uploader can attach a file, and only to its original destination.
+- **[Measure sources](measures.md)** and their outputs follow the saved source owner. A Worker can build a source under its Ticket. After a Manager takes it over the Worker loses access. A Manager also owns the manual measures it creates.
+- **Panels itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
 
-Acting as yourself is a different question from standing above something. A Worker files proposals, writes its recap, and asks for help on its own Ticket. A Manager writes its own goal, recap, page, and artifacts. The chain does not decide these.
+## Reads and requests
 
-Proposing is the Ticket speaking about its own work, so nobody, including the owner, proposes on a Ticket's behalf.
+General Ticket and Manager lists stay open. Manager workspaces, page readings and move progress follow the same ownership as their underlying records, including when a screen reads a saved resource.
 
-## The exceptions
-
-- **Re-parenting.** Only the owner and Chief may move a Ticket to another Manager. At the moment of the call, the Ticket really is below the Manager trying to hand it away, so the plain rule would allow it. The exception exists so authority cannot be given away by whoever currently holds it.
-- **Creation.** Making a Ticket acts on nothing that exists yet, so the rule cannot refuse it. The pieces it arrives with are checked one at a time instead. You can place it under a Manager in your own chain. Only someone above the new Ticket may set its ceiling and holder.
-- **Messages.** A message does not act on its recipient, so the rule does not apply. Any identified caller can message the owner, Chief, any Manager, and any Ticket, in any state, including a Done Ticket. An unidentified caller reaches only Chief.
-- **Doors about who you are.** A small set of routes is not about any target. They ask only what kind of caller this is. Some admit only the owner for actions such as answering a permission question, saving a credential, and installing an update. Others admit the owner or Chief, such as Chief's recap and the defaults for new Managers. These are deliberate and few.
-
-Who must look at a parked proposal, the holder, is a narrower fact owned by the [Ticket lifecycle](tickets.md). Holding a review grants nothing the rule does not already give.
-
-## What this is not
-
-The hierarchy decides what an authenticated caller may do. Launch credentials establish an agent’s identity; trusted ingress establishes the owner’s identity on the live host.
-
-Reading Tickets and Managers is open to every caller, including an unidentified one. The rule guards writes.
-
-Recap requests follow the same hierarchy. The owner can request any agent. Chief can request Managers and Tickets. Managers can request their child Tickets. A Ticket can request none. Each request names its caller and clears the old recap before delivery.
-
-## Decisions that shape it
-
-- **One rule instead of per-route lists.** Adding a route means asking where its target sits, not writing a new list of who is allowed.
-- **Self-approval is impossible by structure.** It falls out of position, so no route can forget to forbid it.
-- **Authority cannot be handed away.** Re-parenting is reserved for the top.
-- **Agent identity belongs to the conversation.** Reset removes its authority; changing saved role text cannot grant another identity.
-- **A failed agent credential never becomes owner access.** Owner access follows its own boundary; a failed credential can only read and message Chief.
+The owner and Chief can request any agent’s recap. A Manager can request one from its current Workers. Each request names the caller and clears the old recap before delivery.
 
 ## Code
 
-- `server/core/authority/logic.ts`: the rule, the own-record check, and who may hold a review.
+- `server/core/authority/logic.ts`: the rule and the targets of operations.
 - `server/core/authority/intake.ts`: checks requests and machine commands against the target and relation at intake.
 - `server/core/authority/service.ts`: supplies the database facts for the rank rule.
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
-_Last verified: 2026-11-27._
+_Last verified: 2026-12-15._

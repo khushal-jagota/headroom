@@ -1,3 +1,4 @@
+import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
 /** TypeScript schema steps: an ordered chain on top of the frozen Python baseline. */
 import { open_backend_keys_step } from './ts_0001_open_backend_keys.ts';
 import { project_repository_step } from './ts_0002_project_repository.ts';
@@ -155,6 +156,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   interrupted_resume_attempt_step,
   turn_cancellations_step,
   native_timer_slots_step,
+  ticket_sources_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

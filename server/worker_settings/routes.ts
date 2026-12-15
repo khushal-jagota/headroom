@@ -2,7 +2,6 @@ import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
@@ -66,7 +65,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/workers/chief-of-staff/settings', () => database.read(service.read_chief_settings));
   app.put('/workers/chief-of-staff/recap', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    requireOwnerOrChief(services.identity(request));
     return service.update_chief_recap(database, request.body, services.clock.nowUnix());
   });
   app.put('/workers/chief-of-staff/launch-defaults', (request, reply) => {

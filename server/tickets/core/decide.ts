@@ -270,13 +270,13 @@ export function apply(
       const ids = new Set<string>();
       for (const piece of command.attachments ?? []) {
         if (piece.piece !== 'attachment_upload' && piece.piece !== 'video_upload') continue;
-        if (!uploads || actor.kind !== 'owner')
-          throw validation('Uploaded decision attachments require owner upload admission.');
+        if (!uploads) throw validation('Uploaded decision attachments require upload admission.');
         const id = piece.upload_id as string;
         if (ids.has(id)) throw validation('An upload can appear only once in a decision.');
         ids.add(id);
         try {
           uploads.preflight(
+            actor,
             id,
             { kind: 'ticket', id: ticket_id, expected_conversation_id: current.conversation_id },
             'decision-upload:' + operation_id,

@@ -406,7 +406,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'machine move-work',
-    'Move work to a machine with a fresh conversation. Owner only.',
+    'Move work under you to a machine with a fresh conversation.',
     [
       argument('machine_id', '<MACHINE_ID>', text, {}),
       option('ticket_id', '--ticket <TEXT>', text, {}),
@@ -415,7 +415,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('everything', '--everything', boolean, { default: false }),
       json_output(),
     ],
-    { audience: 'host' },
+    { audience: 'supervisor' },
   );
   command(
     'machine register',
@@ -727,7 +727,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  // Only the Chief publishes previews. The parser refuses Workers and Managers.
   group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
   const preview_ticket = () =>
     option('ticket_id', '--ticket <TICKET_ID>', text, {

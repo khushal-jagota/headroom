@@ -1,3 +1,5 @@
+import { requireAbove } from '../core/authority/service.ts';
+import { panels, workTarget } from '../core/authority/logic.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -41,7 +43,7 @@ export interface WorkMoveServices {
   system: ConversationSystem;
   registry: Pick<HomeExecutorRegistry, 'work_move_source'>;
   now: () => number;
-  principal?: Principal;
+  principal: Principal;
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -61,6 +63,7 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
         const previous = database.read((sql) => {
+          requireAbove(sql, services.principal, workTarget(owner));
           const work = read_work(sql, owner);
           title = work.title;
           read_machine(sql, machine_id);
@@ -99,6 +102,7 @@ export async function move_work(
         const proof = await registry.work_move_source(previous.machine_id, owner);
         progress('recording');
         database.write((tx) => {
+          requireAbove(tx, services.principal, workTarget(owner));
           write_work_destination(tx, owner, previous, machine_id, proof, now());
           finish_recipient_lifecycle(tx, lifecycle_target, generation);
         });
@@ -106,7 +110,7 @@ export async function move_work(
         progress('recovering');
         const record = database.read((sql) => read_work(sql, owner).record);
         const prompt =
-          'The owner moved your work to this machine. This is a fresh conversation. ' +
+          'Your work moved to this machine. This is a fresh conversation. ' +
           'Recover your context from the following canonical record and read your Panels skill layers. ' +
           (owner.kind === 'ticket'
             ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
@@ -189,6 +193,7 @@ export async function move_everything(
   machine_id: string,
 ): Promise<WorkMoveBatchResult> {
   const owners = services.database.read((sql) => {
+    requireAbove(sql, services.principal, panels);
     if (work_move_status(sql).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',

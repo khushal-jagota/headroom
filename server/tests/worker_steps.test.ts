@@ -861,7 +861,7 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
   ]);
   const refs: { piece: 'attachment_upload'; upload_id: string }[] = [];
   for (const [filename, bytes] of expected) {
-    const upload = uploads.reserve({
+    const upload = uploads.reserve(OWNER, {
       destination: { kind: 'ticket', id: ticket.id, expected_conversation_id: id },
       filename,
       byte_count: bytes.length,

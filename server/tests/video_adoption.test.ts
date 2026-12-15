@@ -49,7 +49,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
   const source = join(service.root, upload_id);
   writeFileSync(source, bytes);
 
-  const checked = service.preflight(upload_id, destination, sender_message_id);
+  const checked = service.preflight(OWNER, upload_id, destination, sender_message_id);
   expect(service.status(upload_id).state).toBe('admitted');
   const kept = service.adopt(checked, conversation_id);
   expect(kept).toMatchObject({
@@ -74,6 +74,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
   // The sender now names the linked conversation. The accepted retry retains
   // the original reservation and file identity without another temporary upload.
   const retried = service.preflight(
+    OWNER,
     upload_id,
     { ...destination, expected_conversation_id: conversation_id },
     sender_message_id,
@@ -128,7 +129,7 @@ test('one streamed upload path accepts unrestricted files under the shared cap w
   const destination = { kind: 'chief' as const, id: 'chief', expected_conversation_id: null };
   for (const filename of ['proof.bin', 'page.html', 'icon.svg', 'invalid.mp4']) {
     const bytes = Buffer.from('<script>arbitrary bytes</script>');
-    const upload = service.reserve({ destination, filename, byte_count: bytes.length });
+    const upload = service.reserve(OWNER, { destination, filename, byte_count: bytes.length });
     const status = await service.transfer(
       upload.upload_id,
       (async function* () {
@@ -136,18 +137,19 @@ test('one streamed upload path accepts unrestricted files under the shared cap w
       })(),
     );
     expect(status).toMatchObject({ state: 'ready', media_type: 'application/octet-stream' });
-    const checked = service.preflight(upload.upload_id, destination, 'any-' + filename);
+    const checked = service.preflight(OWNER, upload.upload_id, destination, 'any-' + filename);
     const kept = service.adopt(checked, 'all_files');
     expect(readFileSync(kept.absolute_path)).toEqual(bytes);
     service.finish(checked, 'accepted');
   }
-  const empty = service.reserve({ destination, filename: 'empty.bin', byte_count: 0 });
+  const empty = service.reserve(OWNER, { destination, filename: 'empty.bin', byte_count: 0 });
   expect((await service.transfer(empty.upload_id, (async function* () {})())).state).toBe('ready');
   expect(
-    service.reserve({ destination, filename: 'limit.bin', byte_count: MAX_ATTACHMENT_BYTES }).state,
+    service.reserve(OWNER, { destination, filename: 'limit.bin', byte_count: MAX_ATTACHMENT_BYTES })
+      .state,
   ).toBe('reserved');
   expect(() =>
-    service.reserve({
+    service.reserve(OWNER, {
       destination,
       filename: 'too-large.bin',
       byte_count: MAX_ATTACHMENT_BYTES + 1,
@@ -169,7 +171,7 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   const refs: { piece: 'attachment_upload'; upload_id: string; width?: number; height?: number }[] =
     [];
   for (const filename of ['first.png', 'second.png']) {
-    const upload = service.reserve({ destination, filename, byte_count: bytes.length });
+    const upload = service.reserve(OWNER, { destination, filename, byte_count: bytes.length });
     // Transfer is proved above. This admission case starts from completed sparse-image metadata.
     writeFileSync(join(service.root, upload.upload_id), bytes);
     database.write((tx) =>
@@ -233,14 +235,28 @@ test('a retained upload can follow edited answer text after definite refusal onl
     expected_conversation_id: 'answer',
   };
   const bytes = Buffer.from('same answer file');
-  const upload = service.reserve({ destination, filename: 'proof.bin', byte_count: bytes.length });
+  const upload = service.reserve(OWNER, {
+    destination,
+    filename: 'proof.bin',
+    byte_count: bytes.length,
+  });
   await service.transfer(
     upload.upload_id,
     (async function* () {
       yield bytes;
     })(),
   );
+  // A second authorized sender cannot use this upload, even for the same conversation.
+  expect(() =>
+    service.preflight(
+      { kind: 'chief', id: 'chief' },
+      upload.upload_id,
+      destination,
+      'other-answer',
+    ),
+  ).toThrow(expect.objectContaining({ code: 'agent_forbidden' }));
   const original = service.preflight(
+    OWNER,
     upload.upload_id,
     destination,
     JSON.stringify(['answer', 'q', 'original text']),
@@ -248,6 +264,7 @@ test('a retained upload can follow edited answer text after definite refusal onl
   service.adopt(original, 'answer');
   service.finish(original, 'refused');
   const edited = service.preflight(
+    OWNER,
     upload.upload_id,
     destination,
     JSON.stringify(['answer', 'q', 'edited text']),
@@ -255,7 +272,7 @@ test('a retained upload can follow edited answer text after definite refusal onl
   const kept = service.adopt(edited, 'answer');
   expect(readFileSync(kept.absolute_path)).toEqual(bytes);
   service.finish(edited, 'accepted');
-  expect(() => service.preflight(upload.upload_id, destination, 'unrelated-answer')).toThrow(
+  expect(() => service.preflight(OWNER, upload.upload_id, destination, 'unrelated-answer')).toThrow(
     'another message',
   );
 });
@@ -270,7 +287,7 @@ test('an upload reserved before its conversation was known joins the conversatio
   });
   const ready = async (expected_conversation_id: string | null) => {
     const bytes = Buffer.from('pasted screenshot');
-    const upload = service.reserve({
+    const upload = service.reserve(OWNER, {
       destination: { kind: 'chief', id: 'chief', expected_conversation_id },
       filename: 'image.png',
       byte_count: bytes.length,
@@ -285,9 +302,9 @@ test('an upload reserved before its conversation was known joins the conversatio
   };
   const sent_to = { kind: 'chief' as const, id: 'chief', expected_conversation_id: 'conv_now' };
   const early = await ready(null);
-  expect(service.preflight(early, sent_to, 'message_early').upload_id).toBe(early);
+  expect(service.preflight(OWNER, early, sent_to, 'message_early').upload_id).toBe(early);
   const elsewhere = await ready('conv_before');
-  expect(() => service.preflight(elsewhere, sent_to, 'message_elsewhere')).toThrow(
+  expect(() => service.preflight(OWNER, elsewhere, sent_to, 'message_elsewhere')).toThrow(
     'The conversation changed',
   );
 });

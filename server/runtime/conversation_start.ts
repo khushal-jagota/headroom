@@ -1,3 +1,4 @@
+import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { release_admission_leases } from './admission_locks.ts';
@@ -869,12 +870,15 @@ export async function reset_ticket_conversation(
   ticket_id: string,
   options: {
     now: number;
-    principal?: Principal;
+    principal: Principal;
   },
 ): Promise<void> {
   await run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
-    const target: Principal = { kind: 'ticket', id: ticket_id };
-    const id = database.read((sql) => tickets.read_ticket(sql, ticket_id)).conversation_id;
+    const target = { kind: 'ticket' as const, id: ticket_id };
+    const id = database.read((sql) => {
+      requireAbove(sql, options.principal, target);
+      return tickets.read_ticket(sql, ticket_id).conversation_id;
+    });
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
     if (id === null) {
       database.write((tx) => finish_recipient_lifecycle(tx, target, generation));

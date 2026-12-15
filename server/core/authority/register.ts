@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
-import type { Database } from '../database/index.ts';
+import { withWriteAdmission, type Database } from '../database/index.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
 import type { ChangeSignal } from '../changes/index.ts';
@@ -57,6 +57,17 @@ export function registerArea(
       });
       scope.addHook('preHandler', async (request: FastifyRequest) => {
         services.database.read((sql) => requestAdmission(sql, request, area.admission));
+      });
+      scope.addHook('onRoute', (route) => {
+        if (route.method === 'GET' || route.method === 'HEAD' || route.method === 'OPTIONS') return;
+        const handle = route.handler;
+        route.handler = function (request, reply) {
+          return withWriteAdmission(
+            services.database,
+            (sql) => requestAdmission(sql, request, area.admission),
+            () => handle.call(this, request, reply),
+          );
+        };
       });
       await scope.register(area.routes, {
         ...services,

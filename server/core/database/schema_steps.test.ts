@@ -1,3 +1,4 @@
+import { claim_run } from '../../measure_sources/run_actions.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -309,7 +310,7 @@ it('a database at the last numbered step upgrades through a date-named step', ()
   assert.deepEqual(state(path).revision, [dated.revision]);
 });
 
-it('release upgrades preserve Manager order, recipient fences, and activity reconciliation', () => {
+it('release upgrades preserve source ownership, Manager order, recipient fences and activity reconciliation', () => {
   const recovery_index = SCHEMA_STEPS.findIndex(
     (step) => step.revision === 'ts_20261202_agent_reset_ownership',
   );
@@ -328,6 +329,8 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
              ('second','ticket','later-restart','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','refused','second')`,
     "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
     "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
+    "INSERT INTO measure_sources(id,name,project_id,account,responsible_kind,responsible_manager_id,responsibility_revision,source_revision,created_at,updated_at) VALUES('owned','Owned','p','account','manager','z',3,5,0,0)",
+    "INSERT INTO measure_source_runs(id,source_id,mode,trigger,status,source_revision,script_revision,script_sha256,frozen_at,required_outputs,created_at) VALUES('legacy','owned','collection','manual','pending',5,1,'hash',0,'[]',0)",
     "INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at) VALUES ('phone','owner','ab','com.example.panels','production',1,0,0)",
     "INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,started_at,last_cards_json,updated_at) VALUES ('phone','cc','dd',1,'[]',1)",
   ]);
@@ -335,6 +338,36 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     release_steps(path).applied,
     SCHEMA_STEPS.slice(recovery_index).map((step) => step.revision),
   );
+  // A fresh seed cannot prove that the rebuild keeps a Manager and a pending run linked.
+  const db = createDatabase(path);
+  try {
+    assert.deepEqual(
+      db.read((sql) =>
+        sql.get(
+          "SELECT responsible_kind,legacy_id AS responsible_manager_id,responsible_ticket_id,responsibility_revision,s.source_revision,requested_by FROM measure_sources s JOIN manager_id_replacements ON manager_id=responsible_manager_id JOIN measure_source_runs r ON r.source_id=s.id WHERE r.id='legacy'",
+        ),
+      ),
+      {
+        responsible_kind: 'manager',
+        responsible_manager_id: 'z',
+        responsible_ticket_id: null,
+        responsibility_revision: 3,
+        source_revision: 5,
+        requested_by: null,
+      },
+    );
+    assert.equal(
+      db.write((tx) => claim_run(tx, 'legacy', { now: 10 })),
+      null,
+    );
+    assert.deepEqual(
+      db.read((sql) => sql.get("SELECT status FROM measure_source_runs WHERE id='legacy'")),
+      { status: 'interrupted' },
+    );
+  } finally {
+    db.close();
+  }
+
   const reader = createReadAccess(path);
   try {
     assert.deepEqual(
@@ -589,7 +622,7 @@ it('the release chain brings a used database to the exact seed and preserves its
   const { responsible_goal_id, ...kept } = measure_sources_before![0] as Record<string, unknown>;
   assert.equal(responsible_goal_id, 'goal_codex');
   assert.deepEqual(measure_sources_after, [
-    { ...kept, responsible_kind: 'chief', responsibility_revision: 2 },
+    { ...kept, responsible_kind: 'chief', responsible_ticket_id: null, responsibility_revision: 2 },
   ]);
   // The rest of the chain must also keep the navigation rows.
   assert.deepEqual(ordered_rows(path), ordered_before);
@@ -677,7 +710,15 @@ it('the empty-attachment step preserves every upload field and only relaxes the 
       .prepare('INSERT INTO conversation_video_uploads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(
         'upload_' + index,
-        JSON.stringify({ kind: 'ticket', id: 'ticket', expected_conversation_id: 'conversation' }),
+        JSON.stringify({
+          kind: 'ticket',
+          id: 'ticket',
+          expected_conversation_id: 'conversation',
+          message_scope:
+            index === 0
+              ? JSON.stringify(['manager', 'manager_id', 'sender', 'message'])
+              : undefined,
+        }),
         'proof_' + index + '.bin',
         17,
         17,
@@ -700,7 +741,11 @@ it('the empty-attachment step preserves every upload field and only relaxes the 
   try {
     assert.deepEqual(
       upgraded.prepare('SELECT * FROM conversation_video_uploads ORDER BY upload_id').all(),
-      expected,
+      expected.map((row, index) => ({
+        ...(row as object),
+        uploader:
+          index === 0 ? '{"kind":"manager","id":"manager_id"}' : '{"kind":"owner","id":"owner"}',
+      })),
     );
     const insert = upgraded.prepare(
       "INSERT INTO conversation_video_uploads(upload_id,destination_json,filename,byte_count,state,expires_at,stored_file_id) VALUES (?,'{}','empty.bin',?,'reserved',999,'f_empty')",

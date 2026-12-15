@@ -1,3 +1,4 @@
+import { defaultSupervisor } from '../core/authority/logic.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
@@ -158,8 +159,7 @@ export function write_create_ticket(
       'employee_launch_reasoning_effort' in raw
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
         : undefined;
-  const manager =
-      'manager' in raw ? parse_manager(raw.manager) : ({ kind: 'chief', id: 'chief' } as const),
+  const manager = 'manager' in raw ? parse_manager(raw.manager) : defaultSupervisor(principal),
     project = resolveProject(sql, project_id, project_name);
   const ticket = apply(sql, 'create', {
     title,
@@ -556,12 +556,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!dictionaryBody(request.body, reply)) return;
       const principal = services.identity(request).principal,
         id = request.params.ticket_id;
-      if (principal.kind !== 'ticket' || principal.id !== id)
-        throw new PlannerError(
-          'agent_forbidden',
-          "only the Ticket's own Worker can file its proposal",
-          { ticket_id: id },
-        );
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();

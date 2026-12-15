@@ -1,3 +1,5 @@
+import type { Principal } from '../../core/contracts.ts';
+import { requireAbove } from '../../core/authority/service.ts';
 /** Durable bounded intake, atomic adoption, and conservative recovery. */
 import { randomUUID } from 'node:crypto';
 import { addAbortListener } from 'node:events';
@@ -47,6 +49,7 @@ const UNSAFE_IDENTIFIER_CHARACTER = /[^A-Za-z0-9_-]/;
 interface UploadRow {
   upload_id: string;
   destination_json: string;
+  uploader: string;
   filename: string;
   byte_count: number;
   received_bytes: number;
@@ -176,7 +179,7 @@ export class VideoUploadService {
       throw new VideoUploadError('Not enough free disk space for this attachment.', 507);
   }
 
-  reserve(request: ReserveVideoUpload): VideoUploadStatus {
+  reserve(uploader: Principal, request: ReserveVideoUpload): VideoUploadStatus {
     if (this.sealed) throw new VideoUploadError('Video uploads are shutting down.', 503);
     validate_filename(request.filename);
     if (request.byte_count > this.limits.max_video_bytes)
@@ -196,11 +199,12 @@ export class VideoUploadService {
       tx.run(
         `
         INSERT INTO conversation_video_uploads
-          (upload_id,destination_json,filename,byte_count,state,expires_at,stored_file_id)
-        VALUES (?,?,?,?,?,?,?)
+          (upload_id,uploader,destination_json,filename,byte_count,state,expires_at,stored_file_id)
+        VALUES (?,?,?,?,?,?,?,?)
       `,
         [
           upload_id,
+          JSON.stringify(uploader),
           destination_to_json(request.destination),
           request.filename,
           request.byte_count,
@@ -421,6 +425,7 @@ export class VideoUploadService {
   }
 
   preflight(
+    sender: Principal,
     upload_id: string,
     destination: UploadDestination,
     sender_message_id: string,
@@ -430,6 +435,7 @@ export class VideoUploadService {
       throw new VideoUploadError('Attachments require a stable message identity.');
     const prepare = (tx: TransactionSql) => {
       const row = this.row(tx, upload_id);
+      requireAbove(tx, sender, { kind: 'author', author: JSON.parse(row.uploader) });
       const stored = destination_from_json(row.destination_json);
       if (stored.message_scope !== destination.message_scope)
         throw new VideoUploadError('This attachment belongs to another submission.', 409);

@@ -518,7 +518,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     });
     expect(worker.json().error).toMatchObject({
       code: 'agent_forbidden',
-      message: 'Only the Chief publishes previews.',
+      detail: expect.objectContaining({ target_kind: 'panels' }),
     });
     const prepared = (
       await chief_call('POST', '/api/previews/prepare', { ticket_id: ticket.id })
