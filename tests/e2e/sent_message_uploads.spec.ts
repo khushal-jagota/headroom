@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { openConversationLayer, post } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 
 const BYTES = '**/api/conversation/video-uploads/*/bytes';
 const ARRIVAL_MS = 30_000;
@@ -73,14 +74,11 @@ async function send(page: Page, words: string): Promise<void> {
   await expect(field).toHaveValue('');
 }
 
-/** Home took each of these messages, and they went out in this order. The scripted agent
- *  takes the first and queues the rest, so taken means accepted, queued or started. */
-async function expectTaken(sends: Send[], words: string[]): Promise<void> {
-  const fateOf = (word: string) => sends.filter(send => send.words.startsWith(word)).at(-1)?.fate ?? null;
-  await expect.poll(() => words.map(fateOf), { timeout: ARRIVAL_MS })
-    .toEqual(words.map(() => expect.stringMatching(/^(accepted|queued|started|injected)$/)));
-  const order = words.map(word => sends.findIndex(send => send.words.startsWith(word)));
-  expect(order).toEqual([...order].sort((one, other) => one - other));
+/** Check the entire sequence so a retry cannot send a message twice. */
+async function expectTaken(sends: Send[], expected: string[]): Promise<void> {
+  await expect.poll(() => sends, { timeout: ARRIVAL_MS }).toEqual(
+    expected.map(words => ({ words, fate: expect.stringMatching(/^(accepted|queued|started|injected)$/) }))
+  );
 }
 
 function message(page: Page, words: string) {
@@ -88,7 +86,9 @@ function message(page: Page, words: string) {
 }
 
 test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'reload');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await chiefPage(signalServer, context, 'reload');
   const sends = watchSends(page);
   const reloaded = gate();
   const bytes = await heldBytes(page, reloaded.opened);
@@ -103,14 +103,16 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   await page.reload();
   await page.locator('[data-conversation-input]').waitFor();
   reloaded.open();
-  await expectTaken(sends, ['R1', 'R2', 'R3']);
+  await expectTaken(sends, ['R1 with a file [attachment_upload]', 'R2 words', 'R3 more words']);
   expect(cut.length, 'the reload cut the first transfer').toBeGreaterThan(0);
   expect(bytes.transfers(), 'the file was sent again after the reload').toBeGreaterThan(1);
   await page.screenshot({ path: test.info().outputPath('reload-arrived.png') });
 });
 
 test('a dropped upload connection retries', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'dropped');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await chiefPage(signalServer, context, 'dropped');
   const sends = watchSends(page);
   let drops = 0;
   await page.route(BYTES, async route => {
@@ -120,7 +122,7 @@ test('a dropped upload connection retries', async ({ signalServer, newContext })
   await attach(page, 'dropped.png');
   await send(page, 'D1 with a file');
   await send(page, 'D2 words');
-  await expectTaken(sends, ['D1', 'D2']);
+  await expectTaken(sends, ['D1 with a file [attachment_upload]', 'D2 words']);
   expect(drops).toBeGreaterThanOrEqual(2);
 });
 
@@ -160,34 +162,33 @@ test('a file attached while the pane loads is accepted', async ({ signalServer, 
   await post(signalServer, '/api/test/signals/loading/start');
   await bindConversation(signalServer, 'agent', 'chief_of_staff', 'loading');
   await post(signalServer, '/api/test/signals/loading/finish');
-  const page = await (await newContext()).newPage();
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await context.newPage();
   page.setDefaultTimeout(WAIT_MS);
   const sends = watchSends(page);
-  let slow = true;
-  const loaded = gate();
-  // The pane's read of its conversation waits until the file has been reserved.
-  await page.route('**/api/conversation/conversations/loading', async route => {
-    if (slow && route.request().method() === 'GET') await loaded.opened;
-    await route.continue().catch(() => undefined);
+  const read = '**/api/conversation/conversations/loading';
+  const reservation = page.waitForResponse('**/api/conversation/video-uploads');
+  // Hold the pane's first read until the server reserves the file without a conversation.
+  await page.route(read, async route => {
+    await reservation;
+    await route.continue();
   });
-  const reservations: (string | null)[] = [];
-  page.on('request', request => {
-    if (request.method() === 'POST' && request.url().endsWith('/video-uploads')) reservations.push(request.postDataJSON().destination.expected_conversation_id);
-  });
+  const pendingRead = page.waitForRequest(read);
   await page.goto(`${signalServer.base}/#/workspace/chief-of-staff`);
-  await page.locator('[data-conversation-input]').waitFor();
+  await pendingRead;
   await attach(page, 'early.png');
-  await expect.poll(() => reservations.length).toBe(1);
-  // The pane had not read its conversation when the file was reserved.
-  expect(reservations).toEqual([null]);
-  slow = false;
-  loaded.open();
+  const response = await reservation;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON().destination.expected_conversation_id).toBeNull();
   await send(page, 'E1 attached while loading');
-  await expectTaken(sends, ['E1']);
+  await expectTaken(sends, ['E1 attached while loading [attachment_upload]']);
 });
 
 test('Review and the conversation share one line', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'shared');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await chiefPage(signalServer, context, 'shared');
   const sends = watchSends(page);
   // The file's bytes wait until Review has sent its own reply behind it.
   const replied = gate();
@@ -205,6 +206,5 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   // The reply has joined the line once the tab has saved it.
   await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('S2 from Review'));
   replied.open();
-  await expectTaken(sends, ['S1', 'S2']);
-  expect(sends.map(send => send.words)).toEqual(['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
+  await expectTaken(sends, ['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
 });

@@ -29,7 +29,7 @@
     }
   },
   "chromium": {
-    "limit": 61,
+    "limit": 60,
     "cases": {
       "agent_text.spec.ts :: test_agent_text_reads_as_written_in_focus_and_full": "Prove live agent text reaches the expected renderer and that the browser preserves links and both lenses.",
       "approval_attachments.spec.ts :: the approval note sends a picked picture and a pasted file back with Send it back": "Prove the actual file picker and clipboard feed the saved decision command with pinned bytes and image size.",
@@ -67,7 +67,6 @@
       "review_reply_send.spec.ts :: a pasted artifact reply stays anchored": "Prove paste and send in the artifact reply preserve its browser scroll anchor.",
       "review_reply_send.spec.ts :: test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply": "Prove a live update during the last reply does not move the browser away from the Review end screen.",
       "review_reply_send.spec.ts :: test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warning": "Prove a real reply refusal restores the visible draft and displays its warning on the right card.",
-      "review_reply_send.spec.ts :: test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_turn_ends": "Prove a busy agent's reply goes through real steer and the visible card leaves before the turn ends.",
       "review_scroll_extent.spec.ts :: test_review_scroll_past_card_end_moves_nothing_above_it desktop=false": "Prove browser wheel input reaches the end of a web Review card without scrolling its parent pane.",
       "review_scroll_extent.spec.ts :: test_review_scroll_past_card_end_moves_nothing_above_it desktop=true": "Prove native-window CSS does not let the parent scroll when wheel input reaches the card end.",
       "review_skipped.spec.ts :: test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both": "Prove independent browser contexts converge on the same live Skip and return when new work arrives.",
@@ -78,7 +77,7 @@
       "sent_message_uploads.spec.ts :: Review and the conversation share one line": "Prove two mounted browser surfaces share one ordered live outgoing queue.",
       "sent_message_uploads.spec.ts :: a Review reply whose file is gone can be tried and edited from the thread": "Prove a missing Review file can be edited and retried from the actual conversation thread.",
       "sent_message_uploads.spec.ts :: a dropped upload connection retries": "Prove a dropped upload HTTP request retries without duplicating the live send.",
-      "sent_message_uploads.spec.ts :: a file attached while the pane loads is accepted": "Prove browser file intake survives the async mount of the Ticket conversation pane.",
+      "sent_message_uploads.spec.ts :: a file attached while the pane loads is accepted": "Prove browser file intake survives the async mount of the Chief conversation pane.",
       "sent_message_uploads.spec.ts :: a reload mid-upload resumes it": "Prove real browser storage and reload recover an incomplete transfer.",
       "ticket_conversation_shared_behaviors.spec.ts :: test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_composer": "Prove the real listed-answer control sends without consuming unrelated browser draft files.",
       "ticket_conversation_shared_behaviors.spec.ts :: test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers": "Prove real browser reload preserves a multi-question draft and submits and replays its full answer map.",

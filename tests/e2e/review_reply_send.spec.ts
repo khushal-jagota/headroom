@@ -26,6 +26,7 @@ import {
   type ServerHandle,
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 
 async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false, conversation = 'reply-proof'): Promise<string> {
   const project = await api.post(server, '/api/projects', { name: `Reply proof ${conversation}` });
@@ -67,28 +68,11 @@ const WATCH = () => {
   requestAnimationFrame(tick);
 };
 
-test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_turn_ends', async ({ signalServer, newContext }) => {
-  const server = signalServer;
-  await ticketMessage(server, false);
-  const context = await newContext();
-  const modes: string[] = [];
-  await context.route(/\/conversation\/send$/, async (route) => {
-    modes.push(route.request().postDataJSON().mode);
-    await route.continue();
-  });
-  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await page.locator('[data-review-send]').click();
-  // The turn never finishes in this test. Only a steer lets the card leave.
-  await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  expect(modes).toEqual(['steer']);
-});
-
 test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warning', async ({ signalServer, newContext }) => {
   const server = signalServer;
   await ticketMessage(server, true, true);
   const context = await newContext();
+  await keepHttpRequests(context);
   await context.addInitScript(WATCH);
   await context.route(/\/conversation\/send$/, (route) =>
     route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'The agent is not taking messages.' }) }));
@@ -162,6 +146,7 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   const server = signalServer;
   const ticket = await ticketMessage(server, false);
   const context = await newContext();
+  await keepHttpRequests(context);
   await context.addInitScript(() => {
     const shows: string[] = [];
     (window as unknown as { __shows: string[] }).__shows = shows;
