@@ -56,7 +56,6 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   // All three cards are tall, so the first can scroll in any queue order.
   await waitingTicket(server, String(project.id), 'Card A', LONG_PROPOSAL);
   await waitingTicket(server, String(project.id), 'Card B', LONG_PROPOSAL);
-
   await waitingTicket(server, String(project.id), 'Card C', LONG_PROPOSAL);
   const queue = await api.get(server, '/api/review/queue');
   const [, next, slow] = queue.entries as { id: string; title: string }[];
@@ -178,16 +177,11 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
 
   // The next body cannot arrive yet. Its own title must remain after the old
   // card leaves, with no way to approve the previous proposal.
-  try {
-    await page.keyboard.press('s');
-    await expect(title).toHaveText(slow.title);
-    await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
-    await expect(title).toBeVisible();
-    await expect(first.locator('[data-accept]')).toHaveCount(0);
-  } finally {
-    release();
-  }
-  await expect(first.locator('[data-accept]')).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(title).toHaveText(slow.title);
+  await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
+  await expect(title).toBeVisible();
+  await expect(first.locator('[data-accept]')).toHaveCount(0);
   await settleAnimations(page);
 
   // For a person who prefers reduced motion every change is a fade, and nothing travels.
@@ -205,9 +199,14 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     };
     requestAnimationFrame(tick);
   });
-  await page.keyboard.press('s');
-  await expect(page.locator('[data-review-return]')).toBeVisible();
-  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  // Remove a pending card. The final screen must arrive before that read resolves.
+  try {
+    await page.keyboard.press('s');
+    await expect(page.locator('[data-review-return]')).toBeVisible();
+    await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  } finally {
+    release();
+  }
   await settleAnimations(page);
   const lefts = await page.evaluate(() => {
     const seen = (window as unknown as { __reducedLefts: { leaving: number[]; arriving: number[]; stop: boolean } }).__reducedLefts;

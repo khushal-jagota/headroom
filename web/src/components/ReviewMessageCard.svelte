@@ -59,6 +59,7 @@
   let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
+  const pending = $derived(!loaded && !error);
   let markingRead = $derived(markingReadConversations.has(conversationId));
   let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
   let leaving = $state(false);
@@ -128,7 +129,6 @@
   }
 </script>
 
-<div bind:this={root} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
   {#snippet ownActions()}
     {#if embedded}<div class="review-ticket-decision-line review-ticket-decision-line--inline">
       <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
@@ -149,8 +149,14 @@
     <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
   </div>
   {/if}
-  <!-- The bar under an artifact holds no placeholder: it appears when the reply can be written. -->
-  <SkeletonRegion shape="block" loading={!loaded && !error && !replyOnly} loadingText="Loading messages...">
+
+<!-- Only this message waits. The title stays visible and a discarded render
+     takes its hold with it, even if its read never finishes. -->
+{#if pending && !replyOnly}
+  <SkeletonRegion shape="block" loadingText="Loading messages..." />
+  <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
+{/if}
+<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}<div class="review-message-run">
@@ -166,9 +172,6 @@
         {#if error || markReadFailure || composer.error}<ErrorLine error={error ?? markReadFailure ?? composer.error}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
-  </SkeletonRegion>
-  <!-- Until the card has drawn, the actions wait below it rather than vanish. -->
-  {#if !loaded && !error && !replyOnly}<div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>{/if}
 </div>
 {@render footer?.()}
 
