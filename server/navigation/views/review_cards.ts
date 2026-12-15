@@ -21,7 +21,7 @@ import type { Fact } from './contracts.ts';
 import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
 import { askWaitingSince } from './projection.ts';
 import { continuity } from './read.ts';
-import { messageWaitingSince, record, reviewMessageItems } from './review.ts';
+import { messageWaitingSince, record, ticketReviewMessage } from './review.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueCounts,
@@ -133,10 +133,9 @@ function buildEntry(
     }
 
     const messages: ReviewQueueMessage[] = [];
-    for (const item of reviewMessageItems(sql, id)) {
-      const conversation = record(sql, ['conversation', item.conversation_id]);
-      const address = record(sql, ['address', item.address_id]);
-      if (!conversation || !address) continue;
+    const item = ticketReviewMessage(sql, id, value);
+    if (item) {
+      const { conversation } = item;
       const latest_sequence =
         typeof conversation.latest_owner_message_sequence === 'number'
           ? conversation.latest_owner_message_sequence
@@ -149,11 +148,11 @@ function buildEntry(
       messages.push({
         conversation_id: item.conversation_id,
         address_id: item.address_id,
-        address_current: Boolean(address.current),
+        address_current: true,
         owner_kind: 'ticket',
         owner_id: id,
         title,
-        waiting_since: Number(item.waiting_since),
+        waiting_since: item.waiting_since,
         owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
         latest_sequence,
         recap: ticketRecap.recap,

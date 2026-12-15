@@ -2,7 +2,6 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact, Key, ReviewMessage } from './contracts.ts';
 import { ticket_actions } from '../../tickets/logic/status_presentation.ts';
 import { reviewPartIsLive, sectionKey } from './logic.ts';
-import { binaryCompare } from './ordering.ts';
 export interface ReviewSkipTarget {
   kind: 'ticket' | 'conversation';
   id: string;
@@ -42,45 +41,34 @@ export function canonicalReviewAddress(sql: ReadSql, conversationId: string): st
     )?.id ?? null
   );
 }
-/** A Ticket's lookup starts from its addresses (`navigation_address_owner`), so it never scans every conversation. */
-export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null): ReviewMessage[] {
-  const candidates = sql.all<{ id: string; value: string }>(
-    ticketId === null
-      ? "SELECT id,value FROM navigation_records WHERE kind='conversation' ORDER BY id"
-      : "SELECT c.id,c.value FROM navigation_records c WHERE c.kind='conversation' AND c.id IN (SELECT json_extract(a.value,'$.conversation_id') FROM navigation_records a WHERE a.kind='address' AND json_extract(a.value,'$.owner_kind')='ticket' AND json_extract(a.value,'$.owner_id')=?) ORDER BY c.id",
-    ticketId === null ? [] : [ticketId],
-  );
-  const items: (ReviewMessage & { current: boolean })[] = [];
-  for (const candidate of candidates) {
-    const conversation: Fact = JSON.parse(candidate.value);
-    if (!conversation.attention.durable.message_for_owner) continue;
-    const addressId = canonicalReviewAddress(sql, candidate.id);
-    const address = addressId === null ? null : record(sql, ['address', addressId]);
-    if (
-      !address ||
-      !addressId ||
-      (ticketId !== null && (address.owner_kind !== 'ticket' || address.owner_id !== ticketId))
-    )
-      continue;
-    const owner = record(sql, [address.owner_kind, address.owner_id]);
-    if (!owner || !reviewOwnerIsLive(sql, address.owner_kind, owner)) continue;
-    items.push({
-      conversation_id: candidate.id,
-      address_id: addressId,
-      owner_kind: address.owner_kind,
-      owner_id: address.owner_id,
-      waiting_since: conversation.first_unread_owner_message_at,
-      current: address.current,
-    });
-  }
-  return items
-    .sort(
-      (a, b) =>
-        Number(b.current) - Number(a.current) ||
-        binaryCompare(a.address_id, b.address_id) ||
-        binaryCompare(a.conversation_id, b.conversation_id),
-    )
-    .map(({ current: _current, ...item }) => item);
+/** History keeps its unread marks, but only the Ticket's current conversation accepts a reply. */
+function ticketUnreadMessage(sql: ReadSql, ticketId: string, ticket: Fact): ReviewMessage | null {
+  const conversationId = ticket.conversation_id;
+  if (!conversationId) return null;
+  const conversation = record(sql, ['conversation', conversationId]);
+  if (!conversation) return null;
+  const waitingSince = messageWaitingSince(conversation);
+  if (waitingSince === null) return null;
+  const addressId = canonicalReviewAddress(sql, conversationId);
+  if (!addressId) return null;
+  const address = record(sql, ['address', addressId]);
+  if (address?.owner_kind !== 'ticket' || address.owner_id !== ticketId) return null;
+  return {
+    conversation_id: conversationId,
+    address_id: addressId,
+    conversation,
+    waiting_since: waitingSince,
+  };
+}
+
+export function ticketReviewMessage(
+  sql: ReadSql,
+  ticketId: string,
+  ticket: Fact,
+): ReviewMessage | null {
+  return reviewOwnerIsLive(sql, 'ticket', ticket)
+    ? ticketUnreadMessage(sql, ticketId, ticket)
+    : null;
 }
 
 /**
@@ -96,7 +84,6 @@ export function reviewQueueKey(
   if (item.kind === 'ticket') key = ['ticket', item.id];
   else {
     const conversation = record(sql, ['conversation', item.id]);
-    // A card held in history is a conversation with a message or an ask waiting.
     if (
       !conversation?.attention.durable.message_for_owner &&
       !conversation?.attention.current.awaiting_answer
@@ -105,6 +92,7 @@ export function reviewQueueKey(
     const addressId = canonicalReviewAddress(sql, item.id);
     const address = addressId === null ? null : record(sql, ['address', addressId]);
     if (address === null || addressId === null) return null;
+    if (address.owner_kind === 'ticket' && !address.current) return null;
     key = address.owner_kind === 'ticket' ? ['ticket', address.owner_id] : ['address', addressId];
   }
   const member = sql.get(
@@ -118,11 +106,5 @@ export function reviewQueueKey(
   if (!ticket) return null;
   const actions = ticket_actions(ticket, parentManagerSettled(sql, ticket));
   if (actions.deferred_proposal) return key;
-  return actions.deferred_messages &&
-    sql.get(
-      "SELECT 1 FROM navigation_view_index WHERE kind='address' AND owner_kind='ticket' AND owner_id=? AND unread=1 LIMIT 1",
-      [key[1]],
-    )
-    ? key
-    : null;
+  return actions.deferred_messages && ticketUnreadMessage(sql, key[1], ticket) ? key : null;
 }

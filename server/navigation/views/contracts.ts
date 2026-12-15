@@ -39,7 +39,6 @@ export type WindowPosition = Position;
 export interface ReviewMessage {
   conversation_id: string;
   address_id: string;
-  owner_kind: string;
-  owner_id: string;
+  conversation: Fact;
   waiting_since: number;
 }
