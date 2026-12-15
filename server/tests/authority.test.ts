@@ -30,6 +30,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   setup.exec(
     `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_kind TEXT,manager_id TEXT,conversation_id TEXT,field_values TEXT,pending_proposal TEXT,ceiling_holder TEXT DEFAULT '{"id":"owner","kind":"owner"}' NOT NULL,ceiling TEXT,proposal_id INTEGER DEFAULT 0 NOT NULL,stage TEXT,workflow_json TEXT,updated_at INTEGER,integrity_error_reason TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'); INSERT INTO managers VALUES ('other'); INSERT INTO tickets(id,manager_kind,manager_id,conversation_id) VALUES ('t','manager','m','c_worker'); INSERT INTO agents VALUES ('chief_of_staff','c_chief'),('manager_m','c_manager'),('manager_other','c_other');`,
   );
+  setup.exec('CREATE TABLE handoff_notices(recipient TEXT PRIMARY KEY)');
   setup.close();
   const db = createDatabase(path),
     app = Fastify();
@@ -47,9 +48,27 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     {
       prefix: '/api',
       routes: async (scope, services) => {
-        scope.patch('/tickets/:ticket_id', async (request) => ({
-          principal: services.identity(request).principal,
-        }));
+        scope.patch<{ Body: { manager?: { id: string } } }>(
+          '/tickets/:ticket_id',
+          async (request) => {
+            const principal = services.identity(request).principal;
+            const next = request.body?.manager?.id;
+            if (next) {
+              // The first transaction hands off the Ticket. Both follow-up writes belong
+              // to this request, even though its caller no longer supervises the Ticket.
+              services.database.write((tx) =>
+                tx.run("UPDATE tickets SET manager_id=? WHERE id='t'", [next]),
+              );
+              for (const recipient of [principal.id, next]) {
+                await Promise.resolve();
+                services.database.write((tx) =>
+                  tx.run('INSERT INTO handoff_notices VALUES (?)', [recipient]),
+                );
+              }
+            }
+            return { principal };
+          },
+        );
         // Stop between the HTTP check and the write. A completed handoff must win.
         scope.post('/tickets/:ticket_id/backlog', async () => {
           admitted.resolve();
@@ -177,8 +196,17 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       })
       .then((response) => response.json());
     await admitted.promise;
-    db.write((tx) => tx.run("UPDATE tickets SET manager_id='other' WHERE id='t'"));
+    const handoff = await app.inject({
+      method: 'PATCH',
+      url: '/api/tickets/t',
+      headers: managerHeaders,
+      payload: { manager: { kind: 'manager', id: 'other' } },
+    });
     resume.resolve();
+    expect(handoff.statusCode, handoff.body).toBe(200);
+    expect(
+      db.read((sql) => sql.all('SELECT recipient FROM handoff_notices ORDER BY recipient')),
+    ).toEqual([{ recipient: 'm' }, { recipient: 'other' }]);
     expect((await delayed).error.code).toBe('agent_forbidden');
     expect(db.read((sql) => sql.get("SELECT updated_at FROM tickets WHERE id='t'"))).toEqual({
       updated_at: null,

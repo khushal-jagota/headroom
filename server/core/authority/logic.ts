@@ -187,6 +187,7 @@ export function commandTarget(
     family === 'previews' ||
     family === 'updates' ||
     (family === 'server-move' && !section) ||
+    // Device data includes APNs Live Activity history, even on a GET.
     (family === 'notifications' && (section === 'desktop' || section === 'apns'))
   )
     return panels;

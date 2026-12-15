@@ -1,3 +1,5 @@
+import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
+import { CHIEF, type Principal } from '../core/contracts.ts';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import Fastify from 'fastify';
@@ -473,15 +475,20 @@ test('runtime reserves before the async adapter and sends the actual waiting car
 });
 
 // In-memory Fastify injection proves schema, registration handshake, and the authenticated diagnostic route.
-test('HTTP reports require the new inventory contract and diagnostics require authenticated access', async () => {
+test('HTTP reports require the new inventory contract and only the owner and Chief can read device history', async () => {
   const f = setup();
   const app = Fastify();
+  let agent: Principal | undefined;
   app.decorateRequest('authenticatedOwner', false);
   app.addHook('onRequest', async (request) => {
+    if (agent)
+      Object.assign(request.raw, {
+        [IN_PROCESS_REQUEST_CONTEXT]: { principal: agent, conversationId: null },
+      });
     (request as typeof request & { authenticatedOwner: boolean }).authenticatedOwner =
       request.headers['x-test-owner'] === 'yes';
   });
-  registerArea(app, { prefix: '', routes }, {
+  registerArea(app, { prefix: '/api', routes }, {
     database: f.database,
     clock: new TestClock('2026-12-03T00:00:00Z'),
     config: {
@@ -493,7 +500,7 @@ test('HTTP reports require the new inventory contract and diagnostics require au
   try {
     const registration = await app.inject({
       method: 'PUT',
-      url: '/notifications/apns/devices',
+      url: '/api/notifications/apns/devices',
       headers: { 'x-test-owner': 'yes' },
       payload: device,
     });
@@ -501,7 +508,7 @@ test('HTTP reports require the new inventory contract and diagnostics require au
     expect(registration.json().registration_version).toBe(2);
     const report = await app.inject({
       method: 'PUT',
-      url: '/notifications/apns/live-activity',
+      url: '/api/notifications/apns/live-activity',
       headers: { 'x-test-owner': 'yes' },
       payload: {
         ...device,
@@ -518,7 +525,7 @@ test('HTTP reports require the new inventory contract and diagnostics require au
     expect(report.json()).toMatchObject({ applied: true, generation: 0 });
     const pending = await app.inject({
       method: 'PUT',
-      url: '/notifications/apns/live-activity',
+      url: '/api/notifications/apns/live-activity',
       headers: { 'x-test-owner': 'yes' },
       payload: {
         ...device,
@@ -534,19 +541,28 @@ test('HTTP reports require the new inventory contract and diagnostics require au
     expect(f.row().can_start).toBe(false);
     const incomplete = await app.inject({
       method: 'PUT',
-      url: '/notifications/apns/live-activity',
+      url: '/api/notifications/apns/live-activity',
       headers: { 'x-test-owner': 'yes' },
       payload: { ...device, activities: [] },
     });
     expect(incomplete.statusCode).toBe(400);
-    expect(
-      (await app.inject({ url: '/notifications/apns/live-activity/history' })).statusCode,
-    ).not.toBe(200);
+    const url = '/api/notifications/apns/live-activity/history';
+    // An unauthenticated read and a signed-in Manager must both fail on the Panels target.
+    for (const caller of [undefined, { kind: 'manager', id: 'm' }] as const) {
+      agent = caller;
+      const denied = await app.inject({ url });
+      expect(denied.statusCode).toBe(400);
+      expect(denied.json().code).toBe('agent_forbidden');
+    }
+    agent = CHIEF;
+    const chief = await app.inject({ url });
+    agent = undefined;
     const history = await app.inject({
-      url: '/notifications/apns/live-activity/history',
+      url,
       headers: { 'x-test-owner': 'yes' },
     });
     expect(history.statusCode).toBe(200);
+    expect(chief.json()).toEqual(history.json());
     expect(history.json().events[0]).toMatchObject({ kind: 'report', count: 1 });
     expect(history.body).not.toContain('ab12');
   } finally {
