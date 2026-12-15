@@ -81,7 +81,6 @@ function ownerHolds(value: Facts): boolean {
 /**
  * A block defers stage work and unread messages. A turn that already started can still
  * ask for an answer. Settling the parent hides conversation items but leaves approvals.
- * This applies to every conversation of the Ticket, including messages from history.
  */
 export function ticket_actions(value: Facts, parentSettled: boolean) {
   const active = !('integrity_error' in value) && settled_ticket_group(value) === null;

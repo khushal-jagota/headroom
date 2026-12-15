@@ -5,8 +5,10 @@ Review shows everything waiting on the owner, oldest first.
 ## What it holds
 
 - **Proposals parked for the owner.** The holder determines where the proposal appears. The owner, Chief and current Manager can decide it. See [Ticket lifecycle](tickets.md).
-- **Unread messages to the owner** from any agent conversation: a Worker, a Manager, or Chief.
-- **Asks waiting for the owner.** A running turn can stop on a question or permission request. Anyone above that work can answer. The ask stays until it is answered or the turn ends. A [key request](credentials.md) is an ask too, and it stays after its turn ends, until someone saves or declines it.
+- **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
+- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
+
+Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
 
 The browser, desktop app and `panels review` count one card per Ticket, dated by its oldest item. Each Manager or Chief conversation gets one card for unread messages and one for an open ask. The first unread message dates the message card. The ask takes the time the agent raised it. The badge and command line count both new and skipped cards. The iPhone and Live Activity count each proposal, group of unread messages and ask separately.
 
@@ -32,7 +34,7 @@ An ask shows in the same card style as a proposal. A permission ask answers with
 
 If the index is not yet trustworthy, Review says it is unavailable instead of showing an empty queue that might be wrong.
 
-On iPhone, Review and its badge share a snapshot of saved outgoing work. Only changes to outgoing work refresh that snapshot. Hidden Review screens do no store work. The visible queue uses memory and preserves the current decision and reply rules. If a conversation is replaced, its open card becomes historical and read-only. Its displayed messages and draft stay intact.
+On iPhone, Review and its badge share a snapshot of saved outgoing work. If the phone learns of a replacement before the queue refreshes, the open card becomes read-only. Its messages and draft stay intact.
 
 ## Skipped cards
 
@@ -77,4 +79,4 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
-_Last verified: 2026-12-13._
+_Last verified: 2026-12-15._
