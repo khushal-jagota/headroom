@@ -123,7 +123,7 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: preview, in: app)
         dismissKeyboard(in: app)
         conversationRow.tap()
-        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
         let message = readable("Plain update 59", in: app)
         XCTAssertTrue(message.waitForExistence(timeout: 8))

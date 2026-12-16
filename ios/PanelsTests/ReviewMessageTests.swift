@@ -642,7 +642,7 @@ private final class ReviewMessageState: @unchecked Sendable {
                     "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
                     "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": false]]]])
             }
-            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "content": [["piece": "text", "text": "Queued once"]]] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
+            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "text": "Queued once"] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
         }
     }
 }

@@ -652,6 +652,38 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: "after")?.note, "", "An accepted message carries no note")
     }
+    /// The phone once showed only its own sent messages, a day old: they waited in the outbox
+    /// for late refusals and drew whenever their rows were not on screen. A message whose row
+    /// reached the screen once never draws again by itself, even with no saved copy of the chat.
+    func testSentMessageThatReachedTheTranscriptNeverDrawsAgainByItself() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        try LocalStore.shared.outgoing.enqueue(message("seen"), server: shared)
+        try LocalStore.shared.outgoing.enqueue(message("unseen", at: 2), server: shared)
+        await Outbox.shared.drain(api: api)
+        XCTAssertEqual(Outbox.shared.work(shared, id: "seen")?.state, .sent)
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "seen", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "seen"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["seen", "unseen"], "The server's row, then the message it has not shown yet")
+        await LocalStore.shared.flushCache()
+        try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
+        let reopened = ConversationModel()
+        reopened.conversationID = "conversation"
+        reopened.restore(owner: .ticket("ticket"), api: api)
+        XCTAssertEqual(reopened.rows.map(\.id), ["unseen"], "Only a message the server has not shown draws before its rows arrive")
+        XCTAssertTrue(reopened.transcriptLoading, "The chat says that its messages are loading")
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.

@@ -50,8 +50,9 @@ import UniformTypeIdentifiers
         restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
-        visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
+        visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         displayByteSizes = [:]; attachments = []; lastDisplaySave = .distantPast; hasNewerHistory = false
+        settledMessageIDs = Self.readSettled(outgoingStore, server: LocalStore.server(api.baseURL))
         draft = outgoingStore.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
         if let data = try? outgoingStore.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
@@ -66,7 +67,6 @@ import UniformTypeIdentifiers
             loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
             admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
             retainDisplay()
-            rememberRows(items.map(\.id))
         }
         syncOutbox(savedWork: savedWork)
     }
@@ -95,13 +95,13 @@ import UniformTypeIdentifiers
         conversationMachineId = nil
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
-        visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
+        visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []
-        pinnedMessageIDs = []; outgoingText = [:]; outgoingAttachments = [:]
+        outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
@@ -229,9 +229,6 @@ import UniformTypeIdentifiers
             if key.hasPrefix("inline:") { return keys.contains(String(key.dropFirst(7))) }
             return retained.bodies[String(key.dropFirst(9))] != nil
         }
-        let rowIDs = Set(items.map { retryAliases[$0.id] ?? $0.id })
-            .union(outgoing.map { retryAliases[$0.id] ?? $0.id }).union(liveRow.map { [$0.id] } ?? [])
-        rowOrder.removeAll { !rowIDs.contains($0) }
     }
     func saveDisplay(force: Bool = false) {
         guard let api = persistenceAPI, let id = conversationID, let status,
@@ -317,11 +314,39 @@ import UniformTypeIdentifiers
         catch { self.error = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
+    /// Sent messages that reached the transcript: their server row arrived once, or a receipt
+    /// said that the server recorded them. The server's rows are the transcript, so such a
+    /// message never draws again as a local row, even when its row is outside the window.
+    /// One capped list for each server, as the web keeps its settled IDs.
+    @ObservationIgnored private var settledMessageIDs: [String] = []
+    static let settledMessageLimit = 300
+    private static let settledKind = "settled-messages"
+    private static func readSettled(_ store: LocalStore, server: String) -> [String] {
+        guard let data = try? store.record(server: server, kind: settledKind, id: "conversation")?.payload else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }
+    private func settle(_ ids: [String]) {
+        guard let api = persistenceAPI else { return }
+        let known = Set(settledMessageIDs)
+        let added = ids.filter { !known.contains($0) }
+        guard !added.isEmpty else { return }
+        let server = LocalStore.server(api.baseURL)
+        // Another conversation on this server can have settled messages since this one read the list.
+        var merged = Self.readSettled(outgoingStore, server: server)
+        let stored = Set(merged)
+        merged += settledMessageIDs.filter { !stored.contains($0) } + added
+        settledMessageIDs = Array(merged.suffix(Self.settledMessageLimit))
+        if let data = try? JSONEncoder().encode(settledMessageIDs) {
+            try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
+        }
+        syncOutbox()
+    }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
         refreshRejectedMessageDrafts(api: api)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
+        let settled = Set(settledMessageIDs)
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -349,24 +374,22 @@ import UniformTypeIdentifiers
             // another store. Its membership and outcomes are authoritative here.
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
-                    !received.contains(work.id) || work.state != .sent else { return nil }
+                    work.state != .sent || !(received.contains(work.id) || settled.contains(work.id)) else { return nil }
                 return marked(previous[work.id] ?? rendered(work), state: work.state.rawValue, note: work.note)
             }.filter { !supersededIDs.contains($0.id) }
-            rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
             return
         }
         let server = LocalStore.server(api.baseURL)
         if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? outgoingStore.outgoing.latestConversationID(server: server, owner: owner) }
         let selected = (try? outgoingStore.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
         outgoing = selected.compactMap { fact -> Outgoing? in
-            guard !supersededIDs.contains(fact.id), !received.contains(fact.id) || fact.state != "sent" else { return nil }
+            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !(received.contains(fact.id) || settled.contains(fact.id)) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
             guard let work = try? outgoingStore.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
             return marked(rendered(work), state: fact.state, note: fact.note)
         }.filter { !supersededIDs.contains($0.id) }
-        rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
     }
     var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
 
@@ -628,8 +651,6 @@ import UniformTypeIdentifiers
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
         message.reasoningEffortIsSet = effortChanged
     }
-    private var pinnedMessageIDs: Set<String> = []
-    private var rowOrder: [String] = [] { didSet { if oldValue != rowOrder { projectionRevision += 1 } } }
     private var supersededIDs: Set<String> = [] { didSet { if oldValue != supersededIDs { projectionRevision += 1 } } }
     private var liveRow: ConversationRow? { didSet { if oldValue != liveRow { projectionRevision += 1 } } }
     private var liveTurnKey: String?
@@ -670,7 +691,8 @@ import UniformTypeIdentifiers
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
             }
             if item.kind == "work_group" {
-                guard lens == .full else { return nil }
+                // A run of one call is drawn as that call, which Full's timeline holds.
+                guard lens == .full, item.entryCount != 1 else { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .workGroup, scopeExpanded: scope.map { expandedScopes.contains($0) } == true,
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
@@ -720,13 +742,13 @@ import UniformTypeIdentifiers
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
+        // The server's order, as the web draws it: its rows by (sequence, slot), then the
+        // messages it has not recorded yet in the order they were sent, then streaming text.
         var combined = remote + outgoing.filter { !received.contains($0.id) }.map {
             ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
-        let positions = Dictionary(uniqueKeysWithValues: rowOrder.enumerated().map { ($0.element, $0.offset) })
-        combined.sort { (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
         var previousAgentMessage = false
         for index in combined.indices {
             let row = combined[index]
@@ -787,8 +809,6 @@ import UniformTypeIdentifiers
             let id = held.senderMessageId ?? held.heldPromptId
             if !received.contains(id), !outgoing.contains(where: { $0.id == id }) {
                 outgoing.append(.init(id: id, text: held.text))
-                pinnedMessageIDs.insert(id)
-                rememberRows([id])
             }
         }
     }
@@ -863,6 +883,12 @@ import UniformTypeIdentifiers
     }
     private var loadedLens: ConversationLens?
     private var loadedConversationID: String?
+    /// The last frame of the open tail could not be admitted, so the tail waits as after a failed connection.
+    private(set) var tailFailed = false
+    /// A read of this chat failed while it had no rows to show.
+    private(set) var transcriptReadFailed = false
+    /// The chat has no rows yet because none arrived, as opposed to a chat that is empty.
+    var transcriptLoading: Bool { conversationID != nil && items.isEmpty && loadedConversationID != conversationID }
 
     func updateSpeechTranscript(_ text: String, prefix: String) {
         let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -899,6 +925,7 @@ import UniformTypeIdentifiers
     /// and reads again when the connection returns. With the conversation on screen, no
     /// connection error shows. Other failures still show.
     func reportReadFailure(_ error: Error) {
+        if items.isEmpty { transcriptReadFailed = true }
         guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
         self.error = note
     }
@@ -917,6 +944,7 @@ import UniformTypeIdentifiers
     }
     @discardableResult func beginTail(resuming: Bool = false) -> Int {
         tailGeneration += 1
+        tailFailed = false
         if !resuming { tailCoverage = nil; tailFirstOrder = nil }
         currentRemoteKeys = []
         return tailGeneration
@@ -961,7 +989,7 @@ import UniformTypeIdentifiers
                 if !held.isEmpty { scopeRevision += 1 }
                 error = nil
                 return true
-            } catch { if !Task.isCancelled, generation == tailGeneration { reportReadFailure(error) }; return false }
+            } catch { if !Task.isCancelled, generation == tailGeneration { tailFailed = true; reportReadFailure(error) }; return false }
         case .changes(let changes):
             guard let coverage = tailCoverage, changes.fromSequence == coverage, changes.lens == requestedLens.rawValue,
                   changes.removedKeys.count > 0 || !changes.invalidatedScopes.contains(where: { $0.kind == "timeline" }),
@@ -971,19 +999,19 @@ import UniformTypeIdentifiers
                 return false
             }
             do {
-                let (liveText, receipts) = try await lightReads(changes.status, id: id, transcript: transcript, using: service)
                 let sizes = transcript ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
+                let current = { [self] in generation == tailGeneration && id == conversationID && lens == requestedLens }
                 displayByteSizes.merge(sizes) { _, new in new }
                 if status != changes.status { status = changes.status }
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
-                    applyReceipts(receipts)
                     tailCoverage = changes.coverage.throughSequence
                     error = nil
-                    return true
+                    await sideReads(changes.status, id: id, transcript: false, current: current, using: service)
+                    return current()
                 }
                 let timelineScope = ConversationCursor.Scope(kind: "timeline", key: nil)
                 let removed = Set(changes.removedKeys)
@@ -1030,11 +1058,12 @@ import UniformTypeIdentifiers
                 retainDisplay()
                 refusalsFolded(folded)
                 reconcileItems()
-                applyLive(changes.status.liveOutput, text: liveText, id: id)
-                applyReceipts(receipts)
                 tailCoverage = changes.coverage.throughSequence
                 tailTranscript = true
+                transcriptReadFailed = false
                 saveDisplay()
+                await sideReads(changes.status, id: id, transcript: true, current: current, using: service)
+                guard current() else { return false }
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
                     await readScope(scope, cursor: nil, notifyTail: false, using: service)
@@ -1044,7 +1073,7 @@ import UniformTypeIdentifiers
                 if !invalidated.isEmpty { scopeRevision += 1 }
                 error = nil
                 return true
-            } catch { if !Task.isCancelled, generation == tailGeneration { reportReadFailure(error) }; return false }
+            } catch { if !Task.isCancelled, generation == tailGeneration { tailFailed = true; reportReadFailure(error) }; return false }
         }
     }
 
@@ -1052,11 +1081,13 @@ import UniformTypeIdentifiers
 
     /// One coherent snapshot, from an explicit read or the open tail.
     private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil, using service: any ConversationServing) async throws {
-        let (liveText, receipts) = try await lightReads(snapshot.status, id: id, transcript: transcript, using: service)
         let sizes = transcript ? await bodySizes(for: snapshot.page.items) : [:]
         try Task.checkCancellation()
-        guard generation == readerGeneration, streamGeneration == nil || streamGeneration == tailGeneration,
-              id == conversationID, lens == requestedLens else { return }
+        let current = { [self] in
+            generation == readerGeneration && (streamGeneration == nil || streamGeneration == tailGeneration) &&
+                id == conversationID && lens == requestedLens
+        }
+        guard current() else { return }
         displayByteSizes.merge(sizes) { _, new in new }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
@@ -1092,23 +1123,31 @@ import UniformTypeIdentifiers
             retainDisplay()
             reconcileItems()
             scopedTranscriptGeneration = generation
+            transcriptReadFailed = false
+            saveDisplay()
         }
         if !transcript { scopedTranscriptGeneration = nil }
-        if transcript { applyLive(snapshot.status.liveOutput, text: liveText, id: id) }
-        applyReceipts(receipts)
-        if transcript { saveDisplay() }
+        await sideReads(snapshot.status, id: id, transcript: transcript, current: current, using: service)
     }
 
-    /// The only reads a frame may need: changed live text and unsettled receipts.
-    private func lightReads(_ status: ConversationStatus, id: String, transcript: Bool, using service: any ConversationServing) async throws -> (String?, [ConversationReceipt]) {
-        let liveText: String?
+    /// The reads a frame may need after its rows are on screen: changed streaming text, and
+    /// receipts for messages the server has not shown yet. Each read fails alone. A failed
+    /// read leaves the rows, and the next frame reads again.
+    private func sideReads(_ status: ConversationStatus, id: String, transcript: Bool, current: () -> Bool, using service: any ConversationServing) async {
+        var liveText: String?
         if transcript, let output = status.liveOutput {
             if id == liveConversationID, output.reference == liveReference, let liveRow { liveText = liveRow.text }
-            else { liveText = try await service.conversationLiveText(id, reference: output.reference) }
-        } else { liveText = nil }
+            else {
+                // Text of an earlier reference is not this output: the recorded row replaced it.
+                if liveRow != nil { liveRow = nil }
+                liveText = try? await service.conversationLiveText(id, reference: output.reference)
+            }
+        }
         let receiptIDs = Array(outgoing.map(\.id).suffix(64))
-        let receipts = receiptIDs.isEmpty ? [] : try await service.conversationReceipts(id, messageIDs: receiptIDs)
-        return (liveText, receipts)
+        let receipts = receiptIDs.isEmpty ? [] : (try? await service.conversationReceipts(id, messageIDs: receiptIDs)) ?? []
+        guard current() else { return }
+        if transcript { applyLive(status.liveOutput, text: liveText, id: id) }
+        applyReceipts(receipts)
     }
 
     /// A recorded reply that replaces the streamed one keeps the streamed row's identity.
@@ -1122,8 +1161,9 @@ import UniformTypeIdentifiers
     }
 
     private func reconcileItems() {
-        insertRemoteRows(items.map { retryAliases[$0.id] ?? $0.id })
         let received = Set(items.compactMap(\.senderMessageId))
+        let local = Set(outgoing.map(\.id))
+        settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
         outgoing.removeAll { message in
             guard received.contains(message.id) else { return false }
             // A refusal remains retryable even after its server row arrives.
@@ -1156,11 +1196,11 @@ import UniformTypeIdentifiers
             let identity = "live:" + output.reference.version
             let row = ConversationRow(id: identity, text: liveText, own: false, note: nil)
             if liveRow != row { liveRow = row }
-            rememberRows([identity])
         } else { liveRow = nil; liveTurnKey = nil; liveReference = nil }
     }
 
     private func applyReceipts(_ receipts: [ConversationReceipt]) {
+        settle(receipts.filter { $0.fate == "prompt" }.map(\.senderMessageId))
         for receipt in receipts {
             switch receipt.fate {
             case "prompt": setNote(receipt.senderMessageId, nil)
@@ -1270,8 +1310,6 @@ import UniformTypeIdentifiers
             let keys = Set(items.map(\.key))
             let earlier = page.items.filter { !keys.contains($0.key) }
             items.insert(contentsOf: earlier, at: 0)
-            let earlierIDs = earlier.map(\.id).filter { !rowOrder.contains($0) }
-            rowOrder.insert(contentsOf: earlierIDs, at: 0)
             older = page.older
             pageProjectionVersion = page.projectionVersion ?? cursor.projectionVersion
             currentRemoteKeys.formUnion(page.items.map(\.key))
@@ -1339,8 +1377,6 @@ import UniformTypeIdentifiers
         }
         let id = UUID().uuidString
         outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
-        pinnedMessageIDs.insert(id)
-        rememberRows([id])
         outgoingText[id] = text
         outgoingAttachments[id] = attachments
         let originalDraft = draft
@@ -1413,19 +1449,6 @@ import UniformTypeIdentifiers
             default: setNote(id, ConversationDelivery.unconfirmedNote)
             }
         return false
-    }
-    private func insertRemoteRows(_ ids: [String]) {
-        var known = Set(rowOrder)
-        for (index, id) in ids.enumerated() where known.insert(id).inserted {
-            if let following = ids.dropFirst(index + 1).first(where: { rowOrder.contains($0) && !pinnedMessageIDs.contains($0) }), let at = rowOrder.firstIndex(of: following) {
-                rowOrder.insert(id, at: at)
-            } else { rowOrder.append(id) }
-        }
-    }
-    private func rememberRows(_ ids: [String]) {
-        var known = Set(rowOrder)
-        let added = ids.filter { known.insert($0).inserted }
-        if !added.isEmpty { rowOrder.append(contentsOf: added) }
     }
     private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
         if let at = outgoing.firstIndex(where: { $0.id == id }) {
