@@ -58,6 +58,8 @@ export interface DriverManifest {
     readonly darwin_path_executable?: boolean;
     /** Release-root paths the Linux build removes before sealing. */
     readonly linux_pruned_paths?: readonly string[];
+    /** Release-root paths the Mac executor package leaves out: the executor never loads them. */
+    readonly darwin_executor_pruned_paths?: readonly string[];
     readonly admission_commands?: readonly AdmissionCommand[];
   };
   readonly status_recipe: ProbeRecipe;

@@ -57,6 +57,7 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
       await put(join(modules, name, 'package.json'), JSON.stringify({ name, version }));
     await put(join(modules, 'better-sqlite3/prebuilds/darwin-arm64.node'), native);
     await put(join(modules, '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'), native);
+    await put(join(modules, '@anthropic-ai/claude-agent-sdk-darwin-arm64/claude'), native);
     const launcher_app = join(root, 'launcher/Panels TypeScript.app');
     await put(join(launcher_app, 'Contents/Info.plist'), mac_launcher_bundle().info_plist);
     await put(join(launcher_app, 'Contents/MacOS/Panels'), native);
@@ -111,6 +112,11 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
     );
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/Makefile');
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/config.gypi');
+    // The executor always names the Claude it runs, so the SDK's bundled copy stays out.
+    expect(
+      members.filter((path) => path.includes('@anthropic-ai/claude-agent-sdk-darwin-arm64')),
+    ).toEqual([]);
+    expect(members).toContain('server/node_modules/@anthropic-ai/claude-agent-sdk/package.json');
     const relocated = join(root, 'relocated');
     await mkdir(relocated, { mode: 0o700 });
     const previous_umask = process.umask(0o077);
