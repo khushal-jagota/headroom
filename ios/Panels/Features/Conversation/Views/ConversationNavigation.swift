@@ -851,10 +851,16 @@ extension ConversationThread {
     @ViewBuilder func ownMessageNote(_ row: ConversationRow, note: String) -> some View {
         let line = ConversationItemPresentation.undeliveredLine(note)
         HStack(spacing: 8) {
-            if line.failed {
-                Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6)
+            Spacer(minLength: 0)
+            // The dot is part of the words, so it stays beside them when they wrap.
+            Group {
+                if line.failed {
+                    Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
+                } else { Text(line.words) }
             }
-            Text(line.words).foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(line.words)
             if line.failed, !readOnly {
                 if let id = row.retryID {
                     Button("Try again") { Task { await model.retry(id, to: owner, using: store.client) } }

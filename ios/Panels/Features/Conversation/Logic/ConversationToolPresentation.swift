@@ -80,6 +80,8 @@ struct ConversationToolLine: Equatable, Sendable {
     var kind: ConversationToolKind
     var label: String
     var preview: String?
+    /// The whole subject when the preview shortened it, such as a full path.
+    var previewInFull: String?
     var previewIsLiteral: Bool
     /// "Failed", "No matches", "2 matches", or nil.
     var ended: String?
@@ -113,7 +115,7 @@ enum ConversationToolPresentation {
         let title = subagent ? subagentLabel : call.status == "running" ? presentTense(line.title) : line.title
         let ended: String? = call.status == "failed" && !noMatches ? "Failed" : noMatches ? "No matches" : searchCount(line, call)
         return ConversationToolLine(mark: subagent ? .icon(.agent) : kind.mark, kind: kind, label: title, preview: line.summary,
-            previewIsLiteral: line.summary != nil && line.literal, ended: ended, running: call.status == "running",
+            previewInFull: line.summaryInFull, previewIsLiteral: line.summary != nil && line.literal, ended: ended, running: call.status == "running",
             subagent: subagent, ownDetail: line.detail)
     }
 

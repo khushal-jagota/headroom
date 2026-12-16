@@ -72,7 +72,8 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? uiView.attributedText.size().width
+        // Unproposed (code that scrolls sideways): the whole line, rounded up, so it never breaks at a hyphen.
+        let width = proposal.width ?? ceil(uiView.attributedText.size().width) + 1
         guard width.isFinite, width > 0 else { return .zero }
         let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let occupied = uiView.attributedText.boundingRect(

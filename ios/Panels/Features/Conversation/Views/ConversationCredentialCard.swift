@@ -17,6 +17,7 @@ struct ConversationCredentialCard: View {
     @State private var threadCardOpen = true
     @State private var showsKey = false
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var importing = false
     /// The file field being chosen. The picker clears `importing` before its completion runs.
     @State private var importTarget: String?
@@ -303,7 +304,10 @@ extension ConversationCredentialCard {
             if draft.reviewed {
                 Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
             }
-            HStack(spacing: 8) {
+            // At accessibility sizes the actions stack, so no button is cut short.
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            actions {
                 if current.help?.isEmpty == false || current.helpUrl != nil {
                     Button { draft.helpOpen.toggle() } label: {
                         HStack(spacing: 2) {
@@ -318,7 +322,7 @@ extension ConversationCredentialCard {
                     .buttonStyle(.plain)
                     .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
                 }
-                Spacer(minLength: 0)
+                if !stacked { Spacer(minLength: 0) }
                 Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ThreadKeyButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")

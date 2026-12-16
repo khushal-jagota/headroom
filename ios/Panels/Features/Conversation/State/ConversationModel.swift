@@ -736,8 +736,11 @@ import UniformTypeIdentifiers
                    turn.settled == true, turn.latestMessageKey != item.key,
                    !expandedScopes.contains(.init(kind: "turn", key: key)) { return nil }
             }
+            // A closed run keeps its calls out of sight, except a live run's newest call,
+            // which the server sends so the run's line can name the step that is running.
             if lens == .full, kind == "tool_call", let key = item.workGroupKey,
                let group = map[key], (group.entryCount ?? 0) > 1,
+               !(group.settled != true && group.latestEntryKey == item.key),
                !expandedScopes.contains(.init(kind: "work_group", key: key)) { return nil }
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)

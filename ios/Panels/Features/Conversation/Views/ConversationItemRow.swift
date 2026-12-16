@@ -25,6 +25,7 @@ struct ConversationItemRow<Details: View>: View {
     @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isOpen: Bool { opens && open }
 
@@ -73,7 +74,9 @@ struct ConversationItemRow<Details: View>: View {
     }
 
     private var sentence: some View {
-        HStack(spacing: 8) {
+        // At accessibility sizes the preview goes under the label, so neither is cut to a word.
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        return HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
                 case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(PanelsTheme.Item.quiet)
@@ -81,20 +84,30 @@ struct ConversationItemRow<Details: View>: View {
                 case .waiting: ConversationItemRing(turning: turning, color: PanelsTheme.Item.accent)
                 }
             }
-            Text(line.label)
+            .padding(.top, stacked ? 12 : 0)
+            let label = Text(line.label)
                 .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
-                .lineLimit(1)
-                .layoutPriority(line.preview == nil ? 0 : 1)
-                .fixedSize(horizontal: line.preview != nil, vertical: false)
-            if let preview = line.preview, !preview.isEmpty {
-                Text(preview)
-                    .modifier(PreviewFont(literal: line.previewLiteral))
-                    .foregroundStyle(PanelsTheme.Item.system)
-                    .lineLimit(1).truncationMode(.tail)
+            let preview = line.preview.flatMap { $0.isEmpty ? nil : $0 }.map {
+                Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
-            if let ended = line.ended {
-                Text(ended).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .caption)
-                    .monospacedDigit().foregroundStyle(PanelsTheme.Item.system).lineLimit(1).fixedSize()
+            let ended = line.ended.map {
+                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .caption)
+                    .monospacedDigit().foregroundStyle(PanelsTheme.Item.system)
+            }
+            if stacked {
+                VStack(alignment: .leading, spacing: 2) {
+                    label
+                    if let preview { preview.lineLimit(3) }
+                    if let ended { ended }
+                }
+                .padding(.vertical, 4)
+            } else {
+                label
+                    .lineLimit(1)
+                    .layoutPriority(line.preview == nil ? 0 : 1)
+                    .fixedSize(horizontal: line.preview != nil, vertical: false)
+                if let preview { preview.lineLimit(1).truncationMode(.tail) }
+                if let ended { ended.lineLimit(1).fixedSize() }
             }
             Spacer(minLength: 0)
         }

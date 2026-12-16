@@ -215,21 +215,11 @@ enum SVGPath {
 struct ConversationItemRing: View {
     var turning = true
     var color: Color = PanelsTheme.Item.ringHead
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The app's one ring, turned by Core Animation, so a running item costs no frame work.
     var body: some View {
-        let still = !turning || reduceMotion
-        TimelineView(.animation(paused: still)) { timeline in
-            let angle = still ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
-            ZStack {
-                Circle().stroke(PanelsTheme.Item.ringTrack, lineWidth: 2)
-                Circle().trim(from: 0, to: 0.25).stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .butt))
-                    .rotationEffect(.degrees(angle - 90))
-            }
-            .padding(1)
-            .frame(width: PanelsTheme.Item.ring, height: PanelsTheme.Item.ring)
-        }
-        .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
-        .accessibilityHidden(true)
+        RingSpinner(size: .item, color: color, still: !turning)
+            .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
+            .accessibilityHidden(true)
     }
 }

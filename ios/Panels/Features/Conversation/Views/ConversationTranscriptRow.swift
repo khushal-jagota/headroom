@@ -147,7 +147,7 @@ struct ConversationTranscriptRow: View {
                 preview: presented.preview, previewLiteral: presented.previewIsLiteral, ended: presented.ended)
             let shown = toolOutput(presented)
             // A running subagent with nothing to show yet stays closed.
-            let opens = !(presented.subagent && presented.running && (shown ?? "").isEmpty) && (shown?.isEmpty == false || row.body?.cappedDetailSequence != nil || row.item?.body?.reference != nil)
+            let opens = !(presented.subagent && presented.running && (shown ?? "").isEmpty) && (shown?.isEmpty == false || presented.previewInFull != nil || row.body?.cappedDetailSequence != nil || row.item?.body?.reference != nil)
             ConversationItemRow(line: line, turning: !activityUnknown, nested: nested, opens: opens, open: $open,
                                 copyText: shown.map { text in { wholeDetail ?? text } }) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -158,9 +158,7 @@ struct ConversationTranscriptRow: View {
                                 .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
-                        if let started = row.body?.startedDetail, !started.isEmpty, started != row.body?.detail, presented.ownDetail == nil {
-                            ConversationItemOutput(text: started)
-                        }
+                        if let whole = presented.previewInFull { ConversationItemOutput(text: whole) }
                         if let text = wholeDetail ?? shown, !text.isEmpty { ConversationItemOutput(text: text) }
                         if row.body?.cappedDetailSequence != nil, wholeDetail == nil {
                             Button(loadingFullDetail ? "Reading full output…" : "See full output") { Task { await loadFullDetail() } }

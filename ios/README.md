@@ -847,7 +847,7 @@ top padding.
 
 All app loading indicators use the same ring: a two-point stroke, a 30%-opacity
 track, and a solid quarter-circle arc, turning once every 900 ms at constant
-speed. Working marks and compact controls are 14 points; small controls are 16;
+speed. Conversation items are 12 points; working marks and compact controls are 14; small controls are 16;
 other loading states and pull-to-refresh are 20. The colours come from the theme:
 accent by default, faint for conversation activity, and ink on filled actions.
 Reduce Motion keeps the ring and arc still. Unread dots still take precedence
