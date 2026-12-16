@@ -585,8 +585,8 @@ struct ConversationThread: View {
             }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
-                // A new measure replaces the target the hold asked for.
-                readingRow.target = nil
+                // The scroll place reached the held target.
+                if let target = readingRow.target, abs(target - new.offset) < 0.5 { readingRow.target = nil }
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
@@ -679,8 +679,8 @@ struct ConversationThread: View {
         let moved = place.top - previous.top
         guard abs(moved) > 0.5, scrollPhase == .idle,
               !scrollPolicy.shouldFollowContent, !scrollPolicy.returningToLatest else { return }
-        // Moves that come before the scroll place is measured again add up: each starts
-        // from the place the last one asked for, not from the stale measure.
+        // Moves that come before the scroll place reaches the last target add up: each
+        // starts from the place the last one asked for, not from the stale measure.
         let target = (readingRow.target ?? readingRow.offset) + moved
         readingRow.target = target
         position.scrollTo(y: target)
@@ -716,7 +716,8 @@ private struct ThreadScroll: Equatable {
         let bottomOnScreen: CGFloat
     }
     var id: String?
-    /// The scroll place as last measured, and the place the hold asked for since then.
+    /// The scroll place as last measured, and the place the hold last asked for, until the
+    /// measure reaches it or the reader scrolls.
     var offset: Double = 0
     var target: Double?
     var places: [String: Place] = [:]
