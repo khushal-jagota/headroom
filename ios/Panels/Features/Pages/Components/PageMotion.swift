@@ -103,7 +103,7 @@ struct PageRangeSwitch: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.0) { id, label in
-                Button { selection = id } label: {
+                Button { if selection != id { selection = id; Haptics.play(.selection) } } label: {
                     Text(label).panelsScaledFont(size: 12, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? PanelsTheme.strong : PanelsTheme.faint)
                     .accessibilityAddTraits(selection == id ? .isSelected : [])
@@ -134,15 +134,19 @@ struct PagePlainPress: ButtonStyle {
 struct PageSaveFailure: View {
     let session: PageSession
     var body: some View {
-        if let error = session.saveError {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
-                HStack(spacing: 16) {
-                    Button("Retry save") { Task { await session.retry() } }
-                    Button("Discard edit") { Task { await session.discard() } }
-                }.disabled(session.busy)
-            }.font(.footnote).accessibilityIdentifier("page-save-error")
+        Group {
+            if let error = session.saveError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
+                    HStack(spacing: 16) {
+                        Button("Retry save") { Task { await session.retry(); if session.saveError == nil { Haptics.play(.success) } } }
+                        Button("Discard edit") { Task { await session.discard() } }
+                    }.disabled(session.busy)
+                }.font(.footnote).accessibilityIdentifier("page-save-error")
+            }
         }
+        // Only the owner's own page writes fail here, so each new reason plays once.
+        .onChange(of: session.saveError) { _, error in if error != nil { Haptics.play(.error) } }
     }
 }
 

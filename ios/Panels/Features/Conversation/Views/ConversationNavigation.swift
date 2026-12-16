@@ -125,7 +125,7 @@ struct ConversationScreen: View {
                             }
                         }
                         .pickerStyle(.segmented).fixedSize()
-                        .onChange(of: model.lens) { _, _ in Haptics.selection() }
+                        .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
                         .accessibilityIdentifier("conversation-lens")
                     }
                 }
@@ -387,12 +387,13 @@ private struct ConversationSurface: View {
                 let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
+                Haptics.play(.success)
                 await model.refresh(using: store.client, transcript: true)
                 let configuration = try await store.client.conversationConfiguration(owner, id: id)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription }
+                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
     }
@@ -499,7 +500,7 @@ struct ConversationThread: View {
             .accessibilityIdentifier("conversation-thread")
             .confirmationDialog(refusedNote?.note ?? "", isPresented: Binding(get: { refusedNote != nil }, set: { if !$0 { refusedNote = nil } }), titleVisibility: .visible) {
                 if let id = refusedNote?.retryID {
-                    Button("Try Again") { Task { await model.retry(id, to: owner, using: store.client) } }
+                    Button("Try Again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
                         .accessibilityIdentifier("conversation.retry")
                 }
                 if let id = refusedNote?.editableID {
@@ -685,7 +686,7 @@ struct ConversationModelSheet: View {
                     // More than three agents would cut each other's names short in one row,
                     // so a crowded row shows marks only; each mark still carries its name.
                     let installed = backends.filter(\.installed)
-                    Picker("Agent", selection: $backend) {
+                    Picker("Agent", selection: Binding(get: { backend }, set: { backend = $0; Haptics.play(.selection) })) {
                         ForEach(installed) { entry in
                             HStack {
                                 ConversationBackendMark(backend: entry.id)
@@ -695,17 +696,17 @@ struct ConversationModelSheet: View {
                     }.pickerStyle(.segmented).disabled(model.conversationID != nil)
                 }
                 Section("Model") {
-                    Picker("Model", selection: $selection) {
+                    Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
                         ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
-                    Section("Reasoning") { Picker("Reasoning", selection: $effort) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
+                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { effort }, set: { effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
                 }
                 if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
                 Button {
                     model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
-                    Haptics.selection(); dismiss()
+                    Haptics.play(.success); dismiss()
                 } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selection.isEmpty)
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)

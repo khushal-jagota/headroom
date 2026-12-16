@@ -192,12 +192,12 @@ struct ReviewProposalDock: View {
 
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
-        Haptics.light()
         if captured.final {
+            Haptics.play(.press); Haptics.prepare(.success)
             busyAction = "approve"
             Task {
-                if await saveApproval(captured) { finishApproval() }
-                else { busyAction = nil; ReviewStyle.error() }
+                if await saveApproval(captured) { Haptics.play(.success); finishApproval() }
+                else { busyAction = nil; if decision.error != nil { Haptics.play(.error) } }
             }
         } else {
             approval = captured
@@ -212,19 +212,19 @@ struct ReviewProposalDock: View {
         }, didSave: onHold)
     }
 
+    /// The direct path and the sheet's action each play the approval's success.
     private func finishApproval() {
-        Haptics.light()
         // The shared sheet dismisses itself after a successful confirmation.
         if exit.saved(sheetOpen: sheetPresented) { leave() }
     }
     private func sendBack() async {
-        busyAction = "back"
+        busyAction = "back"; Haptics.prepare(.success)
         if await decision.sendBack(api: api, message: decision.revisionDraft) { complete() }
-        else { busyAction = nil; ReviewStyle.error() }
+        else { busyAction = nil; if decision.error != nil { Haptics.play(.error) } }
     }
     /// The decision is saved: the card leaves now, or once its sheet has closed.
     private func complete() {
-        Haptics.light()
+        Haptics.play(.success)
         // The decision is saved, so the saved work hides the card from now on.
         onHold()
         if exit.saved(sheetOpen: sheet != nil) { leave() } else { sheet = nil }

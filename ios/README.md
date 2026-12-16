@@ -380,13 +380,16 @@ Review supports approval and send-back through its API adapter; see
 `Review.md` for its behavior and focused verification. Live-server simulator
 verification remains read-only; mutation verification uses a mocked transport.
 
-Haptic helpers offer light, success, error and selection. By the owner’s
-2026-10-22 override, a destination change gives selection feedback and shell push/back changes
-give a light impact. Disclosures and read retries
-are silent; pull refresh and menus retain system feedback. Selection also
-acknowledges a changed control value.
-Page menu actions acknowledge the result only. Copy and
-local Settings saves acknowledge completion. Background updates never buzz.
+Haptics follow one scale, defined in `Core/Theme/Haptics.swift` and played only
+through `Haptics.play`. Each name is a moment: `selection` (a value changes in a set),
+`tap` (light: push and back by the owner's 2026-10-22 rule, Skip, cancel), `press`
+(medium: a commit that waits, a recording, a long-press menu), `snap` (rigid: a swipe
+or drag crosses its threshold), and `success`, `warning` and `error` for the outcome of
+something the owner started. One moment plays one haptic. An error plays only beside its
+reason, and background updates, reads and read retries never buzz. Disclosures, menus and
+sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
+feedback. The generators are prepared ahead of drags and writes, follow the system
+haptics setting, and recording sessions allow haptics so that record start and stop play.
 Native pushes retain system motion; shared disclosures use the same bounce-free
 spring, with instant changes under Reduce Motion.
 

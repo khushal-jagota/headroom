@@ -57,7 +57,6 @@ struct SidebarView: View {
     private var settledGroup: some View {
         VStack(spacing: 0) {
             Button {
-                Haptics.selection()
                 withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0.02, 0.2, 1, duration: PanelsTheme.Web.Rail.Motion.space)) { settledOpen.toggle() }
             } label: {
                 HStack(spacing: 8) {
@@ -143,8 +142,8 @@ struct SidebarView: View {
             defer { settledBusy = nil }
             do {
                 try await store.client.setManagerSettled(id, settled: false)
-                Haptics.success(); await store.refresh()
-            } catch { Haptics.error(); settledError = error.localizedDescription }
+                Haptics.play(.success); await store.refresh()
+            } catch { Haptics.play(.error); settledError = error.localizedDescription }
         }
     }
 }

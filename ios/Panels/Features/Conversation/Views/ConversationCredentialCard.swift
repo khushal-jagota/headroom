@@ -98,7 +98,7 @@ struct ConversationCredentialCard: View {
             if current.help?.isEmpty == false || current.helpUrl != nil { help(current, draft: draft) }
             if let error = draft.error { errorText(error) }
             if draft.stale {
-                Button("Review current key") { Task { await draft.act(.review, current, row: request, using: store.client) } }
+                Button("Review current key") { keyWrite(draft) { await draft.act(.review, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-review")
             }
@@ -106,12 +106,12 @@ struct ConversationCredentialCard: View {
                 Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             }
             HStack(spacing: PanelsTheme.Space.sm) {
-                Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
+                Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
                 if !draft.stale {
                     Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
-                        Task { await draft.submit(current, row: request, using: store.client) }
+                        keyWrite(draft) { await draft.submit(current, row: request, using: store.client) }
                     }
                     .buttonStyle(ReviewButtonStyle(primary: true))
                     .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))
@@ -174,6 +174,17 @@ struct ConversationCredentialCard: View {
             draft.error = nil
         } catch {
             draft.error = (error as? CredentialRequestFailure)?.message ?? "That file could not be read."
+            Haptics.play(.error)
+        }
+    }
+
+    /// A key write plays `press`, then its outcome: `warning` when the key changed under it,
+    /// `error` beside its reason, or `success`.
+    private func keyWrite(_ draft: CredentialRequestDraft, _ work: @escaping @MainActor () async -> Void) {
+        Haptics.play(.press); Haptics.prepare(.success)
+        Task {
+            await work()
+            if draft.stale { Haptics.play(.warning) } else if draft.error != nil { Haptics.play(.error) } else { Haptics.play(.success) }
         }
     }
 

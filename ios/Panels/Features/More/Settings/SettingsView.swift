@@ -40,7 +40,7 @@ struct SettingsView: View {
             default: notificationPreferences
             }
             Section {
-                Button { Haptics.light(); showingServer = true } label: {
+                Button { showingServer = true } label: {
                     LabeledContent("Server", value: store.baseURL.host ?? store.baseURL.absoluteString)
                 }.foregroundStyle(PanelsTheme.text).systemCopyText(store.baseURL.absoluteString)
             }.listRowBackground(PanelsTheme.raised)
@@ -51,7 +51,7 @@ struct SettingsView: View {
         .resourceDemand(scheduleResource, active: section == "Scheduled")
         .resourceDemand(notificationResource, active: section == "Notifications")
         .panelsRefreshable { await load() }
-        .onChange(of: section) { _, _ in Haptics.selection() }
+        .onChange(of: section) { _, _ in Haptics.play(.selection) }
         .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError() }
         .sheet(isPresented: $showingServer) {
             ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
@@ -111,7 +111,7 @@ struct SettingsView: View {
                                     MoreSelectableValue("Worker", value: schedule.workerType.replacingOccurrences(of: "_", with: " ").capitalized)
                                 }.listRowBackground(PanelsTheme.raised)
                                 if !schedule.kickoffNote.isEmpty { Section { MoreSelectableText(schedule.kickoffNote) } header: { MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised) }
-                            }.panelsNavigationTitle(schedule.title).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.light() }
+                            }.panelsNavigationTitle(schedule.title).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(schedule.title).font(PanelsTheme.TypeScale.itemTitle)
@@ -143,6 +143,8 @@ struct SettingsView: View {
                                 Task {
                                     await notificationEditor.save(subjectKey: subject.key, type: preference.id, enabled: enabled,
                                                                   using: store.client, resources: store.resources)
+                                    // The switch plays its own tap; only a failed save adds one.
+                                    if notificationEditor.error != nil { Haptics.play(.error) }
                                 }
                             })) {
                                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
@@ -191,7 +193,7 @@ private struct SettingsAgentDetail: View {
             }
             Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
                 .listRowBackground(PanelsTheme.raised)
-        }.panelsNavigationTitle(title).panelsScreen().onAppear { Haptics.light() }
+        }.panelsNavigationTitle(title).panelsScreen().onAppear { Haptics.play(.tap) }
     }
 }
 private struct SettingsSkillDetail: View {
@@ -202,7 +204,7 @@ private struct SettingsSkillDetail: View {
                 MoreSelectableText(skill.description, style: .title3, weight: .medium)
                 MoreSelectableText(skill.markdownBody)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
-        }.panelsNavigationTitle(skill.name).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.light() }
+        }.panelsNavigationTitle(skill.name).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
     }
 }
 
@@ -236,15 +238,15 @@ struct ServerAddressSheet: View {
             }.panelsNavigationTitle(isFirstLaunch ? "Connect to Panels" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
                 .toolbar {
                     if !isFirstLaunch {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { Haptics.light(); dismiss() } }
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isFirstLaunch ? "Continue" : "Save") {
                             guard let url = SettingsServerAddress.validated(address) else {
-                                error = "Enter an HTTPS server address without a path."; return
+                                error = "Enter an HTTPS server address without a path."; Haptics.play(.error); return
                             }
                             save(url)
-                            Haptics.success()
+                            Haptics.play(.success)
                             if !isFirstLaunch { dismiss() }
                         }
                     }

@@ -44,7 +44,9 @@ import SwiftUI
         }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .default); try session.setActive(true)
+            try session.setCategory(.record, mode: .default)
+            // iOS mutes haptics while recording unless the session allows them.
+            try session.setAllowHapticsAndSystemSoundsDuringRecording(true); try session.setActive(true)
             let id = UUID().uuidString
             let file = "review-\(id).m4a"
             let url = LocalStore.directory.appendingPathComponent(file)
@@ -57,7 +59,6 @@ import SwiftUI
             guard recorder.record() else { throw APIError(status: 0, message: "Recording could not start.") }
             self.recorder = recorder; Self.recordingID = id; startedAt = Date(); phase = .recording; error = nil
             awake.hold(self)
-            Haptics.light()
         } catch { self.error = error.localizedDescription; phase = .failed }
     }
     func preserve() {
@@ -156,7 +157,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
 
     private var micButton: some View {
         Button {
-            Haptics.light(); blurRequest += 1
+            Haptics.play(.press); blurRequest += 1
             Task { await voice.start(api: api, draftID: draftID) }
         } label: {
             Image(systemName: "mic").resizable().scaledToFit()
@@ -174,7 +175,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
     }
     @ViewBuilder private var voiceStatus: some View {
         HStack(spacing: PanelsTheme.Space.md) {
-            Button { Haptics.selection(); voice.cancel(); focusRequest += 1 } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
+            Button { Haptics.play(.tap); voice.cancel(); focusRequest += 1 } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
             Spacer()
             switch voice.phase {
             case .recording:
@@ -183,7 +184,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
                     Text("recording \(elapsed / 60):\(String(format: "%02d", elapsed % 60))").monospacedDigit()
                 }
                 Spacer()
-                Button { Haptics.light(); Task { append(await voice.stop(api: api)) } } label: { Image(systemName: "stop.fill").frame(width: 44, height: 44) }.background(PanelsTheme.accent, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg)).foregroundStyle(PanelsTheme.ink).accessibilityLabel("Stop and transcribe")
+                Button { Haptics.play(.press); Task { append(await voice.stop(api: api)) } } label: { Image(systemName: "stop.fill").frame(width: 44, height: 44) }.background(PanelsTheme.accent, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg)).foregroundStyle(PanelsTheme.ink).accessibilityLabel("Stop and transcribe")
             case .saved:
                 Text(voice.transcribing ? "transcribing" : "saved"); Spacer()
                 if voice.transcribing { RingSpinner() }

@@ -53,7 +53,7 @@ struct UsageView: View {
         .panelsRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await refresh() } } label: {
+                Button { Haptics.play(.press); Task { await refresh() } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .labelStyle(.titleAndIcon)
                         .symbolEffect(.rotate, isActive: busy)
@@ -63,9 +63,9 @@ struct UsageView: View {
                 .disabled(busy)
             }
         }
-        .onChange(of: metric) { _, _ in Haptics.selection() }
-        .onChange(of: days) { _, _ in Haptics.selection() }
-        .onChange(of: provider) { _, _ in Haptics.selection() }
+        .onChange(of: metric) { _, _ in Haptics.play(.selection) }
+        .onChange(of: days) { _, _ in Haptics.play(.selection) }
+        .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
@@ -170,7 +170,7 @@ struct UsageView: View {
     @MainActor private func refresh() async {
         guard !busy else { return }
         refreshing = true
-        Haptics.light()
+        Haptics.prepare(.success)
         defer { refreshing = false }
         let client = store.client
         var failures: [String] = []
@@ -195,7 +195,7 @@ struct UsageView: View {
         }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
-        if failures.isEmpty { Haptics.success() } else { Haptics.error() }
+        if failures.isEmpty { Haptics.play(.success) } else { Haptics.play(.error) }
     }
     @MainActor private func load() async {
         if metric == "Limits" { await accountsResource.refresh() }

@@ -88,8 +88,8 @@ struct AppShell: View {
             if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
-        .onChange(of: destination) { _, _ in Haptics.selection() }
-        .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.light() } }
+        .onChange(of: destination) { _, _ in Haptics.play(.selection) }
+        .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.play(.tap) } }
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }
@@ -192,7 +192,7 @@ struct AppShell: View {
 
     private func openSidebar(width: CGFloat) {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        Haptics.selection()
+        Haptics.play(.tap)
         sidebar.show(width: width, reduceMotion: reduceMotion)
     }
 
@@ -203,11 +203,12 @@ struct AppShell: View {
     /// A drag from the leading screen edge of a root page opens the Sidebar under the finger.
     private func edgeDragBegan() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Haptics.prepare(.snap)
         sidebar.beginDrag()
     }
 
     private func edgeDragEnded(velocity: CGFloat, width: CGFloat) {
-        if sidebar.endDrag(velocity: velocity, width: width, reduceMotion: reduceMotion) { Haptics.selection() }
+        if sidebar.endDrag(velocity: velocity, width: width, reduceMotion: reduceMotion) { Haptics.play(.snap) }
     }
 
     // MARK: Notifications
