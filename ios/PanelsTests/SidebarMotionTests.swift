@@ -152,4 +152,3 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertTrue(gate.opens(), "A cancelled long press swallowed the next VoiceOver activation")
     }
 }
-
