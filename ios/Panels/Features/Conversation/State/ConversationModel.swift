@@ -765,7 +765,7 @@ import UniformTypeIdentifiers
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
             case "prompt_discarded": note = "Not delivered · no longer applicable"
-            case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, requestNote(body, rowKey: item.key)].compactMap { $0 }.joined(separator: " · ")
+            case "permission_ask": note = [body.answeredByDangerousMode == true ? "Allowed by Dangerous mode" : nil, body.answeredOptionLabel, body.answerSentence, requestNote(body, rowKey: item.key)].compactMap { $0 }.joined(separator: " · ")
             case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, requestNote(body, rowKey: item.key)].compactMap { $0 }.joined(separator: " · ")
             default: note = nil
             }

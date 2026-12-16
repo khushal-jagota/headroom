@@ -62,7 +62,8 @@
     if (waiting) return row.kind === "permission_ask" ? "Needs your permission" : "Needs your answer";
     if (row.kind === "permission_ask") {
       if (row.state === "dead") return "Permission expired";
-      return permissionAnswerLabel(row.options, row.answeredOptionLabel);
+      const answered = permissionAnswerLabel(row.options, row.answeredOptionLabel);
+      return row.answeredByDangerousMode ? `${answered} by Dangerous mode` : answered;
     }
     if (row.state === "dead") return "Question expired";
     if (row.state === "failed") return "Question failed";

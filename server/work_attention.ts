@@ -58,10 +58,18 @@ export async function add_work_attention(
   tickets: Record<string, unknown>[] = [],
   managers: Record<string, unknown>[] = [],
 ): Promise<void> {
+  database.read((sql) => apply_work_attention(sql, tickets, managers));
+}
+/** `add_work_attention` inside a read that is already open. */
+export function apply_work_attention(
+  sql: ReadSql,
+  tickets: Record<string, unknown>[] = [],
+  managers: Record<string, unknown>[] = [],
+): void {
   const manager_ids = new Set(managers.map((row) => String(row.id)));
   const requested = new Set(tickets.map((row) => String(row.id)));
   const ticket_ids = new Set(requested);
-  const { records, children, links, conversations } = database.read((sql) => {
+  const { records, children, links, conversations } = (() => {
     const children = new Map<string, string[]>([...manager_ids].map((id) => [id, []]));
     const links = new Map<string, string>();
     if (manager_ids.size) {
@@ -112,7 +120,7 @@ export async function add_work_attention(
         pendingCredentialConversations(sql, conversation_ids),
       ),
     };
-  });
+  })();
   const attention = new Map<string, TicketPresentation>();
   for (const [id, stored] of records) {
     const c = conversations.get(String(stored.conversation_id));

@@ -51,6 +51,9 @@ import SwiftUI
     /// The Settings page's tab. The store holds it, so the Sidebar's Settings card can open
     /// Settings at a tab and mark the one on screen.
     var settingsTab = "Config"
+    /// Workers running now, from the navigation stream's global counts. Nil unless the stream
+    /// is following changes: a count saved with the checkpoint is not shown as current.
+    var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
     /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
     var executorHealth: ExecutorHealth? { healthResource.value }

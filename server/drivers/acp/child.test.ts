@@ -492,8 +492,13 @@ test('a tool call is open only while the agent runs it', async () => {
   expect(peer.events.findLast((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
     detail: expect.stringContaining('did not specify a target'),
     options: [{ option_id: 'deny' }],
+    // Hidden from people. The home lets only Dangerous mode choose one.
+    withheld_options: [
+      { option_id: 'plan_bypass', option_kind: 'allow_plan_bypass' },
+      { option_id: 'allow', option_kind: 'allow_once' },
+    ],
   });
-  expect(await peer.child.answer_permission_ask('denied:2', 'allow')).toBe('refused');
+  expect(await peer.child.answer_permission_ask('denied:2', 'invented')).toBe('refused');
   expect(await peer.child.answer_permission_ask('denied:2', 'deny')).toBe('applied');
   // Nothing is open, so one limit of silence ends the turn.
   await vi.advanceTimersByTimeAsync(1000);

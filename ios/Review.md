@@ -76,7 +76,8 @@ The buttons use the quiet charcoal fill, never the accent. In a card's top bar, 
 Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offers
 `Review new`. A plain line, `4 agents
 working right now`, sits above the composer when agents are working; without it
-nothing moves. Open Chief sits in the top bar. Message Chief is anchored at the
+nothing moves. The count is `running_conversations` from the navigation view, and
+the line hides while that view is not current. Open Chief sits in the top bar. Message Chief is anchored at the
 bottom and shares Chief's draft text and attachments. One outbox save queues the
 message and clears the captured draft if it still matches. A failed save leaves
 the draft in the editor. The server sends the message to Chief's current

@@ -152,6 +152,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
         workspace_folder: start.workspace_folder!,
         workspace_path_policy: start.workspace_path_policy,
         access: start.access!,
+        dangerous_mode: false,
       },
       event_sink: { async report() {} },
       message_files: null as never,
@@ -166,6 +167,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
         workspace_folder: start.workspace_folder!,
         workspace_path_policy: start.workspace_path_policy,
         access: start.access!,
+        dangerous_mode: false,
       },
       { vendor_session_cursor: null },
     );

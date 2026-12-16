@@ -105,6 +105,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
+  /** Whether the owner's Dangerous mode is on now. Absent means off. */
+  readonly dangerous_mode?: () => boolean;
   readonly emit_change?: () => void;
   readonly save_attempt?: SaveAttempt;
   readonly require_runtime_ownership?: () => void;

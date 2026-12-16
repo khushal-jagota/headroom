@@ -77,6 +77,7 @@ export function event_effect(
         settlement: payload.kind === 'tool_call_finished',
       });
     case 'answer_applied':
+    case 'dangerous_mode_released':
       return effect(null, true);
     case 'permission_asked':
       return effect('permission_ask', true, {

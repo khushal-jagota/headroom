@@ -377,6 +377,9 @@ export interface ConversationRecordStore {
     conversation_id: string,
     operation_id: string,
   ): StoredConversationEvent | null;
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null;
+  conversations_with_waiting_permission_asks(): readonly string[];
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   has_delivered_prompt(conversation_id: string): boolean;

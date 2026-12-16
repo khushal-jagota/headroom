@@ -323,10 +323,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       sql.get<{ installation_id: string }>(
         'SELECT installation_id FROM navigation_signal_installation WHERE singleton=1',
       )?.installation_id ?? null;
-    const running_worker_count =
-      sql.get<{ value: number }>(
-        "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
-      )?.value ?? 0;
     const skips = new Map<string, ReviewSkipEntry>(
       read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]),
     );
@@ -380,7 +376,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: true,
       installation_id,
-      running_worker_count,
       counts,
       entries,
     };
@@ -394,7 +389,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: false,
       installation_id: null,
-      running_worker_count: null,
       counts: null,
       entries: [],
     };

@@ -1,4 +1,5 @@
 import { parse_safety_refusal } from '../safety_refusal.ts';
+import { dangerous_mode_option_id } from './dangerous_mode.ts';
 /** Translate backend facts without provider execution or database access. */
 import {
   AgentMessageCompleted,
@@ -125,6 +126,7 @@ export function interpret_backend_event(
   event: BackendEventValue,
   running: RunningTurn | null,
   known_lifecycle: readonly LifecycleFact[],
+  dangerous_mode = false,
 ): InterpretedBackendEvent {
   let payloads: readonly ConversationEventPayload[] = [];
   let lifecycle: readonly LifecycleFact[] = [];
@@ -155,7 +157,13 @@ export function interpret_backend_event(
     if (predicted) predicted.compaction_confirmed = true;
   } else if (event instanceof PermissionAskRaised && token) {
     const identity = `${token.turn_number}:permission:${event.ask.ask_id}`;
-    payloads = [new PermissionAskedEventPayload({ ...event.ask, ask_id: identity })];
+    payloads = [
+      new PermissionAskedEventPayload({
+        ...event.ask,
+        ask_id: identity,
+        dangerous_mode_option_id: dangerous_mode ? dangerous_mode_option_id(event.ask) : null,
+      }),
+    ];
     lifecycle = [
       {
         kind: K.request,

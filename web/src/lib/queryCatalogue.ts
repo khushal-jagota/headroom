@@ -200,5 +200,7 @@ export const queries = {
     jsonQuery<NotificationSettingsResponse>(
       ["notification-settings"],
       "/api/notifications/settings"
-    )
+    ),
+  dangerousMode: () =>
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

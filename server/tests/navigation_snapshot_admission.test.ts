@@ -371,7 +371,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
       installation_id: null,
-      running_worker_count: null,
       counts: null,
       entries: [],
     });
