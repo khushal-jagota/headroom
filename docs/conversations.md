@@ -2,7 +2,7 @@
 
 A conversation is one agent, working in one folder, with a permanent record of what was actually delivered to it and what it did. Every Ticket Worker, the Chief, and every Manager has one, and each stores its own conversation id. A person typing, an automatic Worker step, a Manager wake, and a recovery notice after a deploy all enter that same conversation. There is no second input path: an edited Ticket field or a parked proposal reaches an agent only when a later prompt carries it.
 
-Focus and Full are saved per conversation in the browser, Mac app, or iPhone app. A conversation opens in Focus until you choose Full there. The saved choice stays on that installation.
+Focus and Full are saved per conversation in the browser, Mac app, or iPhone app. A conversation opens in Focus until you choose Full there. The saved choice stays on that installation. The server selects the same [Focus items](design.md#the-conversation-is-the-strictest-screen) for all three clients.
 
 ## What a conversation is made of
 

@@ -217,8 +217,8 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var message: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let sender = row.senderLabel {
-                Text(sender).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
+            if let caption = row.body?.kind == "message_to_agent" ? "Message to another agent" : row.senderLabel {
+                Text(caption).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             }
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
                 Button("Read message") { Task { await model.loadBody(item, using: store.client) } }

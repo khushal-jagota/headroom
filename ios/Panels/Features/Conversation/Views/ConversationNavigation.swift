@@ -481,7 +481,7 @@ struct ConversationThread: View {
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if model.status?.activity == .background {
+                    if model.lens == .full, model.status?.activity == .background {
                         ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
                             HStack(spacing: 8) {
                                 if !activityUnknown { RingSpinner(size: .compact) }
