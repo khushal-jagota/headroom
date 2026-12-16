@@ -3936,7 +3936,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
 }
-/* A turn's final message reads in the body tone that page text uses; its headings, bold and
+/* A turn's final message reads in the app's body tone; its headings, bold and
  * table heads stand one step brighter. Streaming text is never faded. */
 .chat-a .markdown {
   font-weight: var(--cv-weight-body);
