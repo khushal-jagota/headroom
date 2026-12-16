@@ -15,11 +15,6 @@ struct ConversationScrollPolicy {
 
     var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest }
 
-    mutating func open(atUnread: Bool) {
-        self = Self()
-        followsLatest = !atUnread
-    }
-
     mutating func beginGesture() {
         userScrolling = true
         followsLatest = false
@@ -63,4 +58,32 @@ struct ConversationScrollPolicy {
         showLatest = false
         hasNewOutput = false
     }
+}
+
+/// The scroll place the reading-row hold asked for, kept until the thread is measured again
+/// after the scroll lands. Holds asked before that add up from it, not from a stale measure.
+/// Places count from the top of the content, as `ScrollPosition.scrollTo(y:)` does.
+struct ConversationHeldScroll {
+    private(set) var target: Double?
+    /// The measured place the first of these holds started from.
+    private var start: Double = 0
+
+    /// The place to scroll to after the reading row moved by `moved` in the content.
+    /// The top of the content is as far up as a scroll can go.
+    mutating func hold(moved: Double, measured: Double) -> Double {
+        if target == nil { start = measured }
+        let next = max(0, (target ?? measured) + moved)
+        target = next
+        return next
+    }
+
+    /// A new measure ends the target once the scroll has landed: at the target, or anywhere
+    /// else the list clamped it to. A measure still at the start means the scroll is pending.
+    mutating func measure(_ offset: Double) {
+        guard let target else { return }
+        if abs(offset - target) < 0.5 || abs(offset - start) >= 0.5 { self.target = nil }
+    }
+
+    /// The reader took over the scroll.
+    mutating func release() { target = nil }
 }

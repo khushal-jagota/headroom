@@ -14,7 +14,6 @@ struct ResourceRegistration<Value: Decodable & Sendable>: Sendable {
 
 enum ResourceLimits {
     static let probeBatch = 64
-    static let concurrentReads = 3
     static let inactiveEntries = 64
     static let inactiveBytes = 4 * 1024 * 1024
     static let inactiveSeconds: TimeInterval = 300
@@ -183,7 +182,15 @@ struct ResourceCacheEnvelope: Codable {
     private var generation = 0
     private var entries: [String: ResourceEntry] = [:]
     private var handles: [String: [ObjectIdentifier: Any]] = [:]
-    private var activeReads = 0
+    #if DEBUG
+    var fallbackClock: (now: () -> Date, sleepUntil: @MainActor (Date) async throws -> Void)?
+    #endif
+    private var fallbackNow: Date {
+        #if DEBUG
+        if let fallbackClock { return fallbackClock.now() }
+        #endif
+        return Date()
+    }
     private var probeFailures = 0
     private var probeRetryAt = Date.distantPast
     private var running = false
@@ -414,7 +421,7 @@ struct ResourceCacheEnvelope: Codable {
             let fallback = failed || (entry.versioned && knownRevision == nil)
             let opened = entry.openCheck; entry.openCheck = false
             let interval = entry.versioned ? ResourceLimits.fallbackSeconds : entry.signalRefreshInterval
-            let fallbackDue = signalled && (fallback || !entry.versioned) && interval.map { Date().timeIntervalSince(entry.lastAttempt) >= $0 } == true
+            let fallbackDue = signalled && (fallback || !entry.versioned) && interval.map { fallbackNow.timeIntervalSince(entry.lastAttempt) >= $0 } == true
             if signalled, (fallback || !entry.versioned), let interval, !fallbackDue {
                 scheduleFallback(entry, after: max(entry.lastAttempt.addingTimeInterval(interval), entry.retryAt))
             }
@@ -438,7 +445,14 @@ struct ResourceCacheEnvelope: Codable {
         guard entry.fallback == nil, entry.demands > 0 else { return }
         let expected = generation
         entry.fallback = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) } catch { return }
+            do {
+                #if DEBUG
+                if let clock = self?.fallbackClock { try await clock.sleepUntil(date) }
+                else { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
+                #else
+                try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                #endif
+            } catch { return }
             guard let self, generation == expected, entry.demands > 0 else { return }
             entry.fallback = nil
             if Date() < entry.retryAt { scheduleFallback(entry, after: entry.retryAt); return }
@@ -489,13 +503,8 @@ struct ResourceCacheEnvelope: Codable {
         let expected = generation, readGeneration = entry.generation, api = api
         let task = Task { [weak self] in
             guard let self else { return }
-            while activeReads >= ResourceLimits.concurrentReads {
-                do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
-                guard expected == generation, readGeneration == entry.generation else { return }
-            }
             guard expected == generation, readGeneration == entry.generation, !Task.isCancelled else { return }
-            activeReads += 1; entry.lastAttempt = Date()
-            defer { activeReads -= 1 }
+            entry.lastAttempt = fallbackNow
             for attempt in 0..<2 {
                 do {
                     let probeGeneration = entry.probeGeneration

@@ -70,7 +70,9 @@ Explicit refresh and confirmed writes reconcile affected reads immediately.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Domain deadlines cover
-calendar changes without a database write.
+calendar changes without a database write. A read starts as soon as its key is
+demanded. Reads do not wait in a queue, so a page that opens never waits behind the
+reads of a page that was left.
 
 Headlines, holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
@@ -112,11 +114,11 @@ resource handles for their pages, recaps, and detail documents. The Sidebar's
 Settled group keeps its paged list read, and reads only while expanded; its count
 comes from the view.
 
-The full conversation acknowledges remote rows only after they enter its visible
-scroll area. Polls, stream progress, the dock, hidden screens and inactive scenes
-earn no read credit. A deferred message earns credit only after its body is loaded
-and visible. The read point for that row's exact conversation and sequence moves
-on screen at once, and the outbox carries it to the server. Read positions never
+Opening the full conversation marks it read, as on the desktop: while it is in
+front, it reads through its newest row from a current server copy, and rows that
+arrive while it stays open are read too. Saved display, the dock, hidden screens
+and inactive scenes earn no read credit. The read point for that conversation and
+sequence moves on screen at once, and the outbox carries it to the server. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
@@ -380,13 +382,16 @@ Review supports approval and send-back through its API adapter; see
 `Review.md` for its behavior and focused verification. Live-server simulator
 verification remains read-only; mutation verification uses a mocked transport.
 
-Haptic helpers offer light, success, error and selection. By the owner’s
-2026-10-22 override, a destination change gives selection feedback and shell push/back changes
-give a light impact. Disclosures and read retries
-are silent; pull refresh and menus retain system feedback. Selection also
-acknowledges a changed control value.
-Page menu actions acknowledge the result only. Copy and
-local Settings saves acknowledge completion. Background updates never buzz.
+Haptics follow one scale, defined in `Core/Theme/Haptics.swift` and played only
+through `Haptics.play`. Each name is a moment: `selection` (a value changes in a set),
+`tap` (light: push and back by the owner's 2026-10-22 rule, Skip, cancel), `press`
+(medium: a commit that waits, a recording, a long-press menu), `snap` (rigid: a swipe
+or drag crosses its threshold), and `success`, `warning` and `error` for the outcome of
+something the owner started. One moment plays one haptic. An error plays only beside its
+reason, and background updates, reads and read retries never buzz. Disclosures, menus and
+sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
+feedback. The generators are prepared ahead of drags and writes, follow the system
+haptics setting, and recording sessions allow haptics so that record start and stop play.
 Native pushes retain system motion; shared disclosures use the same bounce-free
 spring, with instant changes under Reduce Motion.
 
@@ -403,7 +408,7 @@ Pull-to-refresh and the toolbar refresh button ask every available machine at on
 for fresh allowances and reread local CLI records, just like Usage on the web. An
 unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
-Refresh gives haptic feedback.
+The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names
@@ -456,9 +461,23 @@ mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
 continues at the finger's speed and stops without a bounce. The button, a tap and
-a choice use the 0.22 s open and 0.15 s close curves. The panel stays on screen
-until it has slid away, and a finger can catch it on the way. With Reduce Motion,
-drags still follow the finger; other moves fade in 0.15 s.
+a choice use the 0.22 s open and 0.15 s close curves. Each motion starts its clock on
+its first drawn frame, so a late frame plays the whole motion and does not skip to its
+end. The panel stays on screen until it has slid away, and a finger can catch it on the
+way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15 s.
+
+A choice that opens another page closes in a different way (`SidebarCardClose`). The
+offset engine draws on the main thread, and a new page holds the main thread while it
+builds. So the choice takes a picture of the panel, commits its slide to Core Animation
+at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
+turn and fades with the slide. Core Animation keeps both moving while the page builds. The
+page switch runs on the first frame after that turn is committed. While the picture slides,
+the shade takes touches, so a quick second tap does not reach the page underneath. The
+shade fades its colour, not its alpha, because a view takes touches by its final values.
+Under the closing panel the new page builds only its frame: bar, title and recap. Its
+Tickets, sections, artifacts row and chat dock mount when the close ends
+(`AfterSidebarClose`), with their saved content. A choice of the page already on
+screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
 with its project eyebrow, its page headline's status tag ("Off track", "At risk"
@@ -473,6 +492,8 @@ so opening the Sidebar does not change the stream. Expanding Settled adds its wi
 while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
 Each Chief or Manager page carries at most one headline: a chart or checklist block on
 that page, whose status the server computes. The whole card opens the holder's page.
+A card or a Settled row shows its pressed look while the finger is down, as a normal
+button does. A long press on it opens Copy for its title and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
@@ -531,8 +552,10 @@ catalogs and viewers keep their existing presentation.
 
 One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
-size: the artifact page and page prose read at the system body size, and Review cards,
-Ticket fields and conversation rows keep the compact size. Code and tables scroll
+size: the artifact page reads at the system body size. Manager and Chief page prose reads
+at 15 points in the recap's tone, with its headings one point larger, so it sits under
+the page's head as it does on the web. Review cards, Ticket fields and conversation rows
+keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
 so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
@@ -637,13 +660,18 @@ the native request factory. Thumbnails decode off the main actor, and an outgoin
 local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
-A credential request is a card in the thread, the first answer the phone gives inside Chat
-(questions and permission asks stay in Review), and the same card in Review. A pending card asks for the key name and the
+Chat and Review share the same answer cards. The conversation dock opens the current
+request in the thread. A permission card shows the requested access and the agent’s
+choices. Each question that allows a written answer has its own composer for text
+and files. [Review](Review.md) describes how the phone saves and sends answers.
+
+A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
-is one quiet line with the result's delivery; Retry of a refused delivery stays on the web.
+shows the outcome. If the agent refused delivery, Retry delivery sends the outcome
+again without the key. An uncertain result asks the owner to check the conversation.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
@@ -651,8 +679,9 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening finds the first unread owner
-message, loading earlier pages if necessary, or returns to the latest line.
+Opening shows the latest line. While the owner reads, the thread holds the row at
+the top of the screen when rows above it change height. Picture and video boxes
+take their final size before the picture loads, from the size the sender gave.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.
@@ -935,8 +964,11 @@ changing the stored row order. Grids stack on the phone.
 
 Charts have two sizes. Main charts use the web's small presentation. Supporting
 charts and extra checklists fold in place; each chart remembers its range and
-open state while the app runs. A line follows a finger and clears inspection on
-release. Bars and rings retain the selected reading. Missing readings stay
+open state while the app runs. A folding chart stays in place while it closes,
+inside the card. A line follows a finger and clears inspection on release. A
+bar column is read by press and hold, with a haptic; a slide moves across
+columns, and release clears it. Its popup fits its content and leaves out parts
+at 0. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes

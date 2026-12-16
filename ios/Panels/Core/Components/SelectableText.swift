@@ -364,6 +364,7 @@ extension EnvironmentValues {
         menuText = text
         guard becomeFirstResponder() else { return }
         onPresent?()
+        Haptics.play(.press)
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil,
             sourcePoint: point ?? CGPoint(x: bounds.midX, y: bounds.midY)))
     }
@@ -375,10 +376,23 @@ extension EnvironmentValues {
 
 private struct SystemCopyText: ViewModifier {
     let text: String
+    var tookPress: Binding<Bool>? = nil
     @State private var anchor = CopyMenuAnchorView()
-    func body(content: Content) -> some View {
-        content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-            .highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+    @ViewBuilder func body(content: Content) -> some View {
+        let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
+        if let tookPress {
+            anchored.simultaneousGesture(LongPressGesture()
+                // Keep the touch-down report: a walk without it showed the control's pressed
+                // look about 140 ms into the press, not at its start.
+                .onChanged { _ in tookPress.wrappedValue = false }
+                .onEnded { _ in
+                    // A long press never opens the control's page, even if the menu cannot show.
+                    tookPress.wrappedValue = true
+                    anchor.present()
+                })
+        } else {
+            anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+        }
     }
 }
 
@@ -391,4 +405,11 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
+    /// The long press runs beside the control's own press, so the control shows its pressed look at once.
+    /// `tookPress` turns false when a press starts, and true when the long press is recognised, whether or
+    /// not the menu can show. The control skips its action while it is true, and sets it false when its
+    /// press ends or is cancelled.
+    func systemCopyText(_ text: String, tookPress: Binding<Bool>) -> some View {
+        modifier(SystemCopyText(text: text, tookPress: tookPress))
+    }
 }

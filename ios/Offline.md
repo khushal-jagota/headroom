@@ -211,15 +211,14 @@ pictures clear only after an applied receipt, and only if they have not changed 
 
 ## Ask answers
 
-An answer to an agent's ask is an outbox kind (`Outbox.enqueueAskAnswer`); Review's
-ask card saves its answers through it and leaves at once. After a refusal (its fate or a
-4xx) or a lost response, the phone looks up the answer's receipt first. A receipt
-means it landed. A lost response with no receipt sends the answer again with the
-same operation ID, and so does Try Again. A refusal with no receipt sends it again
-later while the conversation shows the ask still waiting, or cannot be read. Once the
-ask is gone, in one transaction the answer becomes one ordinary message,
-`Answer to "<question>": <chosen answer>`, whose ID is derived from the answer's
-operation ID, so it cannot be sent twice.
+Chat and Review save answers in the same outbox. After a refusal or lost response
+the phone checks the receipt first. A receipt means the server recorded the answer.
+If a response was lost and there is no receipt, the phone tries the same operation
+again. A refused answer to an open request waits for the owner.
+
+When the request has closed, the phone can send a late text answer as one ordinary
+message quoting the question and answer. Its ID comes from the original operation
+to prevent duplicates. Permission decisions and attached files never take this path.
 
 ## Review recordings
 

@@ -152,6 +152,10 @@ enum PageChartPresentation {
         if !block["measure_id"].isNull || !block["expectation"].isNull, ["line", "bar"].contains(block.kind) { return dayRanges.map { ($0, rangeLabels[$0]!) } }
         return []
     }
+    /// The parts a held bar column's popup lists: shown, and with a reading other than 0.
+    static func inspectionKeys(_ keys: [String], values: [String: Double], hidden: Set<String>) -> [String] {
+        keys.filter { !hidden.contains($0) && (values[$0] ?? 0) != 0 }
+    }
     /// A chart opens on Month where it has one, else on its smallest unit.
     static func openingRange(_ ids: [String]) -> String? { ids.contains("month") ? "month" : ids.first }
     static func chosenRange(_ saved: String, _ ids: [String]) -> String { ids.contains(saved) ? saved : openingRange(ids) ?? saved }

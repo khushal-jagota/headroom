@@ -43,12 +43,13 @@ import Observation
         for item in items {
             guard let body = item.body?.value, body.kind == "credential_request", body.state != "pending",
                   let draft = drafts[body.requestId ?? ""] else { continue }
-            draft.clearSecret(); draft.local = nil; draft.localRow = nil
+            draft.clearSecret()
+            if draft.localRow != body { draft.local = nil; draft.localRow = nil }
         }
     }
 }
 
-enum CredentialRequestAction: String, Sendable { case save, reject, review }
+enum CredentialRequestAction: String, Sendable { case save, reject, review, retryDelivery = "retry-delivery" }
 
 /// One owner save, in the body the server reads: `name`, `value` and `expected_revision`.
 struct CredentialSave: Sendable {
@@ -81,7 +82,7 @@ protocol CredentialRequestServing: Sendable {
 enum CredentialRequestEntry {
     /// The row while it waits, or this phone's own newer answer to it.
     @MainActor static func current(_ body: ConversationBody, draft: CredentialRequestDraft) -> ConversationBody {
-        guard body.state == "pending", let local = draft.local, draft.localRow == body else { return body }
+        guard let local = draft.local, draft.localRow == body else { return body }
         return local
     }
     static func isReplacement(_ body: ConversationBody) -> Bool { body.replacement != nil }
@@ -97,11 +98,11 @@ enum CredentialRequestEntry {
         let outcome = body.state == "rejected" ? "Declined" : body.state == "replaced" ? "Replaced" : "Saved"
         return "\(body.provider ?? "API") API key · \(body.credential?.reference.name ?? body.name ?? "") · \(outcome)"
     }
-    /// The delivery of the result to the agent, as the web card says it. Retry stays on the web.
+    /// The delivery of the result to the agent, without the secret.
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
         case "queued": ("Result queued for the agent.", false)
-        case "refused": ("Result did not reach the agent. Retry it on the web.", false)
+        case "refused": ("Result did not reach the agent.", false)
         case "uncertain": ("Delivery is uncertain. Check the conversation before another attempt.", true)
         case "canceled": ("Result delivery canceled.", false)
         default: nil
@@ -180,6 +181,9 @@ extension CredentialRequestDraft {
     /// Decline the request, or read the current key again after a stale replacement.
     func act(_ action: CredentialRequestAction, _ body: ConversationBody, row: ConversationBody, using service: any CredentialRequestServing) async {
         guard !busy, action != .save, let requestID = body.requestId else { return }
+        if action == .retryDelivery {
+            guard body.state != "pending", body.delivery?.status == "refused" else { return }
+        } else if body.state != "pending" { return }
         busy = true; error = nil
         defer { busy = false }
         do {

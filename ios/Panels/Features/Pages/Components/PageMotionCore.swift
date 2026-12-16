@@ -160,14 +160,41 @@ struct PageHeightReveal: Layout, Animatable {
     }
 }
 
-private struct PageHeightPresence: ViewModifier {
-    let fraction: Double
-    func body(content: Content) -> some View {
-        PageHeightReveal(fraction: fraction) { content }.clipped().coordinateSpace(.named(PageDisclosureSpace.name))
+/// A supporting chart's folding body, as the web's `.support-reveal`: it stays in place
+/// while it opens and closes, its height moves on the disclosure spring inside a clip, and
+/// it fades in as it opens and out as it closes. It leaves only once it is closed. A body
+/// removed at once would leave its layout at once and draw over its neighbours until
+/// its exit ended. `gap` is the space above the body, folded with it.
+struct PageFold<Content: View>: View {
+    let open: Bool
+    var gap: CGFloat = 20
+    @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var present: Bool
+    @State private var visible: Bool
+    @State private var fraction: Double
+    init(open: Bool, gap: CGFloat = 20, @ViewBuilder content: () -> Content) {
+        self.open = open; self.gap = gap; self.content = content()
+        _present = State(initialValue: open); _visible = State(initialValue: open); _fraction = State(initialValue: open ? 1 : 0)
     }
-}
-
-extension AnyTransition {
-    /// The web's `.support-reveal`: height grows from zero inside a clip (`height: 0 ↔ auto`).
-    static var pageDisclosure: AnyTransition { .modifier(active: PageHeightPresence(fraction: 0), identity: PageHeightPresence(fraction: 1)) }
+    var body: some View {
+        PageHeightReveal(fraction: fraction) {
+            if present { content.padding(.top, gap).opacity(visible ? 1 : 0) }
+        }
+        .clipped().coordinateSpace(.named(PageDisclosureSpace.name))
+        .onChange(of: open) { _, open in
+            guard !reduceMotion else { present = open; visible = open; fraction = open ? 1 : 0; return }
+            if open {
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { present = true }
+                withAnimation(PanelsTheme.PageKit.disclosure) { fraction = 1 }
+                withAnimation(PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration)) { visible = true }
+            } else {
+                withAnimation(PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.instantDuration)) { visible = false }
+                withAnimation(PanelsTheme.PageKit.disclosure, completionCriteria: .removed) { fraction = 0 } completion: {
+                    if fraction == 0 { present = false }
+                }
+            }
+        }
+    }
 }

@@ -506,6 +506,11 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        var orderedOptions: [PermissionOption] {
+            let once = options.filter { $0.optionKind == "allow_once" }
+            let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }
+            return once + other + options.filter { $0.optionKind.hasPrefix("reject") }
+        }
     }
     struct Option: Codable, Equatable, Sendable { let label: String; let description: String? }
     struct Question: Codable, Equatable, Sendable {
@@ -516,7 +521,7 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let multiSelect: Bool
         let allowOther: Bool
         /// The owner may answer in words.
-        var takesWords: Bool { allowOther || options.isEmpty }
+        var takesWords: Bool { allowOther }
     }
     struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
     let isRunning: Bool

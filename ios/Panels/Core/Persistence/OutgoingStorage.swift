@@ -37,6 +37,7 @@ import SwiftData
     @Attribute(originalName: "proposalRevision") var proposalID: Int?
     var proposalCreatedAt: Double?
     var videoDelivery: Data? = nil
+    var askID: String?
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -51,6 +52,7 @@ import SwiftData
         identity = work.id
         ownerKey = owner
         conversationID = destination
+        askID = work.askAnswer?.request.id
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
@@ -103,6 +105,7 @@ final class OutgoingStore {
         let id: String
         let ownerKey: String?
         let conversationID: String?
+        let askID: String?
         let ownerReadThroughSequence: Int?
         let ticketID: String?
         let draftID: String?
@@ -121,6 +124,7 @@ final class OutgoingStore {
         let expiresAt: Date?
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
+            askID = value.askID
             ticketID = value.ticketID; draftID = value.draftID; lane = value.lane
             state = value.state; kind = value.kind; note = value.note; sequence = value.sequence
             attempted = value.attempted; unsettledAttempts = value.unsettledAttempts
@@ -156,6 +160,24 @@ final class OutgoingStore {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         return context
+    }
+
+    /// Earlier stores have the request ID only in the answer payload. Repair those
+    /// rows before the first card read or enqueue, leaving other outbox work untouched.
+    static func backfillAskIDs(in container: ModelContainer) throws {
+        let context = makeContext(container)
+        let missing = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+            $0.kind == "askAnswer" && $0.askID == nil
+        })
+        for row in try context.fetch(missing) {
+            let key = row.key
+            let payload = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })
+            guard let record = try context.fetch(payload).first,
+                  let work = try? JSONDecoder().decode(PendingWork.self, from: record.payload),
+                  let answer = work.askAnswer else { continue }
+            row.askID = answer.request.id
+        }
+        if context.hasChanges { try context.save() }
     }
 
     @discardableResult
@@ -312,7 +334,8 @@ final class OutgoingStore {
     }
     nonisolated private static func videoFiles(_ work: PendingWork) -> Set<String> {
         let pieces = (work.message?.content ?? []) + (work.decisionIntent?.attachments ?? []) + (work.decisionAttachments ?? [])
-        return Set(pieces.compactMap { $0.localVideo?.filePath })
+        let answers = work.askAnswer?.questions.flatMap { $0.attachments ?? [] } ?? []
+        return Set((pieces + answers).compactMap { $0.localVideo?.filePath })
     }
 
     // MARK: Drafts
@@ -401,6 +424,12 @@ final class OutgoingStore {
     }
     func enqueue(_ work: PendingWork, server: String, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
+            if let answer = work.askAnswer {
+                let existing = try summaries(server: server, conversationID: answer.conversationID)
+                guard !existing.contains(where: { $0.askID == answer.request.id && $0.state == "waiting" }) else {
+                    throw APIError(status: 0, message: "An answer is already saved for this request.")
+                }
+            }
             try insert(try captureMessageDraft(work, server: server, capturedDraft: capturedDraft), server: server)
         }
     }
@@ -511,7 +540,18 @@ final class OutgoingStore {
         }
     }
     private func clearAcceptedAnswerDraft(server: String, id: String) throws {
-        guard let answer = try work(server: server, id: id), let draftID = answer.draftID,
+        guard let answer = try work(server: server, id: id) else { return }
+        for question in answer.askAnswer?.questions ?? [] {
+            guard let key = question.draftID else { continue }
+            if let text = try raw(server, "draft", key), text.updatedAt == question.textVersion {
+                text.payload = Data(); text.updatedAt = .now
+            }
+            if let files = try raw(server, "attachments", key), files.updatedAt == question.attachmentVersion {
+                files.payload = Data("[]".utf8); files.updatedAt = .now
+            }
+        }
+        // Clear the saved selections (or the single text draft from an older version).
+        guard let draftID = answer.draftID,
               let version = answer.answerDraftUpdatedAt,
               let draft = try raw(server, "draft", draftID), draft.updatedAt == version else { return }
         draft.payload = Data(); draft.updatedAt = .now

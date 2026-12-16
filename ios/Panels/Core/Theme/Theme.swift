@@ -309,7 +309,6 @@ extension PanelsTheme {
         static let lineReveal = 0.84
         static let standardDuration = 0.24
         static let instantDuration = 0.12
-        static let delay = 0.08
         static let checkedHold = 0.72
         static let itemCollapse = 0.28
         static let panelCollapse = 0.26

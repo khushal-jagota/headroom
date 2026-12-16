@@ -56,7 +56,7 @@ struct ReviewView: View {
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
                               unavailable: session.unavailable) { pass in
-                Haptics.selection()
+                Haptics.play(.selection)
                 session.startPass(pass)
                 showsSummary = false
             }
@@ -81,7 +81,7 @@ struct ReviewView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
             if let other = passAction {
-                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.selection(); session.startPass(other.pass) }
+                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.play(.selection); session.startPass(other.pass) }
                     .accessibilityLabel(other.title)
                     .accessibilityIdentifier("review.otherPass")
             }
@@ -275,9 +275,10 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 24)
                     .onChanged { value in
                         guard !locked, !selectingText, !motion.leaving, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                        if motion.drag == 0 { Haptics.prepare(.snap) }
                         motion.drag = min(0, value.translation.width)
                         let crossed = -motion.drag > geometry.size.width * ReviewStyle.swipeFraction
-                        if crossed && !motion.crossedThreshold { Haptics.light() }
+                        if crossed && !motion.crossedThreshold { Haptics.play(.snap) }
                         motion.crossedThreshold = crossed
                     }
                     .onEnded { value in
