@@ -1305,7 +1305,8 @@ export function late_steers_left_by_a_restart(
 ): readonly LateSteerAfterRestart[] {
   const uncertain = sql.all<{ conversation_id: string; sequence: string; payload: string }>(
     "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
-      'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=?) ' +
+      // LIMIT keeps SQLite from moving the machine check after both receipt lookups.
+      'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=? LIMIT 1) ' +
       "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE r.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
       "AND later.sequence>e.sequence AND later.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
       "AND json_extract(later.payload,'$.sender_message_id')=json_extract(e.payload,'$.sender_message_id')) ORDER BY e.conversation_id,e.sequence",
