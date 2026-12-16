@@ -161,7 +161,7 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(delivery.readAttempts["3"] ?? 0, 2, "The read was not sent again")
         assertQuiet(app, "after lost responses")
 
-        // 3. A refused message shows a red mark; Try Again sends it once with a new ID.
+        // 3. A refused message says "Not delivered"; Try again sends it once with a new ID.
         try await proof(base, "refuse/message")
         app.openSidebar()
         XCTAssertTrue(chief.waitForExistence(timeout: 8)); chief.tap()
@@ -169,17 +169,15 @@ final class OfflineOperationTests: XCTestCase {
         input.tap(); input.typeText("Please refuse this one")
         app.buttons["Send message"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
-        let refused = app.buttons["conversation.refused"]
+        let refused = app.descendants(matching: .any)["conversation.refused"]
         XCTAssertTrue(refused.waitForExistence(timeout: 20))
-        XCTAssertEqual(refused.label, "Not delivered")
-        capture(app, "conversation-refused-mark")
+        XCTAssertTrue(refused.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch.exists)
+        capture(app, "conversation-refused-line")
         assertQuiet(app, "refused message")
-        refused.tap()
-        // The dialog button's identifier may not reach the accessibility tree; its label does.
-        let tryAgain = app.buttons.matching(NSPredicate(format: "identifier == 'conversation.retry' OR label == 'Try Again'")).firstMatch
+        let tryAgain = refused.buttons["conversation.retry"]
         XCTAssertTrue(tryAgain.waitForExistence(timeout: 5))
         tryAgain.tap()
-        XCTAssertTrue(refused.waitForNonExistence(timeout: 30), "The refused mark stayed after Try Again")
+        XCTAssertTrue(refused.waitForNonExistence(timeout: 30), "The Not delivered line stayed after Try again")
         _ = try await waitForDelivery(base) { $0.count("message") >= 3 }
         try await Task.sleep(for: .seconds(6))
         delivery = try await self.delivery(base)

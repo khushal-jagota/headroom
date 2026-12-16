@@ -572,6 +572,45 @@ import UniformTypeIdentifiers
         XCTAssertEqual(page.items.map(\.key), ["e1", "e2"])
         XCTAssertEqual(page.items.last?.body?.value?.text, ConversationItem.unsupportedText)
     }
+    /// The phone says the same words as the web for the same tool calls. The cases are
+    /// web/tests/tool-call-presentation.test.ts; the Swift port has no other check.
+    func testToolCallsAndRunsSayWhatTheWebSays() throws {
+        func call(_ title: String, _ kind: String, _ started: String?, _ detail: String?, _ status: String = "completed") throws -> ConversationToolCall {
+            var body: [String: Any] = ["kind": "tool_call", "title": title, "tool_kind": kind, "status": status]
+            if let started { body["started_detail"] = started }
+            if let detail { body["detail"] = detail }
+            return ConversationToolCall(try APIClient.decoder().decode(ConversationBody.self, from: JSONSerialization.data(withJSONObject: body)))
+        }
+        func said(_ c: ConversationToolCall) -> [String?] { let l = ConversationToolPresentation.line(c); return [l.label, l.preview, l.ended] }
+        XCTAssertEqual(said(try call("bash -lc 'go test ./internal/push/...'", "execute", "/w", "ok")), ["Ran", "go test ./internal/push/...", nil])
+        XCTAssertEqual(said(try call("Read", "Read", #"{"file_path":"/srv/panels/server/conversation/record/data/store.ts"}"#, "1\tx")), ["Read", "…/data/store.ts", nil])
+        XCTAssertEqual(said(try call("Write", "Write", #"{"file_path":"/srv/p/web/src/x/search.ts"}"#, "File created successfully at: /srv/p/web/src/x/search.ts")), ["Created", "…/x/search.ts", nil])
+        XCTAssertEqual(said(try call("WebFetch", "WebFetch", #"{"url":"https://www.sqlite.org/fts5.html#the_bm25_function","prompt":"x"}"#, "y"))[0...1], ["Fetched", "sqlite.org/fts5.html#the_bm25_function"])
+        XCTAssertEqual(said(try call("mcp__github__search_code", "other", #"{"q":"x"}"#, "hit"))[0...1], ["Used", "github · search_code"])
+        let todos = #"{"todos":[{"content":"Schema step","status":"completed","activeForm":"Writing the schema step"},{"content":"Ranking query","status":"in_progress","activeForm":"Writing the query"},{"content":"Route","status":"pending","activeForm":"Adding the route"}]}"#
+        let todo = ConversationToolPresentation.line(try call("TodoWrite", "think", todos, "Todos have been modified successfully."))
+        XCTAssertEqual([todo.label, todo.preview], ["Updated to-dos", "1 of 3 done · Writing the query"])
+        XCTAssertEqual(todo.ownDetail, .some("✓ Schema step\n→ Ranking query\n○ Route"))
+        XCTAssertFalse(todo.previewIsLiteral)
+        // A search that exits 1 with no output found nothing; one that said why failed.
+        XCTAssertEqual(said(try call("bash -lc 'rg -n \"rate|limit\" server/share'", "execute", "/w", "", "failed"))[2], "No matches")
+        XCTAssertEqual(said(try call("rg x missing/", "execute", "/w", "rg: missing/: No such file or directory", "failed"))[2], "Failed")
+        XCTAssertEqual(said(try call("go test ./...", "execute", "/w", nil, "running"))[0], "Running")
+        XCTAssertTrue(ConversationToolPresentation.line(try call("Task", "think", #"{"description":"Find the flaky test"}"#, "ok")).subagent)
+
+        let run = [try call("npm test", "execute", nil, "ok"), try call("git status", "execute", nil, "ok"),
+                   try call("Read", "read", #"{"file_path":"/a/b.ts"}"#, "ok")]
+        XCTAssertEqual(ConversationToolPresentation.runSentence(calls: run, total: 3, counted: nil).sentence, "Ran 2 commands, read 1 file")
+        XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: nil).sentence, "5 tool calls")
+        // A closed run the phone holds none of reads the server's count (call_summary in the wire corpus).
+        let corpus = try conversationCorpus()
+        let groups = try corpus.filter { $0.key.hasPrefix("page:") }.flatMap { try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: $0.value)).items }
+        let counted = try XCTUnwrap(groups.compactMap(\.callSummary).first)
+        let total = counted.kinds.reduce(0) { $0 + $1.count }
+        let closed = ConversationToolPresentation.runSentence(calls: [], total: total, counted: counted)
+        XCTAssertEqual([closed.sentence, String(closed.failed)], ["Ran 1 command, read 1 file", "1"])
+    }
+
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")

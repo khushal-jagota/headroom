@@ -67,6 +67,14 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     var isLatest: Bool? = nil
     var entryCount: Int? = nil
     var latestEntryKey: String? = nil
+    /// A closed run's calls counted by kind, so its line can say what it did before its
+    /// calls are read (server/conversation/views/contracts.ts `call_summary`).
+    var callSummary: CallSummary? = nil
+    struct CallSummary: Equatable, Codable, Sendable {
+        struct Kind: Equatable, Codable, Sendable { let kind: String; let count: Int }
+        let kinds: [Kind]
+        let failedCount: Int
+    }
     var id: String { senderMessageId ?? key }
     var historyScope: ConversationCursor.Scope? {
         guard kind == "turn" || kind == "work_group" else { return nil }
@@ -127,6 +135,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
     let reason: String?
     let questions: [Question]?
     var senderLabel: String? = nil
+    /// Who sent a prompt (null for Panels' own) and who a sent agent message went to.
+    var sender: Principal? = nil
+    var recipient: Principal? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
@@ -164,6 +175,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
+    /// The owner, the Chief, a Manager, a Ticket, or Panels itself ("system").
+    struct Principal: Equatable, Codable, Sendable { let kind: String; let id: String }
     struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }
     struct RequestField: Equatable, Codable, Sendable { let name: String; let file: Bool }
     struct RequestReplacement: Equatable, Codable, Sendable { let credentialId: String; let name: String; let revision: Int }
@@ -221,7 +234,19 @@ struct ConversationBody: Equatable, Codable, Sendable {
         return title ?? questions?.map(\.question).joined(separator: "\n") ?? errorSummary ?? detail ?? (kind == "deferred" ? "Long message — open on the web to read in full" : "")
     }
     var isPrompt: Bool { kind.hasPrefix("prompt") }
-    var isOwnerPrompt: Bool { isPrompt && (senderLabel == nil || ["You", "owner"].contains(senderLabel!)) }
+    /// The person's own message: the record names the owner as its sender, or, for a message
+    /// recorded before prompts carried their sender, its label is the owner's.
+    var isOwnerPrompt: Bool {
+        guard isPrompt else { return false }
+        if let sender { return sender.kind == "owner" }
+        return senderLabel == nil || ["You", "owner"].contains(senderLabel!)
+    }
+    /// A message Panels wrote itself, not an agent or a person.
+    var isFromPanels: Bool {
+        guard isPrompt, !isOwnerPrompt else { return false }
+        if let sender { return sender.kind == "system" }
+        return (senderLabel ?? "").trimmingCharacters(in: .whitespaces).range(of: #"^Panels\b"#, options: .regularExpression) != nil
+    }
 }
 struct ConversationStatus: Equatable, Codable, Sendable {
     let authority: String

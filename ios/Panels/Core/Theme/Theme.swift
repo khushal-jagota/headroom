@@ -68,6 +68,48 @@ enum PanelsTheme {
             static let hazeHeight: CGFloat = 70
         }
     }
+    /// The conversation items' values, from assets/tokens.css (the conversation pane's scope).
+    /// Used only inside the conversation thread.
+    enum Item {
+        /// --cv-narration-ink: an item's label.
+        static let label = Color(hex: 0xc4c4c4)
+        /// --cv-system-ink: an item's preview and ending, and the thread's status lines.
+        static let system = Color(hex: 0x8f8f8f)
+        /// --cv-system-action-ink: a text action on a status line ("Try again").
+        static let action = Color(hex: 0xd0d0d0)
+        /// --cv-t3 in the pane: icons and the words inside an open card.
+        static let quiet = Color(hex: 0xb0b0b0)
+        /// --cv-ink: the label of a row being pressed.
+        static let ink = Color(hex: 0xececec)
+        /// --cv-accent in the pane: what needs the person.
+        static let accent = Color(hex: 0xbccbf0)
+        /// --cv-failure-ink: the one red dot of a failure.
+        static let failure = Color(hex: 0xff8f85)
+        /// --cv-danger in the pane: a failed turn's words.
+        static let danger = Color(hex: 0xf08a7e)
+        /// --cv-well: an open card and a code block.
+        static let well = Color(hex: 0x191919)
+        /// --cv-control: a pressed row, a nested open step.
+        static let control = Color(hex: 0x2a2a2a)
+        /// --cv-spinner-track and the ring's turning arc.
+        static let ringTrack = Color(hex: 0x4a4a4a)
+        static let ringHead = Color(hex: 0xd9d9d9)
+        /// --cv-type-control, --cv-type-caption, --cv-type-meta, --cv-type-output.
+        static let labelSize: CGFloat = 12.5
+        static let captionSize: CGFloat = 12
+        static let metaSize: CGFloat = 13
+        static let outputSize: CGFloat = 12
+        static let codeSize: CGFloat = 12.5
+        static let rowHeight: CGFloat = 32
+        static let nestedRowHeight: CGFloat = 28
+        static let slot: CGFloat = 16
+        static let ring: CGFloat = 12
+        static let radius: CGFloat = 12
+        static let innerRadius: CGFloat = 8
+        /// --cv-dur-expand with --cv-ease-out.
+        static let expand = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.22)
+        static let fast = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.12)
+    }
     static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }

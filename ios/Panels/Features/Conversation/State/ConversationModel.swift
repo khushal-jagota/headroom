@@ -750,8 +750,6 @@ import UniformTypeIdentifiers
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
             case "prompt_discarded": note = "Not delivered · no longer applicable"
-            case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
-            case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
             default: note = nil
             }
             let presentation: ConversationRow.Presentation
@@ -789,6 +787,17 @@ import UniformTypeIdentifiers
             previousAgentMessage = agentMessage
         }
         return combined
+    }
+    /// The slash command a command reply answers: the nearest message before it, among the
+    /// items held, that is one ("/status").
+    func commandName(answeredBy reply: ConversationItem) -> String? {
+        guard let at = items.firstIndex(where: { $0.key == reply.key }) else { return nil }
+        for item in items[..<at].reversed() {
+            guard let body = expandedBodies[item.key] ?? item.body?.value, body.kind == "prompt" else { continue }
+            let first = (body.content?.first { $0.piece == "text" }?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let range = first.range(of: #"^/[\w:-]+"#, options: .regularExpression) { return String(first[range]) }
+        }
+        return nil
     }
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
