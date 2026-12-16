@@ -240,8 +240,6 @@ import UIKit
         panel.layer.shadowOpacity = Float(0.65 * dim)
         panel.layer.shadowRadius = 10.5
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
-        // While it slides, the picture and its shade take touches, so a quick second tap
-        // does not reach the page underneath.
         panel.accessibilityElementsHidden = true
         window.addSubview(panel)
         let slide = closeAnimator()
@@ -256,13 +254,14 @@ import UIKit
         CATransaction.flush()
         // The shade takes over from the live dim, which leaves with the live Sidebar in this
         // turn's own commit. Committed with the slide, it would darken the page twice.
+        // Its colour fades, not its alpha: a view takes touches by its final values, and
+        // a shade that stays opaque to touches keeps a quick second tap off the page below.
         let shade = UIView(frame: window.bounds)
-        shade.backgroundColor = .black
-        shade.alpha = 0.55 * dim
+        shade.backgroundColor = .black.withAlphaComponent(0.55 * dim)
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
         let fade = closeAnimator()
-        fade.addAnimations { shade.alpha = 0 }
+        fade.addAnimations { shade.backgroundColor = .black.withAlphaComponent(0) }
         fade.addCompletion { _ in shade.removeFromSuperview() }
         fade.startAnimation()
         NextFrame.run(switchPage)

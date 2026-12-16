@@ -472,7 +472,8 @@ builds. So the choice takes a picture of the panel, commits its slide to Core An
 at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
 turn and fades with the slide. Core Animation keeps both moving while the page builds. The
 page switch runs on the first frame after that turn is committed. While the picture slides,
-it and its shade take touches, so a quick second tap does not reach the page underneath.
+the shade takes touches, so a quick second tap does not reach the page underneath. The
+shade fades its colour, not its alpha, because a view takes touches by its final values.
 Under the closing panel the new page builds only its frame: bar, title and recap. Its
 Tickets, sections, artifacts row and chat dock mount when the close ends
 (`AfterSidebarClose`), with their saved content. A choice of the page already on
