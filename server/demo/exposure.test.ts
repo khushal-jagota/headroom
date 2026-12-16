@@ -201,26 +201,20 @@ test('the iPhone Manager screen can read its page and workspace', async () => {
     `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
     `/api/managers/${managerID}/workspace`,
     `/api/managers/${managerID}/workspace-content`,
+    // The Manager page's Ticket lists, read as resources.
+    ...['is_backlogged=false', 'include_terminal=true&stage=done'].map(
+      (filter) =>
+        '/api/resource-body?key=' +
+        encodeURIComponent(
+          `/api/tickets?detail=summary&limit=30&offset=0&${filter}&manager_kind=manager&manager_id=${managerID}`,
+        ),
+    ),
     '/api/headlines',
     '/api/resource-body?key=%2Fapi%2Fheadlines',
   ]) {
     const response = await request('GET', path);
     expect(response.status, path).toBe(200);
     await response.body?.cancel();
-  }
-});
-
-// Risk: the phone reads a Manager's Ticket lists as resources. A refused key, or a body that is not
-// the list read, leaves the sample home's Manager page empty or wrong.
-test('a Manager page reads its Ticket lists as resources with the list body', async () => {
-  const managers = await request('GET', '/api/managers?detail=summary');
-  const managerID = (await managers.json()).managers[0].id;
-  for (const filter of ['is_backlogged=false', 'include_terminal=true&stage=done']) {
-    const key = `/api/tickets?detail=summary&limit=30&offset=0&${filter}&manager_kind=manager&manager_id=${managerID}`;
-    const resource = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));
-    expect(resource.status, key).toBe(200);
-    const plain = await request('GET', key);
-    expect((await resource.json()).body, key).toEqual(await plain.json());
   }
 });
 
