@@ -8,7 +8,7 @@
   import type { ToolRunCounts } from '../../../lib/conversation/toolRunKind';
   import type { ToolCallRow as ToolCallRowType } from '../../../lib/conversation/transcript';
   import ToolRunSummary from '../ToolRunSummary.svelte';
-  import { getContext, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
@@ -20,7 +20,8 @@
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
-  import { TURN_STOPPED_STATUS, ASK_CARD_CONTEXT, askShownByItsCard, backgroundTasksAfterTheTurn, backgroundWorkSentence, type AskCardReading } from '../../../lib/conversation/transcript';
+  import SystemLine from '../SystemLine.svelte';
+  import { TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
     destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
       outgoingMessages?: readonly SentMessage[];
@@ -33,7 +34,6 @@
       models: readonly BackendModel[];
       ownSenderLabel: string | null;
   } = $props();
-  const askCard = getContext<AskCardReading | undefined>(ASK_CARD_CONTEXT);
   let openRows = $derived(reader.openTools);
   let wholeDetails = new SvelteMap<string, string>();
   // Only a deferred ending needs a body read to discover that it has no visual
@@ -48,11 +48,24 @@
   function summarized(group: ConversationViewItem | undefined): boolean {
       return group?.kind === 'work_group' && group.entry_count > 1;
   }
+  /** A tool call outside every run: a subagent. */
+  function standsAlone(item: ConversationViewItem & { kind: 'row' }): boolean {
+      return item.work_group_key === null && (item.body.kind !== 'inline' || item.body.value.kind !== 'tool_call' || item.body.value.launches_subagent);
+  }
+  /** Each run's steps, in order, for its card. */
+  const runSteps = $derived.by(() => {
+      const steps = new Map<string, (ConversationViewItem & { kind: 'row' })[]>();
+      for (const item of [...everyItem.values()].sort(compareItems))
+          if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null)
+              steps.set(item.work_group_key, [...(steps.get(item.work_group_key) ?? []), item]);
+      return steps;
+  });
   const items = $derived.by(() => { const map = everyItem; return [...map.values()].filter(item => {
-      const isWork = item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call';
-      // Focus is focus: no tool call, no run and no count of them is drawn there.
-      if (reader.lens === 'focus' && isWork) return false;
-      if (reader.lens === 'full' && item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key)) && !openRuns.has(item.work_group_key)) return false;
+      // Focus is focus: no step, no run and no count of them is drawn there. A subagent is
+      // not a step: it stands alone, outside every run, and Focus shows it.
+      if (reader.lens === 'focus' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
+      // The steps of a run of several are drawn in its row's card, not in the thread.
+      if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key))) return false;
       if (reader.lens === 'full' || item.kind !== 'row' || item.fold_rule !== 'earlier_message' || item.turn_key === null)
       return true; const turn = map.get(item.turn_key); return turn?.kind !== 'turn' || !turn.settled || turn.latest_message_key === item.key || reader.isExpanded({ kind: 'turn', key: turn.key }); }).sort(compareItems); });
   /** What the server counted of a closed run's calls, for its line before they are at hand. */
@@ -114,10 +127,6 @@
           return reader.lens === 'full' && item.entry_count > 1;
       if (item.row_kind === 'token_usage')
           return false;
-      if (item.body.kind === 'inline' && item.body.value.kind === 'permission_ask')
-          return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('permission', item.body.value.ask_id) ?? false);
-      if (item.body.kind === 'inline' && item.body.value.kind === 'user_input')
-          return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('user_input', item.body.value.request_id) ?? false);
       if (item.row_kind !== 'turn_ended')
           return true;
       if (item.body.kind === 'deferred')
@@ -132,6 +141,8 @@
    *  it is and what was drawn before it. Items that draw nothing take no space. */
   type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
   type Beat = 'prompt' | 'head' | 'work' | 'prose' | 'other';
+  /** The record kinds drawn as one conversation item row (icon · label · preview). */
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request']);
   const presentation = $derived.by(() => {
       const result = new Set<string>();
       for (const item of items)
@@ -158,7 +169,8 @@
           if (slot.local !== null || item !== null && (isMessageRow(item) || item.kind === 'row' && item.row_kind === 'agent_turn_started')) beat = 'prompt';
           else if (item === null || !presentation.has(item.key)) beat = null;
           else if (item.kind === 'turn') beat = 'head';
-          else if (item.kind === 'work_group' || item.row_kind === 'tool_call') beat = 'work';
+          // Steps and every other one-row item stack as one list, row on row.
+          else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
           else beat = 'other';
           if (beat === null) { result.set(slot.key, 'none'); continue; }
@@ -192,9 +204,8 @@
   const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
   const hiddenTurn = $derived(reader.lens === 'focus' && workTurn?.hidden_in_focus ? workTurn : null);
-  const backgroundTasks = $derived(activityUncertain ? [] : backgroundTasksAfterTheTurn(reader.status));
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
-  const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : backgroundTasks.length > 0 ? 'background' : null);
+  const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   // Bodies that stopped being true are dropped where they are held, so the rows that
   // read them read again. Nothing is unmounted to achieve it.
   $effect(() => { reader.discardedBodies; untrack(() => { wholeDetails.clear(); emptyEndings.clear(); }); });
@@ -252,7 +263,7 @@
   }
 </script>
 <div class="c2-transcript" data-conversation-transcript>
-  {#if reader.status?.diagnostics_expired}<p class="diagnostic-expiry-notice" data-conversation-diagnostics-expired>Some diagnostic history expired.</p>{/if}
+  {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.older}<div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
   {/each}
@@ -278,7 +289,13 @@
         {@const groupKey = item.key}
         <div use:demand={item} data-conversation-work-group data-conversation-work-expanded={openRuns.has(groupKey) ? 'true' : 'false'}>
           {#if presentation.has(groupKey)}
-            <ToolRunSummary summary={summarizeToolRun(runRows.get(groupKey) ?? [], item.entry_count, countedRun(item))} callCount={item.entry_count} open={openRuns.has(groupKey)} {activityUncertain} onToggle={() => toggleRun(groupKey)}/>
+            <ToolRunSummary summary={summarizeToolRun(runRows.get(groupKey) ?? [], item.entry_count, countedRun(item))} open={openRuns.has(groupKey)} {activityUncertain} onToggle={() => toggleRun(groupKey)}>
+              {#snippet steps()}
+                {#each runSteps.get(groupKey) ?? [] as step (step.key)}
+                  <ProjectedRow {activityUncertain} {destinationName} item={step} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} nested onEmptyEnding={() => {}}/>
+                {/each}
+              {/snippet}
+            </ToolRunSummary>
           {/if}
         </div>
       {:else}
@@ -302,15 +319,8 @@
     <TurnAnchor {activityUncertain} {destinationName} settled={!background}
       startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
   {/if}
-  <!-- The turn has ended but work it started is still live: say so, one line per task,
-       from the record the sidebar spinner reads, until that task ends. -->
-  {#each backgroundTasks as task, index (task.task_id)}
-      <div class="c2-background-work" role="status" data-conversation-background-task data-rhythm={index === 0 && endsWithMessage && trailing === 'background' ? 'turn' : undefined}>
-        <span class="live-text-shimmer">{backgroundWorkSentence([task.task_description])}</span>
-      </div>
-  {/each}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
 </div>
-<style>.c2-background-work{align-self:flex-start;color:var(--cv-t3);font-family:var(--cv-font);font-size:var(--cv-type-meta);line-height:var(--cv-leading-meta)}.diagnostic-expiry-notice{color:var(--cv-t3);font-family:var(--cv-font);font-size:var(--cv-type-caption);line-height:var(--cv-leading-caption);margin:0}.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>
+<style>.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>

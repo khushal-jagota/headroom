@@ -10,7 +10,8 @@ import { sent_at_milliseconds } from '../logic/bodies.ts';
 import { event_effect } from '../logic/effects.ts';
 import { event_has_rest_text, excerpt, owner_message_preview } from '../logic/rest.ts';
 import { project_rest_event } from '../status.ts';
-import { encode_wire } from './storage.ts';
+import { conversation_backend, encode_wire } from './storage.ts';
+import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
 function source(sql: ReadSql, conversation_id: string, sequence: number): ConversationEventPayload {
   const row = sql.get<{
     kind: ConversationEventKind;
@@ -137,21 +138,10 @@ function append(
     [conversation_id, VIEW_PROJECTION_VERSION],
   );
   const previous_summaries = rest_references(tx, conversation_id);
-  const preceding =
-    payload.kind === 'background_task_ended'
-      ? tx.get<{ payload: string }>(
-          "SELECT payload FROM conversation_events WHERE conversation_id=? AND sequence=? AND kind='agent_turn_started'",
-          [conversation_id, sequence - 1],
-        )
-      : undefined;
-  const effect = event_effect(
-    payload,
-    preceding === undefined
-      ? null
-      : conversation_event_payload_from_canonical_json('agent_turn_started', preceding.payload),
-  );
+  const effect = event_effect(payload, starts_subagent(tx, conversation_id, payload));
   let [turn_key, group_key] = state(tx, conversation_id);
   const removed: number[] = [];
+  const hidden = pair_sent_message(tx, conversation_id, sequence, payload, turn_key, removed);
   if (effect.sender_message_id !== null) {
     const previous = tx.get<{
       source_sequence: number;
@@ -239,7 +229,7 @@ function append(
   }
   if (effect.row_kind !== null && matched === undefined) {
     tx.run(
-      'INSERT INTO conversation_view_rows(conversation_id,sequence,row_kind,created_at,changed_sequence,focus_visible,sender_message_id) VALUES (?,?,?,?,?,?,?)',
+      'INSERT INTO conversation_view_rows(conversation_id,sequence,row_kind,created_at,changed_sequence,focus_visible,sender_message_id,removed) VALUES (?,?,?,?,?,?,?,?)',
       [
         conversation_id,
         sequence,
@@ -248,20 +238,23 @@ function append(
         sequence,
         Number(effect.focus_visible),
         effect.sender_message_id,
+        Number(hidden),
       ],
     );
-    [turn_key, group_key] = layout_row(
-      tx,
-      conversation_id,
-      sequence,
-      created_at,
-      payload,
-      effect.row_kind,
-      effect.focus_visible,
-      turn_key,
-      group_key,
-      sequence,
-    );
+    // A hidden row takes no place in the thread: it neither joins nor breaks a run.
+    if (!hidden)
+      [turn_key, group_key] = layout_row(
+        tx,
+        conversation_id,
+        sequence,
+        created_at,
+        payload,
+        effect.row_kind,
+        effect.focus_visible,
+        turn_key,
+        group_key,
+        sequence,
+      );
     if (
       effect.lookup_kind !== null &&
       (!effect.settlement || effect.lookup_kind === 'credential_request')
@@ -269,7 +262,15 @@ function append(
       lookup(tx, conversation_id, effect.lookup_kind, effect.lookup_id, sequence, turn_key);
     }
   }
-  if (effect.row_kind !== null || matched !== undefined) {
+  // A row hidden behind its record (pair_sent_message) is not part of the rest line.
+  const out_of_sight =
+    hidden ||
+    (matched !== undefined &&
+      tx.get(
+        'SELECT 1 FROM conversation_view_rows WHERE conversation_id=? AND sequence=? AND removed=1',
+        [conversation_id, matched.source_sequence],
+      ) !== undefined);
+  if ((effect.row_kind !== null || matched !== undefined) && !out_of_sight) {
     const summary_sequence = matched?.source_sequence ?? sequence;
     previous_summaries.add(summary_sequence);
     const summary = rest_summary(tx, conversation_id, summary_sequence, payload);
@@ -282,7 +283,7 @@ function append(
       [summary, permission_title, conversation_id, summary_sequence],
     );
   }
-  if (event_has_rest_text(payload)) {
+  if (event_has_rest_text(payload) && !out_of_sight) {
     const happened_sequence = matched?.source_sequence ?? sequence;
     tx.run(
       'UPDATE conversation_view_state SET latest_full_happened_sequence=MAX(COALESCE(latest_full_happened_sequence,0),?),' +
@@ -309,7 +310,7 @@ function append(
   }
   if (effect.closes_turn) {
     tx.run(
-      "DELETE FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind IN ('permission','user_input')",
+      "DELETE FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind IN ('permission','user_input','send_message_call','sent_message')",
       [conversation_id],
     );
   }
@@ -356,6 +357,65 @@ function append(
     }
   }
 }
+/** Whether this tool call or background task starts a subagent, by the conversation's backend. */
+function starts_subagent(
+  sql: ReadSql,
+  conversation_id: string,
+  payload: ConversationEventPayload,
+): boolean {
+  if (payload.kind !== 'tool_call_started' && payload.kind !== 'background_task_started')
+    return false;
+  return launches_subagent(payload, conversation_backend(sql, conversation_id));
+}
+/**
+ * A `panels send-message` call and the message Panels recorded for it are one thing, so the
+ * thread shows the message and not the command. They pair in whichever order they arrive:
+ * the record can land before the machine reports the call. A call that never reached Panels,
+ * such as one with wrong arguments, has no record and stays a step. Returns whether this
+ * event's own row is hidden; a call hidden after it was drawn goes into `removed`.
+ */
+function pair_sent_message(
+  tx: TransactionSql,
+  conversation_id: string,
+  sequence: number,
+  payload: ConversationEventPayload,
+  turn_key: string | null,
+  removed: number[],
+): boolean {
+  const oldest = (kind: string) =>
+    tx.get<{ lookup_id: string; source_sequence: number }>(
+      'SELECT lookup_id,source_sequence FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind=? ORDER BY source_sequence LIMIT 1',
+      [conversation_id, kind],
+    );
+  const forget = (kind: string, id: string) =>
+    tx.run(
+      'DELETE FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind=? AND lookup_id=?',
+      [conversation_id, kind, id],
+    );
+  if (payload.kind === 'tool_call_started' && sends_panels_message(payload)) {
+    const record = oldest('sent_message');
+    if (record !== undefined) {
+      forget('sent_message', record.lookup_id);
+      return true;
+    }
+    lookup(tx, conversation_id, 'send_message_call', payload.tool_call_id, sequence, turn_key);
+  } else if (
+    (payload.kind === 'message_to_agent' || payload.kind === 'message_to_owner') &&
+    payload.sender.kind !== 'owner'
+  ) {
+    const call = oldest('send_message_call');
+    if (call === undefined) {
+      lookup(tx, conversation_id, 'sent_message', String(sequence), sequence, turn_key);
+    } else {
+      forget('send_message_call', call.lookup_id);
+      removed.push(call.source_sequence);
+    }
+  } else if (payload.kind === 'tool_call_finished') {
+    // A call that ended with no record is a step of its own.
+    forget('send_message_call', payload.tool_call_id);
+  }
+  return false;
+}
 function lookup(
   tx: TransactionSql,
   conversation_id: string,
@@ -385,7 +445,8 @@ function layout_row(
   changed_sequence: number,
 ): [string | null, string | null] {
   let row_group: string | null = null;
-  if (row_kind === 'tool_call') {
+  // A subagent is not a step: it stands as its own row, outside any run of steps.
+  if (row_kind === 'tool_call' && !starts_subagent(tx, conversation_id, payload)) {
     if (group_key === null) {
       group_key = `work:e${sequence}`;
       tx.run(

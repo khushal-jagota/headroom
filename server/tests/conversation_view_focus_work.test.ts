@@ -48,13 +48,13 @@ const events: [ConversationEventKind, unknown][] = [
   ['turn_ended', { ending: 'completed', error_summary: null }],
 ];
 
-function projected(recorded: [ConversationEventKind, unknown][] = events) {
+function projected(recorded: [ConversationEventKind, unknown][] = events, backend = 'codex') {
   const database = database_fixture();
   const store = new ConversationStorePrimitives(database, { integer_now: () => 100 });
   store.create_conversation(
     new ResolvedConversationStart({
       conversation_id: 'c',
-      backend_key: parse_backend_instance_id('codex'),
+      backend_key: parse_backend_instance_id(backend),
       model: 'm',
       reasoning_effort: null,
       role_materials: null,
@@ -210,13 +210,149 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
   });
 });
 
-test('a command reply belongs in Focus by the one shared rule', () => {
-  const payload = conversation_event_payload_from_canonical_json(
-    'command_reply',
-    JSON.stringify({ reply_text: 'Compacted.' }),
+// The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
+// pinned here, at the rule, rather than through each lens.
+test('Focus holds what was said and the work beside the turn, by the one shared rule', () => {
+  const chief = { kind: 'chief', id: 'chief' };
+  const cases: [ConversationEventKind, object, boolean, boolean][] = [
+    ['command_reply', { reply_text: 'Compacted.' }, false, true],
+    [
+      'prompt',
+      {
+        sender_label: 'Chief',
+        content: [{ piece: 'text', text: 'x' }],
+        mode: 'queue',
+        sender: chief,
+      },
+      false,
+      true,
+    ],
+    [
+      'prompt',
+      { sender_label: 'Panels', content: [{ piece: 'text', text: 'x' }], mode: 'queue' },
+      false,
+      false,
+    ],
+    [
+      'message_to_agent',
+      {
+        sender_label: 'w',
+        content: [{ piece: 'text', text: 'x' }],
+        sender: { kind: 'ticket', id: 'w' },
+        recipient: chief,
+      },
+      false,
+      true,
+    ],
+    ['safety_check_refused', { tool_call_id: 't', tool_name: 'Bash', reason: null }, false, true],
+    ['background_task_started', { task_id: 'b', task_description: 'Watch' }, false, true],
+    [
+      'background_task_ended',
+      { task_id: 'b', task_description: 'Watch', task_status: 'completed' },
+      false,
+      true,
+    ],
+    [
+      'tool_call_started',
+      { tool_call_id: 't', title: 'Task', tool_kind: 'other', detail: null },
+      true,
+      true,
+    ],
+    [
+      'tool_call_started',
+      { tool_call_id: 't', title: 'Read', tool_kind: 'read', detail: null },
+      false,
+      false,
+    ],
+    ['model_changed', { model: 'm', reasoning_effort: null }, false, false],
+  ];
+  for (const [kind, values, subagent, shown] of cases) {
+    const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
+    expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
+    expect([kind, event_effect(payload, subagent).focus_visible]).toEqual([kind, shown]);
+  }
+});
+
+// The pairing is order-dependent writer state: the record can land before the machine
+// reports its call. A subagent leaving its run is layout state no other test reaches.
+test('a send-message call stands behind its record, and a subagent stands alone', () => {
+  const bash = (id: string, command: string) =>
+    [
+      'tool_call_started',
+      {
+        tool_call_id: id,
+        title: 'Bash',
+        tool_kind: 'execute',
+        detail: JSON.stringify({ command }),
+      },
+    ] as [ConversationEventKind, unknown];
+  const finished = (id: string, tool_call_status = 'completed') =>
+    ['tool_call_finished', { tool_call_id: id, tool_call_status, detail: null }] as [
+      ConversationEventKind,
+      unknown,
+    ];
+  const sent = {
+    content: [{ piece: 'text', text: 'Holding the PR' }],
+    sender_label: 'w',
+    sender: { kind: 'ticket', id: 'w' },
+    recipient: { kind: 'chief', id: 'chief' },
+  };
+  const database = projected(
+    [
+      [
+        'prompt',
+        {
+          sender_label: 'owner',
+          content: [{ piece: 'text', text: 'x' }],
+          mode: 'queue',
+          sender: owner,
+        },
+      ],
+      ['tool_call_started', { tool_call_id: 'r1', title: 'Read', tool_kind: 'read', detail: null }],
+      bash('s1', "panels send-message --chief <<'EOF'\nHolding the PR\nEOF"),
+      ['message_to_agent', sent],
+      finished('s1'),
+      ['message_to_agent', { ...sent, delivery_failure: 'backend_did_not_start' }],
+      bash('s2', 'echo hi | panels send-message --chief'),
+      finished('s2', 'failed'),
+      bash('s3', 'panels send-message --bogus'),
+      finished('s3', 'failed'),
+      bash('g1', 'grep -rn "panels send-message" docs'),
+      [
+        'tool_call_started',
+        { tool_call_id: 'a1', title: 'Agent', tool_kind: 'other', detail: null },
+      ],
+      ['tool_call_started', { tool_call_id: 'r2', title: 'Read', tool_kind: 'read', detail: null }],
+    ],
+    'claude',
   );
-  expect(in_focus(payload)).toBe(true);
-  expect(event_effect(payload).focus_visible).toBe(true);
+  database.read((sql) => {
+    // Shown calls and their runs: s1 hid after its record, s2 before it; s3 reached no
+    // record, and a search for the words is no send. The subagent a1 is in no run.
+    expect(
+      sql.all(
+        "SELECT sequence,work_group_key FROM conversation_view_rows WHERE row_kind='tool_call' AND removed=0 ORDER BY sequence",
+      ),
+    ).toEqual([
+      { sequence: 2, work_group_key: 'work:e2' },
+      { sequence: 9, work_group_key: 'work:e9' },
+      { sequence: 11, work_group_key: 'work:e9' },
+      { sequence: 12, work_group_key: null },
+      { sequence: 13, work_group_key: 'work:e13' },
+    ]);
+    const rows = (lens: 'focus' | 'full') =>
+      read_page(sql, 'c', lens).items.flatMap((item) =>
+        item.kind === 'row' && item.row_kind !== 'tool_call' ? [item.row_kind] : [item.key],
+      );
+    // Focus: the messages both ways and the subagent; the steps stay in Full.
+    expect(rows('focus')).toEqual([
+      'prompt',
+      'turn:e1',
+      'message_to_agent',
+      'message_to_agent',
+      'e12',
+    ]);
+  });
 });
 
 test('a queued message taken back to edit leaves no row; a plain discard keeps its row', () => {
@@ -390,12 +526,15 @@ test('an agent-started turn owns its work and keeps background task history', ()
       started_at_unix_milliseconds: 105000,
       tool_call_count: 1,
     });
-    const full = read_page(sql, 'c', 'full');
-    expect(
-      full.items
-        .filter((item) => item.kind === 'row' && item.row_kind.startsWith('background_task_'))
-        .map((item) => item.key),
-    ).toEqual(['e2', 'e4']);
+    // The task is one row in both lenses: its ending settles the row its start drew.
+    for (const lens of ['focus', 'full'] as const)
+      expect(
+        read_page(sql, 'c', lens)
+          .items.filter((item) => item.kind === 'row' && item.row_kind.startsWith('background_'))
+          .map((item) => [item.key, item.kind === 'row' && item.body]),
+      ).toMatchObject([
+        ['e2', { value: { kind: 'background_task_started', task_status: 'completed' } }],
+      ]);
     expect(
       sql.get<{ current_turn_key: string }>(
         'SELECT current_turn_key FROM conversation_view_state WHERE conversation_id=?',
@@ -403,42 +542,4 @@ test('an agent-started turn owns its work and keeps background task history', ()
       )?.current_turn_key,
     ).toBe('turn:e5');
   });
-});
-
-// The same completion must appear once, while an adjacent different task completion
-// stays visible. The history remains canonical even when its display row is folded away.
-test('an adjacent autonomous header replaces only its matching completion row', () => {
-  for (const task of [
-    { task_id: 'wake', task_description: 'Check tests', visible: false },
-    { task_id: 'other', task_description: 'Build package', visible: true },
-  ]) {
-    const database = projected([
-      [
-        'background_task_started',
-        { task_id: task.task_id, task_description: task.task_description },
-      ],
-      ['agent_turn_started', { turn_number: 1, reason: 'Background task "Check tests" completed' }],
-      [
-        'background_task_ended',
-        {
-          task_id: task.task_id,
-          task_description: task.task_description,
-          task_status: 'completed',
-        },
-      ],
-      ['turn_ended', { ending: 'completed' }],
-    ]);
-    database.read((sql) => {
-      const rows = read_page(sql, 'c', 'full').items.filter((item) => item.kind === 'row');
-      expect(rows.filter((item) => item.row_kind === 'background_task_started')).toHaveLength(1);
-      expect(rows.filter((item) => item.row_kind === 'agent_turn_started')).toHaveLength(1);
-      expect(rows.some((item) => item.row_kind === 'background_task_ended')).toBe(task.visible);
-      expect(
-        sql.get<{ kind: string }>(
-          'SELECT kind FROM conversation_events WHERE conversation_id=? AND sequence=?',
-          ['c', 3],
-        )?.kind,
-      ).toBe('background_task_ended');
-    });
-  }
 });

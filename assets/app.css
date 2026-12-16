@@ -4249,24 +4249,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :is(.chat-u, .chat-qrow) .file-preview-grid { width: 320px; max-width: 100%; gap: var(--cv-s1); margin: 0; }
 :is(.chat-u, .chat-qrow) .file-preview-grid .file-preview-media { max-width: none; border-radius: var(--cv-r-md); }
 
-/* --- Tool rows ------------------------------------------------------------------------------
- * A turn's tool calls (WorkGroup, ToolRunSummary and ToolCallRow style their own rows): a run
- * of rows stacks in one grid, and wide output scrolls inside its own box, never widening the
- * row: the grid's items are capped so a long line cannot push the track, and its sibling
- * rows, past the pane. */
-.acp-steps { display: grid; gap: var(--space-1); }
-.acp-steps > * { min-width: 0; }
-/* A backend's own answer to a slash command: the tool voice, kept whole, never a bubble. */
-.acp-command-reply {
-  margin: 0;
-  font-family: var(--cv-mono);
-  font-size: var(--cv-type-code);
-  line-height: var(--cv-leading-code);
-  color: var(--cv-t2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* --- The composer -------------------------------------------------------------------------
  * One Surface, the same box wherever a person writes (Composer.svelte, which also styles its
  * shapes: one line, two rows, an ask): the draft (and, over it, waiting messages and pending
@@ -4586,22 +4568,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-receipt svg { flex: none; width: 14px; height: 14px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Something happening right now (recording, transcribing), said in movement: the words
- * themselves travel. With reduced motion it is the brighter reading, so being alive is said in
- * colour to anyone who does not want it said in movement. */
-.live-text-shimmer {
-  background: linear-gradient(90deg, var(--text-faint) 30%, var(--text-strong) 50%, var(--text-faint) 70%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-          background-clip: text;
-  color: transparent;
-  animation: acp-shimmer var(--motion-loop-bounce) linear infinite;
-}
-@keyframes acp-shimmer { to { background-position: -200% 0; } }
 @keyframes acp-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .live-text-shimmer { background: none; color: var(--text-strong); animation: none; }
-}
 /* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;

@@ -1,11 +1,11 @@
 // Maintained by hand. It mirrors server/conversation/views/contracts.ts.
 import type { ConversationActivity } from "../../../../../server/conversation/activity.ts";
 export const VIEW_PROTOCOL_VERSION = 1;
-export const VIEW_PROJECTION_VERSION = 6;
+export const VIEW_PROJECTION_VERSION = 7;
 
 export type ConversationViewLens = "focus" | "full";
 
-export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "turn_ended" | "turn_stopped";
+export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "turn_ended" | "turn_stopped";
 
 export type AskDeadReason = "turn_ended" | "no_ending_recorded";
 
@@ -39,15 +39,26 @@ export type ViewMessagePiece = ViewTextPiece | ViewImagePiece | ViewFilePiece;
 
 export type PromptDeliveryMode = "queue" | "send_now" | "steer";
 
+/** Who sent or receives a message: the owner, the Chief, a Manager or a Ticket. */
+export interface ViewPrincipal {
+  kind: string;
+  id: string;
+}
+
 export interface AgentTurnStartedRowBody {
   kind: "agent_turn_started";
   reason: string;
 }
 
+/** A background task, one row from start to end: its ending settles it. */
 export interface BackgroundTaskStartedRowBody {
   kind: "background_task_started";
   task_id: string;
   task_description: string;
+  /** How it ended, or null while it runs. */
+  task_status: string | null;
+  /** Codex runs a subagent as a background task. */
+  launches_subagent: boolean;
 }
 
 export interface BackgroundTaskEndedRowBody {
@@ -61,6 +72,8 @@ export interface PromptRowBody {
   kind: "prompt";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  /** Null for Panels' own prompts. */
+  sender: ViewPrincipal | null;
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
 }
@@ -71,6 +84,7 @@ export interface RefusedPromptRowBody {
   kind: "prompt_refused";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  sender: ViewPrincipal | null;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
 }
@@ -79,12 +93,22 @@ export interface UndeliveredPromptRowBody {
   kind: "prompt_uncertain" | "prompt_discarded";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  sender: ViewPrincipal | null;
 }
 
 export interface AgentMessageRowBody {
   kind: "agent_message";
   content: Array<ViewMessagePiece>;
   to_owner: boolean;
+}
+
+/** A message this agent sent to another agent with `panels send-message`. */
+export interface MessageToAgentRowBody {
+  kind: "message_to_agent";
+  content: Array<ViewMessagePiece>;
+  recipient: ViewPrincipal;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  delivery_failure: string | null;
 }
 
 export interface ToolCallRowBody {
@@ -96,6 +120,8 @@ export interface ToolCallRowBody {
   started_detail: string | null;
   capped_detail_sequence: number | null;
   status: "running" | "completed" | "failed";
+  /** A subagent launch: its own row, in Full and Focus. */
+  launches_subagent: boolean;
 }
 
 export interface PermissionAskOption {
@@ -249,7 +275,7 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
-export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody;
+export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody;
 
 export interface ViewBodyReference {
   body_id: string;

@@ -11,6 +11,7 @@
    *
    *  The words and actions are the caller's: a line knows its layout, not its meaning. */
   import type { Snippet } from "svelte";
+  import ItemIcon from "./items/ItemIcon.svelte";
 
   let {
     mark = null,
@@ -21,8 +22,9 @@
     below,
     ...attributes
   }: {
-    /** The leading mark, if any. "failure" is the one red dot. */
-    mark?: "spinner" | "dot" | "failure" | null;
+    /** The leading mark, if any. "failure" is the one red dot; "waiting" is the accent dot of
+     *  what needs the person; the rest are the turn's and the thread's own icons. */
+    mark?: "spinner" | "dot" | "failure" | "waiting" | "check" | "clock" | "stop" | "info" | "compact" | "model" | null;
     /** Whether a spinner turns. */
     turning?: boolean;
     /** A caption under a person's message keeps the bubble's right edge; "center" is the
@@ -44,7 +46,7 @@
   class="cv-system-line cv-system-line--{align}"
   data-conversation-system-line={align}
   {...attributes}
-><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" class:is-turning={turning} use:visibleSpinner={turning} data-conversation-live-mark></span>{:else}<span class="cv-system-line-dot" class:is-failure={mark === "failure"}></span>{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
+><div class="cv-system-line-row">{#if mark !== null}<span class="cv-system-line-mark" aria-hidden="true" data-conversation-system-mark={mark}>{#if mark === "spinner"}<span class="cv-system-line-spinner" class:is-turning={turning} use:visibleSpinner={turning} data-conversation-live-mark></span>{:else if mark === "dot" || mark === "failure" || mark === "waiting"}<span class="cv-system-line-dot" class:is-failure={mark === "failure"} class:is-waiting={mark === "waiting"}></span>{:else}<ItemIcon name={mark} size={mark === "check" ? 14 : 16} />{/if}</span>{/if}<span class="cv-system-line-words">{@render children()}</span>{#if actions}<span class="cv-system-line-actions">{@render actions()}</span>{/if}</div>{#if below}{@render below()}{/if}</div>
 
 <style>
   .cv-system-line {
@@ -86,6 +88,8 @@
     background: var(--cv-system-ink);
   }
   .cv-system-line-dot.is-failure { background: var(--cv-failure-ink); }
+  .cv-system-line-dot.is-waiting { background: var(--cv-accent); }
+  .cv-system-line-mark { color: var(--cv-system-ink); }
   .cv-system-line-spinner {
     box-sizing: border-box;
     width: 12px;
