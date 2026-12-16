@@ -293,8 +293,10 @@ export class MachineLeaseLoop {
         this.workspace_states = undefined;
         const read_at = performance.now() / 1000;
         const states: WorkspaceState[] = [];
-        let at_vps_ms = Infinity;
-        for (let offset = 0; offset < Math.max(ids.length, 1); offset += MAX_WORKSPACE_STATE_IDS) {
+        // With no folder to ask about, no read: the pass then times only local mirror and npm
+        // cache files against their own modification times, so the local clock serves.
+        let at_vps_ms = ids.length === 0 ? Date.now() : Infinity;
+        for (let offset = 0; offset < ids.length; offset += MAX_WORKSPACE_STATE_IDS) {
           const reply = await client.workspace_states(
             ids.slice(offset, offset + MAX_WORKSPACE_STATE_IDS),
             signal,

@@ -65,7 +65,7 @@ Each machine has its own automatic-start capacity and pacing. These limits cover
 
 Presence comes from leases, judged by the home clock. A silent machine becomes away. Its running Tickets pause in the home's view, while the machine retains output for later delivery. Work never moves to another destination because a lease expires.
 
-A lease reads pending work and the current cleanup evidence. After a lease, machine code asks the home for the state of its Ticket folders. It asks at most once a minute while the list of folders stays the same, and at once when the list changes. Before cleanup acts, it reads fresh states. A folder that holds only `logs` is not listed, because cleanup keeps it whatever its state. The slower workspace maintenance pass refreshes retained history. Startup and explicit Worker actions still refresh their cleanup evidence directly.
+A lease reads pending work and the current cleanup evidence. After a lease, machine code asks the home for the state of its Ticket folders. It asks at most once a minute while the list of folders stays the same, and at once when the list changes. Before cleanup acts, it reads fresh states. A folder that holds only `logs` is not listed, because cleanup keeps it whatever its state. With no folder listed, it makes no read. The slower workspace maintenance pass refreshes retained history. Startup and explicit Worker actions still refresh their cleanup evidence directly.
 
 On each machine, background and start-time cleanup refreshes run in order. A start checks its Ticket after any older refresh has finished, so an older scan cannot replace its newer evidence. Native child starts and mailbox polling remain independent of that reconciliation.
 

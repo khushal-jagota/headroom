@@ -70,6 +70,17 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     await pass();
     expect(asked).toHaveLength(5);
     expect(cleaned).toHaveLength(3);
+    // When every folder holds only logs, there is nothing to ask: cleanup runs on the local clock.
+    for (const name of ['t_bbbbbbbb', 't_cccccccc', 't_dddddddd'])
+      await chmod(join(root, name), 0o700).then(() =>
+        rm(join(root, name), { recursive: true, force: true }),
+      );
+    await rm(join(root, 't_aaaaaaaa/notes.md'));
+    const before_empty = Math.floor(Date.now() / 1000);
+    await pass();
+    expect(asked).toHaveLength(5);
+    expect(cleaned).toHaveLength(4);
+    expect(cleaned.at(-1)).toBeGreaterThanOrEqual(before_empty);
   } finally {
     await chmod(join(root, 't_dddddddd'), 0o700).catch(() => {});
     await rm(root, { recursive: true, force: true });

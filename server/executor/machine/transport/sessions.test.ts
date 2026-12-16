@@ -48,6 +48,8 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
     '/plain': { body: Buffer.from(text) },
     '/gzip': { encoding: 'gzip', body: gzipSync(text) },
     '/broken': { encoding: 'gzip', body: Buffer.from('not gzip') },
+    // A gzip body cut mid-stream: the answer ends cleanly, but the stream has no end.
+    '/truncated': { encoding: 'gzip', body: gzipSync(text).subarray(0, 40) },
     '/brotli': { encoding: 'br', body: Buffer.from(text) },
   };
   const asked: (string | undefined)[] = [];
@@ -75,6 +77,7 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
     expect(gzipSync(text).length).toBeLessThan(text.length - 1);
     await expect(read('/gzip', text.length - 1)).rejects.toThrow('exceeds its size bound');
     await expect(read('/broken', text.length)).rejects.toThrow('not valid gzip');
+    await expect(read('/truncated', text.length)).rejects.toThrow('not valid gzip');
     await expect(read('/brotli', text.length)).rejects.toThrow('unsupported encoding: br');
     expect(asked.every((value) => value === 'gzip')).toBe(true);
   } finally {
