@@ -210,17 +210,16 @@ page on top of Review; Back returns to the card.
 
 ### Ask card
 
-An ask card reads its wording from the conversation, as the web's ask card does
-(`pending_user_input` or `pending_permission_ask`). A worker question lists its
-options as choices and docks Skip and Send answer. When the question takes words, the
-app's shared composer is docked above them, with attachments off; its send answers
-too, and words replace a one-answer choice. A permission ask shows its request and docks Skip, Decline and Approve,
-which answer with the ask's own reject and allow options. The answer is saved through
-`Outbox.enqueueAskAnswer` and the card leaves at once, and stays hidden while the
-answer waits to be sent, even after a relaunch. The outbox checks the answer's
-receipt and, if the ask is gone, sends it as an ordinary message. If the server
-refuses an answer and the ask still waits, the card returns with the reason and
-the editable draft. A successful answer clears its draft if it has no newer edits.
+Chat and Review read the current request from the conversation. A permission card
+shows what the agent wants to do and offers only its own choices. A question can
+take one choice or several. Each question that accepts other answers has a composer
+for words and files. In a single-choice question, typing replaces the selection.
+Send answer submits all questions together.
+
+The outbox saves the answer before the Review card leaves. The matching request
+stays hidden while the answer waits, even after a relaunch. A refusal brings the
+card back with the reason and its editable draft. A successful answer clears only
+drafts without newer edits. See [Offline](Offline.md#ask-answers) for late answers.
 
 A [key request](../docs/credentials.md) is drawn from the view's record, with the
 form Chat shows (see [README](README.md)) and "From" with the card's title. It docks
@@ -228,8 +227,8 @@ only Skip, because the form has Save and Decline. Both go straight to the server
 they need the connection. A key request larger than 4 KB is not on the record.
 
 An ask card leaves when its own answer closes the ask, or when the queue drops it.
-It never leaves because its read finds no ask. With nothing to show, it says that
-the sender waits and docks only Skip.
+If the queue cannot fit a key request and the conversation read has no open ask,
+the card opens the conversation so the owner can answer there.
 
 ## Saved work
 

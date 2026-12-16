@@ -239,6 +239,11 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
     }
 
+    var requests: [RequestIdentity] {
+        guard authority == "current", turnRunning == true else { return [] }
+        return [pendingPermission, pendingUserInput].compactMap { $0 }
+    }
+
     struct RequestIdentity: Equatable, Codable, Sendable {
         let kind: String
         let requestId: String

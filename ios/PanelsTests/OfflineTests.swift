@@ -1054,6 +1054,46 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
+    func testVideoAnswerRetriesTheSameUploadOnItsOwnQuestion() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "palette.mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        let video = try XCTUnwrap(message.message?.content.last)
+        answer.questions.append(.init(id: "sample", prompt: "Sample?", answers: [], labels: [], attachments: [video]))
+        var outbox = Outbox(store: store)
+        let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.loseAnswerBeforeSave = true
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation])
+        for body in OfflineProtocol.state.answerBodies {
+            let fields = try XCTUnwrap(body["answers"] as? [String: [String: Any]])
+            XCTAssertNil(fields["colourChoice"]?["attachments"])
+            XCTAssertEqual(fields["sample"]?["attachments"] as? [[String: String]],
+                           [["piece": "attachment_upload", "upload_id": "upload-1"]])
+        }
+    }
+
+    func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
+        let outbox = Outbox(store: store)
+        OfflineProtocol.state.answerFate = "refused"
+        let permission = AskAnswer(conversationID: "conversation", request: .permission(askID: "a", optionID: "once"),
+            questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
+        var withFile = question
+        withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        for answer in [permission, withFile] {
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+            XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
+        }
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
     func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"

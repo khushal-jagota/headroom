@@ -13,8 +13,7 @@ struct ConversationComposer: View {
     var statusNote: String?
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
-    /// Off where the words go somewhere that takes no pictures or files, such as an ask's answer.
-    var attaches = true
+    var sendLabel = "Send message"
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -145,16 +144,14 @@ struct ConversationComposer: View {
                     }
                     Spacer(minLength: 0)
                 } else {
-                    if attaches {
-                        AttachmentMenu(model: model, command: {
-                            model.draft = "/"; textEntry?.requestFocus(inputID)
-                        }) {
-                            Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                                .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Add attachment or command")
+                    AttachmentMenu(model: model, command: {
+                        model.draft = "/"; textEntry?.requestFocus(inputID)
+                    }) {
+                        Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
+                            .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("Add attachment or command")
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }
@@ -173,7 +170,7 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
                     || model.failedAttachment != nil || (card && replySendDisabled))
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -193,7 +190,7 @@ struct ConversationComposer: View {
             .disabled(capturingSpeech).allowsHitTesting(!capturingSpeech)
             .accessibilityHidden(capturingSpeech)
             .textFieldStyle(.plain).accessibilityIdentifier("conversation-input")
-            .modifier(ImagePaste(model: model, enabled: attaches))
+            .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
     }
     private func primaryAction() {

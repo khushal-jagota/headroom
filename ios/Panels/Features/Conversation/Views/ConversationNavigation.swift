@@ -370,7 +370,26 @@ private struct ConversationSurface: View {
                     }
                 }.disabled(changingQueue).padding(.horizontal, 12)
             }
-            ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
+            if !isPage, let request = model.status?.requests.first {
+                Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
+                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            } else if isPage, model.status?.requests.isEmpty == false, let id = model.conversationID {
+                if let problem = model.error ?? refreshError {
+                    Text(problem).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Web.error)
+                }
+                Button("Stop turn", role: .destructive) {
+                    Task {
+                        guard model.conversationID == id, model.status?.requests.isEmpty == false else { return }
+                        do {
+                            try await store.client.interruptConversation(id)
+                            await model.refresh(using: store.client, transcript: true)
+                        }
+                        catch { model.error = error.localizedDescription }
+                    }
+                }.frame(minHeight: 44)
+            } else {
+                ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
+            }
         }
         .padding(.bottom, 1)
         .accessibilityElement(children: .contain)
@@ -406,6 +425,17 @@ struct ConversationThread: View {
     var active = false
     @State private var appeared = false
     @State private var visibleRowIDs: Set<String> = []
+    private var requests: [ConversationStatus.RequestIdentity] {
+        readOnly ? [] : model.status?.requests ?? []
+    }
+
+    @ViewBuilder private func askCard(_ request: ConversationStatus.RequestIdentity) -> some View {
+        if let id = model.conversationID {
+            ConversationAskCard(request: request, id: id, owner: owner, model: model)
+                .id("\(store.baseURL)|\(id)|\(request.rowKey)|\(request.requestId)")
+        }
+    }
+
     private var activityUnknown: Bool {
         model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
     }
@@ -465,8 +495,12 @@ struct ConversationThread: View {
                             if row.own { Spacer(minLength: 28) }
                             if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
                                 editableID: readOnly ? nil : row.editableID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
-                                .layoutPriority(1)
+                            if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
+                                askCard(request)
+                            } else {
+                                ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
+                                    .layoutPriority(1)
+                            }
                             if !row.own { Spacer(minLength: 0) }
                         }
                             .padding(.bottom, row.presentation == .workGroup && row.item?.entryCount == 1 && model.bodyErrors[row.item?.key ?? ""] == nil ? 0 : 20)
@@ -475,6 +509,12 @@ struct ConversationThread: View {
                                 if visible { visibleRowIDs.insert(row.id) }
                                 else { visibleRowIDs.remove(row.id) }
                             }
+                    }
+                    // Status also names requests outside the retained transcript.
+                    ForEach(requests, id: \.rowKey) { request in
+                        if !model.rows.contains(where: { $0.item?.key == request.rowKey }) {
+                            askCard(request).id(request.rowKey)
+                        }
                     }
                     if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
                         Text("Stopped before it finished")
@@ -497,6 +537,14 @@ struct ConversationThread: View {
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
+            .safeAreaInset(edge: .bottom) {
+                if let request = requests.first(where: { pending in !visibleRowIDs.contains(pending.rowKey) && model.rows.contains(where: { $0.item?.key == pending.rowKey }) }) {
+                    Button(request.kind == "permission" ? "Show permission request" : "Show question") {
+                        proxy.scrollTo(request.rowKey, anchor: .top)
+                    }
+                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+                }
+            }
             .confirmationDialog(refusedNote?.note ?? "", isPresented: Binding(get: { refusedNote != nil }, set: { if !$0 { refusedNote = nil } }), titleVisibility: .visible) {
                 if let id = refusedNote?.retryID {
                     Button("Try Again") { Task { await model.retry(id, to: owner, using: store.client) } }

@@ -112,7 +112,20 @@ extension APIClient {
         case .userInput(let requestID):
             path = "user-input-answers"; body["request_id"] = requestID
             // Question IDs are sent exactly as the server named them.
-            body["answers"] = Dictionary(answer.questions.map { ($0.id, ["answers": $0.answers]) }, uniquingKeysWith: { _, last in last })
+            var answers: [String: Any] = [:]
+            let encoder = JSONEncoder()
+            encoder.keyEncodingStrategy = .convertToSnakeCase
+            for question in answer.questions {
+                var entry: [String: Any] = ["answers": question.answers]
+                if let attachments = question.attachments, !attachments.isEmpty {
+                    guard attachments.allSatisfy({ $0.localVideo == nil && $0.preparationError == nil }) else {
+                        throw APIError(status: 0, message: "An attachment is not ready.")
+                    }
+                    entry["attachments"] = try JSONSerialization.jsonObject(with: encoder.encode(attachments))
+                }
+                answers[question.id] = entry
+            }
+            body["answers"] = answers
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"

@@ -1642,6 +1642,29 @@ import UniformTypeIdentifiers
         XCTAssertEqual(draft.secret, "")
     }
 
+    func testOnlyRefusedCredentialResultsCanRetryWithoutTheSecret() async throws {
+        func result(_ status: String) throws -> ConversationBody {
+            try Self.credentialBody(["kind": "credential_request", "request_id": "key-1", "state": "saved",
+                                     "delivery": ["attempt_id": "a-1", "status": status]])
+        }
+        let refused = try result("refused")
+        let uncertain = try result("uncertain")
+        let queued = try result("queued")
+        let draft = CredentialRequestDraft(name: "SAMPLE_KEY")
+        var calls: [CredentialRequestAction] = []
+        let service = CredentialRequestStub { action, save in
+            calls.append(action)
+            XCTAssertNil(save)
+            return queued
+        }
+        await draft.act(.retryDelivery, uncertain, row: uncertain, using: service)
+        XCTAssertTrue(calls.isEmpty)
+        await draft.act(.retryDelivery, refused, row: refused, using: service)
+        XCTAssertEqual(calls, [.retryDelivery])
+        XCTAssertEqual(CredentialRequestEntry.current(refused, draft: draft), queued)
+        XCTAssertEqual(CredentialRequestEntry.current(uncertain, draft: draft), uncertain)
+    }
+
     /// A replacement saved against a key that changed asks for Review, keeps no value,
     /// and Review lets the owner enter the key again.
     func testStaleReplacementAsksForReviewAndKeepsNoValue() async throws {

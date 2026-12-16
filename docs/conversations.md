@@ -256,7 +256,7 @@ The model picker warns that some agents can use the machine account’s permissi
 
 For ACP requests, Panels shows the requested access and the file paths or command the agent supplied. If the access or target is missing, Panels explains the gap and keeps the agent’s denial choices. Plan bypass and persistent access have separate labels. Only an ordinary one-time approval can use the 1 key. If the agent offers no answers, stop the turn to cancel the request.
 
-Permission asks wait for an answer. Panels does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+On iPhone, the owner can answer an agent in the conversation or in Review. Both show the same permission choices and accept words and files where the question allows them. Panels does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
 
 ## The workspace for an agent
 
@@ -296,4 +296,4 @@ The pane reads a stored view that is built from the notebook. When the app conne
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
-_Last verified: 2026-12-15._
+_Last verified: 2026-12-16._

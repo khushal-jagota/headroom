@@ -319,7 +319,12 @@ struct ReviewCardExit: Equatable {
     static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> [ReviewItem] {
         items.filter { item in
             if item.isAsk {
-                return !decisions.contains { $0.kind == "askAnswer" && $0.state == "waiting" && $0.conversationID == item.conversationId }
+                guard item.keyRequest == nil else { return true }
+                return !decisions.contains { saved in
+                    guard saved.kind == "askAnswer", saved.state == "waiting", saved.conversationID == item.conversationId else { return false }
+                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return true }
+                    return savedID == id
+                }
             }
             return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }
         }
