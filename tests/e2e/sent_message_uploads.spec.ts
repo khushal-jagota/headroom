@@ -151,7 +151,9 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await expect(reply).toContainText('The file has to be selected again');
   await page.screenshot({ path: test.info().outputPath('review-reply-try-again.png') });
   // Edit puts the words in the conversation's box, which takes the file again.
-  await reply.locator('[data-conversation-upload-edit]').click();
+  // Edit is in the message's "…" menu.
+  await reply.locator('[data-conversation-message-more]').click();
+  await page.locator('[data-conversation-upload-edit]').click();
   await expect(page.locator('[data-conversation-input]')).toHaveValue('V1 from Review with a file');
   await expect(page.getByText('Select gone.png again before sending.')).toBeVisible();
   await expect(reply).toHaveCount(0);

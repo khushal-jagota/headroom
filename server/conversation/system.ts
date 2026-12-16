@@ -16,6 +16,7 @@ import type {
   ConversationSystem,
   HeldPromptPromotionMode,
   PromptDeliveryFate,
+  RecordMessageToAgentOptions,
   RecordMessageToOwnerOptions,
   SendOptions,
 } from './contracts.ts';
@@ -757,6 +758,13 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     options: RecordMessageToOwnerOptions,
   ): Promise<void> {
     return send.record_message_to_owner(this, conversation_id, content, options);
+  }
+  record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: RecordMessageToAgentOptions,
+  ): Promise<void> {
+    return send.record_message_to_agent(this, conversation_id, content, options);
   }
   has_pending_update_sends(): boolean {
     if (this.write_admission.active) return true;

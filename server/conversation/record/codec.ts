@@ -303,6 +303,19 @@ export function conversation_event_payload_from_canonical_json(
         sender_label: text(stored, 'sender_label'),
       });
     }
+    case 'message_to_agent': {
+      const fields = senderFields(stored);
+      if (!fields.sender || !fields.recipient)
+        throw new Error('message_to_agent requires sender and recipient');
+      return new E.MessageToAgentEventPayload({
+        ...fields,
+        sender: fields.sender,
+        recipient: fields.recipient,
+        content: message_content_from_stored(stored),
+        sender_label: text(stored, 'sender_label'),
+        delivery_failure: optionalText(stored, 'delivery_failure'),
+      });
+    }
     case 'agent_message':
       return new E.AgentMessageEventPayload({ content: message_content_from_stored(stored) });
     case 'explicit_reply_missing': {
@@ -539,11 +552,15 @@ export function conversation_event_payload_json_object(
           : {}),
       };
     case 'message_to_owner':
+    case 'message_to_agent':
       return {
         ...message_content_json_entries(payload.content),
         sender_label: payload.sender_label,
         ...senderEntries(payload),
         ...principals(payload),
+        ...(payload.kind === 'message_to_agent' && payload.delivery_failure !== null
+          ? { delivery_failure: payload.delivery_failure }
+          : {}),
       };
     case 'agent_message':
       return message_content_json_entries(payload.content);

@@ -7,7 +7,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 7,
             "current_turn_key": null,
             "current_group_key": null,
@@ -156,7 +156,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -189,6 +189,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -271,14 +275,14 @@
               }
             }
           ],
-          "body_bytes": 323,
+          "body_bytes": 362,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -311,6 +315,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -401,7 +409,8 @@
                   "detail": "File contents",
                   "started_detail": "a.txt",
                   "capped_detail_sequence": null,
-                  "status": "completed"
+                  "status": "completed",
+                  "launches_subagent": false
                 }
               }
             },
@@ -489,7 +498,7 @@
               }
             }
           ],
-          "body_bytes": 695,
+          "body_bytes": 760,
           "older": null,
           "newer": null
         }
@@ -501,7 +510,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 8,
             "current_turn_key": null,
             "current_group_key": null,
@@ -524,7 +533,7 @@
             "sender_message_id": null,
             "turn_key": null,
             "work_group_key": null,
-            "focus_visible": 0,
+            "focus_visible": 1,
             "rest_summary": null,
             "permission_title_excerpt": null,
             "removed": 0
@@ -678,208 +687,8 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
-          "scope": {
-            "kind": "timeline",
-            "key": null
-          },
-          "items": [
-            {
-              "kind": "turn",
-              "key": "turn:e1",
-              "order": {
-                "sequence": 1,
-                "slot": 1
-              },
-              "changed_through_sequence": 5,
-              "settled": true,
-              "stopped": false,
-              "started_at_unix_milliseconds": 100000,
-              "ending": "completed",
-              "duration_seconds": 4,
-              "tool_call_count": 0,
-              "folded_message_count": 0,
-              "latest_message_key": "e4",
-              "is_latest": false
-            },
-            {
-              "kind": "row",
-              "key": "e2",
-              "row_kind": "agent_message",
-              "order": {
-                "sequence": 2,
-                "slot": 0
-              },
-              "source_sequence": 2,
-              "sender_message_id": null,
-              "changed_through_sequence": 2,
-              "created_at": 101,
-              "turn_key": "turn:e1",
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "agent_message",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "An owner message from a hidden turn"
-                    }
-                  ],
-                  "to_owner": true
-                }
-              }
-            },
-            {
-              "kind": "row",
-              "key": "e3",
-              "row_kind": "prompt",
-              "order": {
-                "sequence": 3,
-                "slot": 0
-              },
-              "source_sequence": 3,
-              "sender_message_id": null,
-              "changed_through_sequence": 3,
-              "created_at": 102,
-              "turn_key": "turn:e1",
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "prompt",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "owner steer"
-                    }
-                  ],
-                  "sender_label": "owner",
-                  "mode": "steer",
-                  "sent_at_unix_milliseconds": 102000
-                }
-              }
-            },
-            {
-              "kind": "row",
-              "key": "e4",
-              "row_kind": "agent_message",
-              "order": {
-                "sequence": 4,
-                "slot": 0
-              },
-              "source_sequence": 4,
-              "sender_message_id": null,
-              "changed_through_sequence": 4,
-              "created_at": 103,
-              "turn_key": "turn:e1",
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "agent_message",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "The final answer"
-                    }
-                  ],
-                  "to_owner": true
-                }
-              }
-            },
-            {
-              "kind": "row",
-              "key": "e6",
-              "row_kind": "prompt",
-              "order": {
-                "sequence": 6,
-                "slot": 0
-              },
-              "source_sequence": 6,
-              "sender_message_id": null,
-              "changed_through_sequence": 6,
-              "created_at": 105,
-              "turn_key": null,
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "prompt",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "Next owner turn"
-                    }
-                  ],
-                  "sender_label": "owner",
-                  "mode": "queue",
-                  "sent_at_unix_milliseconds": 105000
-                }
-              }
-            },
-            {
-              "kind": "turn",
-              "key": "turn:e6",
-              "order": {
-                "sequence": 6,
-                "slot": 1
-              },
-              "changed_through_sequence": 8,
-              "settled": true,
-              "stopped": false,
-              "started_at_unix_milliseconds": 105000,
-              "ending": "completed",
-              "duration_seconds": 2,
-              "tool_call_count": 0,
-              "folded_message_count": 0,
-              "latest_message_key": "e7",
-              "is_latest": true
-            },
-            {
-              "kind": "row",
-              "key": "e7",
-              "row_kind": "agent_message",
-              "order": {
-                "sequence": 7,
-                "slot": 0
-              },
-              "source_sequence": 7,
-              "sender_message_id": null,
-              "changed_through_sequence": 7,
-              "created_at": 106,
-              "turn_key": "turn:e6",
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "agent_message",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "Next reply"
-                    }
-                  ],
-                  "to_owner": true
-                }
-              }
-            }
-          ],
-          "body_bytes": 582,
-          "older": null,
-          "newer": null
-        },
-        "full": {
-          "conversation_id": "fixture",
-          "protocol_version": 1,
-          "projection_version": 6,
-          "lens": "full",
           "scope": {
             "kind": "timeline",
             "key": null
@@ -911,6 +720,10 @@
                     }
                   ],
                   "sender_label": "worker",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -989,6 +802,253 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
+                  "mode": "steer",
+                  "sent_at_unix_milliseconds": 102000
+                }
+              }
+            },
+            {
+              "kind": "row",
+              "key": "e4",
+              "row_kind": "agent_message",
+              "order": {
+                "sequence": 4,
+                "slot": 0
+              },
+              "source_sequence": 4,
+              "sender_message_id": null,
+              "changed_through_sequence": 4,
+              "created_at": 103,
+              "turn_key": "turn:e1",
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "agent_message",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "The final answer"
+                    }
+                  ],
+                  "to_owner": true
+                }
+              }
+            },
+            {
+              "kind": "row",
+              "key": "e6",
+              "row_kind": "prompt",
+              "order": {
+                "sequence": 6,
+                "slot": 0
+              },
+              "source_sequence": 6,
+              "sender_message_id": null,
+              "changed_through_sequence": 6,
+              "created_at": 105,
+              "turn_key": null,
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "prompt",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "Next owner turn"
+                    }
+                  ],
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
+                  "mode": "queue",
+                  "sent_at_unix_milliseconds": 105000
+                }
+              }
+            },
+            {
+              "kind": "turn",
+              "key": "turn:e6",
+              "order": {
+                "sequence": 6,
+                "slot": 1
+              },
+              "changed_through_sequence": 8,
+              "settled": true,
+              "stopped": false,
+              "started_at_unix_milliseconds": 105000,
+              "ending": "completed",
+              "duration_seconds": 2,
+              "tool_call_count": 0,
+              "folded_message_count": 0,
+              "latest_message_key": "e7",
+              "is_latest": true
+            },
+            {
+              "kind": "row",
+              "key": "e7",
+              "row_kind": "agent_message",
+              "order": {
+                "sequence": 7,
+                "slot": 0
+              },
+              "source_sequence": 7,
+              "sender_message_id": null,
+              "changed_through_sequence": 7,
+              "created_at": 106,
+              "turn_key": "turn:e6",
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "agent_message",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "Next reply"
+                    }
+                  ],
+                  "to_owner": true
+                }
+              }
+            }
+          ],
+          "body_bytes": 857,
+          "older": null,
+          "newer": null
+        },
+        "full": {
+          "conversation_id": "fixture",
+          "protocol_version": 1,
+          "projection_version": 7,
+          "lens": "full",
+          "scope": {
+            "kind": "timeline",
+            "key": null
+          },
+          "items": [
+            {
+              "kind": "row",
+              "key": "e1",
+              "row_kind": "prompt",
+              "order": {
+                "sequence": 1,
+                "slot": 0
+              },
+              "source_sequence": 1,
+              "sender_message_id": null,
+              "changed_through_sequence": 1,
+              "created_at": 100,
+              "turn_key": null,
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "prompt",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "worker instruction"
+                    }
+                  ],
+                  "sender_label": "worker",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
+                  "mode": "queue",
+                  "sent_at_unix_milliseconds": 100000
+                }
+              }
+            },
+            {
+              "kind": "turn",
+              "key": "turn:e1",
+              "order": {
+                "sequence": 1,
+                "slot": 1
+              },
+              "changed_through_sequence": 5,
+              "settled": true,
+              "stopped": false,
+              "started_at_unix_milliseconds": 100000,
+              "ending": "completed",
+              "duration_seconds": 4,
+              "tool_call_count": 0,
+              "folded_message_count": 0,
+              "latest_message_key": "e4",
+              "is_latest": false
+            },
+            {
+              "kind": "row",
+              "key": "e2",
+              "row_kind": "agent_message",
+              "order": {
+                "sequence": 2,
+                "slot": 0
+              },
+              "source_sequence": 2,
+              "sender_message_id": null,
+              "changed_through_sequence": 2,
+              "created_at": 101,
+              "turn_key": "turn:e1",
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "agent_message",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "An owner message from a hidden turn"
+                    }
+                  ],
+                  "to_owner": true
+                }
+              }
+            },
+            {
+              "kind": "row",
+              "key": "e3",
+              "row_kind": "prompt",
+              "order": {
+                "sequence": 3,
+                "slot": 0
+              },
+              "source_sequence": 3,
+              "sender_message_id": null,
+              "changed_through_sequence": 3,
+              "created_at": 102,
+              "turn_key": "turn:e1",
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "prompt",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "owner steer"
+                    }
+                  ],
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1074,6 +1134,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 105000
                 }
@@ -1152,7 +1216,7 @@
               }
             }
           ],
-          "body_bytes": 926,
+          "body_bytes": 1053,
           "older": null,
           "newer": null
         }
@@ -1164,7 +1228,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 6,
             "current_turn_key": null,
             "current_group_key": null,
@@ -1217,7 +1281,7 @@
             "sender_message_id": null,
             "turn_key": null,
             "work_group_key": null,
-            "focus_visible": 0,
+            "focus_visible": 1,
             "rest_summary": null,
             "permission_title_excerpt": null,
             "removed": 0
@@ -1328,7 +1392,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1361,6 +1425,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -1383,6 +1448,41 @@
               "folded_message_count": 0,
               "latest_message_key": null,
               "is_latest": false
+            },
+            {
+              "kind": "row",
+              "key": "e3",
+              "row_kind": "prompt",
+              "order": {
+                "sequence": 3,
+                "slot": 0
+              },
+              "source_sequence": 3,
+              "sender_message_id": null,
+              "changed_through_sequence": 3,
+              "created_at": 102,
+              "turn_key": null,
+              "work_group_key": null,
+              "fold_rule": "never",
+              "body": {
+                "kind": "inline",
+                "value": {
+                  "kind": "prompt",
+                  "content": [
+                    {
+                      "piece": "text",
+                      "text": "Not owner"
+                    }
+                  ],
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
+                  "mode": "queue",
+                  "sent_at_unix_milliseconds": 102000
+                }
+              }
             },
             {
               "kind": "turn",
@@ -1428,14 +1528,14 @@
               }
             }
           ],
-          "body_bytes": 236,
+          "body_bytes": 437,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1468,6 +1568,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -1542,6 +1643,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1616,6 +1721,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 104000
                 }
@@ -1665,7 +1771,7 @@
               }
             }
           ],
-          "body_bytes": 731,
+          "body_bytes": 808,
           "older": null,
           "newer": null
         }
@@ -1677,7 +1783,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 7,
             "current_turn_key": null,
             "current_group_key": null,
@@ -1837,7 +1943,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1870,6 +1976,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1919,6 +2029,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 103000
                 }
@@ -1949,19 +2063,23 @@
                       "text": "Discarded"
                     }
                   ],
-                  "sender_label": "owner"
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  }
                 }
               }
             }
           ],
-          "body_bytes": 384,
+          "body_bytes": 501,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1994,6 +2112,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -2043,6 +2165,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 103000
                 }
@@ -2073,7 +2199,11 @@
                       "text": "Discarded"
                     }
                   ],
-                  "sender_label": "owner"
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  }
                 }
               }
             },
@@ -2103,7 +2233,7 @@
               }
             }
           ],
-          "body_bytes": 482,
+          "body_bytes": 599,
           "older": null,
           "newer": null
         }
@@ -2115,7 +2245,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 8,
             "current_turn_key": null,
             "current_group_key": null,
@@ -2245,7 +2375,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2278,6 +2408,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2323,6 +2457,7 @@
                   "ask_id": "ask-a",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [
                     {
                       "option_id": "yes",
@@ -2332,8 +2467,7 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes",
-                  "reason": null
+                  "answered_option_label": "Yes"
                 }
               }
             },
@@ -2408,11 +2542,11 @@
                   "ask_id": "ask-b",
                   "title": "Other?",
                   "detail": "Detail",
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -2470,14 +2604,14 @@
               }
             }
           ],
-          "body_bytes": 1090,
+          "body_bytes": 1129,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2510,6 +2644,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2555,6 +2693,7 @@
                   "ask_id": "ask-a",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [
                     {
                       "option_id": "yes",
@@ -2564,8 +2703,7 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes",
-                  "reason": null
+                  "answered_option_label": "Yes"
                 }
               }
             },
@@ -2640,11 +2778,11 @@
                   "ask_id": "ask-b",
                   "title": "Other?",
                   "detail": "Detail",
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -2702,7 +2840,7 @@
               }
             }
           ],
-          "body_bytes": 1090,
+          "body_bytes": 1129,
           "older": null,
           "newer": null
         }
@@ -2714,7 +2852,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 4,
             "current_turn_key": null,
             "current_group_key": null,
@@ -2799,7 +2937,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2832,6 +2970,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2909,14 +3051,14 @@
               }
             }
           ],
-          "body_bytes": 391,
+          "body_bytes": 430,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2949,6 +3091,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3026,7 +3172,7 @@
               }
             }
           ],
-          "body_bytes": 391,
+          "body_bytes": 430,
           "older": null,
           "newer": null
         }
@@ -3038,7 +3184,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 4,
             "current_turn_key": "turn:e1",
             "current_group_key": null,
@@ -3142,6 +3288,13 @@
           },
           {
             "conversation_id": "fixture",
+            "lookup_kind": "sent_message",
+            "lookup_id": "4",
+            "source_sequence": 4,
+            "turn_key": "turn:e1"
+          },
+          {
+            "conversation_id": "fixture",
             "lookup_kind": "user_input",
             "lookup_id": "pending-input",
             "source_sequence": 3,
@@ -3153,7 +3306,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3186,6 +3339,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3231,11 +3388,11 @@
                   "ask_id": "pending",
                   "title": "Permission",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -3297,14 +3454,14 @@
               }
             }
           ],
-          "body_bytes": 561,
+          "body_bytes": 600,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3337,6 +3494,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3382,11 +3543,11 @@
                   "ask_id": "pending",
                   "title": "Permission",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -3448,7 +3609,7 @@
               }
             }
           ],
-          "body_bytes": 561,
+          "body_bytes": 600,
           "older": null,
           "newer": null
         }
@@ -3460,7 +3621,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 13,
             "current_turn_key": null,
             "current_group_key": null,
@@ -3718,7 +3879,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3751,6 +3912,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 101000
                 }
@@ -3804,14 +3969,14 @@
               }
             }
           ],
-          "body_bytes": 219,
+          "body_bytes": 258,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3856,7 +4021,8 @@
                   "detail": "No start",
                   "started_detail": null,
                   "capped_detail_sequence": null,
-                  "status": "failed"
+                  "status": "failed",
+                  "launches_subagent": false
                 }
               }
             },
@@ -3886,6 +4052,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 101000
                 }
@@ -4024,7 +4194,8 @@
                   "detail": null,
                   "started_detail": null,
                   "capped_detail_sequence": null,
-                  "status": "running"
+                  "status": "running",
+                  "launches_subagent": false
                 }
               }
             },
@@ -4129,7 +4300,7 @@
               }
             }
           ],
-          "body_bytes": 948,
+          "body_bytes": 1039,
           "older": null,
           "newer": null
         }
@@ -4141,7 +4312,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 3,
             "current_turn_key": "turn:e1",
             "current_group_key": null,
@@ -4241,7 +4412,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -4274,6 +4445,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4319,11 +4494,11 @@
                   "ask_id": "permission",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -4356,14 +4531,14 @@
               }
             }
           ],
-          "body_bytes": 435,
+          "body_bytes": 474,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -4396,6 +4571,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4441,11 +4620,11 @@
                   "ask_id": "permission",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -4478,7 +4657,7 @@
               }
             }
           ],
-          "body_bytes": 435,
+          "body_bytes": 474,
           "older": null,
           "newer": null
         }
@@ -4490,7 +4669,7 @@
         "state": [
           {
             "conversation_id": "fixture",
-            "projection_version": 6,
+            "projection_version": 7,
             "through_sequence": 4,
             "current_turn_key": "turn:e1",
             "current_group_key": null,
@@ -4584,13 +4763,28 @@
           }
         ],
         "groups": [],
-        "lookups": []
+        "lookups": [
+          {
+            "conversation_id": "fixture",
+            "lookup_kind": "sent_message",
+            "lookup_id": "2",
+            "source_sequence": 2,
+            "turn_key": "turn:e1"
+          },
+          {
+            "conversation_id": "fixture",
+            "lookup_kind": "sent_message",
+            "lookup_id": "3",
+            "source_sequence": 3,
+            "turn_key": "turn:e1"
+          }
+        ]
       },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -4623,6 +4817,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4730,20 +4928,24 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 0
                 }
               }
             }
           ],
-          "body_bytes": 432,
+          "body_bytes": 510,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 7,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -4776,6 +4978,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4883,13 +5089,17 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 0
                 }
               }
             }
           ],
-          "body_bytes": 432,
+          "body_bytes": 510,
           "older": null,
           "newer": null
         }

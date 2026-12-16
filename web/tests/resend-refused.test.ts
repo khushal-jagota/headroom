@@ -67,17 +67,17 @@ describe("sending again a message that was not delivered", () => {
     expect(promptOutcomeStatus(refused, true).next).toBe("Try again, or choose another model in the composer first.");
   });
 
-  it("shows Try Again on the refused message, at rest, and names it in the next step", async () => {
+  it("shows Try again on the refused message, at rest, and names it in the next step", async () => {
     const resend = vi.fn(async () => true);
     const html = drawWith(refused, { available: () => true, resend });
     expect(html).toContain('data-conversation-resend-refused="e7"');
-    expect(html).toContain(">Try Again</button>");
-    // The bubble says the cause; its actions say the rest.
-    expect(html).toMatch(/Not delivered\. The agent did not start\./);
+    expect(html).toContain(">Try again</button>");
+    // The line under the bubble says the cause; its actions say the rest.
+    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The agent did not start/);
     expect(html).not.toContain("Try again, or choose another model in the composer first.");
   });
 
-  it("does not show Try Again in a read-only pane, nor for a message that cannot be sent again", () => {
+  it("does not show Try again in a read-only pane, nor for a message that cannot be sent again", () => {
     expect(drawWith(refused, { available: () => false, resend: async () => true })).not.toContain("data-conversation-resend-refused");
     expect(drawWith({ ...refused, reason: "backend_rejected_prompt" }, { available: () => true, resend: async () => true }))
       .not.toContain("data-conversation-resend-refused");

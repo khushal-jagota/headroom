@@ -35,14 +35,15 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
     switch (body.kind) {
         case 'credential_request': return { ...base, kind: body.kind, request: body };
         case 'agent_turn_started': return { ...base, kind: body.kind, reason: body.reason };
-        case 'background_task_started': return { ...base, kind: body.kind, taskDescription: body.task_description };
+        case 'background_task_started': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status, launchesSubagent: body.launches_subagent };
         case 'background_task_ended': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status };
-        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds };
-        case 'prompt_refused': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, reason: body.reason, sentence: refusalSentence(body.reason, body.refusal_detail) };
+        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds };
+        case 'prompt_refused': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, reason: body.reason, sentence: refusalSentence(body.reason, body.refusal_detail) };
         case 'prompt_uncertain':
-        case 'prompt_discarded': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null };
+        case 'prompt_discarded': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender };
         case 'agent_message': return { ...base, kind: body.kind, content: pieces(body.content), toOwner: body.to_owner };
-        case 'tool_call': return { ...base, kind: body.kind, toolCallId: body.tool_call_id, title: body.title, toolKind: body.tool_kind, detail: body.detail, startedDetail: body.started_detail, cappedDetailSequence: body.capped_detail_sequence, status: body.status, progress: null };
+        case 'message_to_agent': return { ...base, kind: body.kind, content: pieces(body.content), recipient: body.recipient, deliveryFailure: body.delivery_failure };
+        case 'tool_call': return { ...base, kind: body.kind, toolCallId: body.tool_call_id, title: body.title, toolKind: body.tool_kind, detail: body.detail, startedDetail: body.started_detail, cappedDetailSequence: body.capped_detail_sequence, status: body.status, progress: null, launchesSubagent: body.launches_subagent };
         case 'permission_ask': return { ...base, kind: body.kind, askId: body.ask_id, title: body.title, detail: body.detail, reason: body.reason, options: body.options, state: body.state, deadReason: body.dead_reason, answeredOptionLabel: body.answered_option_label, answeredByDangerousMode: body.answered_by_dangerous_mode === true, answerFate:body.answer_fate };
         case 'user_input': return { ...base, kind: body.kind, requestId: body.request_id, questions: body.questions, state: body.state, deadReason: body.dead_reason, answers: body.answers === null ? null : Object.fromEntries(body.answers.map(a => [a.question_id, { answers: a.answers, ...(a.attachments?.length ? { attachments: pieces(a.attachments) } : {}) }])), failureDetail: body.failure_detail, answerFate:body.answer_fate };
         case 'model_changed': return { ...base, kind: body.kind, model: body.model, reasoningEffort: body.reasoning_effort };

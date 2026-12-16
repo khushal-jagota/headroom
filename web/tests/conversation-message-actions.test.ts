@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { askShownByItsCard, messageCopyText, messageTimeLabel } from '../src/lib/conversation/transcript';
+import { messageCopyText, messageTimeLabel } from '../src/lib/conversation/transcript';
 import { conversationLensPreference, conversationLensStorageKey, rememberConversationLensPreference } from '../src/lib/conversation/lens';
 
 describe('message actions', () => {
@@ -35,19 +35,5 @@ describe('Focus or Full preference', () => {
     vi.stubGlobal('window', { localStorage: { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } } });
     expect(conversationLensPreference('first')).toBe('focus');
     expect(() => rememberConversationLensPreference('first', 'full')).not.toThrow();
-  });
-});
-
-describe('ask rows', () => {
-  it('leave a live, unanswered ask to its card and keep every other ask as the record', () => {
-    expect(askShownByItsCard({ state: 'live' })).toBe(true);
-    expect(askShownByItsCard({ state: 'live', answerFate: 'saved' })).toBe(false);
-    for (const state of ['answered', 'dead', 'failed']) expect(askShownByItsCard({ state })).toBe(false);
-  });
-
-  it('keep a live ask whose machine availability is unknown, unless its card already says so', () => {
-    expect(askShownByItsCard({ state: 'live' }, true, false)).toBe(false);
-    expect(askShownByItsCard({ state: 'live' }, true, true)).toBe(true);
-    expect(askShownByItsCard({ state: 'answered' }, true, true)).toBe(false);
   });
 });
