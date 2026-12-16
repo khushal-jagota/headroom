@@ -223,20 +223,28 @@ struct UsageLedgerAccount: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            HStack(spacing: PanelsTheme.Space.sm) {
-                ConversationBackendMark(backend: account.backendKey)
-                Text(backend).font(titleFont).lineLimit(1)
-                if let label = account.accountLabel {
-                    Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the name takes its own line, and the email and plan wrap under it.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: PanelsTheme.Space.sm) {
+                        ConversationBackendMark(backend: account.backendKey)
+                        Text(backend).font(titleFont)
+                        Spacer(minLength: PanelsTheme.Space.sm)
+                        accountStatus
+                    }
+                    if let label = account.accountLabel { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint) }
                 }
-                if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
-                Spacer(minLength: PanelsTheme.Space.sm)
-                if account.checking {
-                    RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
-                } else if let note = UsagePresentation.failureNote(account, now: now) {
-                    Text(note).font(noteFont).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
-                } else if updated {
-                    Text("Updated").font(noteFont).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+            } else {
+                HStack(spacing: PanelsTheme.Space.sm) {
+                    ConversationBackendMark(backend: account.backendKey)
+                    Text(backend).font(titleFont).lineLimit(1)
+                    if let label = account.accountLabel {
+                        Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
+                    Spacer(minLength: PanelsTheme.Space.sm)
+                    accountStatus
                 }
             }
             if account.observedAt == nil && account.checking {
@@ -255,6 +263,17 @@ struct UsageLedgerAccount: View {
         .padding(.vertical, PanelsTheme.Space.xs)
         .animation(.easeOut(duration: 0.35), value: account.checking)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Checking, a failure note, or Updated, at the header's trailing edge.
+    @ViewBuilder private var accountStatus: some View {
+        if account.checking {
+            RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
+        } else if let note = UsagePresentation.failureNote(account, now: now) {
+            Text(note).font(noteFont).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
+        } else if updated {
+            Text("Updated").font(noteFont).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+        }
     }
 
     private func row(_ window: UsageAccounts.Window) -> some View {
