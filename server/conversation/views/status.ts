@@ -141,7 +141,8 @@ function request_identity(
       };
 }
 // Follow the task ID back to its own turn. A later prompt can arrive before it ends.
-// Both searches use the conversation_view_rows_kind index, even in a long transcript.
+// A finish can settle the start row without a separate display row. Read the recorded
+// event only in the range after the last turn ended.
 function background_work(
   sql: ReadSql,
   conversation_id: string,
@@ -152,14 +153,15 @@ function background_work(
   let end: number | null = null;
   if (!ids.length) {
     if (after === undefined) return;
-    const last = sql.get<{ sequence: number; created_at: number }>(
-      "SELECT sequence,created_at FROM conversation_view_rows WHERE conversation_id=? AND row_kind='background_task_ended' AND sequence>? ORDER BY sequence DESC LIMIT 1",
+    const last = sql.get<{ task_id: string; created_at: number }>(
+      `SELECT json_extract(payload,'$.task_id') AS task_id,created_at
+       FROM conversation_events
+       WHERE conversation_id=? AND sequence>? AND kind='background_task_ended'
+       ORDER BY sequence DESC LIMIT 1`,
       [conversation_id, after],
     );
     if (!last) return;
-    const event = _payload(sql, conversation_id, last.sequence);
-    if (event.kind !== 'background_task_ended') return;
-    ids.push(event.task_id);
+    ids.push(last.task_id);
     end = last.created_at;
   }
   const turn = sql.get<{ turn_key: string; started_at_milliseconds: number; focus_head: number }>(
