@@ -91,11 +91,20 @@ const callers: [
     }),
   ],
 ];
-test.each(callers)('%s cannot turn Dangerous mode on', async (_name, headers) => {
+// One case walks every agent credential and the CLI through both directions.
+test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on or off', async () => {
   const { database, turn, enabled, answer_waiting } = await host();
-  const refused = await turn(headers(database), true);
-  expect(refused.statusCode).toBe(400);
-  expect(refused.json().error.code).toBe('agent_forbidden');
-  expect(await enabled()).toBe(false);
-  expect(answer_waiting).not.toHaveBeenCalled();
+  const refuse_all = async (wanted: boolean) => {
+    for (const [name, headers] of callers) {
+      const refused = await turn(headers(database), wanted);
+      expect(refused.statusCode, name).toBe(400);
+      expect(refused.json().error.code, name).toBe('agent_forbidden');
+      expect(await enabled(), name).toBe(!wanted);
+    }
+  };
+  await refuse_all(true);
+  expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
+  await refuse_all(false);
+  // Only the owner's own call answered waiting asks.
+  expect(answer_waiting).toHaveBeenCalledTimes(1);
 });

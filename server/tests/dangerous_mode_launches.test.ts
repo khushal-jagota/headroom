@@ -1,24 +1,39 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { TurnEnded } from '../../conversation/backends/contracts.ts';
+import { TurnEnded } from '../conversation/backends/contracts.ts';
 import {
   ConversationAccess,
   PromptDeliveryMode,
   ResolvedConversationStart,
-} from '../../conversation/contracts.ts';
-import { text_message_content } from '../../conversation/message_content.ts';
-import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
-import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
-import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { parse_backend_instance_id } from '../core/identity.ts';
-import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
-import { MastraChild } from './child.ts';
+} from '../conversation/contracts.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import type { ConversationMessageFiles } from '../conversation/message_files.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { LettaChild } from '../drivers/letta/child.ts';
+import { MastraChild } from '../drivers/mastracode/child.ts';
+import { uncontained_worker_supervision } from '../drivers/testing/uncontained_supervision.ts';
+import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 
-// Risk: Dangerous mode reaches MastraCode only through the bridge's launch arguments, its yolo
-// state and the policy it hands runMC. No test launched MastraCode before. A scripted SDK stands
-// in for the npm package, so MastraCode itself never runs.
+// Risk: Dangerous mode reaches Letta Code and MastraCode only through their launch arguments.
+// For MastraCode it also reaches the yolo state and the policy handed to runMC. No test launched
+// either backend before. A scripted peer stands in for each CLI, so neither backend runs here.
+const PEER = `
+import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('0.34.103 (Letta Code)');
+  process.exit(0);
+}
+appendFileSync(process.env.LETTA_CONFIG_DIR + '/launches.jsonl', JSON.stringify(args) + '\\n');
+const model = args[args.indexOf('--model') + 1];
+const init = { type: 'system', subtype: 'init', agent_id: 'agent-local-peer', conversation_id: 'local-conv-peer', model };
+process.stdout.write(JSON.stringify(init) + '\\n');
+process.stdin.resume();
+`;
+
 const SDK = `
 import { appendFileSync } from 'node:fs';
 const log = (value) => appendFileSync(process.env.MASTRA_APP_DATA_DIR + '/sdk.jsonl', JSON.stringify(value) + '\\n');
@@ -56,13 +71,69 @@ export function runMC({ policy, thread }) {
 }
 `;
 
-test('MastraCode runs with yolo and approves tools only while Dangerous mode is on', async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'mastracode-peer-'));
+test('Letta Code and MastraCode start in full-access mode only while Dangerous mode is on', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dangerous-mode-launches-'));
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
   const worker_supervision = uncontained_worker_supervision(one_shot_children);
   try {
-    const package_root = join(folder, 'mastracode');
+    const letta_folder = join(folder, 'letta');
+    mkdirSync(letta_folder);
+    writeFileSync(join(letta_folder, 'peer.mjs'), PEER);
+    const executable = join(letta_folder, 'letta');
+    writeFileSync(
+      executable,
+      `#!/bin/sh\nexec "${process.execPath}" "${letta_folder}/peer.mjs" "$@"\n`,
+    );
+    chmodSync(executable, 0o755);
+    const letta_host = {
+      environment: { LETTA_CONFIG_DIR: letta_folder, PATH: process.env.PATH },
+      panels_server_url: 'http://127.0.0.1:9',
+      child_processes,
+      one_shot_children,
+      worker_supervision,
+      executable,
+    };
+    const launch_letta = async (conversation_id: string, dangerous_mode: boolean) => {
+      const resolved_start = new ResolvedConversationStart({
+        conversation_id,
+        backend_key: parse_backend_instance_id('letta'),
+        model: 'ollama/peer',
+        reasoning_effort: null,
+        role_materials: null,
+        workspace_folder: letta_folder,
+        access: ConversationAccess.full,
+        dangerous_mode,
+      });
+      const child = new LettaChild(
+        letta_host,
+        {
+          resolved_start,
+          event_sink: { report: async () => {} },
+          message_files: {} as ConversationMessageFiles,
+        },
+        join(letta_folder, 'records'),
+      );
+      try {
+        await child.start(resolved_start, { vendor_session_cursor: null });
+      } finally {
+        await child.stop();
+      }
+    };
+    await launch_letta('off', false);
+    await launch_letta('on', true);
+    const modes = readFileSync(join(letta_folder, 'launches.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const args = JSON.parse(line) as string[];
+        return args[args.indexOf('--permission-mode') + 1];
+      });
+    expect(modes).toEqual(['standard', 'unrestricted']);
+
+    const mastra_folder = join(folder, 'mastra');
+    mkdirSync(mastra_folder);
+    const package_root = join(mastra_folder, 'mastracode');
     mkdirSync(join(package_root, 'dist'), { recursive: true });
     writeFileSync(
       join(package_root, 'package.json'),
@@ -75,8 +146,8 @@ test('MastraCode runs with yolo and approves tools only while Dangerous mode is 
     );
     writeFileSync(join(package_root, 'dist', 'cli.js'), '');
     writeFileSync(join(package_root, 'dist', 'index.mjs'), SDK);
-    const host = {
-      environment: { MASTRA_APP_DATA_DIR: folder, PATH: process.env.PATH },
+    const mastra_host = {
+      environment: { MASTRA_APP_DATA_DIR: mastra_folder, PATH: process.env.PATH },
       panels_server_url: 'http://127.0.0.1:9',
       child_processes,
       one_shot_children,
@@ -90,13 +161,13 @@ test('MastraCode runs with yolo and approves tools only while Dangerous mode is 
         model: 'peer/model',
         reasoning_effort: null,
         role_materials: null,
-        workspace_folder: folder,
+        workspace_folder: mastra_folder,
         access: ConversationAccess.full,
         dangerous_mode,
       });
       const ended: TurnEnded[] = [];
       const child = new MastraChild(
-        host,
+        mastra_host,
         {
           resolved_start,
           event_sink: {
@@ -106,7 +177,7 @@ test('MastraCode runs with yolo and approves tools only while Dangerous mode is 
           },
           message_files: {} as ConversationMessageFiles,
         },
-        join(folder, 'records'),
+        join(mastra_folder, 'records'),
       );
       try {
         await child.start(resolved_start, { vendor_session_cursor: null });
@@ -125,7 +196,7 @@ test('MastraCode runs with yolo and approves tools only while Dangerous mode is 
     await run_one_turn('off', false);
     await run_one_turn('on', true);
     expect(
-      readFileSync(join(folder, 'sdk.jsonl'), 'utf8')
+      readFileSync(join(mastra_folder, 'sdk.jsonl'), 'utf8')
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line)),
