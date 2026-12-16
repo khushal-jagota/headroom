@@ -548,7 +548,14 @@ struct ConversationThread: View {
             .onAppear { appeared = true }
             .onDisappear { appeared = false; visibleRowIDs = []; model.setVisibleRows([]); model.credentialDrafts.clearSecrets() }
             .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
-            .onChange(of: model.conversationID) { _, _ in visibleRowIDs = [] }
+            .onChange(of: model.conversationID) { _, _ in
+                visibleRowIDs = []
+                // The page can switch to the owner's next conversation in place. That one
+                // opens at its newest line, with nothing of the last one's reading kept.
+                scrollPolicy = ConversationScrollPolicy()
+                readingRow = ConversationReadingRow()
+                position.scrollTo(edge: .bottom)
+            }
             .onChange(of: model.lens) { _, _ in visibleRowIDs = [] }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
             .contentMargins(.top, 12, for: .scrollContent)
@@ -559,6 +566,7 @@ struct ConversationThread: View {
             .scrollPosition($position)
             .onScrollPhaseChange { old, phase, context in
                 scrollPhase = phase
+                if phase != .idle { readingRow.target = nil }
                 chooseReadingRow()
                 if phase == .tracking || phase == .interacting { scrollPolicy.beginGesture() }
                 if phase == .idle {
@@ -577,6 +585,8 @@ struct ConversationThread: View {
             }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
+                // A new measure replaces the target the hold asked for.
+                readingRow.target = nil
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
@@ -669,7 +679,11 @@ struct ConversationThread: View {
         let moved = place.top - previous.top
         guard abs(moved) > 0.5, scrollPhase == .idle,
               !scrollPolicy.shouldFollowContent, !scrollPolicy.returningToLatest else { return }
-        position.scrollTo(y: readingRow.offset + moved)
+        // Moves that come before the scroll place is measured again add up: each starts
+        // from the place the last one asked for, not from the stale measure.
+        let target = (readingRow.target ?? readingRow.offset) + moved
+        readingRow.target = target
+        position.scrollTo(y: target)
     }
     /// The reader's row is the one at the top edge of the screen. It changes only when the
     /// reader scrolls, so a layout change cannot hand the hold to a row it moved.
@@ -702,7 +716,9 @@ private struct ThreadScroll: Equatable {
         let bottomOnScreen: CGFloat
     }
     var id: String?
+    /// The scroll place as last measured, and the place the hold asked for since then.
     var offset: Double = 0
+    var target: Double?
     var places: [String: Place] = [:]
 }
 

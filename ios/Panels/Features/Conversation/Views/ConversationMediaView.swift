@@ -160,9 +160,11 @@ struct ConversationMediaBox: Layout {
         if let boxWidth = proposal.width, boxWidth.isFinite {
             return CGSize(width: boxWidth, height: piece.mediaBoxHeight(width: boxWidth))
         }
-        // An open width asks for the natural size: the picture at the height limit.
+        // An open width asks for the natural size: the picture at the height limit, no wider
+        // than the box drawn for a picture with no size.
         guard let width = piece.width, let height = piece.height, width > 0, height > 0 else { return CGSize(width: 320, height: limit) }
-        return CGSize(width: limit * Double(width) / Double(height), height: limit)
+        let natural = min(320, limit * Double(width) / Double(height))
+        return CGSize(width: natural, height: piece.mediaBoxHeight(width: natural))
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }

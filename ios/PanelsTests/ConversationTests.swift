@@ -665,6 +665,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(tall.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
         let unsized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil)
         XCTAssertEqual(unsized.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
+        let strip = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 100_000, height: 1)
+        XCTAssertEqual(strip.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMinimumHeight)
     }
 
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {

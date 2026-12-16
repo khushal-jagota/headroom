@@ -192,11 +192,15 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
         static let mediaBoxMaximumHeight = 240.0
+        /// A very wide picture still gets a box that can be seen and tapped.
+        static let mediaBoxMinimumHeight = 48.0
         /// The height of a picture's or video's box at the row's width, fixed before the
-        /// picture loads: its known shape, at most the limit, or the limit with no known size.
+        /// picture loads: its known shape between the two limits, or the upper limit with no
+        /// known size.
         func mediaBoxHeight(width boxWidth: Double) -> Double {
             guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
-            return min(Self.mediaBoxMaximumHeight, boxWidth * Double(height) / Double(width))
+            let shaped = boxWidth * Double(height) / Double(width)
+            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
         }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
