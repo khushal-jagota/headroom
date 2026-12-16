@@ -100,6 +100,14 @@ final class SidebarNavigationTests: XCTestCase {
         capture(app, "sidebar-03-settled-open")
         app.buttons["sidebar-settled"].tap()
         XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
+        // The same icon opens and closes its card, and its value says which.
+        let settings = app.buttons["sidebar-settings"], config = app.buttons["sidebar-settings-config"]
+        settings.tap()
+        XCTAssertTrue(config.waitForExistence(timeout: 5))
+        XCTAssertEqual(settings.value as? String, "Expanded")
+        settings.tap()
+        XCTAssertTrue(config.waitForNonExistence(timeout: 5), "The Settings icon did not close its card")
+        XCTAssertEqual(settings.value as? String, "Collapsed")
 
         // Chief: a docked draft, the composer above the keyboard, then the full conversation.
         app.buttons["sidebar-chief"].tap()

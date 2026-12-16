@@ -359,6 +359,8 @@ private struct SidebarUsageCard: View {
     @Environment(AppStore.self) private var store
     @State private var refreshing = false
     @State private var refreshError: String?
+    /// Each press asks for one refresh. The refresh runs in the card's task, so it ends with the card.
+    @State private var refreshRequest = 0
     private var resource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
     private var busy: Bool { refreshing || resource.value?.refresh.running == true }
 
@@ -368,7 +370,7 @@ private struct SidebarUsageCard: View {
             HStack {
                 Text("Usage")
                 Spacer()
-                Button { Haptics.play(.press); Task { await refresh() } } label: {
+                Button { Haptics.play(.press); refreshRequest += 1 } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 15))
                         .symbolEffect(.rotate, isActive: busy)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -402,6 +404,7 @@ private struct SidebarUsageCard: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .resourceDemand(resource)
+        .task(id: refreshRequest) { if refreshRequest > 0 { await refresh() } }
     }
 
     private func note(_ text: String) -> some View {

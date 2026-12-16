@@ -175,13 +175,19 @@ struct AppShell: View {
     }
 
     /// A place in the Sidebar's Settings card: Settings at that tab, or the page under it.
+    /// The tab and page are set when the page switches, under the same server check.
     private func openSettings(_ place: SettingsPlace) {
-        if let tab = place.tab { store.settingsTab = tab }
-        paths[.settings] = place.route.map { [$0] } ?? []
-        select(.settings)
+        select(.settings, arrive: {
+            if let tab = place.tab { store.settingsTab = tab }
+            paths[.settings] = place.route.map { [$0] } ?? []
+        })
     }
 
-    private func select(_ next: AppDestination) {
+    private func select(_ next: AppDestination) { select(next, arrive: {}) }
+
+    /// Switches to `next`. `arrive` sets up the page as it switches; a server switch during the
+    /// Sidebar's close cancels both.
+    private func select(_ next: AppDestination, arrive: @escaping () -> Void) {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
@@ -190,13 +196,14 @@ struct AppShell: View {
         let server = store.baseURL
         if next != destination, !reduceMotion, sidebar.shown,
            let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
-                                              switchPage: { if store.baseURL == server { showDestination(next) } },
+                                              switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
                                               end: { arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
             cardClose = close
             arrivals += 1
             sidebar.reset()
             return
         }
+        arrive()
         showDestination(next)
         closeSidebar()
     }

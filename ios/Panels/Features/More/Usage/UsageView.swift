@@ -216,6 +216,7 @@ struct UsageLedgerAccount: View {
     let now: Date
     /// The Sidebar's Usage card sets its text one step smaller, as the desktop card is.
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var titleFont: Font { compact ? .subheadline.weight(.semibold) : .body.weight(.semibold) }
     private var rowFont: Font { compact ? .footnote : .subheadline }
     private var noteFont: Font { compact ? .caption : .footnote }
@@ -243,7 +244,7 @@ struct UsageLedgerAccount: View {
                     RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed).frame(width: 64, height: 10)
                     Spacer()
                     bar(nil)
-                    Text("—").font(rowFont).foregroundStyle(PanelsTheme.faint).frame(width: 68, alignment: .trailing)
+                    Text("—").font(rowFont).foregroundStyle(PanelsTheme.faint).frame(minWidth: 68, alignment: .trailing)
                 }
             } else if account.observedAt == nil || account.windows.isEmpty {
                 Text("No figures for this account yet.").font(rowFont).foregroundStyle(PanelsTheme.faint)
@@ -259,19 +260,27 @@ struct UsageLedgerAccount: View {
     private func row(_ window: UsageAccounts.Window) -> some View {
         let left = window.displayedPercentLeft
         let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
-        return HStack(spacing: PanelsTheme.Space.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
-                if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
-                    Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
-                }
+        let names = VStack(alignment: .leading, spacing: 2) {
+            Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+            if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
+                Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
-            Spacer(minLength: PanelsTheme.Space.sm)
+        }
+        // The figure takes the width its text needs, so a large text size never clips it.
+        let figure = HStack(spacing: PanelsTheme.Space.md) {
             bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
             Text("\(left)% left")
                 .font(rowFont.weight(.medium)).monospacedDigit()
                 .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
-                .frame(width: 68, alignment: .trailing)
+                .fixedSize().frame(minWidth: 68, alignment: .trailing)
+        }
+        return Group {
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the figure moves under the window's name.
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { names; figure }
+            } else {
+                HStack(spacing: PanelsTheme.Space.md) { names; Spacer(minLength: PanelsTheme.Space.sm); figure }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(window.label), \(left)% left")
