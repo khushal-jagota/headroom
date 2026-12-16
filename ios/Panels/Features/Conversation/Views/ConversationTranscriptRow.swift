@@ -65,7 +65,7 @@ struct ConversationTranscriptRow: View {
                     .accessibilityIdentifier("conversation-turn-disclosure")
                 }
             }
-            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+            .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             scopeFooter(item)
         }
     }
@@ -83,9 +83,9 @@ struct ConversationTranscriptRow: View {
                     Text(item.entryCount.map { "\($0) tool calls" } ?? "Tool calls")
                     Spacer(minLength: 8)
                     if item.settled != true {
-                        Text(activityUnknown ? "Unknown" : "Running").font(ConversationTypography.metadata)
+                        Text(activityUnknown ? "Unknown" : "Running")
                     }
-                }.frame(minHeight: 44).contentShape(Rectangle())
+                }.font(ConversationTypography.metadata).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(PanelsTheme.muted)
             .accessibilityIdentifier("conversation-work-disclosure")
@@ -144,9 +144,9 @@ struct ConversationTranscriptRow: View {
                 Spacer(minLength: 8)
                 if let state = row.body?.status {
                     Text(state == "running" && activityUnknown ? "Unknown" : state.capitalized)
-                        .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
+                        .foregroundStyle(PanelsTheme.faint)
                 }
-            }.frame(minHeight: 44)
+            }.font(ConversationTypography.metadata).frame(minHeight: 44)
         }
         .accessibilityIdentifier("conversation-tool-disclosure")
         .tint(PanelsTheme.muted)
@@ -209,7 +209,7 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var system: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PanelsSelectableText(systemText, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.faint))
+            PanelsSelectableText(systemText, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.faint))
             if let note = displayedNote { PanelsSelectableText(note, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.faint)) }
 
         }.font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
