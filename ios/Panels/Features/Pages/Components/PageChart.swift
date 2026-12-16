@@ -26,6 +26,8 @@ struct PageChart: View {
         return drawnRange.flatMap { ids.contains($0) ? $0 : nil } ?? wanted
     }
     private var data: [PageChartDatum] { PageChartPresentation.data(block, values: session.readings?.values ?? [], range: range, projection: projection) }
+    /// A held bar column changes the big number at once; the roll back after release still turns.
+    private var holding: Bool { active != nil && block.kind == "bar" }
     private var headline: PageChartHeadline { PageChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: range) }
     /// Each chart offers its own choices. A bound chart's come with its readings.
     private var choices: [(String, String)] { PageChartPresentation.rangeChoices(block, projection: projection) }
@@ -78,7 +80,7 @@ struct PageChart: View {
                             Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0))
                                 .animation(reduceMotion ? nil : PanelsTheme.PageKit.standard, value: preference.expanded)
                         }
-                        PageCounter(block: block, value: headline.value, size: 28).allowsHitTesting(false)
+                        PageCounter(block: block, value: headline.value, size: 28, instant: holding).allowsHitTesting(false)
                         comparison
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
@@ -87,7 +89,7 @@ struct PageChart: View {
                 rangeSwitch
                 if let quiet {
                     if block["binding"]["kind"].text == "dataset" {
-                        PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
+                        PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading, instant: holding)
                         comparison
                     }
                     Text(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
@@ -95,7 +97,7 @@ struct PageChart: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
+                            PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading, instant: holding)
                             if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + PageChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.PageKit.faint) }
                         }
                         if block["stacked"].bool != true || !block["binding"].isNull { comparison }

@@ -187,7 +187,10 @@ struct PagePlot: View {
                         .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
-                    PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) { inspection(data[index]) }
+                    PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
+                        // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
+                        inspection(data[index]).transaction { $0.animation = nil }
+                    }
                         .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
@@ -268,7 +271,7 @@ struct PagePlot: View {
                         .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(datum.label + ", " + PageChartPresentation.format(block, datum.values[keys.first ?? "actual"]))
+                        .accessibilityLabel(barLabel(datum))
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
@@ -276,12 +279,20 @@ struct PagePlot: View {
                 .overlay {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
-                        let id = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
-                        if id != nil, active != nil, id != active { Haptics.play(.selection) }
-                        active = id
+                        active = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
                     }
                 }
         }
+    }
+    /// What VoiceOver reads for a column: its label, then the rows its popup shows.
+    private func barLabel(_ datum: PageChartDatum) -> String {
+        let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
+        let parts = rows.map { name($0) + " " + PageChartPresentation.format(block, datum.values[$0]) }
+        return ([datum.label] + (parts.isEmpty ? ["None"] : parts)).joined(separator: ", ")
+    }
+    private func name(_ key: String) -> String {
+        let index = keys.firstIndex(of: key) ?? 0
+        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current"
     }
     private func height(_ value: Double?, in height: CGFloat) -> CGFloat { max(0, abs(value ?? 0) / (bounds.1 - bounds.0) * height) }
     /// The held column's popup, in the line chart's popup style. It is as wide as what it
@@ -295,7 +306,7 @@ struct PagePlot: View {
                 HStack(spacing: 8) {
                     if key == "target" { Capsule().fill(color(key, index: index, datum: datum)).frame(width: 10, height: 2.5) }
                     else { RoundedRectangle(cornerRadius: 2).fill(color(key, index: index, datum: datum)).frame(width: 8, height: 8) }
-                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current")
+                    Text(name(key))
                         .foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     Text(PageChartPresentation.format(block, datum.values[key])).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
@@ -369,12 +380,21 @@ struct PageColumnHold: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UIView, context: Context) { context.coordinator.owner = self }
+    /// A plot removed during a hold clears its column, as a release does.
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        guard coordinator.holding else { return }
+        let changed = coordinator.owner.changed
+        coordinator.reset()
+        DispatchQueue.main.async { changed(nil) }
+    }
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var owner: PageColumnHold
         private var held: Int?
         /// The page's scroll pans that saw this touch. A hold that begins cancels them.
         private var pans: [WeakPan] = []
         init(_ owner: PageColumnHold) { self.owner = owner }
+        var holding: Bool { held != nil }
+        func reset() { pans = []; held = nil }
         private func column(_ press: UIGestureRecognizer) -> Int? {
             guard let view = press.view, view.bounds.width > 0, owner.count > 0 else { return nil }
             let x = min(max(0, press.location(in: view).x), view.bounds.width - 0.5)
@@ -388,19 +408,21 @@ struct PageColumnHold: UIViewRepresentable {
                 held = column(press); Haptics.play(.snap); owner.changed(held)
             case .changed:
                 let next = column(press)
-                if next != held { held = next; owner.changed(next) }
+                if next != held { held = next; Haptics.play(.selection); owner.changed(next) }
             case .ended, .cancelled, .failed:
-                pans = []; held = nil; owner.changed(nil)
+                reset(); owner.changed(nil)
             default: break
             }
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // A new touch starts a fresh list; a touch that became a scroll never reaches `.ended`.
+            if gestureRecognizer.state == .possible { pans = [] }
             Haptics.prepare(.snap)
             return true
         }
         /// The page keeps scrolling until the hold begins.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            if let pan = other as? UIPanGestureRecognizer { pans.append(WeakPan(pan: pan)) }
+            if let pan = other as? UIPanGestureRecognizer, !pans.contains(where: { $0.pan === pan }) { pans.append(WeakPan(pan: pan)) }
             return true
         }
         struct WeakPan { weak var pan: UIPanGestureRecognizer? }

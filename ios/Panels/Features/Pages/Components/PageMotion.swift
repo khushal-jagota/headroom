@@ -8,10 +8,13 @@ struct PageCounter: View {
     let block: PageJSON
     let value: Double?
     var size: CGFloat = PanelsTheme.PageKit.reading
+    /// Shows a new value at once, without turning the wheels: set while a held column moves.
+    var instant = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
     @State private var wheels = PageWheelPositions()
     private var formatted: String { PageChartPresentation.format(block, value) }
+    private var still: Bool { reduceMotion || instant }
     var body: some View {
         let font = size * scale
         let parts = PageChartPresentation.counterParts(block, value: value)
@@ -23,16 +26,16 @@ struct PageCounter: View {
                 Group {
                     if let digit = part.digit {
                         PageDigitWheel(position: positions[part.id] ?? Double(digit), size: font)
-                            .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: positions[part.id])
+                            .animation(still ? nil : PanelsTheme.PageKit.smooth, value: positions[part.id])
                     } else {
                         Text(part.text).font(.system(size: font, weight: .medium)).monospacedDigit().fixedSize().frame(height: font)
                     }
-                }.transition(reduceMotion ? .identity : .pageWidth).accessibilityHidden(true)
+                }.transition(still ? .identity : .pageWidth).accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
         .foregroundStyle(PanelsTheme.strong)
-        .animation(reduceMotion ? nil : PanelsTheme.PageKit.morph, value: parts.map(\.id))
+        .animation(still ? nil : PanelsTheme.PageKit.morph, value: parts.map(\.id))
         .overlay {
             // Keep the animated glyphs while the native text view owns selection.
             PanelsSelectableText(formatted, font: .monospacedDigitSystemFont(ofSize: font, weight: .medium), color: .clear, lineLimit: 1)
