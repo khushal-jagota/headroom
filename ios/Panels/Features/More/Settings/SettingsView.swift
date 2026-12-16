@@ -117,7 +117,7 @@ struct SettingsView: View {
             }
         }
     }
-    private static let dangerousModeWarning = "Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command."
+    private static let dangerousModeWarning = "Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
     private var scheduled: some View {
         Group {
             if let schedules {

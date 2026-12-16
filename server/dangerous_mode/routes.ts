@@ -1,4 +1,4 @@
-/** Dangerous mode: only the owner reads it as his own switch and only the owner changes it. */
+/** Dangerous mode: every caller can read the switch, and only the owner can change it. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -29,8 +29,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const saved = services.database.write((tx) =>
         write_dangerous_mode(tx, enabled, services.clock.nowUnix()),
       );
-      if (enabled)
-        await services.conversationSystem?.answer_waiting_permission_asks_by_dangerous_mode?.();
+      // On, it answers the asks that wait. Off, it waits for answers already on their way, then
+      // gives back every ask that Dangerous mode claimed and did not answer.
+      await services.conversationSystem?.settle_permission_asks_for_dangerous_mode?.();
       return saved;
     },
   );

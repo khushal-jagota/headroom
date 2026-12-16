@@ -262,9 +262,11 @@ Permission asks wait for an answer, unless Dangerous mode is on. Panels does not
 
 Dangerous mode is a switch in Settings on web, desktop and iPhone. It is off by default. The route is `GET` and `PUT /api/dangerous-mode`. Only the owner can change it. The Chief, Managers, Workers and the CLI get `agent_forbidden`.
 
-While the switch is on, Panels answers each permission ask with its first allow choice as soon as it records the ask. Turning the switch on also answers the asks that already wait. These asks raise no alert and no Review card, and the notebook row reads "allowed by Dangerous mode". MastraCode and Letta conversations that start while it is on use their own full-access mode. An ask with no allow choice still waits, and so do questions and Muse Code requests.
+While the switch is on, Panels answers each permission ask with its first allow choice as soon as it records the ask. Turning the switch on also answers the asks that already wait. These asks raise no alert and no Review card, and the notebook row reads "allowed by Dangerous mode". An ask with no allow choice still waits, and so do questions and Muse Code requests.
 
-Turning the switch off stops automatic answers from the next ask. A MastraCode or Letta process that started while the switch was on keeps its mode until it restarts.
+Each automatic answer reads the switch again under the conversation lock, just before Panels tells the agent. Turning the switch off waits for answers already on their way. After that, no ask is answered automatically. If an automatic answer does not happen, because the switch went off or the answer failed, a `dangerous_mode_released` event gives the ask back to people with its normal alert and Review card. A server start does the same for asks claimed before it stopped.
+
+Letta Code and MastraCode fix their approval mode when they start, and they approve tools themselves, so their approvals do not reach the notebook. A Letta Code or MastraCode agent restarts with the new setting before its next message after the switch changes, and it resumes its session. These agents take no steer, so a turn in progress is never cut short. It keeps its old setting until it ends.
 
 ## The workspace for an agent
 

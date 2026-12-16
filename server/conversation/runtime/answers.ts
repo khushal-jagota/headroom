@@ -5,6 +5,7 @@ import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { AnswerFate } from '../contracts.ts';
 import {
+  DangerousModeReleasedEventPayload,
   PermissionAskedEventPayload,
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
@@ -210,35 +211,95 @@ export function answer_permission_ask(
   // A withheld allow choice stays out of reach of every answer that Dangerous mode did not give.
   if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
+  const select = permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
-    answer_request(
-      host,
-      state,
-      permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode),
+    answer_request(host, state, (running, child) =>
+      // Dangerous mode reads the switch here, under the conversation lock, just before the
+      // child is told. An automatic answer never starts after the switch went off.
+      answered_by_dangerous_mode && !(host.options.dangerous_mode?.() ?? false)
+        ? null
+        : select(running, child),
     ),
   );
 }
-/** Dangerous mode was switched on. Answer every permission ask that already waits. */
-export async function answer_waiting_permission_asks_by_dangerous_mode(
+/**
+ * Answer one ask for Dangerous mode. If the answer does not happen, because the switch went off
+ * or the answer failed, give the ask back to people.
+ */
+export async function answer_by_dangerous_mode(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+  ask_id: string,
+  option_id: string,
+): Promise<void> {
+  const answering = (async () => {
+    let fate: AnswerFate = AnswerFate.refused;
+    try {
+      fate = await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
+        answered_by_dangerous_mode: true,
+      });
+    } catch (error) {
+      console.error(
+        `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
+        error,
+      );
+    }
+    if (fate === AnswerFate.refused) await host.release_dangerous_mode_ask(conversation_id, ask_id);
+  })();
+  host.dangerous_mode_answers.add(answering);
+  try {
+    await answering;
+  } finally {
+    host.dangerous_mode_answers.delete(answering);
+  }
+}
+/**
+ * An ask that Dangerous mode claimed and did not answer becomes an ordinary ask. Only an ask that
+ * still waits, was claimed, and was not given back already gets the event.
+ */
+export async function release_dangerous_mode_ask(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  ask_id: string,
+): Promise<void> {
+  const conversation_id = state.record.conversation_id;
+  const store = host.options.store;
+  await state.lock.run(async () => {
+    if (!state.running_turn?.pending_permission_ask_ids.has(ask_id)) return;
+    const asked = store.permission_ask(conversation_id, ask_id)?.payload;
+    if (!(asked instanceof PermissionAskedEventPayload) || asked.dangerous_mode_option_id === null)
+      return;
+    if (store.dangerous_mode_released(conversation_id, ask_id)) return;
+    host.note_written(
+      state,
+      await host.persist(state, () =>
+        store.append_events(conversation_id, [new DangerousModeReleasedEventPayload({ ask_id })]),
+      ),
+    );
+  });
+}
+/**
+ * The switch changed. Answers already on their way finish first: each read the switch before it
+ * went out. Then, with the switch on, answer every ask that waits; off, give back every ask that
+ * Dangerous mode claimed.
+ */
+export async function settle_permission_asks_for_dangerous_mode(
   host: SqliteProcessConversationSystem,
 ): Promise<void> {
+  await Promise.allSettled([...host.dangerous_mode_answers]);
+  const on = host.options.dangerous_mode?.() ?? false;
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
-    for (const ask_id of state?.running_turn?.pending_permission_ask_ids ?? []) {
+    for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
+      if (!on) {
+        await host.release_dangerous_mode_ask(conversation_id, ask_id);
+        continue;
+      }
       const asked = host.options.store.permission_ask(conversation_id, ask_id)?.payload;
       if (!(asked instanceof PermissionAskedEventPayload)) continue;
       const option_id = dangerous_mode_option_id(asked);
-      if (option_id === null) continue;
-      try {
-        await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
-          answered_by_dangerous_mode: true,
-        });
-      } catch (error) {
-        console.error(
-          `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
-          error,
-        );
-      }
+      if (option_id !== null)
+        await answer_by_dangerous_mode(host, conversation_id, ask_id, option_id);
     }
   }
 }

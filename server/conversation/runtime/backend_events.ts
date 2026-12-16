@@ -55,7 +55,7 @@ import {
 import { tell_agent_about_lost_background_tasks, TIMER_RUN_STOPPED_NOTICE } from './maintenance.ts';
 import { randomUUID } from 'node:crypto';
 import { observe_promise } from '../../core/promise_observer.ts';
-import { AnswerFate } from '../contracts.ts';
+import * as answers from './answers.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { ConversationLiveTailFrame } from '../events.ts';
 import { AgentMessageDeltaFrame, ToolCallProgressFrame, ModelThinkingFrame } from '../events.ts';
@@ -486,19 +486,11 @@ function answer_by_dangerous_mode(
   answer: { ask_id: string; option_id: string },
 ): void {
   const conversation_id = state.record.conversation_id;
-  void host
-    .answer_permission_ask(conversation_id, answer.ask_id, answer.option_id, null, {
-      answered_by_dangerous_mode: true,
-    })
-    .then((fate) => {
-      if (fate === AnswerFate.refused)
-        console.error(
-          `dangerous mode answer refused conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
-        );
-    })
+  void answers
+    .answer_by_dangerous_mode(host, conversation_id, answer.ask_id, answer.option_id)
     .catch((error: unknown) =>
       console.error(
-        `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
+        `dangerous mode release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
         error,
       ),
     );

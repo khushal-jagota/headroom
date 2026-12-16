@@ -65,6 +65,8 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
+/** The Dangerous mode setting that each child started with. */
+export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
     refusal_reason: null,
@@ -148,6 +150,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
+  child_dangerous_mode.set(child, resolved.dangerous_mode);
   if (child.confirm_cli_compatible)
     await host.native_operation(() => child.confirm_cli_compatible!());
   if (child.stop_outside_lock) {
@@ -476,6 +479,15 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
+    // A child that fixed Dangerous mode at its start restarts before this message when the
+    // switch changed since, or when it was adopted with no record of its setting. These
+    // backends take no steer, so this message opens a new turn and no turn is cut short.
+    if (
+      had_child &&
+      planner?.capabilities.sessions.fixesDangerousModeAtStart &&
+      child_dangerous_mode.get(child) !== (host.options.dangerous_mode?.() ?? false)
+    )
+      throw new NeedsRebind(`${planner.driver_kind} restarts so the Dangerous mode switch applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({

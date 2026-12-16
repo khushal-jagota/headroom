@@ -36,7 +36,11 @@ export const mastracode_driver: AgentDriver<null> = {
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
-    sessions: { supportsModelSwitchInSession: false, requiresVerifiedResume: true },
+    sessions: {
+      supportsModelSwitchInSession: false,
+      requiresVerifiedResume: true,
+      fixesDangerousModeAtStart: true,
+    },
     turns: {
       supportsActiveSteering: false,
       requiresCancellationResult: true,

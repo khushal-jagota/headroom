@@ -43,9 +43,9 @@ async function host() {
   config.trusted_ingress_allowed_login = 'owner@example.test';
   config.trusted_ingress_canonical_origin = 'https://panels.example';
   installMiddleware(app, config);
-  const answer_waiting = vi.fn(async () => {});
+  const settle = vi.fn(async () => {});
   const conversationSystem = {
-    answer_waiting_permission_asks_by_dangerous_mode: answer_waiting,
+    settle_permission_asks_for_dangerous_mode: settle,
   } as unknown as ConversationSystem;
   registerArea(
     app,
@@ -61,18 +61,19 @@ async function host() {
     app.inject({ method: 'PUT', url: '/api/dangerous-mode', headers, payload: { enabled } });
   const enabled = async () =>
     (await app.inject({ url: '/api/dangerous-mode', headers: OWNER_LOGIN })).json().enabled;
-  return { database, turn, enabled, answer_waiting };
+  return { database, turn, enabled, settle };
 }
 
-test('the owner turns Dangerous mode on, which answers waiting asks, and off', async () => {
-  const { turn, enabled, answer_waiting } = await host();
+test('the owner turns Dangerous mode on and off, and each change settles the waiting asks', async () => {
+  const { turn, enabled, settle } = await host();
   expect(await enabled()).toBe(false);
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   expect(await enabled()).toBe(true);
-  expect(answer_waiting).toHaveBeenCalledTimes(1);
+  expect(settle).toHaveBeenCalledTimes(1);
   expect((await turn(OWNER_LOGIN, false)).statusCode).toBe(200);
   expect(await enabled()).toBe(false);
-  expect(answer_waiting).toHaveBeenCalledTimes(1);
+  // Off also settles: it gives back the asks that Dangerous mode claimed and did not answer.
+  expect(settle).toHaveBeenCalledTimes(2);
 });
 
 const callers: [
@@ -93,7 +94,7 @@ const callers: [
 ];
 // One case walks every agent credential and the CLI through both directions.
 test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on or off', async () => {
-  const { database, turn, enabled, answer_waiting } = await host();
+  const { database, turn, enabled, settle } = await host();
   const refuse_all = async (wanted: boolean) => {
     for (const [name, headers] of callers) {
       const refused = await turn(headers(database), wanted);
@@ -105,6 +106,6 @@ test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on o
   await refuse_all(true);
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   await refuse_all(false);
-  // Only the owner's own call answered waiting asks.
-  expect(answer_waiting).toHaveBeenCalledTimes(1);
+  // Only the owner's own change settled the waiting asks.
+  expect(settle).toHaveBeenCalledTimes(1);
 });

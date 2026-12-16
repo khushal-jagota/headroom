@@ -435,6 +435,18 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
+  /** Whether Dangerous mode already gave this ask back to people. */
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          'SELECT 1 FROM conversation_events ' +
+            "WHERE conversation_id=? AND kind='dangerous_mode_released' " +
+            "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
+          [conversation_id, ask_id],
+        ) !== undefined,
+    );
+  }
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
     const ids = [...new Set(conversation_ids)];
     if (!ids.length) {

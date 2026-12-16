@@ -26,6 +26,7 @@ export const ConversationEventKind = {
   permission_asked: 'permission_asked',
   permission_answered: 'permission_answered',
   answer_applied: 'answer_applied',
+  dangerous_mode_released: 'dangerous_mode_released',
   user_input_requested: 'user_input_requested',
   user_input_answered: 'user_input_answered',
   user_input_failed: 'user_input_failed',
@@ -465,6 +466,18 @@ export class AnswerAppliedEventPayload {
   }
 }
 
+/**
+ * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
+ * failed. From here the ask waits for a person, with its alert and Review card.
+ */
+export class DangerousModeReleasedEventPayload {
+  readonly kind = ConversationEventKind.dangerous_mode_released;
+  readonly ask_id: string;
+  constructor(values: { ask_id: string }) {
+    this.ask_id = values.ask_id;
+  }
+}
+
 export class UserInputRequestedEventPayload {
   readonly kind = ConversationEventKind.user_input_requested;
   readonly request_id: string;
@@ -652,6 +665,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
+  | DangerousModeReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload

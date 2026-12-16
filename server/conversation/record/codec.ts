@@ -351,6 +351,8 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
+    case 'dangerous_mode_released':
+      return new E.DangerousModeReleasedEventPayload({ ask_id: text(stored, 'ask_id') });
     case 'user_input_requested':
       return new E.UserInputRequestedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -584,6 +586,8 @@ export function conversation_event_payload_json_object(
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };
+    case 'dangerous_mode_released':
+      return { ask_id: payload.ask_id };
     case 'user_input_requested':
       return {
         request_id: payload.request_id,

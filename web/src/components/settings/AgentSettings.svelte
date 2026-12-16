@@ -93,7 +93,7 @@
     {#if dangerousMode.data}
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command."
+          description="Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
           checked={dangerousMode.data.enabled} save={saveDangerousMode}
           failureText="Could not save. Panels did not change Dangerous mode." />
       </SettingsSection>

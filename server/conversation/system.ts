@@ -700,9 +700,15 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
         )
       : AnswerFate.refused;
   }
-  /** Dangerous mode was switched on: answer every permission ask that already waits. */
-  answer_waiting_permission_asks_by_dangerous_mode(): Promise<void> {
-    return answers.answer_waiting_permission_asks_by_dangerous_mode(this);
+  /** Automatic answers on their way, so that a switch to off can wait for them. */
+  readonly dangerous_mode_answers = new Set<Promise<void>>();
+  /** The Dangerous mode switch changed: answer, or give back, the asks that wait. */
+  settle_permission_asks_for_dangerous_mode(): Promise<void> {
+    return answers.settle_permission_asks_for_dangerous_mode(this);
+  }
+  async release_dangerous_mode_ask(conversation_id: string, ask_id: string): Promise<void> {
+    const state = this.conversation_state(conversation_id);
+    if (state) await own_settlement(state, answers.release_dangerous_mode_ask(this, state, ask_id));
   }
   /** The saved fate of an answer sent with this operation ID, or null if none was saved. */
   answer_receipt(conversation_id: string, operation_id: string): AnswerFate | null {
