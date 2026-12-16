@@ -16,7 +16,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody } from './view/contracts';
+import type { CredentialRequestRowBody, ViewPrincipal } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
@@ -30,7 +30,17 @@ export type PermissionAskDeadReason = "turn_ended" | "no_ending_recorded";
 
 export type TranscriptRow =
   | { key: string; kind: "agent_turn_started"; sequence: number; createdAt: number; reason: string }
-  | { key: string; kind: "background_task_started"; sequence: number; createdAt: number; taskDescription: string }
+  | {
+      key: string;
+      kind: "background_task_started";
+      sequence: number;
+      createdAt: number;
+      taskDescription: string;
+      /** How the task ended, or null while it runs. */
+      taskStatus: string | null;
+      /** The task is a subagent (Codex runs one as a background task). */
+      launchesSubagent: boolean;
+    }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
   | {
@@ -41,6 +51,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
       mode: PromptDeliveryMode;
       /** The instant the person pressed send, in unix milliseconds by the sender's own
        *  clock — or the whole second the row was written in, for the messages whose
@@ -55,6 +68,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
     }
@@ -66,6 +82,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
     }
   | {
       key: string;
@@ -75,6 +94,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
     }
   | {
       key: string;
@@ -85,6 +107,16 @@ export type TranscriptRow =
       /** The record calls this one a message to the owner rather than ordinary output.
        *  It is the only kind of row that counts as a reply somebody is owed. */
       toOwner: boolean;
+    }
+  | {
+      key: string;
+      kind: "message_to_agent";
+      sequence: number;
+      createdAt: number;
+      content: readonly MessagePiece[];
+      recipient: ViewPrincipal;
+      /** Why Panels could not deliver it, or null when it was delivered or queued. */
+      deliveryFailure: string | null;
     }
   | {
       key: string;
@@ -107,6 +139,8 @@ export type TranscriptRow =
       cappedDetailSequence: number | null;
       status: "running" | "completed" | "failed";
       progress: string | null;
+      /** The call runs a subagent, which stands as its own row rather than a step. */
+      launchesSubagent?: boolean;
     }
   | {
       key: string;
