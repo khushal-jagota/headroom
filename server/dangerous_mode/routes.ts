@@ -29,7 +29,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const saved = services.database.write((tx) =>
         write_dangerous_mode(tx, enabled, services.clock.nowUnix()),
       );
-      if (enabled) await services.conversationSystem?.answer_waiting_permission_asks_by_dangerous_mode?.();
+      if (enabled)
+        await services.conversationSystem?.answer_waiting_permission_asks_by_dangerous_mode?.();
       return saved;
     },
   );
