@@ -7,8 +7,6 @@ struct ConversationTranscriptRow: View {
     let row: ConversationRow
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
-    /// The conversation's activity, as the server decides it.
-    let activity: ConversationActivity?
     var answerNote: String? = nil
     var readOnly = false
     private var displayedNote: String? { answerNote ?? row.note }
@@ -44,14 +42,8 @@ struct ConversationTranscriptRow: View {
     @ViewBuilder private var turn: some View {
         if let item = row.item {
             HStack(spacing: 8) {
-                if item.settled != true && !activityUnknown { RingSpinner(size: .compact) }
-                if item.settled != true {
-                    if activityUnknown { Text("Current activity is unknown") }
-                    else if activity == .waitingForYou { Text(ConversationActivity.waitingForYou.busyWords) }
-                    else { ConversationElapsedLabel(prefix: "Working for", startedAt: item.startedAtUnixMilliseconds) }
-                } else if let seconds = item.durationSeconds {
-                    Text("Worked for " + ConversationElapsedLabel.duration(max(0, Int(seconds))))
-                } else { Text("Worked") }
+                ConversationWorkLabel(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
+                                      settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
                 Spacer(minLength: 0)
                 if model.lens == .focus, (item.foldedMessageCount ?? 0) > 0 {
                     Button {
@@ -258,6 +250,29 @@ struct ConversationTranscriptRow: View {
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(piece: piece, conversationID: model.conversationID,
                               localFallback: row.attachments.indices.contains(index) ? row.attachments[index] : nil)
+    }
+}
+
+struct ConversationWorkLabel: View {
+    let model: ConversationModel
+    let key: String
+    let startedAt: Int64?
+    let settled: Bool
+    let duration: Double?
+    let activityUnknown: Bool
+
+    var body: some View {
+        let activity = model.status?.activity
+        let work = model.status?.rest.backgroundWork
+        let live = !settled || (activity == .background && work?.key == key)
+        if live {
+            if !activityUnknown { RingSpinner(size: .compact) }
+            if activityUnknown { Text("Current activity is unknown") }
+            else if activity == .waitingForYou { Text(ConversationActivity.waitingForYou.busyWords) }
+            else { ConversationElapsedLabel(prefix: "Working for", startedAt: startedAt) }
+        } else if let seconds = (work?.key == key ? work?.durationSeconds : nil) ?? duration {
+            Text("Worked for " + ConversationElapsedLabel.duration(max(0, Int(seconds))))
+        } else { Text("Worked") }
     }
 }
 

@@ -1172,6 +1172,11 @@ import UniformTypeIdentifiers
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
 
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
+    }
+
     // MARK: Side reads
 
     // Streaming text and receipts are read beside the rows, as the web reads its live output

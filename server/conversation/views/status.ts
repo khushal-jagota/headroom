@@ -140,7 +140,54 @@ function request_identity(
         source_sequence: best.sequence,
       };
 }
+// Follow the task ID back to its own turn. A later prompt can arrive before it ends.
+// A finish can settle the start row without a separate display row. Read the recorded
+// event only in the range after the last turn ended.
+function background_work(
+  sql: ReadSql,
+  conversation_id: string,
+  tasks: ViewBackgroundTask[],
+  after: number | undefined,
+): ConversationViewStatus['rest']['background_work'] {
+  const ids = tasks.map((task) => task.task_id);
+  let end: number | null = null;
+  if (!ids.length) {
+    if (after === undefined) return;
+    const last = sql.get<{ task_id: string; created_at: number }>(
+      `SELECT json_extract(payload,'$.task_id') AS task_id,created_at
+       FROM conversation_events
+       WHERE conversation_id=? AND sequence>? AND kind='background_task_ended'
+       ORDER BY sequence DESC LIMIT 1`,
+      [conversation_id, after],
+    );
+    if (!last) return;
+    ids.push(last.task_id);
+    end = last.created_at;
+  }
+  const turn = sql.get<{ turn_key: string; started_at_milliseconds: number; focus_head: number }>(
+    `SELECT t.turn_key,t.started_at_milliseconds,t.focus_head
+     FROM conversation_view_rows r
+     JOIN conversation_events e USING (conversation_id,sequence)
+     JOIN conversation_view_turns t ON t.conversation_id=r.conversation_id AND t.turn_key=r.turn_key
+     WHERE r.conversation_id=? AND r.row_kind='background_task_started'
+       AND json_extract(e.payload,'$.task_id') IN (SELECT value FROM json_each(?))
+     ORDER BY r.sequence DESC LIMIT 1`,
+    [conversation_id, JSON.stringify(ids)],
+  );
+  if (!turn) return;
+  return {
+    key: turn.turn_key,
+    started_at_unix_milliseconds: turn.started_at_milliseconds,
+    duration_seconds:
+      end === null
+        ? null
+        : Math.max(0, Math.floor((end * 1000 - turn.started_at_milliseconds) / 1000)),
+    hidden_in_focus: !turn.focus_head,
+  };
+}
+
 interface StateRow {
+  through_sequence: number;
   current_turn_key: string | null;
   latest_focus_happened_sequence: number | null;
   latest_full_happened_sequence: number | null;
@@ -260,6 +307,17 @@ export function read_status(
     'SELECT task_id,task_description FROM conversation_background_tasks WHERE conversation_id=? ORDER BY rowid',
     [conversation_id],
   );
+  const work =
+    running === false
+      ? background_work(
+          sql,
+          conversation_id,
+          background_tasks,
+          boundary?.row_kind === 'turn_ended' && boundary.sequence < (state?.through_sequence ?? 0)
+            ? boundary.sequence
+            : undefined,
+        )
+      : undefined;
   const [revision, activity_at, waiting_messages_revision] = live.status(conversation_id);
   return {
     runtime_epoch: live.runtime_epoch,
@@ -269,6 +327,7 @@ export function read_status(
     rest: {
       latest_happened,
       latest_turn,
+      ...(work && { background_work: work }),
       latest_tool,
       permission_title_excerpt: permission_title,
       latest_owner_message_sequence: owner_message?.sequence ?? 0,

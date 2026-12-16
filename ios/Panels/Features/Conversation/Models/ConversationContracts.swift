@@ -259,6 +259,12 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
     }
+    struct BackgroundWork: Equatable, Codable, Sendable {
+        let key: String
+        let startedAtUnixMilliseconds: Int64
+        let durationSeconds: Double?
+        let hiddenInFocus: Bool
+    }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
         let latestOwnerMessageSequence: Int?
@@ -267,6 +273,7 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         let planProgress: Plan
         var latestOwnerMessagePreview: String? = nil
         var latestTurn: LatestTurn? = nil
+        var backgroundWork: BackgroundWork? = nil
     }
     struct Happened: Equatable, Codable, Sendable {
         let kind: String

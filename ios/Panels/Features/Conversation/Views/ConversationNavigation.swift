@@ -321,7 +321,7 @@ private struct ConversationSurface: View {
                             if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
@@ -435,6 +435,15 @@ struct ConversationThread: View {
         .accessibilityHint(note)
         .accessibilityIdentifier("conversation.refused")
     }
+    private func workHead(_ turn: ConversationStatus.BackgroundWork) -> some View {
+        HStack(spacing: 8) {
+            ConversationWorkLabel(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
+                                  settled: true, duration: nil, activityUnknown: activityUnknown)
+        }
+        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+        .padding(.bottom, 20)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -460,12 +469,18 @@ struct ConversationThread: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
                         .accessibilityIdentifier("conversation-transcript-loading")
                     }
-                    ForEach(model.rows) { row in
+                    // Focus can show a task without its turn. Put the clock above the first such row.
+                    let rows = model.rows
+                    let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
+                        rows.first { $0.item?.turnKey == turn.key }?.id
+                    }
+                    ForEach(rows) { row in
+                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn) }
                         HStack {
                             if row.own { Spacer(minLength: 28) }
                             if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
                                 editableID: readOnly ? nil : row.editableID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
+                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
                         }
@@ -481,6 +496,7 @@ struct ConversationThread: View {
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
+                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn) }
                     if model.lens == .full, model.status?.activity == .background {
                         ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
                             HStack(spacing: 8) {
