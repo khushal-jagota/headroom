@@ -1,19 +1,35 @@
 import SwiftUI
 
-/// The slide-over Sidebar: Chief, the active Managers, Settled, and at the bottom
-/// Review and the Settings gear. Cards carry no ticket rows.
+/// The slide-over Sidebar: Chief and the active Managers, then the bottom row as on the
+/// desktop: the Review card, and a card with Settled, Usage and Settings. Each of those
+/// opens its own card above the row. Cards carry no ticket rows.
 struct SidebarView: View {
     let current: AppDestination
     let reviewBadge: Int
+    /// The Settings place on screen, or nil away from Settings.
+    let settingsPlace: SettingsPlace?
     let select: (AppDestination) -> Void
+    let openSettings: (SettingsPlace) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var headlinesHandle: ResourceHandle<HeadlinesResponse>?
-    @State private var settledOpen = false
+    /// The card open above the bottom row. One at a time; the Sidebar opens on a Settings
+    /// page with the Settings card open, as the desktop keeps it while Settings is on screen.
+    @State private var drawer: SidebarDrawer?
     @State private var settledBusy: String?
     @State private var settledError: String?
+    /// How far the list runs past its bottom edge, which sets the depth of its fade.
+    @State private var listBelow: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
     private var headlines: [HolderHeadline] { headlinesHandle?.value?.headlines ?? [] }
+
+    init(current: AppDestination, reviewBadge: Int, settingsPlace: SettingsPlace?,
+         select: @escaping (AppDestination) -> Void, openSettings: @escaping (SettingsPlace) -> Void) {
+        self.current = current; self.reviewBadge = reviewBadge; self.settingsPlace = settingsPlace
+        self.select = select; self.openSettings = openSettings
+        _drawer = State(initialValue: settingsPlace != nil ? .settings : nil)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,15 +46,35 @@ struct SidebarView: View {
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
             .scrollIndicators(.hidden)
-            VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                settledGroup
-                bottomBar
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
+            } action: { _, below in listBelow = max(0, below) }
+            // No line: the list dissolves into the row while more of it is below, over the
+            // last stretch of travel, as on the desktop. A list that fits shows no fade.
+            .mask {
+                let depth = min(listBelow, SidebarBottomMetrics.fade)
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: depth)
+                }
+            }
+            VStack(spacing: 0) {
+                // The card opens upward from the row: it rises out from behind the row's top
+                // edge as its box grows, and the list above gives it room.
+                VStack(spacing: 0) {
+                    if let drawer {
+                        drawerCard(drawer)
+                            .padding(.bottom, PanelsTheme.Web.Rail.gap)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }.clipped()
+                bottomRow
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
-            .overlay(alignment: .top) { Divider().overlay(PanelsTheme.Web.border) }
         }
         .background(PanelsTheme.Web.surface)
         .foregroundStyle(PanelsTheme.Web.text)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .task(id: store.baseURL) {
             let headlines = store.resources.handle(PageResources.headlines)
             headlinesHandle = headlines
@@ -47,46 +83,116 @@ struct SidebarView: View {
             await headlines.refresh()
             do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
         }
-        .onChange(of: settledOpen, initial: true) { _, open in
+        .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
         .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
-        .onChange(of: store.baseURL) { _, _ in settledOpen = false; settledError = nil }
+        .onChange(of: store.baseURL) { _, _ in drawer = nil; settledError = nil }
     }
 
-    private var settledGroup: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0.02, 0.2, 1, duration: PanelsTheme.Web.Rail.Motion.space)) { settledOpen.toggle() }
-            } label: {
+    /// A card's content stops at about half the Sidebar and scrolls past it.
+    private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30) }
+
+    private func toggle(_ next: SidebarDrawer) {
+        withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { drawer = drawer == next ? nil : next }
+    }
+
+    // MARK: The bottom row
+
+    private var bottomRow: some View {
+        HStack(spacing: PanelsTheme.Web.Rail.gap) {
+            reviewCard
+            HStack(spacing: 0) {
+                placeButton(.settled, symbol: "archivebox", label: "Settled", identifier: "sidebar-settled")
+                placeButton(.usage, symbol: "chart.bar", label: "Usage", identifier: "sidebar-usage")
+                placeButton(.settings, symbol: "slider.horizontal.3", label: "Settings", identifier: "sidebar-settings")
+            }
+            .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        }
+        .padding(.bottom, PanelsTheme.Web.Rail.gap)
+    }
+
+    /// Review: the whole card is the button. It reads as the Review page does, "341 to
+    /// review", or "All clear". When the words no longer fit, the count and the icon stay.
+    private var reviewCard: some View {
+        let onReview = current == .review
+        let icon = Image(systemName: "tray").font(.system(size: 17))
+            .foregroundStyle(onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
+        let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
+            .foregroundStyle(PanelsTheme.Web.accent)
+        let words = Text(reviewBadge > 0 ? "to review" : "All clear")
+            .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
+        return Button { select(.review) } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    if reviewBadge > 0 { count }
+                    words
+                    Spacer(minLength: 8)
+                    icon
+                }
                 HStack(spacing: 8) {
-                    Text("Settled")
-                    if let count = store.counts?.settled {
-                        Text(String(count)).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary).monospacedDigit()
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 14))
-                        .foregroundStyle(PanelsTheme.Web.tertiary).rotationEffect(.degrees(settledOpen ? 90 : 0))
-                }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(SidebarButtonStyle(resting: PanelsTheme.Web.secondary))
-                .accessibilityIdentifier("sidebar-settled")
-                .accessibilityValue(settledOpen ? "Expanded" : "Collapsed")
-            if settledOpen {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(store.workspaceSettled) { settledRow($0) }
-                        if let settledError {
-                            Text(settledError).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                                .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-                        }
-                    }
-                }.frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if reviewBadge > 0 { count }
+                    icon
+                    Spacer(minLength: 0)
+                }
+            }
+            .panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .medium).lineLimit(1)
+            .padding(.leading, 14).padding(.trailing, 13)
+            .frame(maxWidth: .infinity, minHeight: SidebarBottomMetrics.row)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarCardStyle())
+        .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : "Review, all clear")
+        .accessibilityIdentifier("sidebar-review")
+        .accessibilityAddTraits(onReview ? .isSelected : [])
+    }
+
+    private func placeButton(_ kind: SidebarDrawer, symbol: String, label: String, identifier: String) -> some View {
+        Button { toggle(kind) } label: { Image(systemName: symbol).font(.system(size: 17)) }
+            .buttonStyle(SidebarPlaceStyle(open: drawer == kind))
+            .accessibilityLabel(label)
+            .accessibilityValue(drawer == kind ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier(identifier)
+    }
+
+    // MARK: The card above the row
+
+    private func drawerCard(_ kind: SidebarDrawer) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch kind {
+            case .settled:
+                drawerHeading("Settled") {
+                    if let count = store.counts?.settled { Text(String(count)).monospacedDigit() }
+                }
+                ScrollView { settledRows }
+                    .frame(maxHeight: cardContentLimit).fixedSize(horizontal: false, vertical: true)
+                    .scrollBounceBehavior(.basedOnSize)
+            case .usage:
+                SidebarUsageCard(contentLimit: cardContentLimit)
+            case .settings:
+                ScrollView { settingsRows }
+                    .frame(maxHeight: cardContentLimit).fixedSize(horizontal: false, vertical: true)
+                    .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .padding(PanelsTheme.Web.Rail.padding)
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+    }
+
+    private var settledRows: some View {
+        VStack(spacing: 0) {
+            ForEach(store.workspaceSettled) { settledRow($0) }
+            if store.workspaceSettled.isEmpty, store.counts?.settled == 0 {
+                Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            }
+            if let settledError {
+                Text(settledError).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
+            }
+        }
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
@@ -99,6 +205,7 @@ struct SidebarView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
                 .conversationAccessibility(label: manager.title, signal: manager.conversationSignal)
+            // A phone has no hover, so Reopen stays in sight on every row.
             Button("Reopen") { reopen(manager.id) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 .disabled(settledBusy != nil).accessibilityLabel("Reopen \(manager.title)")
@@ -107,31 +214,34 @@ struct SidebarView: View {
             .frame(minHeight: 44)
     }
 
-    private var bottomBar: some View {
-        HStack {
-            Button { select(.review) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.square").foregroundStyle(PanelsTheme.Web.accent)
-                    Text("Review")
-                    if reviewBadge > 0 {
-                        Text(String(reviewBadge)).panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .semibold).monospacedDigit()
-                            .foregroundStyle(PanelsTheme.ink)
-                            .padding(.horizontal, 7).frame(minHeight: 20)
-                            .background(PanelsTheme.Web.accent, in: Capsule())
-                    }
-                }.panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: .semibold)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(SidebarButtonStyle(resting: current == .review ? PanelsTheme.Web.strong : PanelsTheme.Web.railTitle))
-                .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : "Review")
-                .accessibilityIdentifier("sidebar-review")
-            Spacer()
-            Button { select(.settings) } label: {
-                Image(systemName: "gearshape").font(.system(size: 20))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(SidebarButtonStyle(resting: current == .settings ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("sidebar-settings")
+    /// The places the iPhone's Settings holds: its three tabs, then the pages under it.
+    private var settingsRows: some View {
+        VStack(spacing: 0) {
+            ForEach(SettingsPlace.allCases) { place in
+                if place == .usage { Color.clear.frame(height: PanelsTheme.Web.Rail.gap) }
+                let marked = settingsPlace == place
+                Button { openSettings(place) } label: {
+                    Text(place.title).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 44)
+                        .background(marked ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SidebarButtonStyle(resting: marked ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary))
+                .panelsScaledFont(size: PanelsTheme.Web.rowSize)
+                .accessibilityIdentifier("sidebar-settings-\(place.rawValue)")
+                .accessibilityAddTraits(marked ? .isSelected : [])
+            }
         }
+    }
+
+    private func drawerHeading<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            trailing()
+        }
+        .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
+        .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 30)
     }
 
     private func reopen(_ id: String) {
@@ -144,6 +254,151 @@ struct SidebarView: View {
                 Haptics.play(.success); await store.refresh()
             } catch { Haptics.play(.error); settledError = error.localizedDescription }
         }
+    }
+}
+
+/// The card that the bottom row's icons open above it.
+enum SidebarDrawer: Equatable { case settled, usage, settings }
+
+/// The places of the iPhone's Settings that the Sidebar's Settings card lists: the Settings
+/// page's three tabs, then the pages under it.
+enum SettingsPlace: String, CaseIterable, Identifiable {
+    case notifications, config, scheduled, usage, updates, diagnostics
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .notifications: "Notifications"
+        case .config: "Config"
+        case .scheduled: "Scheduled"
+        case .usage: "Usage"
+        case .updates: "Updates"
+        case .diagnostics: "Diagnostics"
+        }
+    }
+    /// The Settings page's tab this place shows, for the three tabs.
+    var tab: String? {
+        switch self {
+        case .notifications: "Notifications"
+        case .config: "Config"
+        case .scheduled: "Scheduled"
+        default: nil
+        }
+    }
+    /// The page under Settings this place opens.
+    var route: AppRoute? {
+        switch self {
+        case .usage: .usage
+        case .updates: .updates
+        case .diagnostics: .vps
+        default: nil
+        }
+    }
+    /// The place a Settings path shows: its first page under Settings, else the page's tab.
+    static func shown(tab: String, path: [AppRoute]) -> SettingsPlace {
+        switch path.first {
+        case .usage?: return .usage
+        case .updates?: return .updates
+        case .vps?: return .diagnostics
+        default: return allCases.first { $0.tab == tab } ?? .config
+        }
+    }
+}
+
+private enum SidebarBottomMetrics {
+    /// The row's height, as on the desktop.
+    static let row: CGFloat = 44
+    /// How deep the list's fade grows over its last stretch of travel.
+    static let fade: CGFloat = 24
+    /// The desktop's slow motion: 240 ms on its ease.
+    static let motion = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.24)
+}
+
+/// Usage in the card above the row: each account's limits, with the one refresh in its
+/// heading. It reads the same server reading as the Usage page, only while it is open.
+private struct SidebarUsageCard: View {
+    let contentLimit: CGFloat
+    @Environment(AppStore.self) private var store
+    @State private var refreshing = false
+    @State private var refreshError: String?
+    private var resource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
+    private var busy: Bool { refreshing || resource.value?.refresh.running == true }
+
+    var body: some View {
+        let now = Date.now
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Usage")
+                Spacer()
+                Button { Haptics.play(.press); Task { await refresh() } } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 15))
+                        .symbolEffect(.rotate, isActive: busy)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(SidebarButtonStyle(resting: PanelsTheme.Web.secondary))
+                .disabled(busy)
+                .accessibilityLabel("Refresh usage")
+                .accessibilityIdentifier("sidebar-usage-refresh")
+            }
+            .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
+            .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
+            ScrollView {
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+                    if let refreshError { note(refreshError) }
+                    if let accounts = resource.value {
+                        ForEach(accounts.accounts) { account in
+                            UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                               color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                               updated: false, now: now)
+                        }
+                        if accounts.accounts.isEmpty { note("No account reports limits yet.") }
+                    } else if resource.error != nil {
+                        note("Could not read limits.")
+                    } else {
+                        note("Reading…")
+                    }
+                }
+                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.xs)
+            }
+            .frame(maxHeight: contentLimit).fixedSize(horizontal: false, vertical: true)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .resourceDemand(resource)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+    }
+
+    /// The one refresh, as on the Usage page: it answers as the run starts, and each account
+    /// then settles as its machines answer.
+    @MainActor private func refresh() async {
+        guard !busy else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let client = store.client
+        var failure: String?
+        do { try await client.refreshUsageAccounts() } catch { failure = ServerReadFailure.note(error) }
+        guard store.baseURL == client.baseURL else { return }
+        store.resources.invalidate([resource.key])
+        await resource.refresh()
+        guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
+        refreshError = failure ?? resource.error
+    }
+}
+
+/// An icon of the row's second card: a 44 pt target with the desktop's 32 pt wash, which
+/// shows while it is pressed or its card is open.
+private struct SidebarPlaceStyle: ButtonStyle {
+    let open: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(open || configuration.isPressed ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
+            .frame(width: 32, height: 32)
+            .background(open ? PanelsTheme.Web.selected : configuration.isPressed ? PanelsTheme.Web.hover : .clear,
+                        in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+            .frame(width: 44, height: SidebarBottomMetrics.row)
+            .contentShape(Rectangle())
     }
 }
 

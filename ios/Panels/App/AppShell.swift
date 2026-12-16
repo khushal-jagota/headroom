@@ -37,7 +37,7 @@ struct AppShell: View {
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
                 if sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
-                                   select: select, close: closeSidebar,
+                                   settingsPlace: settingsPlace, select: select, openSettings: openSettings, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
                                    drag: { sidebar.drag($0, width: width) },
                                    endDrag: { sidebar.endDrag(velocity: $0, width: width, reduceMotion: reduceMotion) })
@@ -167,6 +167,18 @@ struct AppShell: View {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) { destination = next }
+    }
+
+    /// The Settings place on screen, for the Sidebar's Settings card; nil away from Settings.
+    private var settingsPlace: SettingsPlace? {
+        destination == .settings ? SettingsPlace.shown(tab: store.settingsTab, path: paths[.settings] ?? []) : nil
+    }
+
+    /// A place in the Sidebar's Settings card: Settings at that tab, or the page under it.
+    private func openSettings(_ place: SettingsPlace) {
+        if let tab = place.tab { store.settingsTab = tab }
+        paths[.settings] = place.route.map { [$0] } ?? []
+        select(.settings)
     }
 
     private func select(_ next: AppDestination) {

@@ -208,7 +208,7 @@ struct UsageView: View {
 /// One account of the ledger, as on the web: a header, then each window with its bar, the
 /// percent left and the reset. While its account is checked, the bars are empty and the old
 /// numbers are dimmed. When it answers, each bar appears once at its value.
-private struct UsageLedgerAccount: View {
+struct UsageLedgerAccount: View {
     let account: UsageAccounts.Account
     let backend: String
     let color: Color

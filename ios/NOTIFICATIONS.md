@@ -306,7 +306,7 @@ No `.p8` key belongs in the archive, project, or build inputs.
 
 1. Check that the server release with the launcher fix is live after Chief coordinates the restart.
 2. Open the signed app against the canonical server through Tailscale.
-3. Allow notifications under Settings (the gear in the Sidebar) → Notifications.
+3. Allow notifications under the Sidebar's Settings icon → Notifications.
 4. Check that the app reports **This device is registered for notifications**.
 5. Check the server's device count, bundle ID, and environment without printing its token.
 6. Enable the notification preference for the chosen attention event.

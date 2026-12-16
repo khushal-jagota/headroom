@@ -111,7 +111,7 @@ snapshot) is a pure unit that each stream applies to its own snapshot.
 The server bounds a view to 256 rows and 60 per window. Mounted screens share
 that budget the way the web owner shares it. Orchestrator and Chief pages acquire shared
 resource handles for their pages, recaps, and detail documents. The Sidebar's
-Settled group keeps its paged list read, and reads only while expanded; its count
+Settled card keeps its paged list read, and reads only while open; its count
 comes from the view.
 
 Opening the full conversation marks it read, as on the desktop: while it is in
@@ -481,14 +481,24 @@ screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
 with its project eyebrow, its page headline's status tag ("Off track", "At risk"
-or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Settled is a
-collapsed group with its count; each row has Reopen, which uses the existing Manager
-endpoint. At the bottom, Review with its badge sits on the left and the Settings gear
-on the right. Cards carry no ticket rows or machine marks. Tickets stay
-reachable from the Chief and Manager pages and from Review.
+or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Cards carry no
+ticket rows or machine marks. Tickets stay reachable from the Chief and Manager pages and from Review.
+
+The bottom matches the desktop's. There is no line: the list fades into the bottom row while
+more of it is below. The row has two cards. The Review card reads "341 to review", or "All
+clear", with its icon. At large text sizes the words drop and the count and icon stay. The
+other card holds Settled, Usage and Settings as icons with 44 pt targets. Each icon opens one
+card above the row. Only one is open at a time, the same icon closes it, and it closes with the
+Sidebar. A tall card stops at about half the Sidebar and scrolls. Settled lists the settled
+Managers; each row has Reopen, which uses the existing Manager endpoint, and stays visible
+because a phone has no hover. Usage shows each account's limits with one refresh, read only
+while the card is open. Settings lists the iPhone's Settings places: the Notifications, Config
+and Scheduled tabs, then Usage, Updates and Diagnostics. A place opens its page. The Sidebar
+opens on a Settings page with this card open and the place on screen marked. The store holds
+the Settings tab, so a place can open Settings at its tab.
 
 The Manager list is always in the navigation view scope through a permanent demand,
-so opening the Sidebar does not change the stream. Expanding Settled adds its window
+so opening the Sidebar does not change the stream. Opening the Settled card adds its window
 while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
 Each Chief or Manager page carries at most one headline: a chart or checklist block on
 that page, whose status the server computes. The whole card opens the holder's page.
