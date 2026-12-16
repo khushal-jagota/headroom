@@ -942,24 +942,42 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(handle.entry.publication, publication, "Equal accepted bytes retain the typed value and publication")
     }
 
+    #if DEBUG
     func testPlainSignalFallbackIsTrailingBoundedAndCatalogsStayQuiet() async throws {
         let transport = OwnerTransport()
         let actual = owner(transport)
+        let start = Date(timeIntervalSince1970: 1_000)
+        let deadline = start.addingTimeInterval(0.05)
+        var now = start
+        let (ticks, tick) = AsyncStream<Void>.makeStream()
+        defer { tick.finish() }
+        actual.fallbackClock = (now: { now }, sleepUntil: { date in
+            XCTAssertEqual(date, deadline, "The first read sets the trailing deadline")
+            for await _ in ticks { break }
+        })
         let volatile = actual.handle(ResourceRegistration<String>(key: "/api/volatile", versioned: false, signalRefreshInterval: 0.05))
         let catalog = actual.handle(ResourceRegistration<String>(key: "/api/catalog", versioned: false))
         volatile.acquire(); catalog.acquire()
         defer { volatile.release(); catalog.release(); actual.stop() }
         await volatile.refresh(); await catalog.refresh()
-        let count = await transport.count
+        await transport.clearReads()
         await transport.setRevision("2")
         await actual.reconcile()
-        let immediateCount = await transport.count
-        XCTAssertEqual(immediateCount, count, "An early change queues one trailing fallback")
-        try await until { volatile.value == "2" }
+        let fallback = try XCTUnwrap(volatile.entry.fallback)
+        now = start.addingTimeInterval(0.049)
+        await actual.reconcile()
+        XCTAssertEqual(volatile.entry.fallback, fallback, "A second signal keeps the original deadline")
+        let earlyReads = await transport.readKeys
+        XCTAssertEqual(earlyReads, [])
+        now = deadline
+        tick.yield()
+        await fallback.value
+        XCTAssertEqual(volatile.value, "2")
         XCTAssertEqual(catalog.value, "1", "A catalog without signal demand waits for mount/reconnect/manual refresh")
-        let finalCount = await transport.count
-        XCTAssertEqual(finalCount, count + 1)
+        let reads = await transport.readKeys
+        XCTAssertEqual(reads, [volatile.key])
     }
+    #endif
 
     func testTerminalFailureDiscardsBodyButTransientFailureRetainsIt() async throws {
         let transport = OwnerTransport()
