@@ -41,6 +41,13 @@ struct ConversationCredentialCard: View {
                 Text(note.text).font(ConversationTypography.metadata)
                     .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
             }
+            if !readOnly, current.delivery?.status == "refused" {
+                Button(draft.busy ? "Sending…" : "Retry delivery") {
+                    keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                }
+                .buttonStyle(ReviewButtonStyle())
+                .disabled(draft.busy)
+            }
             if let error = draft.error { errorText(error) }
         }
     }

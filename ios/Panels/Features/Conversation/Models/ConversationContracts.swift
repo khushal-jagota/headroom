@@ -143,6 +143,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var startedDetail: String? = nil
     var cappedDetailSequence: Int? = nil
     var automaticCompactionResult: String? = nil
+    var askId: String? = nil
     var answeredOptionLabel: String? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil
@@ -237,6 +238,11 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
+    }
+
+    var requests: [RequestIdentity] {
+        guard authority == "current", turnRunning == true else { return [] }
+        return [pendingPermission, pendingUserInput].compactMap { $0 }
     }
 
     struct RequestIdentity: Equatable, Codable, Sendable {

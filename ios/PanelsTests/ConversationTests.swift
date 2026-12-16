@@ -205,6 +205,26 @@ import UniformTypeIdentifiers
         }
     }
 
+    func testOnlyCurrentRequestRowsAwaitAnAnswerWhenStatusChanges() throws {
+        let model = ConversationModel()
+        let items = [
+            #"{"kind":"row","key":"p","body":{"kind":"inline","value":{"kind":"permission_ask","ask_id":"p1","state":"live","title":"Export?"}}}"#,
+            #"{"kind":"row","key":"q","body":{"kind":"inline","value":{"kind":"user_input","request_id":"q1","state":"live","questions":[{"question":"Which colour?"}]}}}"#
+        ]
+        model.items = try items.map { try APIClient.decoder().decode(ConversationItem.self, from: Data($0.utf8)) }
+        let json = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p1","row_key":"p","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}}"#
+        func notes(_ status: String) throws -> [String] {
+            model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8))
+            return model.rows.compactMap(\.note)
+        }
+        let neutral = ["Permission request", "Question"]
+        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "current", with: "stale")), neutral)
+        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "true", with: "false")), neutral)
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),
@@ -1640,6 +1660,29 @@ import UniformTypeIdentifiers
         draft.secret = "typed"
         model.conversationID = "conv_2"
         XCTAssertEqual(draft.secret, "")
+    }
+
+    func testOnlyRefusedCredentialResultsCanRetryWithoutTheSecret() async throws {
+        func result(_ status: String) throws -> ConversationBody {
+            try Self.credentialBody(["kind": "credential_request", "request_id": "key-1", "state": "saved",
+                                     "delivery": ["attempt_id": "a-1", "status": status]])
+        }
+        let refused = try result("refused")
+        let uncertain = try result("uncertain")
+        let queued = try result("queued")
+        let draft = CredentialRequestDraft(name: "SAMPLE_KEY")
+        var calls: [CredentialRequestAction] = []
+        let service = CredentialRequestStub { action, save in
+            calls.append(action)
+            XCTAssertNil(save)
+            return queued
+        }
+        await draft.act(.retryDelivery, uncertain, row: uncertain, using: service)
+        XCTAssertTrue(calls.isEmpty)
+        await draft.act(.retryDelivery, refused, row: refused, using: service)
+        XCTAssertEqual(calls, [.retryDelivery])
+        XCTAssertEqual(CredentialRequestEntry.current(refused, draft: draft), queued)
+        XCTAssertEqual(CredentialRequestEntry.current(uncertain, draft: draft), uncertain)
     }
 
     /// A replacement saved against a key that changed asks for Review, keeps no value,

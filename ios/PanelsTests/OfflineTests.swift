@@ -1054,6 +1054,68 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
+    func testUpgradeRestoresWaitingAskIDBeforeAnotherAnswerCanBeSaved() throws {
+        let work = PendingWork(id: "old-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: question)
+        try store.outgoing.enqueue(work, server: server)
+        // The optional metadata column is empty after upgrading an older store.
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        let context = ModelContext(container)
+        let old = try XCTUnwrap(context.fetch(FetchDescriptor<OutgoingMetadata>()).first)
+        old.askID = nil
+        try context.save()
+        XCTAssertNil(try store.outgoing.summary(server: server, id: work.id)?.askID)
+
+        let outbox = relaunch()
+        let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
+        let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
+                             questions: question.questions)
+        try store.outgoing.enqueue(.init(id: "next-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: next), server: server)
+        XCTAssertEqual(outbox.entries(server).compactMap { $0.askAnswer?.request.id }, ["request-1", "request-2"])
+    }
+
+    func testVideoAnswerRetriesTheSameUploadOnItsOwnQuestion() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "palette.mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        let video = try XCTUnwrap(message.message?.content.last)
+        answer.questions.append(.init(id: "sample", prompt: "Sample?", answers: [], labels: [], attachments: [video]))
+        var outbox = Outbox(store: store)
+        let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.loseAnswerBeforeSave = true
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation])
+        for body in OfflineProtocol.state.answerBodies {
+            let fields = try XCTUnwrap(body["answers"] as? [String: [String: Any]])
+            XCTAssertNil(fields["colourChoice"]?["attachments"])
+            XCTAssertEqual(fields["sample"]?["attachments"] as? [[String: String]],
+                           [["piece": "attachment_upload", "upload_id": "upload-1"]])
+        }
+    }
+
+    func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
+        let outbox = Outbox(store: store)
+        OfflineProtocol.state.answerFate = "refused"
+        let permission = AskAnswer(conversationID: "conversation", request: .permission(askID: "a", optionID: "once"),
+            questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
+        var withFile = question
+        withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        for answer in [permission, withFile] {
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+            XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
+        }
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
     func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"

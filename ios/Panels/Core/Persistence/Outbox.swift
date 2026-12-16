@@ -155,10 +155,17 @@ import os
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
         // The question and the chosen labels are what a late answer says.
-        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.prompt.isEmpty && !$0.labels.isEmpty }) else {
+        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
             throw OutgoingStore.StoreError.invalidTransition
         }
         let server = LocalStore.server(api.baseURL)
+        var answer = answer
+        for index in answer.questions.indices {
+            guard let key = answer.questions[index].draftID else { continue }
+            let draft = try store.outgoing.captureDraft(server: server, id: key)
+            answer.questions[index].textVersion = draft.text?.updated
+            answer.questions[index].attachmentVersion = draft.attachments?.updated
+        }
         var work = PendingWork(id: UUID().uuidString, created: now(), kind: .askAnswer, owner: owner, draftID: draftID, askAnswer: answer)
         work.reviewAskWaitingSince = reviewAskWaitingSince
         if let draftID { work.answerDraftUpdatedAt = try store.outgoing.captureDraft(server: server, id: draftID).text?.updated }
@@ -584,10 +591,8 @@ import os
         } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
     }
 
-    /// A receipt means the answer landed. After a refusal (the refused fate or a 4xx) with
-    /// no receipt, the answer becomes an ordinary message only once the ask no longer waits;
-    /// while it waits, the same answer is sent again later. After a lost response, it is
-    /// sent again.
+    /// Check the receipt before retrying a lost response. Only a plain question
+    /// answer can become a late message once its request is gone.
     private func processAskAnswer(_ row: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard let answer = work.askAnswer else { return }
         do {
@@ -595,10 +600,33 @@ import os
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
             }
+            var submission = answer
+            let pieces = answer.questions.flatMap { $0.attachments ?? [] }
+            if pieces.contains(where: { $0.localVideo != nil }) {
+                guard let owner = work.owner else { throw OutgoingStore.StoreError.invalidTransition }
+                var delivery = work.videoDelivery ?? VideoDeliveryState()
+                if delivery.frozenContent != nil, try await expiredUnadmittedVideos(delivery, api: api) {
+                    delivery.frozenContent = nil
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.restartUnadmittedVideos(delivery, server: server, id: work.id) }
+                }
+                if delivery.frozenContent == nil {
+                    let ready = try await resolveVideos(pieces, workID: work.id, owner: owner,
+                        conversationID: answer.conversationID, delivery: &delivery, api: api, server: server)
+                    delivery.frozenContent = ready
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
+                }
+                guard let resolved = delivery.frozenContent, resolved.count == pieces.count else { throw OutgoingStore.StoreError.invalidTransition }
+                var offset = 0
+                for index in submission.questions.indices {
+                    guard let count = submission.questions[index].attachments?.count else { continue }
+                    submission.questions[index].attachments = Array(resolved[offset..<(offset + count)])
+                    offset += count
+                }
+            }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
             var refusalReason = "The agent did not take the answer. The question still waits."
-            do { fate = try await api.answerAsk(answer, operationID: work.id) }
+            do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
                 refusalReason = error.message
@@ -621,6 +649,11 @@ import os
             }
             if waits {
                 await settleFailure(.refused("Not sent · " + refusalReason), id: work.id, server: server)
+                return
+            }
+            // Never turn a grant or an attached file into a separate prompt.
+            guard case .userInput = answer.request, !answer.hasAttachments else {
+                await settleFailure(.refused("Not sent · This request is no longer open."), id: work.id, server: server)
                 return
             }
             let messageID = Self.lateAnswerMessageID(operationID: work.id)
@@ -692,7 +725,7 @@ import os
         } catch is OutgoingStore.StoreError {
         } catch let error as DecisionResponseError where error == .unsupported {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · the server needs an update before the phone can approve or send back. Use the web for now.") }
+                note: "Not sent · Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
                 note: "Not sent · sign in or check your access to this ticket, then review again.") }
