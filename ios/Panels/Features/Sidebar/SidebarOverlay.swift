@@ -220,12 +220,13 @@ import UIKit
 
 /// The close after a choice that opens another page. Building that page holds the main
 /// thread for a moment, and a close that the main thread draws stops while it waits. So this
-/// close takes a picture of the panel and the dim, hands their slide to Core Animation, and
-/// switches the page one frame later, after the slide is on its way. The slide then runs on
-/// its own while the page builds, and the page shows under the panel as it closes.
+/// close takes a picture of the panel, hands its slide to Core Animation at once, and switches
+/// the page on a later frame. The slide then runs on its own while the page builds, and the
+/// page shows under the panel as it closes.
 @MainActor enum SidebarCardClose {
     /// Starts the close. It returns false when it cannot take the picture, and the caller then
-    /// closes the Sidebar the usual way. `switchPage` runs on the next frame, `done` when the slide ends.
+    /// closes the Sidebar the usual way. `switchPage` runs on the first frame after this turn's
+    /// changes are committed, `done` when the slide ends.
     static func run(panelOffset: CGFloat, dim: CGFloat, switchPage: @escaping () -> Void, done: @escaping () -> Void) -> Bool {
         guard panelOffset > 0,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return false }
@@ -233,9 +234,6 @@ import UIKit
         let visible = window.safeAreaInsets.left + panelOffset
         let frame = CGRect(x: 0, y: 0, width: visible, height: window.bounds.height)
         guard let panel = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return false }
-        let shade = UIView(frame: window.bounds)
-        shade.backgroundColor = .black
-        shade.alpha = 0.55 * dim
         panel.frame = frame
         // The same shadow as the live panel. A SwiftUI shadow radius is twice a layer's.
         panel.layer.shadowColor = UIColor.black.cgColor
@@ -244,26 +242,37 @@ import UIKit
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
         // While it slides, the picture and its shade take touches, so a quick second tap
         // does not reach the page underneath.
-        for view in [shade, panel] {
-            view.accessibilityElementsHidden = true
-            window.addSubview(view)
-        }
-        let slide = UIViewPropertyAnimator(duration: PanelsTheme.Motion.base,
-            timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 1)))
-        slide.addAnimations {
-            panel.frame.origin.x = -visible
-            shade.alpha = 0
-        }
+        panel.accessibilityElementsHidden = true
+        window.addSubview(panel)
+        let slide = closeAnimator()
+        slide.addAnimations { panel.frame.origin.x = -visible }
         slide.addCompletion { _ in
             panel.removeFromSuperview()
-            shade.removeFromSuperview()
             done()
         }
         slide.startAnimation()
-        // A display link fires after this turn's changes are on screen, so the slide is
-        // already with Core Animation when the page starts to build.
+        // Commit the slide now, so it moves even if the rest of this turn runs long. The
+        // picture covers the live panel exactly, so this commit changes nothing on screen.
+        CATransaction.flush()
+        // The shade takes over from the live dim, which leaves with the live Sidebar in this
+        // turn's own commit. Committed with the slide, it would darken the page twice.
+        let shade = UIView(frame: window.bounds)
+        shade.backgroundColor = .black
+        shade.alpha = 0.55 * dim
+        shade.accessibilityElementsHidden = true
+        window.insertSubview(shade, belowSubview: panel)
+        let fade = closeAnimator()
+        fade.addAnimations { shade.alpha = 0 }
+        fade.addCompletion { _ in shade.removeFromSuperview() }
+        fade.startAnimation()
         NextFrame.run(switchPage)
         return true
+    }
+
+    /// The Sidebar's 0.15 s close curve.
+    private static func closeAnimator() -> UIViewPropertyAnimator {
+        UIViewPropertyAnimator(duration: PanelsTheme.Motion.base,
+            timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 1)))
     }
 }
 

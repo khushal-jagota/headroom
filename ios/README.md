@@ -468,11 +468,11 @@ way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15
 
 A choice that opens another page closes in a different way (`SidebarCardClose`). The
 offset engine draws on the main thread, and a new page holds the main thread while it
-builds. So the choice takes a picture of the panel and the scrim, removes the live
-Sidebar, and gives the picture's slide to Core Animation, which keeps it moving while
-the page builds. The page switch runs on the first frame after the slide is committed. While
-the picture slides, it and its shade take touches, so a quick second tap does not reach
-the page underneath.
+builds. So the choice takes a picture of the panel, commits its slide to Core Animation
+at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
+turn and fades with the slide. Core Animation keeps both moving while the page builds. The
+page switch runs on the first frame after that turn is committed. While the picture slides,
+it and its shade take touches, so a quick second tap does not reach the page underneath.
 Under the closing panel the new page builds only its frame: bar, title and recap. Its
 Tickets, sections, artifacts row and chat dock mount when the close ends
 (`AfterSidebarClose`), with their saved content. A choice of the page already on
