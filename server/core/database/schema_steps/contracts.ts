@@ -53,6 +53,7 @@ import { interrupted_resume_attempt_step } from './ts_20261219_interrupted_resum
 import { turn_cancellations_step } from './ts_20261219_turn_cancellations.ts';
 import { native_timer_slots_step } from './ts_20261220_native_timer_slots.ts';
 import { work_turn_dates_step } from './ts_20261222_work_turn_dates.ts';
+import { dangerous_mode_step } from './ts_20261223_dangerous_mode.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -159,6 +160,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   native_timer_slots_step,
   ticket_sources_step,
   work_turn_dates_step,
+  dangerous_mode_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

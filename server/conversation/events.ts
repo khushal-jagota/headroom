@@ -27,6 +27,7 @@ export const ConversationEventKind = {
   permission_asked: 'permission_asked',
   permission_answered: 'permission_answered',
   answer_applied: 'answer_applied',
+  dangerous_mode_released: 'dangerous_mode_released',
   user_input_requested: 'user_input_requested',
   user_input_answered: 'user_input_answered',
   user_input_failed: 'user_input_failed',
@@ -440,18 +441,27 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
+  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+   * so the ask waits for no one and raises no alert. */
+  readonly dangerous_mode_option_id: string | null;
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
+    dangerous_mode_option_id?: string | null;
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
+    this.dangerous_mode_option_id = values.dangerous_mode_option_id ?? null;
   }
 }
 
@@ -463,18 +473,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** Dangerous mode gave this answer. No person chose it. */
+  readonly answered_by_dangerous_mode: boolean;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    answered_by_dangerous_mode?: boolean;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
   }
 }
 
@@ -483,6 +497,18 @@ export class AnswerAppliedEventPayload {
   readonly answer_id: string;
   constructor(values: { answer_id: string }) {
     this.answer_id = values.answer_id;
+  }
+}
+
+/**
+ * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
+ * failed. From here the ask waits for a person, with its alert and Review card.
+ */
+export class DangerousModeReleasedEventPayload {
+  readonly kind = ConversationEventKind.dangerous_mode_released;
+  readonly ask_id: string;
+  constructor(values: { ask_id: string }) {
+    this.ask_id = values.ask_id;
   }
 }
 
@@ -673,6 +699,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
+  | DangerousModeReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload

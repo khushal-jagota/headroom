@@ -34,6 +34,11 @@ export const claude_manifest: DriverManifest = {
     darwin_path_executable: true,
     // The supported Linux runtime uses glibc.
     linux_pruned_paths: ['server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl'],
+    // The executor always passes the SDK the Claude it found on PATH, so the SDK never
+    // looks up its bundled copy. The Mac home keeps it for its admission proof.
+    darwin_executor_pruned_paths: [
+      'server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64',
+    ],
     admission_commands: [
       {
         systems: ['darwin', 'linux'],

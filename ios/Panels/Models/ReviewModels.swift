@@ -316,14 +316,12 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
-    let runningWorkerCount: Int?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case runningWorkerCount = "running_worker_count"
         case counts, entries
     }
 
@@ -357,7 +355,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
                 if let ask = conversation.ask { items.append(Self.askItem(ask)) }
             }
         }
-        return ReviewResponse(items: items, runningWorkerCount: runningWorkerCount ?? 0,
+        return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
                               installationId: installationId, current: current,
                               entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
@@ -397,7 +395,6 @@ enum ReviewResources {
 struct ReviewResponse: Equatable, Sendable {
     /// One card per purpose, in server order.
     let items: [ReviewItem]
-    let runningWorkerCount: Int
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []

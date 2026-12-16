@@ -3,7 +3,11 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
 import { routes } from './routes.ts';
+import { ChiefResources } from './resource_versions.ts';
+import type { FastifyRequest } from 'fastify';
 // The picker and full saves use different HTTP payloads but write the same preset.
+// The phone reads the Worker list and skills as versioned resources: after the saves, each
+// version provider must still build the body that its route serves.
 test('preset saves keep independent model and workflow edits and reject competing or unversioned writes', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
@@ -49,6 +53,14 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await app.inject({ url })).json()).toEqual(first.json());
     expect((await settings()).specialist_skill.markdown_body).toBe(guidance);
     expect(read(database, ticket.id).workflow).toEqual(ticket.workflow);
+    for (const key of ['/api/workers', '/api/skills']) {
+      const body = database.read((sql) =>
+        new ChiefResources().capture(sql, {} as FastifyRequest, key)!.read(),
+      );
+      expect(JSON.parse(JSON.stringify(body)), key).toEqual(
+        (await app.inject({ url: key })).json(),
+      );
+    }
   } finally {
     await app.close();
   }

@@ -100,14 +100,12 @@ export type ReviewQueueResponse =
   | {
       available: true;
       installation_id: string | null;
-      running_worker_count: number;
       counts: ReviewQueueCounts;
       entries: ReviewQueueEntry[];
     }
   | {
       available: false;
       installation_id: null;
-      running_worker_count: null;
       counts: null;
       entries: [];
     };

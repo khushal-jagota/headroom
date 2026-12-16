@@ -243,7 +243,6 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var queue = ReviewQueue()
     /// The queue in order, as the summary and the read-ahead see it.
     private(set) var cards: [ReviewItem] = []
-    private(set) var runningWorkerCount = 0
     /// Each refused card's reason, by card.
     private(set) var refusalNotes: [String: String] = [:]
     @ObservationIgnored let decisions = ReviewProposalDecisions()
@@ -301,7 +300,6 @@ struct ReviewQueue: Equatable, Sendable {
         }
         refusalNotes = Dictionary(refusals.map { ($0.item.id, $0.note) }, uniquingKeysWith: { first, _ in first })
         moved = { item in view.flatMap { presentation?.movedReviewer(for: item, in: $0) } }
-        runningWorkerCount = review?.runningWorkerCount ?? 0
         loaded = review != nil
         loadPendingSkips(server: server, installation: review?.installationId, store: store)
         // A refused decision's card acts again on a fresh read of its proposal.

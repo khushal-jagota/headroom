@@ -26,7 +26,7 @@ struct ChiefView: View {
         .panelsScreen()
         .conversationNavigation(owner: .chief, conversationID: nil, refreshError: error, retry: { await load() })
         .resourceDemand(resource)
-        .reload(onChangeOf: store.chiefStamp()) { await resource.refresh() }
+        .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
         .panelsRefreshable { await load() }
         .screenLoadState("Chief of Staff", hasContent: chief != nil, error: error) { await load() }
@@ -79,7 +79,7 @@ struct HolderTickets: View {
             }
         }
         .resourceDemand(allHandles)
-        .reload(onChangeOf: holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) { await load() }
+        .reload(onChangeOf: holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) { await revalidate() }
         if let error { LoadErrorView(message: error) { await load() } }
     }
 
@@ -100,6 +100,12 @@ struct HolderTickets: View {
     private func load() async {
         await withTaskGroup(of: Void.self) { group in
             for handle in allHandles { group.addTask { await handle.refresh() } }
+        }
+    }
+
+    private func revalidate() async {
+        await withTaskGroup(of: Void.self) { group in
+            for handle in allHandles { group.addTask { await handle.revalidate() } }
         }
     }
 

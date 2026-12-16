@@ -105,7 +105,7 @@
     }
   },
   "server": {
-    "limit": 1515
+    "limit": 1522
   },
   "web": {
     "limit": 919

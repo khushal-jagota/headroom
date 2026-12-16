@@ -224,7 +224,6 @@ export interface WebReviewProjection {
   available: boolean;
   cards: WebReviewCard[];
   summary: ReviewSummary | null;
-  runningWorkerCount: number | null;
   installationId: string | null;
 }
 
@@ -238,7 +237,6 @@ export function projectWebReviewQueue(
       available: false,
       cards: [],
       summary: null,
-      runningWorkerCount: null,
       installationId: null,
     };
   }
@@ -248,7 +246,6 @@ export function projectWebReviewQueue(
     available: true,
     cards,
     summary: { new: cards.length - skippedCount, skipped: skippedCount },
-    runningWorkerCount: response.running_worker_count,
     installationId: response.installation_id,
   };
 }

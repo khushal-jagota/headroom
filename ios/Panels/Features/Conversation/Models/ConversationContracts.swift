@@ -148,6 +148,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var automaticCompactionResult: String? = nil
     var askId: String? = nil
     var answeredOptionLabel: String? = nil
+    /// Dangerous mode gave the answer. No person chose it.
+    var answeredByDangerousMode: Bool? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil
     var deadReason: String? = nil

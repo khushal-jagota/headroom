@@ -4,10 +4,12 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var section = "Config"
     @State private var notificationEditor = NotificationPreferenceEditor()
+    @State private var dangerousModeEditor = DangerousModeEditor()
     private var workerResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var scheduleResource: ResourceHandle<SettingsSchedules> { store.resources.handle(SettingsResources.schedules) }
     private var notificationResource: ResourceHandle<SettingsNotifications> { store.resources.handle(SettingsResources.notifications) }
+    private var dangerousModeResource: ResourceHandle<SettingsDangerousMode> { store.resources.handle(SettingsResources.dangerousMode) }
     private var workers: SettingsWorkers? { workerResource.value }
     private var skills: [ManagedSkill] { skillResource.value?.skills ?? [] }
     private var schedules: [SettingsSchedule]? { scheduleResource.value?.schedules }
@@ -48,11 +50,12 @@ struct SettingsView: View {
         .panelsNavigationTitle("Settings").panelsScreen()
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
+        .resourceDemand(dangerousModeResource, active: section == "Config")
         .resourceDemand(scheduleResource, active: section == "Scheduled")
         .resourceDemand(notificationResource, active: section == "Notifications")
         .panelsRefreshable { await load() }
         .onChange(of: section) { _, _ in Haptics.play(.selection) }
-        .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError() }
+        .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError(); dangerousModeEditor.resetError() }
         .sheet(isPresented: $showingServer) {
             ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
         }
@@ -89,8 +92,32 @@ struct SettingsView: View {
                     }
                 } header: { MoreSelectableText("Workers", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
+            if let error = dangerousModeEditor.error {
+                Section {
+                    LoadErrorView(message: error) {
+                        await dangerousModeEditor.retry(using: store.client, resources: store.resources)
+                    }
+                }
+            }
+            if let dangerousMode = dangerousModeResource.value {
+                Section {
+                    Toggle(isOn: Binding(get: { dangerousMode.enabled }, set: { enabled in
+                        Task { await dangerousModeEditor.save(enabled: enabled, using: store.client, resources: store.resources) }
+                    })) {
+                        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                            Text("Dangerous mode").font(PanelsTheme.TypeScale.itemTitle).foregroundStyle(PanelsTheme.error)
+                            Text(Self.dangerousModeWarning).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                        }
+                    }
+                    .tint(PanelsTheme.error)
+                    .systemCopyText("Dangerous mode\n" + Self.dangerousModeWarning)
+                    .disabled(dangerousModeEditor.isSaving)
+                    .accessibilityIdentifier("settings-dangerous-mode")
+                } header: { MoreSelectableText("Permissions", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+            }
         }
     }
+    private static let dangerousModeWarning = "Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
     private var scheduled: some View {
         Group {
             if let schedules {
@@ -168,7 +195,8 @@ struct SettingsView: View {
         case "Config":
             async let workers: Void = workerResource.refresh()
             async let skills: Void = skillResource.refresh()
-            _ = await (workers, skills)
+            async let dangerousMode: Void = dangerousModeResource.refresh()
+            _ = await (workers, skills, dangerousMode)
         case "Scheduled": await scheduleResource.refresh()
         default: await notificationResource.refresh()
         }

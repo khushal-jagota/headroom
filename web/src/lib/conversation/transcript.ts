@@ -154,6 +154,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
+      /** Dangerous mode gave the answer. No person chose it. */
+      answeredByDangerousMode?: boolean;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {

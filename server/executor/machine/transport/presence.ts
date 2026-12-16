@@ -28,15 +28,22 @@ import {
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
 import { TICKET_ID_PATTERN } from '../../../ticket_workspaces/contracts.ts';
+import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import type { MachineHttpClient } from './http.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { ConnectionDiagnostics } from './diagnostics.ts';
 
 const WORKSPACE_CLEANUP_INTERVAL_SECONDS = 600;
+/** How long one answer about the listed folders stands while the list stays the same. */
+const WORKSPACE_STATES_READ_INTERVAL_SECONDS = 60;
 
 /**
- * Every Ticket folder on this disk. In the server's own Ticket folder, the folders of other
- * machines' Tickets hold only served files. The server answers for them once their Ticket ends.
+ * Every Ticket folder on this disk that cleanup can still act on. In the server's own Ticket
+ * folder, the folders of other machines' Tickets hold only served files. The server answers for
+ * them once their Ticket ends. A folder that holds exactly `logs` is left out: cleanup keeps it
+ * whatever its state says (`only logs remain` in ticket_workspaces/filesystem/retirement.ts), so
+ * asking the home about it costs bytes and decides nothing. The list is read from disk on every
+ * pass, so a folder that gains any file is listed again.
  */
 async function local_workspace_ticket_ids(root: string): Promise<string[]> {
   let names: string[];
@@ -56,6 +63,13 @@ async function local_workspace_ticket_ids(root: string): Promise<string[]> {
     try {
       const status = await lstat(join(root, name));
       if (!status.isDirectory() || status.isSymbolicLink()) continue;
+      // The same exact test as the cleanup: one entry, named logs. A folder that cannot be
+      // read stays listed, as cleanup decides about it folder by folder.
+      const entries = await readdir(join(root, name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') throw error;
+        return null;
+      });
+      if (entries?.join('/') === LOGS_DIRECTORY) continue;
       owners.add(match[1]!);
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
@@ -153,6 +167,9 @@ export class MachineLeaseLoop {
   private workspace_cleanup: Promise<void> | undefined;
   private next_workspace_cleanup = 0;
   private workspace_lifecycle: string | undefined;
+  /** The home's last answer for the listed folders, kept for one read interval. */
+  private workspace_states:
+    { ids: string; states: WorkspaceState[]; at_vps_ms: number; read_at: number } | undefined;
   private closed = false;
   constructor(options: MachineLeaseOptions) {
     this.options = options;
@@ -268,26 +285,44 @@ export class MachineLeaseLoop {
     try {
       const ids = await local_workspace_ticket_ids(workspace_root);
       signal.throwIfAborted();
-      const states: WorkspaceState[] = [];
-      let at_vps_ms = Infinity;
-      for (let offset = 0; offset < Math.max(ids.length, 1); offset += MAX_WORKSPACE_STATE_IDS) {
-        const reply = await client.workspace_states(
-          ids.slice(offset, offset + MAX_WORKSPACE_STATE_IDS),
-          signal,
-        );
-        signal.throwIfAborted();
-        states.push(...reply.states);
-        at_vps_ms = Math.min(at_vps_ms, reply.at_vps_ms);
-      }
-      const lifecycle = JSON.stringify([
-        ids,
-        [...states].sort((a, b) => a.ticket_id.localeCompare(b.ticket_id)),
-      ]);
+      // The home is asked at most once a minute while the listed folders stay the same, and at
+      // once when the list changes. A kept answer only lets a pass skip: before cleanup acts, it
+      // reads fresh states, so it never acts on an answer older than this pass.
+      const listed = JSON.stringify(ids);
+      const read_states = async () => {
+        this.workspace_states = undefined;
+        const read_at = performance.now() / 1000;
+        const states: WorkspaceState[] = [];
+        // With no folder to ask about, no read: the pass then times only local mirror and npm
+        // cache files against their own modification times, so the local clock serves.
+        let at_vps_ms = ids.length === 0 ? Date.now() : Infinity;
+        for (let offset = 0; offset < ids.length; offset += MAX_WORKSPACE_STATE_IDS) {
+          const reply = await client.workspace_states(
+            ids.slice(offset, offset + MAX_WORKSPACE_STATE_IDS),
+            signal,
+          );
+          signal.throwIfAborted();
+          states.push(...reply.states);
+          at_vps_ms = Math.min(at_vps_ms, reply.at_vps_ms);
+        }
+        this.workspace_states = { ids: listed, states, at_vps_ms, read_at };
+        return { states, at_vps_ms };
+      };
+      const lifecycle_of = (states: readonly WorkspaceState[]) =>
+        JSON.stringify([ids, [...states].sort((a, b) => a.ticket_id.localeCompare(b.ticket_id))]);
+      const kept = this.workspace_states;
+      const reuse =
+        kept !== undefined &&
+        kept.ids === listed &&
+        performance.now() / 1000 < kept.read_at + WORKSPACE_STATES_READ_INTERVAL_SECONDS;
+      let { states, at_vps_ms } = reuse && kept ? kept : await read_states();
       if (
-        lifecycle === this.workspace_lifecycle &&
+        lifecycle_of(states) === this.workspace_lifecycle &&
         performance.now() / 1000 < this.next_workspace_cleanup
       )
         return;
+      if (reuse) ({ states, at_vps_ms } = await read_states());
+      const lifecycle = lifecycle_of(states);
       await runner.refresh_worker_cleanup();
       signal.throwIfAborted();
       await runner.cleanup_workspaces(states, Math.floor(at_vps_ms / 1000));

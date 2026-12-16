@@ -87,6 +87,7 @@ export type BackendPermissionAsk = {
   detail: string | null;
   options: PermissionAskOption[];
   title: string;
+  withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
   backend_key: string;
@@ -465,6 +466,7 @@ export type ResolvedConversationStart = {
   access: ConversationAccess;
   backend_key: ConversationBackendKey;
   conversation_id: string;
+  dangerous_mode?: boolean;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
