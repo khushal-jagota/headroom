@@ -340,9 +340,14 @@ import UniformTypeIdentifiers
             try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
         // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
-        // As in syncOutbox, only a message whose send finished stops drawing.
+        // As in syncOutbox, a send of this phone stops drawing only once it finished. A message
+        // queued on another device has no record here and goes at once.
         let settled = Set(added)
-        outgoing.removeAll { settled.contains($0.id) && (try? outgoingStore.outgoing.summary(server: server, id: $0.id))?.state == PendingWork.State.sent.rawValue }
+        outgoing.removeAll { row in
+            guard settled.contains(row.id) else { return false }
+            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: row.id) else { return true }
+            return fact.state == PendingWork.State.sent.rawValue
+        }
     }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
@@ -810,7 +815,7 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         for held in configuration.heldPrompts {
             let id = held.senderMessageId ?? held.heldPromptId
-            if !received.contains(id), !outgoing.contains(where: { $0.id == id }) {
+            if !received.contains(id), !settledMessageIDs.contains(id), !outgoing.contains(where: { $0.id == id }) {
                 outgoing.append(.init(id: id, text: held.text))
             }
         }

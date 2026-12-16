@@ -671,10 +671,21 @@ import XCTest
         let model = ConversationModel()
         model.conversationID = "conversation"
         model.restore(owner: .ticket("ticket"), api: api)
-        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "seen", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
-            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "seen"]]]]]]
+        // A message queued on another device has no outbox record here.
+        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"desk","sender_message_id":"desk","text":"desk"}]}"#
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        func prompt(_ id: String, _ sequence: Int) -> [String: Any] {
+            ["kind": "row", "key": "e\(sequence)", "sender_message_id": id, "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+             "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": id]]]]]
+        }
+        OfflineProtocol.state.viewItems = [prompt("seen", 3), prompt("desk", 4)]
         await model.refresh(using: api, transcript: true)
-        XCTAssertEqual(model.rows.map(\.id), ["seen", "unseen"], "The server's row, then the message it has not shown yet")
+        XCTAssertEqual(model.rows.map(\.id), ["seen", "desk", "unseen"], "The server's rows, then the message it has not shown yet")
+        // A busy turn moves the window past both rows. Neither comes back as a bubble.
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e9", "source_sequence": 9, "order": ["sequence": 9, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "agent_message", "content": [["piece": "text", "text": "Later reply"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.text), ["Later reply", "unseen"])
         await LocalStore.shared.flushCache()
         try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
         let reopened = ConversationModel()

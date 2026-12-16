@@ -738,6 +738,9 @@ struct ConversationDetailSmokeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [AppRoute] = []
+    // Every pushed route reads these, as under AppShell.
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             List {
@@ -746,6 +749,8 @@ struct ConversationDetailSmokeView: View {
                 NavigationLink("Chief fixture", value: AppRoute.chief)
             }.panelsScreen()
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "\(store.baseURL.absoluteString):\(scenePhase == .active)") {
             if scenePhase == .active { await store.run() }
         }
@@ -757,6 +762,8 @@ struct ConversationSmokeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var refreshError: String?
     @State private var path: [AppRoute] = []
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             ScrollView {
@@ -778,6 +785,8 @@ struct ConversationSmokeView: View {
                     }
                 }
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await Outbox.shared.run(api: store.client) }
         }
