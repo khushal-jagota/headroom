@@ -364,6 +364,7 @@ extension EnvironmentValues {
         menuText = text
         guard becomeFirstResponder() else { return }
         onPresent?()
+        Haptics.play(.press)
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil,
             sourcePoint: point ?? CGPoint(x: bounds.midX, y: bounds.midY)))
     }

@@ -74,7 +74,7 @@ struct ReviewAskCard: View {
                         .disabled(finished || !decision.available)
                 }
                 ReviewButtonRow {
-                    Button("Skip") { Haptics.selection(); onSkip(nil) }
+                    Button("Skip") { Haptics.play(.tap); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished).accessibilityIdentifier("review.skip")
                     if item.keyRequest == nil && decision.permission == nil && !decision.foundNoAsk {
                         Button("Send answer") { sendAnswer() }
@@ -116,7 +116,7 @@ struct ReviewAskCard: View {
                 .padding(.bottom, 4)
             ForEach(question.options, id: \.label) { option in
                 let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
-                Button { Haptics.selection(); decision.toggle(option.label, in: question) } label: {
+                Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
                             .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
@@ -146,14 +146,15 @@ struct ReviewAskCard: View {
     }
 
     @discardableResult private func sendAnswer() -> Bool {
-        Haptics.light()
-        guard decision.sendAnswer(item: item, api: store.client) else { ReviewStyle.error(); return false }
-        Haptics.success(); finish()
+        let shown = decision.error
+        guard decision.sendAnswer(item: item, api: store.client) else { Haptics.playError(shown: shown, now: decision.error); return false }
+        Haptics.play(.success); finish()
         return true
     }
     private func answer(_ option: ReviewAskState.PermissionOption) {
-        Haptics.light()
-        if decision.answerPermission(option, item: item, api: store.client) { Haptics.success(); finish() } else { ReviewStyle.error() }
+        let shown = decision.error
+        if decision.answerPermission(option, item: item, api: store.client) { Haptics.play(.success); finish() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
     }
     private func finish() {
         guard !finished else { return }

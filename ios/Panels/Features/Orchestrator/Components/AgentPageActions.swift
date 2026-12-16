@@ -63,6 +63,6 @@ struct AgentActionsSheet: View {
         var url = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         url?.fragment = target.kind == "chief" ? "/workspace/chief-of-staff" : "/workspace/manager/\(target.id)"
         UIPasteboard.general.url = url?.url
-        Haptics.success(); dismiss()
+        Haptics.play(.success); dismiss()
     }
 }

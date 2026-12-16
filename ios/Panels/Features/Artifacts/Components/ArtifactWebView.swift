@@ -182,6 +182,7 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
             if let url = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            Haptics.play(.error)
             failed(error.localizedDescription)
         }
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
