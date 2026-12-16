@@ -9,11 +9,12 @@
   import ConversationCredentialRequestCard from '../ConversationCredentialRequestCard.svelte';
   import ToolCallRow from '../ToolCallRow.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
+  import SystemLine from '../SystemLine.svelte';
   import { turnEndingStatus, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
   let { activityUncertain = false,
-    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding }: {
+    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, nested = false }: {
       activityUncertain?: boolean;
     destinationName?: string;
       item: ConversationViewRow;
@@ -23,6 +24,8 @@
       openRows: SvelteSet<string>;
       wholeDetails: SvelteMap<string, string>;
       onEmptyEnding: (reference: ViewBodyReference) => void;
+      /** A step drawn inside its run's card. */
+      nested?: boolean;
   } = $props();
   let deferred = $state.raw<{ body: ViewRowBody; reference: ViewBodyReference } | null>(null);
   let error = $state<string | null>(null);
@@ -39,6 +42,21 @@
               if (each.kind === 'turn' && each.key === item.turn_key)
                   return !each.settled || each.latest_message_key !== item.key;
       return null;
+  });
+  /** The slash command a command reply answers: the nearest message before it, in the pages
+   *  held, that is one. */
+  const commandName = $derived.by(() => {
+      if (item.row_kind !== 'command_reply') return null;
+      let found: { at: number; name: string } | null = null;
+      for (const page of reader.pages)
+          for (const each of page.items) {
+              if (each.kind !== 'row' || each.row_kind !== 'prompt' || each.body.kind !== 'inline' || each.body.value.kind !== 'prompt') continue;
+              if (each.order.sequence > item.order.sequence || (found !== null && each.order.sequence <= found.at)) continue;
+              const first = each.body.value.content.find(piece => piece.piece === 'text');
+              const name = first?.piece === 'text' ? /^\/[\w:-]+/.exec(first.text.trim())?.[0] ?? null : null;
+              found = name === null ? found : { at: each.order.sequence, name };
+          }
+      return found?.name ?? null;
   });
   /** How long this ending's turn ran, from its head in the pages held. */
   const turnDuration = $derived.by(() => {
@@ -86,17 +104,17 @@
 </script>
 <SkeletonRegion shape="block" loading={row === null && !error} loadingText="Loading conversation detail…">
 {#if row?.kind==='tool_call'}
-  <div data-conversation-work-entries>{#if error}<p role="status">{error}</p>{/if}<ToolCallRow {activityUncertain} row={{...row,progress}} conversationId={reader.id} {openRows} {wholeDetails}/></div>
+  <div data-conversation-work-entries>{#if error}<p role="status">{error}</p>{/if}<ToolCallRow {activityUncertain} row={{...row,progress}} conversationId={reader.id} {openRows} {wholeDetails} {nested}/></div>
 {:else if row !== null && endingStatus !== null}
   <TranscriptStatusRow status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
   <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
-  <div aria-busy={!error} role="status">{error ?? ""}</div>
+  {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}
 {/if}
 
 </SkeletonRegion>

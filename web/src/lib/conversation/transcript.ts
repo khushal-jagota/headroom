@@ -18,7 +18,6 @@ import type {
 } from "./wire";
 import type { CredentialRequestRowBody, ViewPrincipal } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
-import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -480,19 +479,6 @@ export function formatDuration(seconds: number): string {
 export function workedSentence(durationSeconds: number | null): string {
   if (durationSeconds === null || durationSeconds <= 0) return "Worked";
   return `Worked for ${formatDuration(durationSeconds)}`;
-}
-
-/** Background work the agent started that outlived its turn, named by its own description. */
-export function backgroundWorkSentence(taskDescriptions: readonly string[]): string {
-  return `Background work running: ${taskDescriptions.join(", ")}`;
-}
-
-/** The background tasks a conversation lists: only while its agent works in the background,
- *  never while a turn runs or activity is unknown. */
-export function backgroundTasksAfterTheTurn<T>(
-  status: { activity: ConversationActivity | null; background_tasks: readonly T[] } | null | undefined
-): readonly T[] {
-  return status?.activity === 'background' ? status.background_tasks : [];
 }
 
 /** How far past the second the counter's tick is aimed.

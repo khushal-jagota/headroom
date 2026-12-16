@@ -87,6 +87,8 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     operation_id: submitted.postDataJSON().operation_id,
   }]);
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  // The answered row is "Question answered"; it opens onto the answers.
+  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -96,6 +98,8 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await openConversationLayer(page);
   await page.locator('[data-conversation-lens-choice="full"]').click();
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  // The answered row is "Question answered"; it opens onto the answers.
+  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -428,8 +432,8 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'saved', { timeout: WAIT_MS });
   await expect(card.locator('input')).toHaveCount(0);
-  // The record is one system line: "<provider> API key · <name> · Saved".
-  await expect(card.locator('[data-credential-record]')).toHaveText(/ · Saved$/, { timeout: WAIT_MS });
+  // The record is one row: "API key saved" and the provider.
+  await expect(card.locator('[data-credential-record]')).toContainText('API key saved', { timeout: WAIT_MS });
   await captureSuccess(page, 'credential-request-connected-saved.png');
 });
 

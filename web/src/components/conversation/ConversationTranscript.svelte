@@ -19,8 +19,11 @@
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
   import SystemLine from "./SystemLine.svelte";
   import TicketCreatedRow from "./TicketCreatedRow.svelte";
+  import ConversationItem from "./items/ConversationItem.svelte";
+  import AskItem from "./items/AskItem.svelte";
+  import MessageSentItem from "./items/MessageSentItem.svelte";
+  import { SUBAGENT_LABEL } from "../../lib/conversation/toolCallPresentation";
   import { isPromptRow, type TranscriptRow } from "../../lib/conversation/transcript";
-  import { readableConversationDetail } from "../../lib/conversation/conversationDetail";
   import {
     type ThreadItem
   } from "../../lib/conversation/threadLayout";
@@ -30,17 +33,12 @@
   } from "../../lib/conversation/lens";
   import {
     AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE,
-    askDeadSentence,
     CONTEXT_COMPACTED_SENTENCE,
     promptLabelFor,
     turnEndingStatus,
     PROMPT_DISCARDED_SENTENCE,
     TURN_STOPPED_STATUS,
-    ASK_CARD_CONTEXT,
-    askShownByItsCard,
-    type AskCardReading
   } from "../../lib/conversation/transcript";
-  import { getContext } from "svelte";
   import { modelDisplayName } from "../../lib/conversation/composer";
   import type { BackendModel } from "../../lib/conversation/wire";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -56,12 +54,15 @@
     ownSenderLabel = null,
     projectedItems = null,
     narration = null,
+    commandName = null,
     outgoingMessages = [], onStopDrawingMessage, onSendAgain
   }: {
     outgoingMessages?: readonly SentMessage[];
     onStopDrawingMessage?: (id: string) => Promise<void> | void;
     onSendAgain?: (id: string) => Promise<void> | void;
     projectedItems?: readonly ThreadItem[] | null;
+    /** The slash command a command reply answers ("/status"), when the thread holds it. */
+    commandName?: string | null;
     /** v6: whether an agent message is the turn's narration (not its final message, or any
      *  message while the turn is live), when the caller knows its turn. Null: told by toOwner. */
     narration?: boolean | null;
@@ -80,7 +81,6 @@
     ownSenderLabel?: string | null;
   } = $props();
 
-  const askCard = getContext<AskCardReading | undefined>(ASK_CARD_CONTEXT);
   let items = $derived<readonly ThreadItem[]>(projectedItems ?? conversationThreadItemsForLens(rows, visibleRows, lens));
   // Opening a turn opens every run inside it, so there is one place to open a turn
   // rather than one per batch of tool calls in it.
@@ -125,28 +125,29 @@
 
   function runValuesLine(model: string | null, reasoningEffort: string | null): string {
     const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
-    if (reasoningEffort) parts.push(reasoningEffort);
-    return `Now running on ${parts.join(" · ")}`;
+    // The effort is said as the composer says it: "High".
+    if (reasoningEffort) parts.push(reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1));
+    return `Model changed to ${parts.join(" · ")}`;
   }
 
-  function askStateLine(row: Extract<TranscriptRow, { kind: "permission_ask" }>): string {
-    if (activityUncertain && row.state === "live") return `pending · availability on ${destinationName ?? "the machine"} unknown`;
-    if (row.answerFate === "saved") return `Answer saved at home; delivery to ${destinationName ?? "the machine"} is pending`;
-    if (row.answerFate === "unconfirmed") return `Answer was saved; application on ${destinationName ?? "the machine"} is unconfirmed`;
-    if (row.state === "answered") return `answered · ${row.answeredOptionLabel ?? ""}`;
-    if (row.state === "dead") return askDeadSentence(row.deadReason);
-    return "waiting for you";
+  /** Which items the reader opened, by row key. Owned by the thread, as the tool rows' are. */
+  let openItems = new SvelteSet<string>();
+  function toggleItem(key: string): void {
+    if (openItems.has(key)) openItems.delete(key);
+    else openItems.add(key);
+  }
+  function oneLine(text: string): string {
+    return text.replace(/\s+/g, " ").trim();
+  }
+  /** Whether a line's preview, cut at its width, could leave words out. */
+  function saysMoreThanItsLine(text: string): boolean {
+    return text.includes("\n") || text.length > 72;
+  }
+  /** How a background task ended, when that is not the ordinary end. */
+  function taskEnding(taskStatus: string | null): string | null {
+    return taskStatus === "failed" ? "Failed" : taskStatus === "killed" || taskStatus === "stopped" ? "Stopped" : null;
   }
 
-  function userInputStateLine(row: Extract<TranscriptRow, { kind: "user_input" }>): string {
-    if (activityUncertain && row.state === "live") return `pending · availability on ${destinationName ?? "the machine"} unknown`;
-    if (row.answerFate === "saved") return `Answer saved at home; delivery to ${destinationName ?? "the machine"} is pending`;
-    if (row.answerFate === "unconfirmed") return `Answer was saved; application on ${destinationName ?? "the machine"} is unconfirmed`;
-    if (row.state === "answered") return "answered";
-    if (row.state === "failed") return `failed · ${row.failureDetail ?? "the answer could not be delivered"}`;
-    if (row.state === "dead") return askDeadSentence(row.deadReason);
-    return "waiting for you";
-  }
 </script>
 
 <div class="c2-transcript" data-conversation-transcript>
@@ -180,10 +181,15 @@
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
       <SystemLine mark="dot" data-conversation-row="agent_turn_started">{item.row.reason}</SystemLine>
-    {:else if item.row.kind === "background_task_started"}
-      <SystemLine data-conversation-row="background_task_started">Background task started · {item.row.taskDescription}</SystemLine>
-    {:else if item.row.kind === "background_task_ended"}
-      <SystemLine data-conversation-row="background_task_ended">Background task {item.row.taskStatus} · {item.row.taskDescription}</SystemLine>
+    {:else if item.row.kind === "background_task_started" || item.row.kind === "background_task_ended"}
+      <!-- One row for the task's whole life: the ring while it runs, its icon once it ends. -->
+      {@const subagent = item.row.kind === "background_task_started" && item.row.launchesSubagent}
+      {@const taskStatus = item.row.taskStatus}
+      <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null ? "running" : "done"} turning={!activityUncertain}
+        label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
+        data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? "running"}/>
+    {:else if item.row.kind === "message_to_agent"}
+      <MessageSentItem row={item.row} {conversationId}/>
     {:else if item.row.kind === "agent_message"}
       <!-- A message written to the person is never narration, whenever in its turn it came. -->
       {@const isNarration = lens === "full" && !item.row.toOwner && (narration ?? true)}
@@ -200,65 +206,42 @@
       </article>
     {:else if item.row.kind === 'credential_request'}
       <ConversationCredentialRequestCard request={item.row.request} />
-    {:else if (item.row.kind === "permission_ask" || item.row.kind === "user_input") && askShownByItsCard(item.row, activityUncertain,
-      askCard?.saysAvailabilityUnknown(item.row.kind === "permission_ask" ? "permission" : "user_input", item.row.kind === "permission_ask" ? item.row.askId : item.row.requestId) ?? false)}
-      <!-- Waiting: the card above the composer asks it, and the turn head says it waits. -->
-    {:else if item.row.kind === "permission_ask"}
-      {@const detail = readableConversationDetail(item.row.detail)}
-      <div
-        class="c2-ask-row"
-        class:is-dead={item.row.state === "dead"}
-        data-conversation-row="permission_ask"
-        data-conversation-ask-state={item.row.state}
-      >
-        <SystemLine data-conversation-ask-record="">Permission · {askStateLine(item.row)}</SystemLine>
-        <div class="c2-ask-title">{item.row.title}</div>
-        {#if detail}<pre class="c2-ask-detail" data-conversation-ask-detail>{detail}</pre>{/if}
-      </div>
-    {:else if item.row.kind === "user_input"}
-      <div
-        class="c2-ask-row"
-        class:is-dead={item.row.state === "dead" || item.row.state === "failed"}
-        data-conversation-row="user_input"
-        data-conversation-user-input-state={item.row.state}
-      >
-        <SystemLine data-conversation-ask-record="">Question · {userInputStateLine(item.row)}</SystemLine>
-        {#if item.row.questions.length > 0}<div class="c2-ask-title">
-          {item.row.questions.length === 1
-            ? item.row.questions[0]?.question
-            : `${item.row.questions.length} questions`}
-        </div>{/if}
-        {#if item.row.state === "answered" && item.row.answers}
-          <div class="c2-ask-answers" data-conversation-user-input-answers>
-            {#each item.row.questions as question (question.question_id)}
-              <div>
-                <span class="c2-ask-question">{question.header || question.question}</span>
-                {#if item.row.answers[question.question_id]?.answers.length}<span> · {item.row.answers[question.question_id]?.answers.join(", ")}</span>{/if}
-                {#if item.row.answers[question.question_id]?.attachments?.length}
-                  <MessagePieces content={item.row.answers[question.question_id]?.attachments ?? []} {conversationId} />
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
+    {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
+      <!-- Waiting, the card above the composer asks it and this row says so; answered or
+           over, this row is its record. -->
+      <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}
-      <SystemLine role="separator" data-conversation-row="model_changed">{runValuesLine(item.row.model, item.row.reasoningEffort)}</SystemLine>
+      <SystemLine mark="model" role="separator" data-conversation-row="model_changed">{runValuesLine(item.row.model, item.row.reasoningEffort)}</SystemLine>
     {:else if item.row.kind === "context_compacted"}
       <!-- The seam the old pane drew for the same thing, in the same stylesheet. What was
            before it has gone from the agent's memory, and a thread that just stopped
            mentioning it would read as an agent that forgot. -->
-      <SystemLine role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
+      <SystemLine mark="compact" role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "safety_check_refused"}
-      <SystemLine data-conversation-row="safety_check_refused">The safety check blocked {item.row.toolName}.{item.row.reason ? ` ${item.row.reason}` : ""}</SystemLine>
+      {@const reason = item.row.reason}
+      {@const key = item.key}
+      <ConversationItem icon="shield-x" label="Safety check blocked" preview={item.row.toolName} previewLiteral
+        open={openItems.has(key)} onToggle={() => toggleItem(key)}
+        detailsWords={reason ?? undefined} data-conversation-row="safety_check_refused"/>
     {:else if item.row.kind === "system_notice"}
-      <p class="acp-command-reply" data-conversation-row="system_notice">{item.row.noticeText}</p>
+      <!-- What the model's side said about itself (a rate limit, a retry). A long one opens
+           onto the whole of it. -->
+      {@const text = item.row.noticeText}
+      {@const key = item.key}
+      <ConversationItem icon="model" label="Model" preview={oneLine(text)}
+        open={openItems.has(key)} onToggle={() => toggleItem(key)}
+        detailsWords={saysMoreThanItsLine(text) ? text : undefined} copyText={saysMoreThanItsLine(text) ? () => text : undefined}
+        data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->
-      <p class="acp-command-reply" data-conversation-row="command_reply">{item.row.replyText}</p>
+      {@const reply = item.row.replyText}
+      {@const key = item.key}
+      <ConversationItem icon="command" label="Command" preview={commandName ?? null} previewLiteral
+        open={openItems.has(key)} onToggle={() => toggleItem(key)}
+        detailsOutput={reply} copyText={() => reply} data-conversation-row="command_reply"/>
     {:else if item.row.kind === "turn_ended" && item.row.automaticCompactionResult === "not_compacted"}
       <SystemLine role="status" data-conversation-row="turn_ended">{AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "turn_ended" && turnEndingStatus(item.row.ending, item.row.errorSummary) !== null}
@@ -273,38 +256,4 @@
 <style>
   .c2-transcript { display: contents; }
   .chat-a { position: relative; }
-  /* An ask's record, once it has been answered or has expired: the shared system line
-     ("Permission · answered · Deny"), then what was asked, flush with the thread, no box.
-     8 px from the line to what it heads, as under every system line (B9). Only the command
-     it asked about stays in mono. */
-  .c2-ask-row {
-    align-self: stretch;
-    display: grid;
-    gap: var(--cv-s2);
-    min-width: 0;
-    color: var(--cv-system-ink);
-    font-family: var(--cv-font);
-    font-size: var(--cv-type-meta);
-    line-height: var(--cv-leading-meta);
-    overflow-wrap: anywhere;
-  }
-  .c2-ask-title { color: var(--cv-t2); }
-  .c2-ask-question { color: var(--cv-t2); }
-  .c2-ask-row.is-dead .c2-ask-title { color: var(--cv-system-ink); }
-  /* Capped and scrolling: a transcript row never grows by the size of a payload. */
-  .c2-ask-detail {
-    margin: 0;
-    max-height: calc(var(--cv-leading-output) * 12);
-    overflow: auto;
-    padding: 10px var(--cv-s3);
-    border: 1px solid var(--cv-line);
-    border-radius: var(--cv-r-md);
-    background: var(--cv-well);
-    color: var(--cv-t2);
-    font-family: var(--cv-mono);
-    font-size: var(--cv-type-output);
-    line-height: var(--cv-leading-output);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
 </style>

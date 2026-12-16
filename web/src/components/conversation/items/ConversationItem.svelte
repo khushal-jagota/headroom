@@ -10,7 +10,7 @@
    *  and is only there, for pointer and Tab alike, while the card is open.
    *
    *  The row's words and details are the caller's: an item knows its layout, not its meaning. */
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import ItemIcon, { type ItemIconName, type ToolGlyph } from "./ItemIcon.svelte";
   import ItemRing from "./ItemRing.svelte";
 
@@ -27,10 +27,14 @@
     open = false,
     onToggle = undefined,
     details = undefined,
+    detailsWords = undefined,
+    detailsOutput = undefined,
     copyText = undefined,
     href = undefined,
     onclick = undefined,
     element = $bindable(null),
+    nested = false,
+    eager = false,
     ...attributes
   }: {
     icon?: ItemIconName;
@@ -52,12 +56,22 @@
     onToggle?: () => void;
     /** What the row opens onto. Without it the row is a still line. */
     details?: Snippet;
+    /** Shorthands for the two common details: words (a message, a reason) or output (a
+     *  command's, in mono). Used when `details` is not given. Plain text is cheap, so it is
+     *  in the page from the start; a `details` snippet is drawn from its first open on. */
+    detailsWords?: string;
+    detailsOutput?: string;
     /** What the copy button copies, read when it is pressed. */
     copyText?: () => string;
     /** A row that goes somewhere is a link (a Ticket the agent created). */
     href?: string;
     onclick?: (event: MouseEvent) => void;
     element?: HTMLElement | null;
+    /** A row inside another item's card (a step in "Several steps"): 28 tall, flush. */
+    nested?: boolean;
+    /** Draw the `details` snippet from the start rather than from the first open: for a
+     *  small record (an answer, a file it names) that the page must hold even while closed. */
+    eager?: boolean;
     [attribute: `data-${string}`]: string | undefined;
   } = $props();
 
@@ -66,9 +80,9 @@
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const opens = $derived(details !== undefined);
+  const opens = $derived(details !== undefined || detailsWords !== undefined || detailsOutput !== undefined);
   // Drawn from the first open on, so closing has something to fold away.
-  let drawn = $state(false);
+  let drawn = $state(untrack(() => open || eager));
   $effect.pre(() => {
     if (open) drawn = true;
   });
@@ -97,7 +111,7 @@
   {#if ended}<span class="cv-item-ended" data-conversation-item-ended>{ended}</span>{/if}
 {/snippet}
 
-<div class="cv-item" class:is-open={opens && open} class:is-waiting={status === "waiting"} data-conversation-item {...attributes}>
+<div class="cv-item" class:is-nested={nested} class:is-open={opens && open} class:is-waiting={status === "waiting"} data-conversation-item {...attributes}>
   {#if href !== undefined}
     <a class="cv-item-row" {href} {onclick} bind:this={element}>{@render sentence()}</a>
   {:else if opens}
@@ -107,7 +121,7 @@
   {/if}
   {#if opens}
     <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
-      <div class="cv-item-details-inner">{#if drawn}{@render details?.()}{/if}</div>
+      <div class="cv-item-details-inner">{#if details}{#if drawn}{@render details()}{/if}{:else if detailsOutput !== undefined}<pre>{detailsOutput}</pre>{:else}<div class="cv-item-words">{detailsWords}</div>{/if}</div>
     </div>
     {#if copyText}
       <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={open ? 0 : -1} onclick={copy} data-conversation-item-copy>
@@ -128,6 +142,9 @@
     transition: background-color var(--cv-dur-expand) var(--cv-ease-out), margin-bottom var(--cv-dur-expand) var(--cv-ease-out);
   }
   .cv-item.is-open { background: var(--cv-well); margin-bottom: var(--cv-s1); }
+  .cv-item.is-nested { margin: 0; padding: 0; }
+  .cv-item.is-nested > .cv-item-row { width: 100%; height: 28px; margin: 0; }
+  .cv-item.is-nested.is-open { background: var(--cv-control); }
 
   /* The row: 32 tall, one sentence. */
   .cv-item-row {
@@ -155,9 +172,12 @@
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
   .cv-item-row.is-still { cursor: default; }
-  button.cv-item-row:hover, a.cv-item-row:hover { background: var(--cv-control); }
-  button.cv-item-row:hover .cv-item-label, a.cv-item-row:hover .cv-item-label { color: var(--cv-ink); }
-  button.cv-item-row:hover .cv-item-preview, a.cv-item-row:hover .cv-item-preview { color: var(--cv-t3); }
+  /* A touch leaves no hover behind: the fill is for a pointer that hovers. */
+  @media (hover: hover) {
+    button.cv-item-row:hover, a.cv-item-row:hover { background: var(--cv-control); }
+    button.cv-item-row:hover .cv-item-label, a.cv-item-row:hover .cv-item-label { color: var(--cv-ink); }
+    button.cv-item-row:hover .cv-item-preview, a.cv-item-row:hover .cv-item-preview { color: var(--cv-t3); }
+  }
   .cv-item-row:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: calc(var(--cv-focus-width) * -1);
@@ -175,7 +195,7 @@
     color: var(--cv-narration-ink);
   }
   .cv-item-label:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .cv-item.is-waiting .cv-item-label { color: var(--cv-accent); }
+  .cv-item.is-waiting .cv-item-row .cv-item-label { color: var(--cv-accent); }
   .cv-item-preview {
     flex: 0 1 auto;
     min-width: 0;

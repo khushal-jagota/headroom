@@ -25,6 +25,8 @@ export type ToolCallOutcome = "running" | "completed" | "failed" | "no_matches";
 
 export type ToolCallPresentation = {
   iconPaths: readonly string[];
+  /** Which kind of call it is, for the icon the conversation items draw. */
+  glyphKind: ToolGlyphKind;
   /** What was done, in plain words: "Ran", "Edited", "Updated to-dos". */
   title: string;
   /** Which call it was: the command, the file, the pattern. Shortened to fit one line. */
@@ -39,6 +41,11 @@ export type ToolCallPresentation = {
   detail: string | null;
   canExpand: boolean;
   outcome: ToolCallOutcome;
+  /** How it ended, said after the line in system ink: "Failed", "2 matches". Null when
+   *  there is nothing to say beyond the line itself. */
+  ended: string | null;
+  /** The call runs a subagent: its row is "Subagent" and the task, not a step. */
+  subagent: boolean;
 };
 
 type ToolCallLine = {
@@ -383,7 +390,7 @@ function knownToolLine(row: ToolCallRow, wholeDetail: string | null): ToolCallLi
     case "task":
     case "agent": {
       const description = named("description");
-      return { title: "Ran a subagent", summary: description === null ? null : shortened(description) };
+      return { title: SUBAGENT_LABEL, summary: description === null ? null : shortened(description) };
     }
     case "exitplanmode":
       return { title: "Presented a plan", summary: null };
@@ -426,6 +433,20 @@ export function presentTense(sentence: string): string {
   return running === undefined ? sentence : `${running}${match[2]}`;
 }
 
+/** A subagent's row label, running or done: the ring says which. */
+export const SUBAGENT_LABEL = "Subagent";
+
+/** What a search that ended found, counted from its output: "2 matches". A capped output
+ *  is not counted, because its end is not at hand. */
+function searchCount(line: ToolCallLine, row: ToolCallRow, detail: string | null): string | null {
+  if (!line.title.startsWith(TOOL_CALL_PHRASES.search!) || row.status !== "completed" || row.cappedDetailSequence !== null) return null;
+  const lines = (detail ?? "").split("\n").map(each => each.trim()).filter(each => each !== "");
+  if (lines.length === 0) return null;
+  const found = /^Found (\d+) /.exec(lines[0]!);
+  const count = found === null ? lines.length : Number(found[1]);
+  return `${count} ${count === 1 ? "match" : "matches"}`;
+}
+
 export function presentToolCall(row: ToolCallRow): ToolCallPresentation {
   // The renderers receive one coherent decision. Classification cannot choose one icon
   // while a caller independently chooses different wording or disclosure behavior.
@@ -440,9 +461,12 @@ export function presentToolCall(row: ToolCallRow): ToolCallPresentation {
   const capped = row.progress === null && typeof row.cappedDetailSequence === "number";
   // A call still under way says so in its verb ("Running npm test"), beside its spinner;
   // the past tense is for a call that has ended.
-  const title = row.status === "running" ? presentTense(line.title) : line.title;
+  const subagent = row.launchesSubagent === true || line.title === SUBAGENT_LABEL;
+  const title = subagent ? SUBAGENT_LABEL : row.status === "running" ? presentTense(line.title) : line.title;
+  const outcome: ToolCallOutcome = noMatches ? "no_matches" : row.status;
   return {
     iconPaths: STEP_ICON_PATHS[toolGlyphKind(namedTool(row))],
+    glyphKind: toolGlyphKind(namedTool(row)),
     title,
     summary: line.summary,
     summaryInFull: line.summaryInFull ?? null,
@@ -451,7 +475,9 @@ export function presentToolCall(row: ToolCallRow): ToolCallPresentation {
     detail,
     canExpand: (capped && line.detail === undefined)
       || (detail !== null && !lineShowsWholeDetail(line, detail)),
-    outcome: noMatches ? "no_matches" : row.status
+    outcome,
+    ended: outcome === "failed" ? "Failed" : outcome === "no_matches" ? "No matches" : searchCount(line, row, detail),
+    subagent
   };
 }
 
@@ -466,6 +492,7 @@ export type ToolRunSummary = {
   running: ToolCallPresentation | null;
   /** The glyph of the run's current or most frequent kind. */
   iconPaths: readonly string[];
+  glyphKind: ToolGlyphKind;
 };
 
 const RUN_PHRASES: Partial<Record<ToolGlyphKind, (count: number) => string>> = {
@@ -499,8 +526,9 @@ export function summarizeToolRun(rows: readonly ToolCallRow[], total = rows.leng
   const { kinds, failedCount } = whole ?? atHand;
   const busiest = [...kinds].sort((a, b) => b.count - a.count)[0]?.kind ?? "other";
   const iconPaths = runningPresentation?.iconPaths ?? STEP_ICON_PATHS[busiest];
+  const glyphKind = runningPresentation?.glyphKind ?? busiest;
   if (whole === null) {
-    return { sentence: `${callCount} tool ${callCount === 1 ? "call" : "calls"}`, failedCount, running: runningPresentation, iconPaths };
+    return { sentence: `${callCount} tool ${callCount === 1 ? "call" : "calls"}`, failedCount, running: runningPresentation, iconPaths, glyphKind };
   }
   const phrases: string[] = [];
   let unnamed = 0;
@@ -510,6 +538,6 @@ export function summarizeToolRun(rows: readonly ToolCallRow[], total = rows.leng
     else phrases.push(phrase(count));
   }
   if (unnamed > 0) phrases.push(phrases.length === 0 ? `used ${unnamed} ${unnamed === 1 ? "tool" : "tools"}` : otherSteps(unnamed));
-  const joined = phrases.length <= 1 ? phrases.join("") : `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
-  return { sentence: joined.charAt(0).toUpperCase() + joined.slice(1), failedCount, running: runningPresentation, iconPaths };
+  const joined = phrases.join(", ");
+  return { sentence: joined.charAt(0).toUpperCase() + joined.slice(1), failedCount, running: runningPresentation, iconPaths, glyphKind };
 }
