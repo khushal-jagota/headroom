@@ -278,30 +278,52 @@ export async function release_dangerous_mode_ask(
     );
   });
 }
+/** How long a switch change waits for each answer or release. One that misses it goes on. */
+export const DANGEROUS_MODE_SETTLE_SECONDS = 5;
+/** Wait for every piece of work, but never longer than the bound. A failure is logged. */
+async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const bound = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, seconds * 1000);
+    timer.unref();
+  });
+  const logged = work.map((item) =>
+    item.catch((error: unknown) => console.error('dangerous mode settle failed', error)),
+  );
+  try {
+    await Promise.race([Promise.all(logged), bound]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /**
  * The switch changed. Answers already on their way finish first: each read the switch before it
  * went out. Then, with the switch on, answer every ask that waits; off, give back every ask that
- * Dangerous mode claimed.
+ * Dangerous mode claimed. Each wait is bounded and runs beside the others, so one hung agent
+ * delays no other. An answer that misses the bound counts as sent: it is never given back here.
  */
 export async function settle_permission_asks_for_dangerous_mode(
   host: SqliteProcessConversationSystem,
+  seconds = DANGEROUS_MODE_SETTLE_SECONDS,
 ): Promise<void> {
-  await Promise.allSettled([...host.dangerous_mode_answers]);
+  await settle_within([...host.dangerous_mode_answers], seconds);
   const on = host.options.dangerous_mode?.() ?? false;
+  const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
-        await host.release_dangerous_mode_ask(conversation_id, ask_id);
+        work.push(host.release_dangerous_mode_ask(conversation_id, ask_id));
         continue;
       }
       const asked = host.options.store.permission_ask(conversation_id, ask_id)?.payload;
       if (!(asked instanceof PermissionAskedEventPayload)) continue;
       const option_id = dangerous_mode_option_id(asked);
       if (option_id !== null)
-        await answer_by_dangerous_mode(host, conversation_id, ask_id, option_id);
+        work.push(answer_by_dangerous_mode(host, conversation_id, ask_id, option_id));
     }
   }
+  await settle_within(work, seconds);
 }
 function is_withheld_option(
   host: SqliteProcessConversationSystem,

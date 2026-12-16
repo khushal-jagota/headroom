@@ -559,8 +559,6 @@ export class ServerServices {
         await core.tell_agents_of_background_tasks_lost_at_restart();
       });
       await run_automatic_recovery(core, context.database);
-      // An ask that Dangerous mode claimed before the restart is answered now, or given back.
-      await core.settle_permission_asks_for_dangerous_mode();
       resume_recipient_deliveries(core);
     });
     this.recovery = recovery;

@@ -70,7 +70,11 @@ test('the owner turns Dangerous mode on and off, and each change settles the wai
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   expect(await enabled()).toBe(true);
   expect(settle).toHaveBeenCalledTimes(1);
-  expect((await turn(OWNER_LOGIN, false)).statusCode).toBe(200);
+  // A failed settle is logged. The switch is already saved, so the owner still gets it back.
+  settle.mockRejectedValueOnce(new Error('a release failed'));
+  const off = await turn(OWNER_LOGIN, false);
+  expect(off.statusCode).toBe(200);
+  expect(off.json().enabled).toBe(false);
   expect(await enabled()).toBe(false);
   // Off also settles: it gives back the asks that Dangerous mode claimed and did not answer.
   expect(settle).toHaveBeenCalledTimes(2);

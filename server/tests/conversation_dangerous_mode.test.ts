@@ -75,20 +75,25 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
     'allow',
   ]);
   expect(pending_ask()).toBe(false);
-  // The switch goes off while that answer is already with the agent. Settling waits for it, so
-  // when the switch's route returns, no automatic answer is still on its way.
+  // The switch goes off while that answer is already with the agent. Settling waits for it,
+  // but only up to its bound: a hung agent must not hold the switch's route. The answer that
+  // missed the bound counts as sent, so it is not given back, and it lands when the agent replies.
   dangerous_mode.on = false;
   let settled = false;
-  const settling = f.core.settle_permission_asks_for_dangerous_mode().then(() => {
+  const settling = f.core.settle_permission_asks_for_dangerous_mode(0.3).then(() => {
     settled = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(settled).toBe(false);
-  await child.release('answer');
   await settling;
-  expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
-    { option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
-  ]);
+  expect(rows(DangerousModeReleasedEventPayload)).toEqual([]);
+  expect(rows(PermissionAnsweredEventPayload)).toEqual([]);
+  await child.release('answer');
+  await vi.waitFor(() =>
+    expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
+      { option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
+    ]),
+  );
   dangerous_mode.on = true;
   const [asked] = rows(PermissionAskedEventPayload);
   const [answered] = rows(PermissionAnsweredEventPayload);

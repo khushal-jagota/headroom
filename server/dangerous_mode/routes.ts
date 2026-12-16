@@ -31,7 +31,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
       // On, it answers the asks that wait. Off, it waits for answers already on their way, then
       // gives back every ask that Dangerous mode claimed and did not answer.
-      await services.conversationSystem?.settle_permission_asks_for_dangerous_mode?.();
+      // The switch is saved. A failure here is logged, so the caller still learns the new state.
+      try {
+        await services.conversationSystem?.settle_permission_asks_for_dangerous_mode?.();
+      } catch (error) {
+        console.error('dangerous mode settle failed', error);
+      }
       return saved;
     },
   );
