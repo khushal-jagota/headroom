@@ -441,6 +441,8 @@ import UniformTypeIdentifiers
         let applied = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: snapshot))), using: service)
         XCTAssertTrue(applied, "Failed side reads do not fail the frame")
         XCTAssertEqual(model.rows.map(\.text), ["First", "Second", "Waiting"], "Server rows in server order, then the waiting message")
+        await model.settleSideReads()
+        XCTAssertEqual(model.rows.map(\.text), ["First", "Second", "Waiting"], "The failed reads leave the rows")
         let reads = await service.liveReads
         XCTAssertEqual(reads, 1)
     }

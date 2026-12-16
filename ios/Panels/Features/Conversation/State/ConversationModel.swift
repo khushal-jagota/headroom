@@ -918,6 +918,7 @@ import UniformTypeIdentifiers
             let snapshot = try await service.conversationSnapshot(id, lens: requestedLens, transcript: transcript)
             guard generation == readerGeneration else { return }
             try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration, using: service)
+            await settleSideReads()
             error = nil
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
     }
@@ -1002,7 +1003,6 @@ import UniformTypeIdentifiers
                 let sizes = transcript ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
-                let current = { [self] in generation == tailGeneration && id == conversationID && lens == requestedLens }
                 displayByteSizes.merge(sizes) { _, new in new }
                 if status != changes.status { status = changes.status }
                 if !transcript {
@@ -1010,8 +1010,8 @@ import UniformTypeIdentifiers
                     tailTranscript = false
                     tailCoverage = changes.coverage.throughSequence
                     error = nil
-                    await sideReads(changes.status, id: id, transcript: false, current: current, using: service)
-                    return current()
+                    followSideReads(id: id, transcript: false, using: service)
+                    return true
                 }
                 let timelineScope = ConversationCursor.Scope(kind: "timeline", key: nil)
                 let removed = Set(changes.removedKeys)
@@ -1062,8 +1062,7 @@ import UniformTypeIdentifiers
                 tailTranscript = true
                 transcriptReadFailed = false
                 saveDisplay()
-                await sideReads(changes.status, id: id, transcript: true, current: current, using: service)
-                guard current() else { return false }
+                followSideReads(id: id, transcript: true, using: service)
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
                     await readScope(scope, cursor: nil, notifyTail: false, using: service)
@@ -1083,11 +1082,8 @@ import UniformTypeIdentifiers
     private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil, using service: any ConversationServing) async throws {
         let sizes = transcript ? await bodySizes(for: snapshot.page.items) : [:]
         try Task.checkCancellation()
-        let current = { [self] in
-            generation == readerGeneration && (streamGeneration == nil || streamGeneration == tailGeneration) &&
-                id == conversationID && lens == requestedLens
-        }
-        guard current() else { return }
+        guard generation == readerGeneration, streamGeneration == nil || streamGeneration == tailGeneration,
+              id == conversationID, lens == requestedLens else { return }
         displayByteSizes.merge(sizes) { _, new in new }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
@@ -1127,27 +1123,60 @@ import UniformTypeIdentifiers
             saveDisplay()
         }
         if !transcript { scopedTranscriptGeneration = nil }
-        await sideReads(snapshot.status, id: id, transcript: transcript, current: current, using: service)
+        followSideReads(id: id, transcript: transcript, using: service)
     }
 
-    /// The reads a frame may need after its rows are on screen: changed streaming text, and
-    /// receipts for messages the server has not shown yet. Each read fails alone. A failed
-    /// read leaves the rows, and the next frame reads again.
-    private func sideReads(_ status: ConversationStatus, id: String, transcript: Bool, current: () -> Bool, using service: any ConversationServing) async {
-        var liveText: String?
-        if transcript, let output = status.liveOutput {
-            if id == liveConversationID, output.reference == liveReference, let liveRow { liveText = liveRow.text }
-            else {
-                // Text of an earlier reference is not this output: the recorded row replaced it.
-                if liveRow != nil { liveRow = nil }
-                liveText = try? await service.conversationLiveText(id, reference: output.reference)
+    // MARK: Side reads
+
+    // Streaming text and receipts are read beside the rows, as the web reads its live output
+    // apart from the transcript. A frame never waits for them, so a slow read cannot hold
+    // back later frames, and each read fails alone. One read of each runs at a time, and
+    // when it ends it catches up with the newest state, so reads never pile up.
+    @ObservationIgnored private var liveTextRead: Task<Void, Never>?
+    @ObservationIgnored private var receiptRead: Task<Void, Never>?
+    @ObservationIgnored private var receiptsAgain = false
+
+    private func followSideReads(id: String, transcript: Bool, using service: any ConversationServing) {
+        if transcript { followLiveText(id: id, using: service) }
+        followReceipts(id: id, using: service)
+    }
+    /// Waits until no side read runs. The explicit read waits, so its caller sees one whole state.
+    func settleSideReads() async {
+        while let task = liveTextRead ?? receiptRead { await task.value }
+    }
+    private func followLiveText(id: String, using service: any ConversationServing) {
+        guard let output = status?.liveOutput else { applyLive(nil, text: nil, id: id); return }
+        // A new message's output: the recorded row replaced the earlier text.
+        if liveRow != nil, liveConversationID != id || liveReference?.version != output.reference.version { liveRow = nil }
+        guard liveTextRead == nil, !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
+        let generation = readerGeneration
+        liveTextRead = Task { [weak self] in
+            let text = try? await service.conversationLiveText(id, reference: output.reference)
+            guard let self else { return }
+            self.liveTextRead = nil
+            guard generation == self.readerGeneration, id == self.conversationID, let current = self.status?.liveOutput else { return }
+            // Text read for an earlier length of the same message is still its start.
+            if let text, current.reference.version == output.reference.version { self.applyLive(output, text: text, id: id) }
+            // The output moved on while this read ran: read its newest text. A failed read of
+            // an unchanged output waits for the next frame.
+            if current.reference != output.reference { self.followLiveText(id: id, using: service) }
+        }
+    }
+    private func followReceipts(id: String, using service: any ConversationServing) {
+        guard receiptRead == nil else { receiptsAgain = true; return }
+        let ids = Array(outgoing.map(\.id).suffix(64))
+        guard !ids.isEmpty else { return }
+        let generation = readerGeneration
+        receiptRead = Task { [weak self] in
+            let receipts = (try? await service.conversationReceipts(id, messageIDs: ids)) ?? []
+            guard let self else { return }
+            self.receiptRead = nil
+            if generation == self.readerGeneration, id == self.conversationID { self.applyReceipts(receipts) }
+            if self.receiptsAgain, let current = self.conversationID {
+                self.receiptsAgain = false
+                self.followReceipts(id: current, using: service)
             }
         }
-        let receiptIDs = Array(outgoing.map(\.id).suffix(64))
-        let receipts = receiptIDs.isEmpty ? [] : (try? await service.conversationReceipts(id, messageIDs: receiptIDs)) ?? []
-        guard current() else { return }
-        if transcript { applyLive(status.liveOutput, text: liveText, id: id) }
-        applyReceipts(receipts)
     }
 
     /// A recorded reply that replaces the streamed one keeps the streamed row's identity.
