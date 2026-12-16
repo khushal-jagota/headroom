@@ -41,8 +41,8 @@ enum ConversationImagePreparation {
             if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
                 let data = try Data(contentsOf: url)
                 if let mediaType = supportedMediaType(data) {
-                    return ConversationSend.Piece(piece: "image", data: data.base64EncodedString(),
-                        mediaType: mediaType, fileName: url.lastPathComponent)
+                    return sized(ConversationSend.Piece(piece: "image", data: data.base64EncodedString(),
+                        mediaType: mediaType, fileName: url.lastPathComponent), data: data)
                 }
             }
             return jpegPiece(piece, data: try jpeg(source, budget: maximumImageBytes))
@@ -75,6 +75,7 @@ enum ConversationImagePreparation {
                 result[index].mediaType = mediaType
                 let fileExtension = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"][mediaType]!
                 result[index].fileName = ((pieces[index].fileName ?? "Photo") as NSString).deletingPathExtension + "." + fileExtension
+                result[index] = sized(result[index], data: data)
             } else {
                 let converted = try jpeg(source, budget: maximumImageBytes)
                 bytes[index] = converted
@@ -101,6 +102,19 @@ enum ConversationImagePreparation {
         result.data = data.base64EncodedString()
         result.mediaType = "image/jpeg"
         result.fileName = ((piece.fileName ?? "Photo") as NSString).deletingPathExtension + ".jpg"
+        return sized(result, data: data)
+    }
+    /// The size the photo shows at: its pixels, turned by its orientation.
+    private static func sized(_ piece: ConversationSend.Piece, data: Data) -> ConversationSend.Piece {
+        var result = piece
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return result }
+        // Orientations 5 to 8 turn the picture a quarter.
+        let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        result.width = turned ? height : width
+        result.height = turned ? width : height
         return result
     }
     private static func supportedMediaType(_ data: Data) -> String? {

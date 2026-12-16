@@ -143,6 +143,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var startedDetail: String? = nil
     var cappedDetailSequence: Int? = nil
     var automaticCompactionResult: String? = nil
+    var askId: String? = nil
     var answeredOptionLabel: String? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil
@@ -190,6 +191,17 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
+        static let mediaBoxMaximumHeight = 240.0
+        /// A very wide picture still gets a box that can be seen and tapped.
+        static let mediaBoxMinimumHeight = 48.0
+        /// The height of a picture's or video's box at the row's width, fixed before the
+        /// picture loads: its known shape between the two limits, or the upper limit with no
+        /// known size.
+        func mediaBoxHeight(width boxWidth: Double) -> Double {
+            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
+            let shaped = boxWidth * Double(height) / Double(width)
+            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
+        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {
@@ -237,6 +249,11 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
+    }
+
+    var requests: [RequestIdentity] {
+        guard authority == "current", turnRunning == true else { return [] }
+        return [pendingPermission, pendingUserInput].compactMap { $0 }
     }
 
     struct RequestIdentity: Equatable, Codable, Sendable {

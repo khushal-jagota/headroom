@@ -162,12 +162,12 @@
 
 <style>
   /* The person's words, and only their words, in the thread's one bubble: no edge, radius 18,
-     padding 12 16, in the ink. */
+     padding 12 16, in the body tone. */
   .c2-bubble {
     min-width: 0;
     max-width: 100%;
     background: var(--cv-bubble);
-    color: var(--cv-ink);
+    color: var(--cv-t2);
     border-radius: 18px;
     padding: 12px 16px;
     font-family: var(--cv-font);

@@ -45,8 +45,8 @@ that behavior rather than focusing the composer or dismissing the keyboard.
 
 [Apple Messages](https://support.apple.com/en-ie/guide/iphone/iphe9b48b89e/ios)
 describes catch-up as a move to the first unread message. That differs from a
-Latest destination. Panels retains first-unread opening and keeps the Latest
-label explicit. [Slack's documented catch-up view](https://slack.com/help/articles/226410907-View-all-your-unread-messages)
+Latest destination. Panels opens at the latest line, because opening marks the
+conversation read, and keeps the Latest label explicit. [Slack's documented catch-up view](https://slack.com/help/articles/226410907-View-all-your-unread-messages)
 uses unread counts and a deliberate refresh for new messages. The useful lesson
 is to preserve reading position and distinguish incoming activity. Panels uses
 a dot, because streamed chunks and projected rows are not a reliable count of
@@ -72,9 +72,9 @@ is aligned when it finishes, without losing the intent to follow.
 
 ## Verification and test admission
 
-Four Foundation host cases add coverage absent from the delivery/model tests:
+Three Foundation host cases add coverage absent from the delivery/model tests:
 small gestures and threshold reversals; growth during a pending return; a reader
-interrupting that return; and first-unread opening/reset. They reuse
+and interrupting that return. They reuse
 `ConversationTests` and the existing host runner. No mock, simulator, server, or
 new test host is needed for this policy.
 

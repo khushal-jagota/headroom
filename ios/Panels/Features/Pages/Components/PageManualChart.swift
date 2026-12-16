@@ -138,6 +138,7 @@ struct PageManualChart: View {
                 ForEach(Array(block["manual"]["increments"].array.enumerated()), id: \.offset) { index, entry in
                     if let delta = entry.number {
                         Button((delta > 0 ? "+" : "") + PageChartPresentation.number(delta, decimals: 6, trim: true)) {
+                            Haptics.play(.tap)
                             Task { await editor.write(delta: delta); await session.refresh() }
                         }.buttonStyle(PageAddButtonStyle(primary: index == 0)).disabled(editor.state == nil)
                     }
@@ -167,16 +168,28 @@ private struct PageAddButtonStyle: ButtonStyle {
 struct PageManualFailure: View {
     let editor: PageManualEditor
     var body: some View {
-        if let error = editor.error {
+        Group {
+            if let error = editor.error {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
                     HStack {
-                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { Task { await editor.retry() } } }
+                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { retry() } }
                         else if editor.pending == nil { Button("Retry") { Task { await editor.refresh() } } }
                         Button("Discard edit") { Task { await editor.discard() } }
                     }.disabled(editor.busy)
                 }.font(.footnote)
             }
+        }
+        // A reading the owner wrote failed to save; a failed read stays silent.
+        .onChange(of: editor.error) { _, error in if error != nil, editor.pending != nil { Haptics.play(.error) } }
+    }
+    /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
+    private func retry() {
+        let shown = editor.error
+        Task {
+            await editor.retry()
+            if editor.error == nil { Haptics.play(.success) } else if editor.error == shown { Haptics.play(.error) }
+        }
     }
 }
 
