@@ -14,7 +14,11 @@ import type {
   NativeMessageOperation,
   PromptDeliveryMode,
 } from '../conversation/contracts.ts';
-import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/contracts.ts';
+import {
+  PromptDeliveryQueued,
+  PromptDeliveryRefused,
+  PromptDeliveryStarted,
+} from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import {
@@ -66,6 +70,41 @@ function sender_conversation_id(database: Database, sender: Principal): string |
     return conversation_start.read_agent_conversation(database, item.manager_agent_key);
   }
   return null;
+}
+/**
+ * An agent's message to another agent is also kept in the sender's own conversation, so its
+ * thread shows what it sent ("Message sent to Chief") and, when Panels could not deliver
+ * it, why. A sender with no conversation, Panels' own messages and the owner keep none. The
+ * message was already delivered or refused, so a record that fails does not fail the send.
+ */
+async function record_in_sender_conversation(
+  conversations: ConversationSystem,
+  database: Database,
+  caller: Principal,
+  sender: Principal | null,
+  recipient: Principal,
+  label: string,
+  content: ConversationMessageContent,
+  options: SendMessageOptions,
+  delivery_failure: string | null,
+): Promise<void> {
+  if (sender === null || sender.kind === 'owner' || sender.kind === 'unidentified') return;
+  try {
+    const conversation_id = sender_conversation_id(database, caller);
+    if (conversation_id === null) return;
+    // Content that names files is made for the conversation that holds it.
+    const resolved = typeof content === 'function' ? await content(conversation_id) : content;
+    await conversations.record_message_to_agent(conversation_id, resolved, {
+      sender_label: label,
+      sender,
+      recipient,
+      sender_message_id: options.sender_message_id ?? null,
+      sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
+      delivery_failure,
+    });
+  } catch (error) {
+    console.error('Recording a sent message in its sender conversation failed', error);
+  }
 }
 export function sender_conversation_link_key(database: Database, sender: Principal): string {
   if (sender.kind === 'ticket') return `ticket:${sender.id}`;
@@ -320,10 +359,33 @@ async function send_message_owned(
     }
   } catch (error) {
     admission?.abort_before_dispatch();
+    await record_in_sender_conversation(
+      conversations,
+      database,
+      caller,
+      sender,
+      recipient,
+      label,
+      content,
+      options,
+      error instanceof Error ? error.message : String(error),
+    );
     throw error;
   }
+  // A repeated send returns the first answer, which already has its record.
   if ('recipient' in delivered) return delivered;
   admission?.finish(delivered.fate);
+  await record_in_sender_conversation(
+    conversations,
+    database,
+    caller,
+    sender,
+    recipient,
+    label,
+    content,
+    options,
+    delivered.fate instanceof PromptDeliveryRefused ? delivered.fate.refusal_reason : null,
+  );
   return {
     recipient,
     conversation_id: delivered.conversation_id,

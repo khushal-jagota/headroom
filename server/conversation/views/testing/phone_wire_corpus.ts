@@ -220,6 +220,16 @@ const EVENTS: [ConversationEventKind, object][] = [
       sent_at_unix_milliseconds: 2000,
     },
   ],
+  [
+    'message_to_agent',
+    {
+      content: text('Holding the PR'),
+      sender: { kind: 'ticket', id: 't_abc' },
+      recipient: chief,
+      sender_label: 'Worker',
+      delivery_failure: null,
+    },
+  ],
   ['agent_message', { content: text('Final answer') }],
   ['turn_ended', { ending: 'completed', error_summary: null, automatic_compaction_result: null }],
   [

@@ -8,9 +8,18 @@ import { release_admission_leases } from '../../runtime/admission_locks.ts';
 import { save_held_prompt } from '../record/held_prompts.ts';
 /** Sends, held prompts, and the drain that delivers them. */
 import { ConversationState, own_settlement, set_phase } from './state.ts';
-import { HeldPromptsChangedFrame, MessageToOwnerEventPayload } from '../events.ts';
+import {
+  HeldPromptsChangedFrame,
+  MessageToAgentEventPayload,
+  MessageToOwnerEventPayload,
+} from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
-import type { SendOptions, PromptDeliveryFate, RecordMessageToOwnerOptions } from '../contracts.ts';
+import type {
+  SendOptions,
+  PromptDeliveryFate,
+  RecordMessageToAgentOptions,
+  RecordMessageToOwnerOptions,
+} from '../contracts.ts';
 import {
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason as R,
@@ -739,6 +748,29 @@ export async function record_message_to_owner(
           [new MessageToOwnerEventPayload({ ...options, content })],
           { recording_receipt: options.recording_receipt },
         ),
+      );
+      host.note_written(state, rows);
+    }),
+  );
+}
+
+/** The sender's record of a message to another agent. Delivery already happened elsewhere. */
+export async function record_message_to_agent(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+  content: MessageContent,
+  options: RecordMessageToAgentOptions,
+): Promise<void> {
+  require_message_content(content);
+  const state = host.conversation_state(conversation_id);
+  if (!state) throw new Error('no such conversation');
+  return own_settlement(
+    state,
+    state.lock.run(async () => {
+      const rows = await host.persist(state, () =>
+        host.options.store.append_events(conversation_id, [
+          new MessageToAgentEventPayload({ ...options, content }),
+        ]),
       );
       host.note_written(state, rows);
     }),

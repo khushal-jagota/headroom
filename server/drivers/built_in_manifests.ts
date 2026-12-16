@@ -15,6 +15,7 @@ export type BuiltInDriverFacts = Pick<
   | 'models'
   | 'launch_model_refusal'
   | 'readable_tool_call_detail'
+  | 'recorded_subagent_launches'
 >;
 /** BUILT_IN_DRIVERS itself. driver.ts loads its runtime only through import(), so this loads none. */
 export const BUILT_IN_MANIFESTS: readonly BuiltInDriverFacts[] = BUILT_IN_DRIVERS;
