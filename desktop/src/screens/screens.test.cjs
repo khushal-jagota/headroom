@@ -72,17 +72,17 @@ function controller(t, overrides = {}) {
   let appSha = 'release-a';
   let currentDigest = copy.digest;
   let address = 'server-a';
-  const calls = [], presentations = [];
+  const calls = [], presentations = [], reads = { meta: 0 };
   const meta = () => ({ screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
   const dependencies = {
     address: () => address,
     canActivate: () => hasWindow,
-    request: async path => new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }),
+    request: async path => { if (path === '/api/meta') reads.meta++; return new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }); },
     requireBridgeVersion: async floor => { calls.push(floor); return allowed; },
     present: (value, reload) => presentations.push({ value, reload }),
     ...overrides,
   };
-  return { store, copy, calls, presentations, controller: new ScreenController(store, dependencies),
+  return { store, copy, calls, presentations, reads, controller: new ScreenController(store, dependencies),
     allow: () => { allowed = true; }, close: () => { hasWindow = false; }, open: () => { hasWindow = true; }, sha: value => { appSha = value; }, address: value => { address = value; }, digest: value => { currentDigest = value; } };
 }
 // The updater proof does not prove screen activation order, rejection persistence, or
@@ -92,6 +92,8 @@ test('activation waits for the bridge and a window, binds the release, and never
   await host.controller.connect();
   assert.equal(host.store.current, null);
   assert.deepEqual(host.calls, [2]);
+  // A download rereads the server before it trusts the bridge floor.
+  assert.equal(host.reads.meta, 2);
   host.allow(); host.close();
   await host.controller.check();
   assert.equal(host.store.pending, false);
@@ -99,7 +101,13 @@ test('activation waits for the bridge and a window, binds the release, and never
   assert.equal(host.store.current.digest, host.copy.digest);
   assert.equal(host.store.pending, true);
   host.controller.ready();
+  // A steady check reads the server once; a replacement keeps its confirming read.
+  let reads = host.reads.meta;
+  await host.controller.check();
+  assert.equal(host.reads.meta - reads, 1);
+  reads = host.reads.meta;
   host.sha('release-b'); await host.controller.check();
+  assert.equal(host.reads.meta - reads, 2);
   assert.equal(host.store.current.appSha, 'release-b');
   host.controller.failed();
   assert.equal(host.store.current.appSha, 'release-a');

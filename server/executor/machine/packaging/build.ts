@@ -8,6 +8,7 @@ import {
   readdir,
   readlink,
   realpath,
+  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -20,6 +21,7 @@ import {
   PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES,
 } from '../../../environments/release/configuration.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
+import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -144,6 +146,11 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
     verbatimSymlinks: true,
     filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
   });
+  // Each driver names the packages the Mac executor never loads, such as a bundled CLI.
+  for (const path of BUILT_IN_MANIFESTS.flatMap(
+    ({ manifest }) => manifest.install?.darwin_executor_pruned_paths ?? [],
+  ))
+    await rm(join(runtime, path), { recursive: true, force: true });
   await mkdir(join(runtime, 'node/bin'), { recursive: true });
   await cp(join(node, 'bin/node'), join(runtime, 'node/bin/node'));
   await cp(join(node, 'LICENSE'), join(runtime, 'node/LICENSE'));
