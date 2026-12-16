@@ -215,7 +215,7 @@ struct AgentAskForm: View {
                 }
                 ConversationComposer(model: editor, owner: owner, reviewReply: true,
                                      placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
-                                     sendReply: sendAnswer, replySendDisabled: !decision.complete, sendLabel: "Send answer")
+                                     sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
             } else {

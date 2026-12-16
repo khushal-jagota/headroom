@@ -13,7 +13,8 @@ struct ConversationComposer: View {
     var statusNote: String?
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
-    var sendLabel = "Send message"
+    var answeringQuestion = false
+    private var sendLabel: String { answeringQuestion ? "Send answer" : "Send message" }
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -144,14 +145,14 @@ struct ConversationComposer: View {
                     }
                     Spacer(minLength: 0)
                 } else {
-                    AttachmentMenu(model: model, command: {
+                    AttachmentMenu(model: model, command: answeringQuestion ? nil : {
                         model.draft = "/"; textEntry?.requestFocus(inputID)
                     }) {
                         Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
                             .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Add attachment or command")
+                    .accessibilityLabel(answeringQuestion ? "Add attachment" : "Add attachment or command")
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }

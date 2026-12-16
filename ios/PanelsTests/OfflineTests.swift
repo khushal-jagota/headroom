@@ -1054,6 +1054,28 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
+    func testUpgradeRestoresWaitingAskIDBeforeAnotherAnswerCanBeSaved() throws {
+        let work = PendingWork(id: "old-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: question)
+        try store.outgoing.enqueue(work, server: server)
+        // The optional metadata column is empty after upgrading an older store.
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        let context = ModelContext(container)
+        let old = try XCTUnwrap(context.fetch(FetchDescriptor<OutgoingMetadata>()).first)
+        old.askID = nil
+        try context.save()
+        XCTAssertNil(try store.outgoing.summary(server: server, id: work.id)?.askID)
+
+        let outbox = relaunch()
+        let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
+        let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
+                             questions: question.questions)
+        try store.outgoing.enqueue(.init(id: "next-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: next), server: server)
+        XCTAssertEqual(outbox.entries(server).compactMap { $0.askAnswer?.request.id }, ["request-1", "request-2"])
+    }
+
     func testVideoAnswerRetriesTheSameUploadOnItsOwnQuestion() async throws {
         let (message, file) = try savedVideoMessage("answer", file: "palette.mov")
         defer { try? FileManager.default.removeItem(at: file) }

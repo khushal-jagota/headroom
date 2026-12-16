@@ -162,6 +162,24 @@ final class OutgoingStore {
         return context
     }
 
+    /// Earlier stores have the request ID only in the answer payload. Repair those
+    /// rows before the first card read or enqueue, leaving other outbox work untouched.
+    static func backfillAskIDs(in container: ModelContainer) throws {
+        let context = makeContext(container)
+        let missing = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+            $0.kind == "askAnswer" && $0.askID == nil
+        })
+        for row in try context.fetch(missing) {
+            let key = row.key
+            let payload = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })
+            guard let record = try context.fetch(payload).first,
+                  let work = try? JSONDecoder().decode(PendingWork.self, from: record.payload),
+                  let answer = work.askAnswer else { continue }
+            row.askID = answer.request.id
+        }
+        if context.hasChanges { try context.save() }
+    }
+
     @discardableResult
     private func transaction<T>(_ server: String, _ body: () throws -> T) throws -> T {
         do {

@@ -143,6 +143,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var startedDetail: String? = nil
     var cappedDetailSequence: Int? = nil
     var automaticCompactionResult: String? = nil
+    var askId: String? = nil
     var answeredOptionLabel: String? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil

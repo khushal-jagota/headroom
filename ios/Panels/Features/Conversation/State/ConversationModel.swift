@@ -431,7 +431,11 @@ import UniformTypeIdentifiers
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
-    var status: ConversationStatus?
+    var status: ConversationStatus? {
+        didSet {
+            if oldValue?.requests != status?.requests { projectionRevision += 1 }
+        }
+    }
     var hasUnread = false
     private var readThroughSequence = 0
     private var readPositionConversationID: String?
@@ -693,6 +697,17 @@ import UniformTypeIdentifiers
         }
         return projectedRows
     }
+    private func requestNote(_ body: ConversationBody, rowKey: String) -> String? {
+        guard body.state == "live" else { return body.state?.capitalized }
+        let permission = body.kind == "permission_ask"
+        let current = status?.requests.contains {
+            $0.rowKey == rowKey && $0.kind == (permission ? "permission" : "user_input") &&
+                $0.requestId == (permission ? body.askId : body.requestId)
+        } == true
+        if current { return "Awaiting an answer" }
+        return permission ? "Permission request" : "Question"
+    }
+
     private func projectRows() -> [ConversationRow] {
         let received = Set(items.compactMap(\.senderMessageId))
         let map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
@@ -736,8 +751,8 @@ import UniformTypeIdentifiers
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
             case "prompt_discarded": note = "Not delivered · no longer applicable"
-            case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, body.state == "live" ? "Awaiting an answer" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
-            case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, body.state == "live" ? "Awaiting an answer" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
+            case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, requestNote(body, rowKey: item.key)].compactMap { $0 }.joined(separator: " · ")
+            case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, requestNote(body, rowKey: item.key)].compactMap { $0 }.joined(separator: " · ")
             default: note = nil
             }
             let presentation: ConversationRow.Presentation

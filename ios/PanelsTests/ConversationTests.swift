@@ -205,6 +205,26 @@ import UniformTypeIdentifiers
         }
     }
 
+    func testOnlyCurrentRequestRowsAwaitAnAnswerWhenStatusChanges() throws {
+        let model = ConversationModel()
+        let items = [
+            #"{"kind":"row","key":"p","body":{"kind":"inline","value":{"kind":"permission_ask","ask_id":"p1","state":"live","title":"Export?"}}}"#,
+            #"{"kind":"row","key":"q","body":{"kind":"inline","value":{"kind":"user_input","request_id":"q1","state":"live","questions":[{"question":"Which colour?"}]}}}"#
+        ]
+        model.items = try items.map { try APIClient.decoder().decode(ConversationItem.self, from: Data($0.utf8)) }
+        let json = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p1","row_key":"p","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}}"#
+        func notes(_ status: String) throws -> [String] {
+            model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8))
+            return model.rows.compactMap(\.note)
+        }
+        let neutral = ["Permission request", "Question"]
+        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "current", with: "stale")), neutral)
+        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
+        XCTAssertEqual(try notes(json.replacingOccurrences(of: "true", with: "false")), neutral)
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),
