@@ -17,6 +17,7 @@ import { admission as measure_admission } from './measures/routes.ts';
 import { configure_measure_resources } from './measures/resource_versions.ts';
 import { routes as headlines } from './pages/routes.ts';
 import { routes as attention } from './attention/routes.ts';
+import { work_activity_routes } from './measure_sources/work_activity_routes.ts';
 import { routes as conversationHistory } from './conversation/history/routes.ts';
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
@@ -209,6 +210,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: datasets, admission: measure_admission },
         { prefix: '/api', routes: headlines },
         { prefix: '/api', routes: attention },
+        { prefix: '/api', routes: work_activity_routes },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },

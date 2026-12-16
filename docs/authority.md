@@ -20,7 +20,7 @@ Client version headers describe software and devices. They grant no authority an
 
 An unidentified caller, shown as "External sender", stands above nothing. It can read what any caller can read and send a message to Chief. Other writes are refused. The refusal directs an agent to the authenticated CLI API command instead of hand-built headers. Panels supplies a resumed child with its credential. A terminal without identity and the stall watchdog use unidentified access on the live host.
 
-A server without trusted ingress, such as staging or a local checkout, retains owner access for a call with no identity. An attempted agent call with an invalid credential or old identity headers stays unidentified there too.
+A server without trusted ingress, such as staging or a local checkout, normally grants owner access to a call with no identity. An attempted agent call with an invalid credential or old identity headers stays unidentified there too.
 
 This catches accidents, not deliberate impersonation by a process running as the same Unix user. Such a process could read another process’s launch credential or fake the Tailscale header at the loopback listener. Separate Unix users remain outside this boundary.
 
@@ -47,6 +47,8 @@ Creating a Ticket acts on the selected supervisor’s work. A handoff acts on th
 
 General Ticket and Manager lists stay open. Manager workspaces, page readings and move progress follow the same ownership as their underlying records, including when a screen reads a saved resource.
 
+[Work activity](measures.md) requires the owner through trusted ingress, the authenticated Chief, or the dedicated bearer credential `Panels_work_activity_read`. Even a local request needs authentication. Any trusted source that can resolve that name in the shared [credential store](credentials.md) can read the counts. The credential grants no other access.
+
 The owner and Chief can request any agent’s recap. A Manager can request one from its current Workers. Each request names the caller and clears the old recap before delivery.
 
 ## Code
@@ -57,4 +59,4 @@ The owner and Chief can request any agent’s recap. A Manager can request one f
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
-_Last verified: 2026-12-15._
+_Last verified: 2026-12-16._

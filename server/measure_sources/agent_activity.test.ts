@@ -1,3 +1,9 @@
+import Fastify from 'fastify';
+import { registerArea } from '../core/authority/register.ts';
+import { installCompatibility } from '../core/http/compatibility.ts';
+import { create_credential_in_transaction } from '../credentials/actions.ts';
+import type { WorkActivityDay } from './contracts.ts';
+import { work_activity_routes } from './work_activity_routes.ts';
 import { expect, test } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
@@ -27,7 +33,7 @@ import { Runtime } from './runtime/supervisor.ts';
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
-test('a source reads Wednesday activity and an open page table sees revised retained rows', async () => {
+test('a source reads daily work starts and a page sees corrected Wednesday activity', async () => {
   const database = fixture();
   const ticket = create(database, { project_id: 'project_vylo' });
   const supervisor = manager(database, 'Fixture Manager');
@@ -219,16 +225,17 @@ test('a source reads Wednesday activity and an open page table sees revised reta
     });
   const before = view();
   expect(before.page.tables).toMatchObject({ activity: { rows: [] } });
+  const config = loadConfig('/missing-activity-test-config', {
+    PLAN_DB_PATH: fixture_path(database),
+    PLAN_TEST_MODE: '1',
+    PLAN_CREDENTIAL_KEY_PATH: fixture_path(database) + '.key',
+  });
   const dispatcher = new SourceDispatcher({
     context: {
       database,
       changes: new ChangeSignal(),
       clock,
-      config: loadConfig('/missing-activity-test-config', {
-        PLAN_DB_PATH: fixture_path(database),
-        PLAN_TEST_MODE: '1',
-        PLAN_CREDENTIAL_KEY_PATH: fixture_path(database) + '.key',
-      }),
+      config,
       assert_database_owned() {},
     },
     runtime: new Runtime(),
@@ -281,5 +288,63 @@ test('a source reads Wednesday activity and an open page table sees revised reta
     });
   } finally {
     await dispatcher.stop({ deadline: performance.now() / 1000 + 5 });
+  }
+
+  // The same Ticket has two sessions, and the Manager received a batch. Distinct
+  // agents and elapsed hours cannot prove the number of work turns started.
+  event('older-worker', '2026-10-08T03:00:00Z', start());
+  event(
+    'older-worker',
+    '2026-10-08T03:00:30Z',
+    new PromptEventPayload({
+      sender_label: 'Owner',
+      mode: 'steer',
+      content: text_message_content('Extra input'),
+    }),
+  );
+  event('older-worker', '2026-10-08T03:01:00Z', finish());
+  event(
+    'older-worker',
+    '2026-10-08T04:30:00Z',
+    new PromptEventPayload({
+      sender_label: 'Panels',
+      mode: 'queue',
+      system_generated: true,
+      content: text_message_content('/compact'),
+    }),
+  );
+  database.write((tx) =>
+    create_credential_in_transaction(
+      tx,
+      {
+        reference: { scheme: 'local', name: 'Panels_work_activity_read' },
+        auth_kind: 'bearer',
+        secret: { kind: 'bearer', token: 'fixture-only' },
+      },
+      { now, key_path: config.credential_key_path },
+    ),
+  );
+  const app = Fastify();
+  installCompatibility(app);
+  registerArea(app, { prefix: '/api', routes: work_activity_routes }, { database, clock, config });
+  try {
+    const url = '/api/work-activity?first_date=2026-10-05&last_date=2026-10-10';
+    // No trusted ingress: the usual anonymous local owner default must not grant access.
+    expect((await app.inject({ url })).statusCode).toBe(403);
+    expect((await app.inject({ url, headers: { authorization: 'Bearer wrong' } })).statusCode).toBe(
+      403,
+    );
+    const response = await app.inject({ url, headers: { authorization: 'Bearer fixture-only' } });
+    expect(response.statusCode, response.body).toBe(200);
+    const { days } = response.json<{ days: WorkActivityDay[] }>();
+    expect(days[0]).toMatchObject({ unavailable_reason: expect.any(String), projects: [] });
+    const project = (index: number, id: string | null) =>
+      days[index].projects.find((row) => row.project_id === id);
+    expect(project(2, 'project_vylo')).toMatchObject({ tickets_worked_on: 1, agent_runs: 1 });
+    expect(project(3, 'project_vylo')).toMatchObject({ tickets_worked_on: 1, agent_runs: 3 });
+    expect(project(4, null)).toMatchObject({ tickets_worked_on: 0, agent_runs: 1 });
+    expect(project(5, 'project_vylo')).toMatchObject({ tickets_worked_on: 0, agent_runs: 0 });
+  } finally {
+    await app.close();
   }
 });

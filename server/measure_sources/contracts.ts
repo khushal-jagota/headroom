@@ -166,3 +166,22 @@ export function failure(
     ...extra,
   };
 }
+
+export interface WorkActivityJob {
+  path: string;
+  start: number;
+  end: number;
+  now: number;
+}
+export interface WorkActivityCounts {
+  tickets_worked_on: number;
+  agent_runs: number;
+}
+export interface WorkActivityDay {
+  date: string;
+  query_start_at: number;
+  query_end_at: number;
+  limitation: string | null;
+  unavailable_reason: string | null;
+  projects: (WorkActivityCounts & { project_id: string | null; project: string })[];
+}
