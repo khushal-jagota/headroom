@@ -440,9 +440,9 @@ import UniformTypeIdentifiers
         model.beginTail()
         let applied = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: snapshot))), using: service)
         XCTAssertTrue(applied, "Failed side reads do not fail the frame")
-        XCTAssertEqual(model.rows.map(\.text), ["First", "Second", "Waiting"], "Server rows in server order, then the waiting message")
+        XCTAssertEqual(model.rows.map(\.text), ["First", "Second"], "Server rows in server order. The queued message waits in the tray")
         await model.settleSideReads()
-        XCTAssertEqual(model.rows.map(\.text), ["First", "Second", "Waiting"], "The failed reads leave the rows")
+        XCTAssertEqual(model.rows.map(\.text), ["First", "Second"], "The failed reads leave the rows")
         let reads = await service.liveReads
         XCTAssertEqual(reads, 1)
     }
@@ -465,6 +465,30 @@ import UniformTypeIdentifiers
         XCTAssertTrue(applied)
         await service.releaseSnapshot()
         await fallback.value
+        XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
+    }
+    // The live snapshot can also land after the fallback's answer arrives, while the fallback
+    // waits to admit it. The fallback must still stand down.
+    func testFallbackReadAdmittedAfterTheTailSnapshotKeepsTheTailRows() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
+            var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
+        }
+        await service.setSnapshot(Self.snapshot([ordered("old", 1, "Older page")]))
+        var snapshot = try JSONSerialization.jsonObject(with: Data(Self.snapshot([ordered("a", 1, "First"), ordered("b", 2, "Second")]).utf8)) as! [String: Any]
+        snapshot["coverage"] = ["through_sequence": 2]
+        let live = try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: snapshot))
+        model.beginTail()
+        var landed = false
+        model.afterBodySizesForTesting = { [weak model] in
+            guard !landed, let model else { return }
+            landed = true
+            let applied = await model.applyTail(.snapshot(live), using: service)
+            XCTAssertTrue(applied)
+        }
+        await model.refresh(using: service, transcript: true)
+        XCTAssertTrue(landed)
         XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
     }
     /// Every page, item and status shape that the server writes now, from
@@ -857,16 +881,16 @@ import UniformTypeIdentifiers
         let configuration = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
-        XCTAssertEqual(model.rows.count, 1)
-        XCTAssertEqual(model.rows.first?.id, "message-1")
-        XCTAssertEqual(model.latestLine, "You: Waiting")
+        // A queued message waits in the tray only, as on the web, and once.
+        XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
+        XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.selectedModel, "user-selection")
         let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.first?.note, "Queued · attachments wait for the turn to end")
-        XCTAssertNil(model.rows.first?.note, "A held message is not refused: its row carries no mark")
+        XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
         XCTAssertTrue(configuration.supportsSteer, "A view without supports_steer keeps Steer")

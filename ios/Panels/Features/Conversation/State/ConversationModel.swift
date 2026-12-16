@@ -317,26 +317,30 @@ import UniformTypeIdentifiers
     /// Sent messages that reached the transcript: their server row arrived once, or a receipt
     /// said that the server recorded them. The server's rows are the transcript, so such a
     /// message never draws again as a local row, even when its row is outside the window.
-    /// One capped list for each server, as the web keeps its settled IDs.
-    @ObservationIgnored private var settledMessageIDs: [String] = []
-    static let settledMessageLimit = 300
+    /// One list for each server, as the web keeps its settled IDs. An ID stays for two days
+    /// after it settled, however many messages settle in that time. That is longer than the
+    /// outbox keeps a sent message (one day), so an ID never leaves before its message does.
+    @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
+    static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
     private static let settledKind = "settled-messages"
-    private static func readSettled(_ store: LocalStore, server: String) -> [String] {
-        guard let data = try? store.record(server: server, kind: settledKind, id: "conversation")?.payload else { return [] }
-        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    private static func readSettled(_ store: LocalStore, server: String, now: Date = .now) -> [String: Date] {
+        guard let data = try? store.record(server: server, kind: settledKind, id: "conversation")?.payload,
+              let stored = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
+        let oldest = now.timeIntervalSince1970 - settledMessageLifetime
+        return stored.filter { $0.value >= oldest }.mapValues { Date(timeIntervalSince1970: $0) }
     }
     private func settle(_ ids: [String]) {
         guard let api = persistenceAPI else { return }
-        let known = Set(settledMessageIDs)
-        let added = ids.filter { !known.contains($0) }
+        let added = ids.filter { settledMessageIDs[$0] == nil }
         guard !added.isEmpty else { return }
         let server = LocalStore.server(api.baseURL)
+        let now = Date()
         // Another conversation on this server can have settled messages since this one read the list.
-        var merged = Self.readSettled(outgoingStore, server: server)
-        let stored = Set(merged)
-        merged += settledMessageIDs.filter { !stored.contains($0) } + added
-        settledMessageIDs = Array(merged.suffix(Self.settledMessageLimit))
-        if let data = try? JSONEncoder().encode(settledMessageIDs) {
+        var merged = Self.readSettled(outgoingStore, server: server, now: now)
+        merged.merge(settledMessageIDs.filter { now.timeIntervalSince($0.value) <= Self.settledMessageLifetime }) { stored, _ in stored }
+        for id in added { merged[id] = now }
+        settledMessageIDs = merged
+        if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
             try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
         // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
@@ -354,7 +358,8 @@ import UniformTypeIdentifiers
         refreshRejectedMessageDrafts(api: api)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
-        let settled = Set(settledMessageIDs)
+        let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
+        let settled = Set(settledMessageIDs.keys)
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -380,6 +385,7 @@ import UniformTypeIdentifiers
         if let savedWork {
             // Review supplies an already-selected snapshot, which can belong to
             // another store. Its membership and outcomes are authoritative here.
+            settle(savedWork.filter { $0.kind == .message && $0.state == .sent && delivered.contains($0.id) }.map(\.id))
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
                     work.state != .sent || !(received.contains(work.id) || settled.contains(work.id)) else { return nil }
@@ -390,6 +396,8 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? outgoingStore.outgoing.latestConversationID(server: server, owner: owner) }
         let selected = (try? outgoingStore.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
+        // A sent message whose prompt row arrived before the outbox loaded settles now.
+        settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
             guard !supersededIDs.contains(fact.id), fact.state != "sent" || !(received.contains(fact.id) || settled.contains(fact.id)) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
@@ -752,7 +760,9 @@ import UniformTypeIdentifiers
         }
         // The server's order, as the web draws it: its rows by (sequence, slot), then the
         // messages it has not recorded yet in the order they were sent, then streaming text.
-        var combined = remote + outgoing.filter { !received.contains($0.id) }.map {
+        // A queued message waits in the tray above the composer until the agent takes it, as on the web.
+        let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
+        var combined = remote + outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
             ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
@@ -815,7 +825,7 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         for held in configuration.heldPrompts {
             let id = held.senderMessageId ?? held.heldPromptId
-            if !received.contains(id), !settledMessageIDs.contains(id), !outgoing.contains(where: { $0.id == id }) {
+            if !received.contains(id), settledMessageIDs[id] == nil, !outgoing.contains(where: { $0.id == id }) {
                 outgoing.append(.init(id: id, text: held.text))
             }
         }
@@ -924,10 +934,8 @@ import UniformTypeIdentifiers
         do {
             let snapshot = try await service.conversationSnapshot(id, lens: requestedLens, transcript: transcript)
             guard generation == readerGeneration else { return }
-            // The open tail delivered its first snapshot while this read ran, so this read is
-            // older. It must not replace the tail's rows, which later frames build on.
-            guard tailHadSnapshot || tailCoverage == nil else { return }
-            try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration, using: service)
+            try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration,
+                            tailHadSnapshot: tailHadSnapshot, using: service)
             error = nil
             await settleSideReads()
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
@@ -1089,11 +1097,20 @@ import UniformTypeIdentifiers
     // MARK: Shared admission
 
     /// One coherent snapshot, from an explicit read or the open tail.
-    private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil, using service: any ConversationServing) async throws {
+    /// `tailHadSnapshot` is given for an explicit read: whether the open tail had its first
+    /// snapshot when the read began.
+    private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil,
+                       tailHadSnapshot: Bool? = nil, using service: any ConversationServing) async throws {
         let sizes = transcript ? await bodySizes(for: snapshot.page.items) : [:]
+        #if DEBUG
+        await afterBodySizesForTesting?()
+        #endif
         try Task.checkCancellation()
         guard generation == readerGeneration, streamGeneration == nil || streamGeneration == tailGeneration,
               id == conversationID, lens == requestedLens else { return }
+        // The open tail admitted its first snapshot while this explicit read ran, so this read
+        // is older. It must not replace the tail's rows, which later frames build on.
+        if tailHadSnapshot == false, tailCoverage != nil { return }
         displayByteSizes.merge(sizes) { _, new in new }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
@@ -1135,6 +1152,11 @@ import UniformTypeIdentifiers
         if !transcript { scopedTranscriptGeneration = nil }
         followSideReads(id: id, transcript: transcript, using: service)
     }
+
+    #if DEBUG
+    /// Tests run code here, in the wait between a read's answer and its admission.
+    @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
+    #endif
 
     // MARK: Side reads
 

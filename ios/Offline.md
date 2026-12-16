@@ -146,9 +146,9 @@ and only it offers Try Again:
 Sent items expire after a day, and so do refused decisions, reads and ask answers,
 with their notes. A sent message keeps its day for a late refusal only. It draws in its
 conversation until its row arrives or a receipt says that home recorded it. After that, the
-conversation shows the server's row alone. The phone keeps the last 300 such message IDs for
-each server, so a sent message never draws again by itself, even when its row is outside the
-loaded window. Cleanup looks up expired entries and removes their index entries
+conversation shows the server's row alone. The phone keeps each such message ID for two
+days, longer than the outbox keeps the message, so a sent message never draws again by itself,
+even when its row is outside the loaded window. Cleanup looks up expired entries and removes their index entries
 and any remaining bodies in one transaction. Refused messages and recordings stay
 until the person acts on them.
 
