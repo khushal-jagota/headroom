@@ -5,7 +5,8 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
-  import { reviewProposalIdentity } from "../lib/navigation/presentation";
+  import { navigationWorkingAgentCount, reviewProposalIdentity } from "../lib/navigation/presentation";
+  import { navigationApplication } from "../lib/navigation/application.svelte";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import type { NavigationReviewItem as ReviewItem, ReviewAskItem, ReviewMessageItem } from "../lib/types";
   import ResourceState from "../components/ResourceState.svelte";
@@ -90,7 +91,9 @@
 
   const cards = $derived(projected.cards);
   const cardsByKey = $derived(new Map(cards.map((card) => [card.key, card])));
-  const runningWorkerCount = $derived(projected.runningWorkerCount);
+  // The working count is global and lives on the navigation stream. It shows only while that stream is current.
+  const navigation = navigationApplication();
+  const runningWorkerCount = $derived(navigationWorkingAgentCount(navigation?.selectors.effective));
 
   // Query has finished its first read (whether available, empty, or unavailable).
   const queueLoaded = $derived(!reviewQueueQuery.isPending);

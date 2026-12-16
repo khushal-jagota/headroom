@@ -10,6 +10,8 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { routes as tickets } from '../tickets/routes.ts';
 import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
+import { TicketListResources } from '../tickets/resource_versions.ts';
+import type { FastifyRequest } from 'fastify';
 
 const owner = { kind: 'owner', id: 'owner' };
 async function setup() {
@@ -218,6 +220,41 @@ test('Manager reads count needs over every Ticket and leave done and backlog out
     expect(list.page.not_shown).toEqual({ settled: 1 });
     const one = await f.get(`/managers?detail=full&id=${f.held}`);
     expect(one).toMatchObject({ ticket_needs: list.managers[0].ticket_needs });
+  } finally {
+    await f.app.close();
+  }
+});
+
+// Distinct risk: the phone shows the versioned body of a Manager page list in place of the list
+// read. A provider that filters or annotates differently from the route shows other Tickets.
+test('a versioned Ticket list page holds the same body as the list read', async () => {
+  const f = await setup();
+  try {
+    const resources = new TicketListResources();
+    const capture = (key: string) =>
+      f.database.read((sql) => resources.capture(sql, {} as FastifyRequest, key)?.read() ?? null);
+    const pages = [
+      'is_backlogged=false',
+      'is_backlogged=true',
+      'include_terminal=true&stage=done',
+    ].flatMap((filter) => [
+      `/api/tickets?detail=summary&limit=30&offset=0&${filter}&manager_kind=manager&manager_id=${f.held}`,
+      `/api/tickets?detail=summary&limit=2&offset=1&${filter}&manager_kind=manager&manager_id=${f.held}`,
+      `/api/tickets?detail=summary&limit=30&offset=0&${filter}&manager_kind=chief`,
+    ]);
+    for (const key of pages) {
+      const body = capture(key);
+      expect(body, key).not.toBeNull();
+      expect(JSON.parse(JSON.stringify(body)), key).toEqual((await f.app.inject(key)).json());
+    }
+    for (const key of [
+      '/api/tickets?detail=summary&scope=live',
+      '/api/tickets?detail=summary&stage=done',
+      '/api/tickets?detail=summary&manager_kind=manager',
+      '/api/tickets?detail=summary&manager_kind=chief&manager_id=other',
+      '/api/tickets?detail=full',
+    ])
+      expect(capture(key), key).toBeNull();
   } finally {
     await f.app.close();
   }

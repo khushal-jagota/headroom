@@ -579,7 +579,7 @@ private struct RefreshFixture {
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
         case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
-        case "/api/review/queue": body = ["available": true, "installation_id": "installed", "running_worker_count": 0,
+        case "/api/review/queue": body = ["available": true, "installation_id": "installed",
                                           "counts": ["new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0],
                                           "entries": []] as [String: Any]
         default: throw URLError(.unsupportedURL)
@@ -705,6 +705,32 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let count = await transport.count
         XCTAssertEqual(count, 1, "A late older probe cannot reject a coherently confirmed newer body")
         shared.stop()
+    }
+
+    func testReopenWithHeldVersionChecksAndReadsOnlyAChangedBody() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/reopened"))
+        let plain = shared.handle(ResourceRegistration<String>(key: "/api/plain", versioned: false, signalRefreshInterval: 0.01))
+        defer { plain.release(); shared.stop() }
+        plain.acquire(); handle.acquire()
+        try await until { await transport.count == 2 }
+        await shared.reconcile()
+        try await until { await transport.count == 3 }
+        handle.release()
+        try await Task.sleep(for: .milliseconds(30))
+        let probes = await transport.probeBatches.count
+        handle.acquire()
+        try await until { await transport.probeBatches.count == probes + 1 }
+        for _ in 0..<10 { await Task.yield() }
+        let unchangedReads = await transport.readKeys
+        XCTAssertEqual(unchangedReads.count, 3, "An open reads neither an unchanged held copy nor a due plain entry")
+        handle.release()
+        await transport.setRevision("2")
+        handle.acquire()
+        try await until { let keys = await transport.readKeys; return keys.count == 4 && keys.last == "/api/reopened" }
+        try await until { handle.value == "2" }
+        handle.release()
     }
 
     func testQueuedRecoveryDoesNotIssueReadsAfterStop() async throws {

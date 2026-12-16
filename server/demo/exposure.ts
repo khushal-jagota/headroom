@@ -64,6 +64,8 @@ const resources = new Set([
 ]);
 const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
+// A Manager page's Ticket lists. `/api/tickets` is readable here, so its pages are too.
+const ticketListResource = /^\/api\/tickets\?/;
 
 export const DEMO_REQUEST_BURST = 240;
 // Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
@@ -86,7 +88,7 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
       return attachments === undefined || (Array.isArray(attachments) && attachments.length === 0);
     },
     allowsResourceKey(key) {
-      return resources.has(key) || workspaceResource.test(key);
+      return resources.has(key) || workspaceResource.test(key) || ticketListResource.test(key);
     },
     // One small budget covers the whole home, independent of proxy or client headers.
     admitTraffic() {

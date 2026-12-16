@@ -38,7 +38,7 @@ extension APIClient {
 
 enum ChiefResources {
     static let machines = ResourceRegistration<MachineCatalog>(key: "/api/machines", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
-    static let roster = ResourceRegistration<ChiefRoster>(key: "/api/workers", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static let roster = ResourceRegistration<ChiefRoster>(key: "/api/workers")
     static let settings = ResourceRegistration<ChiefDetail>(key: "/api/workers/chief-of-staff/settings")
     static let executorHealth = ResourceRegistration<ExecutorHealth>(key: "/api/executor/health", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
@@ -56,6 +56,6 @@ enum HolderTicketResources {
         query.append(.init(name: "manager_kind", value: holder.kind.rawValue))
         if let id = holder.id { query.append(.init(name: "manager_id", value: id)) }
         parts.queryItems = query
-        return ResourceRegistration(key: parts.string!, versioned: false)
+        return ResourceRegistration(key: parts.string!)
     }
 }

@@ -210,6 +210,20 @@ test('the iPhone Manager screen can read its page and workspace', async () => {
   }
 });
 
+// Risk: the phone reads a Manager's Ticket lists as resources. A refused key, or a body that is not
+// the list read, leaves the sample home's Manager page empty or wrong.
+test('a Manager page reads its Ticket lists as resources with the list body', async () => {
+  const managers = await request('GET', '/api/managers?detail=summary');
+  const managerID = (await managers.json()).managers[0].id;
+  for (const filter of ['is_backlogged=false', 'include_terminal=true&stage=done']) {
+    const key = `/api/tickets?detail=summary&limit=30&offset=0&${filter}&manager_kind=manager&manager_id=${managerID}`;
+    const resource = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));
+    expect(resource.status, key).toBe(200);
+    const plain = await request('GET', key);
+    expect((await resource.json()).body, key).toEqual(await plain.json());
+  }
+});
+
 test('resource reads cannot reopen credential or Measure Source routes', async () => {
   for (const key of [
     '/api/credentials',

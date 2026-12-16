@@ -58,6 +58,8 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
     @ObservationIgnored var supportsVersionedRead = true
+    /// A screen opened with this held copy and waits for the next version check.
+    @ObservationIgnored var openCheck = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var probeGeneration = 0
     @ObservationIgnored var targetStamp: (String, String)?
@@ -101,6 +103,11 @@ fileprivate struct ResourceDecoder: Sendable {
     func release() { owner?.release(entry) }
     func refresh() async {
         await owner?.refresh(entry)
+    }
+    /// Brings the copy on screen up to date. A held versioned copy is read again only when the
+    /// version check finds it changed. Use `refresh()` when the caller knows that it changed.
+    func revalidate() async {
+        await owner?.revalidate(entry, since: Date())
     }
     /// Used only for accepted mutation results. It never attaches a probed revision.
     /// Mutation acceptance is limited to keys with one registered decoded type. A
@@ -341,8 +348,12 @@ struct ResourceCacheEnvelope: Codable {
         }
     }
     private var reconnectPending = false
-    func reconcile(includeUnversioned: Bool = false, waitForReads: Bool = true) async {
+    private var signalPending = false
+    /// `opening` is a check that only screens opening with a held copy asked for. It reads those
+    /// screens when their version changed, and it leaves the signal fallbacks of other entries alone.
+    func reconcile(includeUnversioned: Bool = false, waitForReads: Bool = true, opening: Bool = false) async {
         reconnectPending = reconnectPending || includeUnversioned
+        signalPending = signalPending || !opening
         pending = true
         if let reconciliation {
             await reconciliation.value
@@ -355,8 +366,9 @@ struct ResourceCacheEnvelope: Codable {
             guard let self else { return }
             while pending, generation == expected, !Task.isCancelled {
                 pending = false
-                let reconnect = reconnectPending; reconnectPending = false
-                await probe(expected: expected, includeUnversioned: reconnect)
+                let reconnect = reconnectPending, signalled = signalPending
+                reconnectPending = false; signalPending = false
+                await probe(expected: expected, includeUnversioned: reconnect, signalled: signalled)
             }
         }
         reconciliation = task
@@ -364,7 +376,7 @@ struct ResourceCacheEnvelope: Codable {
         if generation == expected { reconciliation = nil }
         if waitForReads { for read in scheduledReads.values { await read.value } }
     }
-    private func probe(expected: Int, includeUnversioned: Bool) async {
+    private func probe(expected: Int, includeUnversioned: Bool, signalled: Bool = true) async {
         let active = entries.values.filter { $0.server == server && $0.demands > 0 }
         let keys = active.filter(\.versioned).map(\.key)
         let api = api
@@ -393,14 +405,18 @@ struct ResourceCacheEnvelope: Codable {
             if !failed, entry.versioned { entry.supportsVersionedRead = knownRevision != nil }
             let changed = knownRevision != nil && (entry.epoch != stamp?.0 || entry.revision != knownRevision)
             if (changed || failed || (entry.versioned && knownRevision == nil)), !entry.isStale { entry.isStale = true }
+            // The check names the version this phone holds, so its copy is current without a read.
+            else if !changed, knownRevision != nil, entry.data != nil, entry.isStale { entry.isStale = false }
             if let stamp, let revision = stamp.1 { entry.targetStamp = (stamp.0, revision); entry.probeGeneration += 1 }
             let fallback = failed || (entry.versioned && knownRevision == nil)
+            let opened = entry.openCheck; entry.openCheck = false
             let interval = entry.versioned ? ResourceLimits.fallbackSeconds : entry.signalRefreshInterval
-            let fallbackDue = (fallback || !entry.versioned) && interval.map { Date().timeIntervalSince(entry.lastAttempt) >= $0 } == true
-            if (fallback || !entry.versioned), let interval, !fallbackDue {
+            let fallbackDue = signalled && (fallback || !entry.versioned) && interval.map { Date().timeIntervalSince(entry.lastAttempt) >= $0 } == true
+            if signalled, (fallback || !entry.versioned), let interval, !fallbackDue {
                 scheduleFallback(entry, after: max(entry.lastAttempt.addingTimeInterval(interval), entry.retryAt))
             }
-            if changed || entry.data == nil || includeUnversioned || fallbackDue || (entry.versioned && entry.isStale && !fallback) {
+            if changed || entry.data == nil || (includeUnversioned && (!entry.versioned || fallback)) || fallbackDue
+                || (entry.versioned && entry.isStale && !fallback) || (opened && fallback) {
                 // A probe records the wanted revision, but cannot revoke a one-shot read.
                 // Its completion checks that stamp and performs one follow-up if needed.
                 guard Date() >= entry.retryAt else { scheduleFallback(entry, after: entry.retryAt); continue }
@@ -438,11 +454,26 @@ struct ResourceCacheEnvelope: Codable {
     fileprivate func mounted(_ entry: ResourceEntry) {
         guard entry.server == server else { return }
         if entry.data == nil, entry.restoring == nil { restore(entry) }
-        let expected = generation
+        let expected = generation, mountedAt = Date()
         Task {
             guard self.generation == expected, entry.demands > 0, !Task.isCancelled else { return }
-            await self.refresh(entry)
+            await self.revalidate(entry, since: mountedAt)
         }
+    }
+    /// A held versioned copy joins the batched version check, and only a changed one is read.
+    /// Without a held version, the body is read directly.
+    fileprivate func revalidate(_ entry: ResourceEntry, since asked: Date = Date()) async {
+        // A read that started after the demand, or that is running now, answers it.
+        if entry.lastAttempt >= asked { if entry.task != nil { await refresh(entry) }; return }
+        guard entry.versioned else { await refresh(entry); return }
+        let expected = generation
+        if let restoring = entry.restoring { await restoring.value }
+        guard generation == expected, entry.demands > 0 else { return }
+        if entry.lastAttempt >= asked { if entry.task != nil { await refresh(entry) }; return }
+        guard entry.task == nil, entry.server == server, entry.demands > 0, entry.supportsVersionedRead,
+              entry.data != nil, entry.epoch != nil, entry.revision != nil else { await refresh(entry); return }
+        entry.openCheck = true
+        await reconcile(opening: true)
     }
     fileprivate func release(_ entry: ResourceEntry) {
         entry.demands = max(0, entry.demands - 1); entry.lastUsed = Date()

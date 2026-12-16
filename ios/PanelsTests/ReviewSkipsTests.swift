@@ -107,7 +107,7 @@ final class ReviewSkipsTests: XCTestCase {
     }
 
     @MainActor private func review(_ items: [ReviewItem], installation: String = "install") -> ReviewResponse {
-        ReviewResponse(items: items, runningWorkerCount: 0, installationId: installation, current: true, entryTotal: Set(items.map(\.historyKey)).count)
+        ReviewResponse(items: items, installationId: installation, current: true, entryTotal: Set(items.map(\.historyKey)).count)
     }
 
     /// Distinct risk: a message that arrives while its card is open is skipped unseen. The card
