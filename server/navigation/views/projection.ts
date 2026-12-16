@@ -280,14 +280,17 @@ export function updateProjection(
   )
     return;
   const changed = new Map<string, Key>();
+  const sameSettlement = new Set<string>();
   for (const item of deletes)
     if (item.kind !== 'totals') changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);
   for (const item of upserts) {
     if (item.kind === 'totals') continue;
-    const old = tx.get<{ content_hash: string }>(
-      'SELECT content_hash FROM navigation_view_index WHERE kind=? AND id=?',
+    const old = tx.get<Pick<ProjectionMetadata, 'content_hash' | 'settled'>>(
+      'SELECT content_hash,settled FROM navigation_view_index WHERE kind=? AND id=?',
       [item.kind, item.id],
     );
+    if (item.kind === 'manager' && old?.settled === Number(item.value.settled))
+      sameSettlement.add(item.id);
     if (!old || old.content_hash !== digest(project(item, false, true)))
       changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);
   }
@@ -310,7 +313,7 @@ export function updateProjection(
           [kind, id],
         ),
       );
-    if (kind === 'manager')
+    if (kind === 'manager' && !sameSettlement.has(id))
       affect(
         tx.all(
           "SELECT kind,id FROM navigation_view_index WHERE parent_kind='manager' AND parent_id=? ORDER BY kind,id",
@@ -332,7 +335,7 @@ export function updateProjection(
   for (const id of addressConversations) {
     affect(
       tx.all<{ kind: string; id: string }>(
-        "SELECT kind,id FROM navigation_records WHERE kind='address' AND json_extract(value,'$.conversation_id')=? ORDER BY id",
+        "SELECT kind,id FROM navigation_records INDEXED BY navigation_address_conversation WHERE kind='address' AND json_extract(value,'$.conversation_id')=? ORDER BY id",
         [id],
       ),
     );

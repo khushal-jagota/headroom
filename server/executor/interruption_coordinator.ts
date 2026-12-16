@@ -31,8 +31,16 @@ function answers_the_agent_may_not_have(
     state: string;
     outcome_json: string | null;
   }>(
-    "SELECT command_id,command_json,state,outcome_json FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND turn_number=? AND operation IN ('answer_permission_ask','answer_user_input') ORDER BY command_sequence",
-    [reference.executor_incarnation, reference.child_id, turn_number],
+    // The core saves the attempt before it sends its ID as the command ID. This includes
+    // answers interrupted before their receipt. CROSS JOIN keeps the ID lookup on the inside.
+    `SELECT c.command_id,c.command_json,c.state,c.outcome_json
+       FROM conversation_lifecycle_facts f CROSS JOIN executor_commands c ON c.command_id=f.identity
+      WHERE f.conversation_id=? AND f.kind='attempt' AND f.turn_number=?
+        AND f.operation IN ('permission_answer','user_input_answer')
+        AND c.conversation_id=f.conversation_id AND c.executor_incarnation=? AND c.child_id=?
+        AND c.turn_number=f.turn_number AND c.operation IN ('answer_permission_ask','answer_user_input')
+      ORDER BY c.command_sequence`,
+    [reference.conversation_id, turn_number, reference.executor_incarnation, reference.child_id],
   )) {
     if (stored('answer_applied', 'answer_id', row.command_id) !== null) continue;
     const command = decode_json(row.command_json, 'MailboxCommand').child_command;

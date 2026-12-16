@@ -38,14 +38,11 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       [id, id],
     ))
       add('conversation', row.conversation_id);
-    const ticket = sql.get<Row>('SELECT manager_id FROM tickets WHERE id=?', [id]);
-    if (ticket) add('totals', parent(ticket).join(':'));
     for (const row of sql.all<{ blocked_ticket_id: string }>(
       'SELECT blocked_ticket_id FROM ticket_blocks WHERE blocking_ticket_id=? ORDER BY blocked_ticket_id',
       [id],
     ))
       add('ticket', row.blocked_ticket_id);
-    add('totals', 'workspace');
   } else if (table === 'managers') {
     add('manager', id);
     add('totals', 'manager:' + id);

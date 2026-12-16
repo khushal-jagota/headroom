@@ -41,6 +41,7 @@ const DATA_READS = new Set([
   'employee_launch_configuration',
   'expected_open_attempt',
   'has_undelivered_notes',
+  'is_paired_stage',
   'load_ticket_for_write',
   'may_start_turn',
   'opener_carries_send_back',

@@ -1174,7 +1174,8 @@ export function replace_incarnation_in_transaction(
 ): MailboxSettlements {
   const settled: MailboxSettlement[] = [];
   for (const row of tx.all<{ command_json: string }>(
-    "SELECT command_json FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state='waiting' ORDER BY command_sequence",
+    // Match the open-command index. Delivered commands still need their outcomes.
+    "SELECT command_json FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state IN ('waiting','delivered') AND state='waiting' ORDER BY command_sequence",
     [machine_id, replaced],
   )) {
     const command = decode_json(row.command_json, 'MailboxCommand');
@@ -1238,14 +1239,16 @@ export function prompt_withdrawn_at_replacement(
   turn: number,
 ): WireValue<'WritePrompt'> | null {
   const row = sql.get<{ command_json: string }>(
-    'SELECT command_json FROM executor_commands WHERE executor_incarnation=? AND child_id=? ' +
+    'SELECT command_json FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? ' +
       "AND operation='write_prompt' AND turn_number=? AND state='withdrawn' AND json_extract(outcome_json,'$.child_outcome.result.reason')=? " +
-      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
+      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
     [
+      child.conversation_id,
       child.executor_incarnation,
       child.child_id,
       turn,
       'executor_process_replaced',
+      child.conversation_id,
       child.executor_incarnation,
       child.child_id,
     ],
@@ -1302,7 +1305,8 @@ export function late_steers_left_by_a_restart(
 ): readonly LateSteerAfterRestart[] {
   const uncertain = sql.all<{ conversation_id: string; sequence: string; payload: string }>(
     "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
-      'AND EXISTS(SELECT 1 FROM executor_commands own WHERE own.conversation_id=e.conversation_id AND own.machine_id=?) ' +
+      // LIMIT keeps SQLite from moving the machine check after both receipt lookups.
+      'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=? LIMIT 1) ' +
       "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE r.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
       "AND later.sequence>e.sequence AND later.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
       "AND json_extract(later.payload,'$.sender_message_id')=json_extract(e.payload,'$.sender_message_id')) ORDER BY e.conversation_id,e.sequence",

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { create, fixture, now } from './ticket_fixture.ts';
+import { create, edit, fixture, manager, now } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -115,5 +116,40 @@ test('an event leaves the totals alone and an association change still recounts 
     }),
   );
   expect(conversations('chief:chief')).toBe(2);
+  // The conversation marks above can mask a missed Ticket recount. Move a Ticket
+  // with no conversation, then change its inherited project and settlement.
+  const parent = manager(database, 'Planning');
+  const unlinked = create(database);
+  const counts = () =>
+    database.read((sql) =>
+      ['workspace', 'chief:chief', 'manager:' + parent].map(
+        (id) =>
+          sql.get<{ n: number }>(
+            "SELECT json_extract(value,'$.child_count') AS n FROM navigation_records WHERE kind='totals' AND id=?",
+            [id],
+          )?.n,
+      ),
+    );
+  expect(counts()).toEqual([2, 2, 0]);
+  edit(database, unlinked, { manager_id: parent });
+  expect(counts()).toEqual([2, 1, 1]);
+  const child = () =>
+    database.read((sql) =>
+      sql.get<{ project_id: string; visible: number }>(
+        `SELECT project_id, EXISTS (SELECT 1 FROM navigation_view_memberships m
+      WHERE m.kind=v.kind AND m.id=v.id AND json_extract(m.section_key,'$[0]')='rail_tickets') AS visible
+      FROM navigation_view_index v WHERE kind='ticket' AND id=?`,
+        [unlinked.id],
+      ),
+    );
+  expect(child()).toEqual({ project_id: 'project_vylo', visible: 1 });
+  database.write((tx) =>
+    tx.run("UPDATE managers SET project_id='project_other' WHERE id=?", [parent]),
+  );
+  expect(child()).toEqual({ project_id: 'project_other', visible: 1 });
+  database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [parent]));
+  expect(child()).toEqual({ project_id: 'project_other', visible: 0 });
+  database.write((tx) => apply(tx, 'delete', unlinked.id, { principal: OWNER, now }));
+  expect(counts()).toEqual([1, 1, 0]);
   navigation.close();
 });
