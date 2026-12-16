@@ -214,23 +214,28 @@ struct UsageLedgerAccount: View {
     let color: Color
     let updated: Bool
     let now: Date
+    /// The Sidebar's Usage card sets its text one step smaller, as the desktop card is.
+    var compact = false
+    private var titleFont: Font { compact ? .subheadline.weight(.semibold) : .body.weight(.semibold) }
+    private var rowFont: Font { compact ? .footnote : .subheadline }
+    private var noteFont: Font { compact ? .caption : .footnote }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             HStack(spacing: PanelsTheme.Space.sm) {
                 ConversationBackendMark(backend: account.backendKey)
-                Text(backend).font(.body.weight(.semibold)).lineLimit(1)
+                Text(backend).font(titleFont).lineLimit(1)
                 if let label = account.accountLabel {
-                    Text(label).font(.subheadline).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                    Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
                 }
-                if let plan = account.plan { Text(plan).font(.footnote).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
+                if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
                 Spacer(minLength: PanelsTheme.Space.sm)
                 if account.checking {
                     RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
                 } else if let note = UsagePresentation.failureNote(account, now: now) {
-                    Text(note).font(.footnote).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
+                    Text(note).font(noteFont).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
                 } else if updated {
-                    Text("Updated").font(.footnote).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+                    Text("Updated").font(noteFont).foregroundStyle(PanelsTheme.faint).transition(.opacity)
                 }
             }
             if account.observedAt == nil && account.checking {
@@ -238,10 +243,10 @@ struct UsageLedgerAccount: View {
                     RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed).frame(width: 64, height: 10)
                     Spacer()
                     bar(nil)
-                    Text("—").font(.subheadline).foregroundStyle(PanelsTheme.faint).frame(width: 68, alignment: .trailing)
+                    Text("—").font(rowFont).foregroundStyle(PanelsTheme.faint).frame(width: 68, alignment: .trailing)
                 }
             } else if account.observedAt == nil || account.windows.isEmpty {
-                Text("No figures for this account yet.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
+                Text("No figures for this account yet.").font(rowFont).foregroundStyle(PanelsTheme.faint)
             } else {
                 ForEach(account.windows, id: \.id) { window in row(window) }
             }
@@ -256,15 +261,15 @@ struct UsageLedgerAccount: View {
         let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
         return HStack(spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(window.label).font(.subheadline).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
                 if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
-                    Text("resets \(reset)").font(.footnote).foregroundStyle(PanelsTheme.faint).monospacedDigit()
+                    Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
                 }
             }
             Spacer(minLength: PanelsTheme.Space.sm)
             bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
             Text("\(left)% left")
-                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .font(rowFont.weight(.medium)).monospacedDigit()
                 .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
                 .frame(width: 68, alignment: .trailing)
         }

@@ -348,7 +348,7 @@ private struct SidebarUsageCard: View {
                         ForEach(accounts.accounts) { account in
                             UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
                                                color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
-                                               updated: false, now: now)
+                                               updated: false, now: now, compact: true)
                         }
                         if accounts.accounts.isEmpty { note("No account reports limits yet.") }
                     } else if resource.error != nil {
