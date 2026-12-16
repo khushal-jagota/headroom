@@ -767,7 +767,7 @@ import UniformTypeIdentifiers
             default: presentation = .system
             }
             return ConversationRow(id: retryAliases[item.id] ?? item.id, text: body.text, own: body.isOwnerPrompt, note: note,
-                senderLabel: body.kind == "message_to_agent" ? "Message to another agent" : (body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil),
+                senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
                 retryID: local?.retryable == true ? local?.id : nil, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
