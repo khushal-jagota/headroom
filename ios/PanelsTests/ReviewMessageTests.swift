@@ -382,6 +382,7 @@ import XCTest
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
     }
 
+    private static let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
     func testEachQuestionKeepsItsOwnWordsChoicesAndFiles() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -406,7 +407,9 @@ import XCTest
         decision.editors["colours"]?.draft = "Ochre"
         decision.wordsChanged(in: colours)
         XCTAssertFalse(decision.complete)
-        decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        // The answer route takes four fields on a picture, so a photo's size stays on the phone.
+        decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
+                                                 .init(piece: "image", data: Self.pixel, mediaType: "image/png", fileName: "photo.png")]
         XCTAssertTrue(decision.complete)
         let reopened = ReviewAskDecision()
         await reopened.load(item: ask, api: api, viewFreshAt: .now)
@@ -429,7 +432,8 @@ import XCTest
         XCTAssertNil(answers["colours"]?["attachments"])
         XCTAssertEqual(answers["file"]?["answers"] as? [String], [])
         let files = try XCTUnwrap(answers["file"]?["attachments"] as? [[String: String]])
-        XCTAssertEqual(files, [["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "sample.txt"]])
+        XCTAssertEqual(files, [["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "sample.txt"],
+                               ["piece": "image", "data": Self.pixel, "media_type": "image/png", "file_name": "photo.png"]])
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
     }
 

@@ -558,7 +558,8 @@ import os
             guard let ready = status, ready.state == "ready" else {
                 throw APIError(status: 0, message: status?.error ?? "The video upload did not finish. Try again.")
             }
-            resolved.append(.init(piece: "attachment_upload", uploadId: ready.uploadId))
+            let size = await VideoAttachments.displaySize(video.fileURL)
+            resolved.append(.init(piece: "attachment_upload", uploadId: ready.uploadId, width: size?.width, height: size?.height))
         }
         return resolved
     }

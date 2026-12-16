@@ -34,17 +34,20 @@ struct ConversationMediaTile: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { showing = true } label: {
                 if media {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10).fill(PanelsTheme.raised)
-                        if let thumbnail {
-                            Image(uiImage: thumbnail).resizable().scaledToFit().frame(maxHeight: 240)
-                        } else if error == nil { RingSpinner(size: .compact).frame(height: 140) }
-                        else { Image(systemName: isVideo ? "video" : "photo").frame(height: 140).foregroundStyle(PanelsTheme.faint) }
-                        if isVideo {
-                            Image(systemName: "play.fill").foregroundStyle(.white).padding(14).background(.black.opacity(0.65), in: Circle())
+                    // The box has its final size before the picture loads, so rows never move.
+                    ConversationMediaBox(piece: piece) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10).fill(PanelsTheme.raised)
+                            if let thumbnail {
+                                Image(uiImage: thumbnail).resizable().scaledToFit()
+                            } else if error == nil { RingSpinner(size: .compact) }
+                            else { Image(systemName: isVideo ? "video" : "photo").foregroundStyle(PanelsTheme.faint) }
+                            if isVideo {
+                                Image(systemName: "play.fill").foregroundStyle(.white).padding(14).background(.black.opacity(0.65), in: Circle())
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 } else {
                     Label(name, systemImage: "doc").font(ConversationTypography.body)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -145,6 +148,26 @@ struct ConversationMediaTile: View {
                 kCGImageSourceThumbnailMaxPixelSize: 900
               ] as CFDictionary) else { return nil }
         return UIImage(cgImage: image)
+    }
+}
+
+/// A picture's or video's box in the chat: the full row width, at the height
+/// `mediaBoxHeight` gives. The picture fits inside it.
+struct ConversationMediaBox: Layout {
+    let piece: ConversationBody.Piece
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let limit = ConversationBody.Piece.mediaBoxMaximumHeight
+        if let boxWidth = proposal.width, boxWidth.isFinite {
+            return CGSize(width: boxWidth, height: piece.mediaBoxHeight(width: boxWidth))
+        }
+        // An open width asks for the natural size: the picture at the height limit, no wider
+        // than the box drawn for a picture with no size.
+        guard let width = piece.width, let height = piece.height, width > 0, height > 0 else { return CGSize(width: 320, height: limit) }
+        let natural = min(320, limit * Double(width) / Double(height))
+        return CGSize(width: natural, height: piece.mediaBoxHeight(width: natural))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 }
 

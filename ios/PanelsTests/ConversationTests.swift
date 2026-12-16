@@ -281,6 +281,25 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.showLatest, "A pre-alignment layout measurement must not detach following")
     }
 
+    func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
+        var held = ConversationHeldScroll()
+        // Two moves before the scroll lands add up from the measured place.
+        XCTAssertEqual(held.hold(moved: 100, measured: 500), 600)
+        XCTAssertEqual(held.hold(moved: 50, measured: 500), 650)
+        held.measure(500) // Content grew, the scroll has not landed yet.
+        XCTAssertEqual(held.target, 650)
+        held.measure(650)
+        XCTAssertNil(held.target)
+        // The list clamped the scroll short of the target: the next move starts from there.
+        _ = held.hold(moved: 300, measured: 650)
+        held.measure(800)
+        XCTAssertNil(held.target)
+        XCTAssertEqual(held.hold(moved: 20, measured: 800), 820)
+        // Rows above shrank near the top: the target stops at the top of the content.
+        held.release()
+        XCTAssertEqual(held.hold(moved: -80, measured: 30), 0)
+    }
+
     func testLatestGestureInterruptsReturnAndKeepsReadingPosition() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
@@ -297,19 +316,6 @@ import UniformTypeIdentifiers
         policy.beginGesture()
         policy.endGesture(distance: -20)
         XCTAssertTrue(policy.shouldFollowContent)
-        XCTAssertFalse(policy.hasNewOutput)
-    }
-
-    func testOpeningUnreadDoesNotFollowUntilReaderReturns() {
-        var policy = ConversationScrollPolicy()
-        policy.open(atUnread: true)
-        policy.measure(distance: 500)
-        XCTAssertTrue(policy.showLatest)
-        XCTAssertFalse(policy.shouldFollowContent)
-        policy.receiveOutput()
-        policy.open(atUnread: false)
-        XCTAssertTrue(policy.shouldFollowContent)
-        XCTAssertFalse(policy.showLatest)
         XCTAssertFalse(policy.hasNewOutput)
     }
 
@@ -644,12 +650,42 @@ import UniformTypeIdentifiers
         XCTAssertEqual(json["sender_message_id"] as? String, "message-1")
         XCTAssertEqual(json["mode"] as? String, "steer")
         XCTAssertEqual(json["sent_at_unix_milliseconds"] as? Int, 123)
-        let sent = try XCTUnwrap(json["content"] as? [[String: String]])
-        XCTAssertEqual(sent.first, ["piece": "text", "text": "Hello"])
-        XCTAssertEqual(sent.last?["media_type"], "image/jpeg")
-        XCTAssertEqual(sent.last?["file_name"], "Picture.jpg")
-        XCTAssertEqual(sent.last?["data"], content.last?.data)
+        let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
+        XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
+        XCTAssertEqual(sent.last?["media_type"] as? String, "image/jpeg")
+        XCTAssertEqual(sent.last?["file_name"] as? String, "Picture.jpg")
+        XCTAssertEqual(sent.last?["data"] as? String, content.last?.data)
         XCTAssertNil(sent.last?["mediaType"])
+        // The size lets the chat draw the photo's box before the stored copy loads.
+        XCTAssertEqual(sent.last?["width"] as? Int, 1)
+        XCTAssertEqual(sent.last?["height"] as? Int, 1)
+    }
+
+    // A phone photo is often stored sideways with an orientation mark. Its sent size is the
+    // size it shows at, or its box is the wrong shape and the chat moves when it loads.
+    func testPhotoSizeIsTheSizeItShowsAt() async throws {
+        let image = try XCTUnwrap(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage())
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let prepared = try await ConversationImagePreparation.prepare([
+            .init(piece: "image", data: (encoded as Data).base64EncodedString(), mediaType: "image/jpeg", fileName: "Sideways.jpg")
+        ])
+        XCTAssertEqual(prepared.first?.width, 20)
+        XCTAssertEqual(prepared.first?.height, 40)
+    }
+
+    func testMediaBoxHasItsFinalHeightBeforeThePictureLoads() {
+        let sized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 1200, height: 800)
+        XCTAssertEqual(sized.mediaBoxHeight(width: 300), 200)
+        let tall = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 800, height: 1600)
+        XCTAssertEqual(tall.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
+        let unsized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil)
+        XCTAssertEqual(unsized.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
+        let strip = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 100_000, height: 1)
+        XCTAssertEqual(strip.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMinimumHeight)
     }
 
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
@@ -1051,56 +1087,37 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.latestLine, "Live words completed")
     }
 
-    func testFirstUnreadUsesOwnerMessageBoundaryNotToolActivity() async throws {
-        let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
-        var read = Self.item("read", kind: "agent_message", text: "Read")
-        read["source_sequence"] = 3
-        var unread = Self.item("unread", kind: "agent_message", text: "Unread")
-        unread["source_sequence"] = 8
-        await service.setSnapshot(Self.snapshot([read, unread], ownerSequence: 8))
-        await model.refresh(using: service, transcript: true)
-        let config = #"{"backend_key":"codex","model":"sol","owner_read_through_sequence":4,"latest_sequence":20}"#
-        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(config.utf8)))
-        XCTAssertEqual(model.firstUnreadID, "unread")
-        let caughtUp = config.replacingOccurrences(of: "sequence\":4", with: "sequence\":8")
-        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(caughtUp.utf8)))
-        XCTAssertFalse(model.hasUnread)
-    }
-
-    func testReadCreditRequiresVisibleDecodedRowsInTheActiveConversation() async throws {
+    // As on the desktop, an open chat is read through its newest server row, also one
+    // below the screen. The reader that scrolled up before the note arrived missed it.
+    func testOpenChatIsReadThroughItsNewestServerRow() async throws {
         let service = ConversationStub(fate: "started")
         var shown = Self.item("shown", kind: "agent_message", text: "On screen")
         shown["source_sequence"] = 8
-        var hidden = Self.item("hidden", kind: "agent_message", text: "Not on screen")
-        hidden["source_sequence"] = 12
-        await service.setSnapshot(Self.snapshot([shown, hidden], ownerSequence: 12))
+        var below = Self.item("below", kind: "agent_message", text: "Below the screen")
+        below["source_sequence"] = 12
+        await service.setSnapshot(Self.snapshot([shown, below], ownerSequence: 12))
         let model = ConversationModel(); model.conversationID = "conv_1"
         await model.refresh(using: service, transcript: true)
         let config = #"{"backend_key":"codex","owner_read_through_sequence":0}"#
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(config.utf8)))
-        let afterPoll = await service.readRequests
-        XCTAssertTrue(afterPoll.isEmpty)
-        await model.acknowledgeVisibleRows(["shown"], active: false, using: service)
-        await model.acknowledgeVisibleRows([], active: true, using: service)
-        let whileHidden = await service.readRequests
-        XCTAssertTrue(whileHidden.isEmpty, "Hidden/background and dock views have no visible rows")
-        await model.acknowledgeVisibleRows(["shown"], active: true, using: service)
-        let visible = await service.readRequests
-        XCTAssertEqual(visible.map(\.throughSequence), [8], "The hidden latest row/status must not earn credit")
         XCTAssertTrue(model.hasUnread)
+        await model.acknowledgeOpenChat(active: false, using: service)
+        let whileHidden = await service.readRequests
+        XCTAssertTrue(whileHidden.isEmpty, "The dock, the background and a covered screen earn nothing")
+        await model.acknowledgeOpenChat(active: true, using: service)
+        let opened = await service.readRequests
+        XCTAssertEqual(opened.map(\.throughSequence), [12])
+        XCTAssertFalse(model.hasUnread)
         // An older in-flight configuration response cannot undo a confirmed read.
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(config.utf8)))
-        await model.acknowledgeVisibleRows(["shown"], active: true, using: service)
+        await model.acknowledgeOpenChat(active: true, using: service)
         let repeated = await service.readRequests
         XCTAssertEqual(repeated.count, 1)
-        await model.acknowledgeVisibleRows(["hidden"], active: true, using: service)
-        XCTAssertFalse(model.hasUnread)
         model.conversationID = "another"
-        XCTAssertNil(model.visibleReadBoundary(rowIDs: ["hidden"], active: true), "Rows belong to the conversation they were loaded from")
+        XCTAssertNil(model.openReadBoundary(active: true), "Rows belong to the conversation they were loaded from")
     }
 
-    func testDeferredAndFailedReadAcknowledgmentKeepUnreadState() async throws {
+    func testFailedReadAcknowledgmentKeepsUnreadState() async throws {
         let service = ConversationStub(fate: "started", failure: .networkConnectionLost)
         let model = ConversationModel(); model.conversationID = "conv_1"
         let deferred: [String: Any] = ["kind": "row", "key": "long", "source_sequence": 8,
@@ -1108,13 +1125,9 @@ import UniformTypeIdentifiers
         await service.setSnapshot(Self.snapshot([deferred], ownerSequence: 8))
         await model.refresh(using: service, transcript: true)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(#"{"backend_key":"codex","owner_read_through_sequence":0}"#.utf8)))
-        await model.acknowledgeVisibleRows(["long"], active: true, using: service)
-        let beforeBody = await service.readRequests
-        XCTAssertTrue(beforeBody.isEmpty)
-        model.expandedBodies["long"] = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"agent_message","content":[{"piece":"text","text":"Decoded visible body"}]}"#.utf8))
-        await model.acknowledgeVisibleRows(["long"], active: true, using: service)
+        await model.acknowledgeOpenChat(active: true, using: service)
         let failed = await service.readRequests
-        XCTAssertEqual(failed.map(\.throughSequence), [8])
+        XCTAssertEqual(failed.map(\.throughSequence), [8], "A long note behind Read message counts, as on the desktop")
         XCTAssertTrue(model.hasUnread, "An unconfirmed acknowledgment cannot clear unread state")
     }
 
@@ -1177,16 +1190,16 @@ import UniformTypeIdentifiers
         model.restore(owner: .chief, api: api)
         XCTAssertEqual(model.rows.first?.text, "Saved words")
         XCTAssertEqual(model.status?.authority, "stale")
-        XCTAssertNil(model.visibleReadBoundary(rowIDs: ["saved"], active: true))
+        XCTAssertNil(model.openReadBoundary(active: true))
         let service = ConversationStub(fate: "started")
         await service.setSnapshot(Self.snapshot([row], ownerSequence: 8))
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.visibleReadBoundary(rowIDs: ["saved"], active: true)?.throughSequence, 8)
+        XCTAssertEqual(model.openReadBoundary(active: true)?.throughSequence, 8)
         let generation = model.beginTail()
         let gap = ConversationTailChanges(lens: "focus", fromSequence: 0, coverage: .init(throughSequence: 1), upserts: [], scopeChanges: [], removedKeys: [], invalidatedScopes: [], status: snapshot.status)
         let admitted = await model.applyTail(.changes(gap), generation: generation, using: service)
         XCTAssertFalse(admitted, "Saved display is never a stream patch base")
-        XCTAssertNil(model.visibleReadBoundary(rowIDs: ["saved"], active: true))
+        XCTAssertNil(model.openReadBoundary(active: true))
     }
 
     func testCollapsedDemandDoesNotReadOrAdmitTranscriptAndObsoleteTailCannotWin() async throws {

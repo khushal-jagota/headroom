@@ -112,11 +112,11 @@ resource handles for their pages, recaps, and detail documents. The Sidebar's
 Settled group keeps its paged list read, and reads only while expanded; its count
 comes from the view.
 
-The full conversation acknowledges remote rows only after they enter its visible
-scroll area. Polls, stream progress, the dock, hidden screens and inactive scenes
-earn no read credit. A deferred message earns credit only after its body is loaded
-and visible. The read point for that row's exact conversation and sequence moves
-on screen at once, and the outbox carries it to the server. Read positions never
+Opening the full conversation marks it read, as on the desktop: while it is in
+front, it reads through its newest row from a current server copy, and rows that
+arrive while it stays open are read too. Saved display, the dock, hidden screens
+and inactive scenes earn no read credit. The read point for that conversation and
+sequence moves on screen at once, and the outbox carries it to the server. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
@@ -659,8 +659,9 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening finds the first unread owner
-message, loading earlier pages if necessary, or returns to the latest line.
+Opening shows the latest line. While the owner reads, the thread holds the row at
+the top of the screen when rows above it change height. Picture and video boxes
+take their final size before the picture loads, from the size the sender gave.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.

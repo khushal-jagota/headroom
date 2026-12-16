@@ -36,6 +36,10 @@ struct ConversationSend: Codable, Sendable {
         var localVideo: SavedVideo? = nil
         var uploadId: String? = nil
         var preparationError: String? = nil
+        /// A photo's or video's shown size in pixels. The chat draws its box at this size
+        /// before the stored copy loads.
+        var width: Int? = nil
+        var height: Int? = nil
     }
 }
 extension ConversationSend {
