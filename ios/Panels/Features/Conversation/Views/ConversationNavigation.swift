@@ -116,20 +116,17 @@ struct ConversationScreen: View {
                                 model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                                ForEach(ConversationLens.allCases, id: \.self) { lens in
-                                    Text(lens.rawValue.capitalized).tag(lens)
-                                }
+                    // The lens is always in sight, as beside the desktop's message box: Focus
+                    // hides the agent's working replies, and the reader can see that it does.
+                    ToolbarItem(placement: .principal) {
+                        Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
+                            ForEach(ConversationLens.allCases, id: \.self) { lens in
+                                Text(lens.rawValue.capitalized).tag(lens)
                             }
-                            .onChange(of: model.lens) { _, _ in Haptics.selection() }
-                        } label: {
-                            Image(systemName: "ellipsis")
                         }
-                        .accessibilityLabel("Conversation actions")
-                        .accessibilityIdentifier("conversation-actions")
-                        .accessibilityValue(model.lens.rawValue.capitalized)
+                        .pickerStyle(.segmented).fixedSize()
+                        .onChange(of: model.lens) { _, _ in Haptics.selection() }
+                        .accessibilityIdentifier("conversation-lens")
                     }
                 }
         }
@@ -202,7 +199,7 @@ private struct ConversationSurface: View {
                     currentConversationConfirmed = current == conversationID
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    model.reportReadFailure(error)
+                    model.reportReadFailure(error, transcript: false)
                 }
             }
             // The open tail below delivers the transcript and status. A conversation that
@@ -217,10 +214,20 @@ private struct ConversationSurface: View {
                 let generation = model.beginTail(resuming: after != nil)
                 defer { model.endTail(generation: generation) }
                 var applied = false, failed = false
+                // The first snapshot can be slow or lost on a poor link. Then one plain read
+                // fills the screen, so the chat never waits on the tail alone.
+                let fallback = Task { @MainActor in
+                    try await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled, model.tailAfterSequence == nil else { return }
+                    await model.refresh(using: store.client, transcript: isPage)
+                }
+                defer { fallback.cancel() }
                 do {
                     for try await frame in store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
                         let before = configurationFacts
-                        guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else { break }
+                        guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
+                            break
+                        }
                         // Held prompts, the read boundary and the running model change with a
                         // new owner message, a turn edge or a held prompt's arrival, and are
                         // read once per connection.
@@ -235,11 +242,11 @@ private struct ConversationSurface: View {
                 }
                 if Task.isCancelled { return }
                 // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection after 2 s. A stream the server ends cleanly before its first
-                // frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
+                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
+                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
                 // not cost it a request every 2 s.
                 misses = applied || failed ? 0 : misses + 1
-                let wait: Duration = applied ? .milliseconds(250) : failed ? .seconds(2) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
@@ -260,9 +267,14 @@ private struct ConversationSurface: View {
     private func readConfiguration() async {
         let api = store.client
         let id = model.conversationID, generation = model.readerGeneration
-        if let configuration = try? await api.conversationConfiguration(owner, id: id), !Task.isCancelled,
-           api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID {
+        do {
+            let configuration = try await api.conversationConfiguration(owner, id: id)
+            guard !Task.isCancelled, api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID else { return }
             model.applyConfiguration(configuration)
+        } catch {
+            // A configuration this build cannot read says so, as any other failed read does.
+            guard !Task.isCancelled, generation == model.readerGeneration, id == model.conversationID else { return }
+            model.reportReadFailure(error, transcript: false)
         }
     }
 
@@ -436,6 +448,17 @@ struct ConversationThread: View {
                     if model.older != nil {
                         Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
                             .disabled(model.loadingOlder).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 20)
+                    }
+                    // Until the server's rows arrive, the chat says so. It never passes off the
+                    // phone's own unsent messages as the whole conversation.
+                    if model.items.isEmpty, model.transcriptLoading || model.transcriptReadFailed {
+                        HStack(spacing: 8) {
+                            if !model.transcriptReadFailed { RingSpinner(size: .compact) }
+                            Text(model.transcriptReadFailed ? "Messages did not load. The app tries again." : "Loading messages")
+                        }
+                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
+                        .accessibilityIdentifier("conversation-transcript-loading")
                     }
                     ForEach(model.rows) { row in
                         HStack {
@@ -715,6 +738,9 @@ struct ConversationDetailSmokeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [AppRoute] = []
+    // Every pushed route reads these, as under AppShell.
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             List {
@@ -723,6 +749,8 @@ struct ConversationDetailSmokeView: View {
                 NavigationLink("Chief fixture", value: AppRoute.chief)
             }.panelsScreen()
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "\(store.baseURL.absoluteString):\(scenePhase == .active)") {
             if scenePhase == .active { await store.run() }
         }
@@ -734,6 +762,8 @@ struct ConversationSmokeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var refreshError: String?
     @State private var path: [AppRoute] = []
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             ScrollView {
@@ -755,6 +785,8 @@ struct ConversationSmokeView: View {
                     }
                 }
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await Outbox.shared.run(api: store.client) }
         }

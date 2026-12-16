@@ -287,7 +287,7 @@ private final class ReviewChiefState: @unchecked Sendable {
                 reads.append(path)
                 value = ["receipts": received.map { [["sender_message_id": sent.last?["sender_message_id"] ?? "", "fate": $0]] } ?? []]
             } else {
-                let prompts: [[String: Any]] = queued ? [["held_prompt_id": "held", "sender_message_id": sent.last?["sender_message_id"] ?? "", "content": []]] : []
+                let prompts: [[String: Any]] = queued ? [["held_prompt_id": "held", "sender_message_id": sent.last?["sender_message_id"] ?? "", "text": ""]] : []
                 value = ["backend_key": "codex", "held_prompts": prompts]
             }
             return try JSONSerialization.data(withJSONObject: value)
