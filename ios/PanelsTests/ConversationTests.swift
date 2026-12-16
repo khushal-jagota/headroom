@@ -491,15 +491,60 @@ import UniformTypeIdentifiers
         XCTAssertTrue(landed)
         XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
     }
-    /// Every page, item and status shape that the server writes now, from
-    /// server/conversation/views/testing/phone_wire_corpus.ts, decodes whole.
-    func testEveryConversationShapeTheServerWritesDecodes() throws {
+    private func conversationCorpus() throws -> [String: Any] {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "conversation-wire", withExtension: "json", subdirectory: "Fixtures"))
 #else
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "conversation-wire", withExtension: "json"))
 #endif
-        let corpus = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    // Decoding can succeed even when the phone then drops a row or shows Full's work in Focus.
+    func testFocusKeepsServerRowsAndUpdatesWorkInPlace() async throws {
+        let corpus = try conversationCorpus()
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
+            model.lens = lens
+            if lens == .focus { XCTAssertTrue(model.rows.isEmpty, "Full must not leak through while Focus loads") }
+            let data = try JSONSerialization.data(withJSONObject: [
+                "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
+                "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
+                "coverage": ["through_sequence": 43]
+            ])
+            let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
+            model.beginTail()
+            let applied = await model.applyTail(.snapshot(snapshot), using: service)
+            XCTAssertTrue(applied)
+            return snapshot
+        }
+        _ = try await open(.full)
+        let focus = try await open(.focus)
+        let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
+        XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)
+        XCTAssertTrue(model.rows.contains { $0.text == "Safety check blocked · shell · blocked" })
+        XCTAssertTrue(model.rows.contains { $0.text == "Background task completed · Long job" })
+        XCTAssertTrue(model.rows.contains { $0.text == "From chief" && !$0.own })
+        XCTAssertTrue(model.rows.contains { $0.text == "Holding the PR" && $0.presentation == .message })
+
+        // The corpus has no standalone tool call. A subagent uses that shape in both frames.
+        for (sequence, state) in [(44, "running"), (45, "completed")] {
+            let json = #"{"kind":"row","key":"e44","row_kind":"tool_call","order":{"sequence":44,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
+            let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
+            let delta = ConversationTailChanges(lens: "focus", fromSequence: sequence - 1, coverage: .init(throughSequence: sequence),
+                upserts: [agent], scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: [agent.key], removedKeys: [])],
+                removedKeys: [], invalidatedScopes: [], status: focus.status)
+            let applied = await model.applyTail(.changes(delta), using: service)
+            XCTAssertTrue(applied)
+            XCTAssertEqual(model.rows.filter { $0.id == agent.key }.map { $0.body?.status }, [state])
+        }
+    }
+
+    /// Every page, item and status shape that the server writes now, from
+    /// server/conversation/views/testing/phone_wire_corpus.ts, decodes whole.
+    func testEveryConversationShapeTheServerWritesDecodes() throws {
+        let corpus = try conversationCorpus()
         var pages = 0, statuses = 0
         for (name, document) in corpus.sorted(by: { $0.key < $1.key }) {
             let data = try JSONSerialization.data(withJSONObject: document)
