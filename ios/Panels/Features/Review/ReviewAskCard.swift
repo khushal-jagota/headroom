@@ -36,12 +36,14 @@ struct ReviewAskCard: View {
         } dock: {
             ReviewDock {
                 ReviewButtonRow {
-                    Button("Skip") { Haptics.selection(); onSkip(nil) }
+                    Button("Skip") { Haptics.play(.tap); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished || decision.preparing).accessibilityIdentifier("review.skip")
                     if item.keyRequest == nil, decision.permission == nil, decision.userInput != nil {
                         Button("Send answer") {
                             Task {
+                                let shown = decision.error
                                 if await decision.sendAnswer(api: store.client, current: { isActive && !finished }) { finish() }
+                                else { Haptics.playError(shown: shown, now: decision.error) }
                             }
                         }
                         .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
@@ -63,7 +65,7 @@ struct ReviewAskCard: View {
     private func finish() {
         guard !finished else { return }
         finished = true
-        Haptics.success()
+        Haptics.play(.success)
         onResolve(nil)
     }
 }
@@ -156,7 +158,9 @@ struct AgentAskForm: View {
         ForEach(permission.orderedOptions, id: \.optionId) { option in
             Button {
                 guard current() else { return }
+                let shown = decision.error
                 if decision.answerPermission(option, askID: permission.askId, api: store.client) { resolved() }
+                else { Haptics.playError(shown: shown, now: decision.error) }
             } label: {
                 Text(option.label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             }
@@ -177,7 +181,7 @@ struct AgentAskForm: View {
                 .padding(.bottom, 4)
             ForEach(question.options, id: \.label) { option in
                 let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
-                Button { Haptics.selection(); decision.toggle(option.label, in: question) } label: {
+                Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
                             .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
@@ -227,7 +231,9 @@ struct AgentAskForm: View {
 
     private func sendAnswer() {
         Task {
+            let shown = decision.error
             if await decision.sendAnswer(api: store.client, current: current) { resolved() }
+            else { Haptics.playError(shown: shown, now: decision.error) }
         }
     }
 }
@@ -251,7 +257,7 @@ struct ConversationAskCard: View {
     }
 
     var body: some View {
-        AgentAskForm(decision: decision, messageDraft: model, current: current, reload: load, resolved: { Haptics.success() })
+        AgentAskForm(decision: decision, messageDraft: model, current: current, reload: load, resolved: { Haptics.play(.success) })
             .task { await load() }
     }
 }

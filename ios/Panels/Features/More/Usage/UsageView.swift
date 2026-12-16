@@ -53,7 +53,7 @@ struct UsageView: View {
         .panelsRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await refresh() } } label: {
+                Button { Haptics.play(.press); Task { await refresh(announcesResult: true) } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .labelStyle(.titleAndIcon)
                         .symbolEffect(.rotate, isActive: busy)
@@ -63,9 +63,9 @@ struct UsageView: View {
                 .disabled(busy)
             }
         }
-        .onChange(of: metric) { _, _ in Haptics.selection() }
-        .onChange(of: days) { _, _ in Haptics.selection() }
-        .onChange(of: provider) { _, _ in Haptics.selection() }
+        .onChange(of: metric) { _, _ in Haptics.play(.selection) }
+        .onChange(of: days) { _, _ in Haptics.play(.selection) }
+        .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
@@ -167,10 +167,11 @@ struct UsageView: View {
         let value = period.providers.first { $0.provider == provider }
         return metric == "Cost" ? value?.costUsd : value?.totalTokens
     }
-    @MainActor private func refresh() async {
+    /// Pull to refresh keeps the system's own feedback; the toolbar button plays its outcome.
+    @MainActor private func refresh(announcesResult: Bool = false) async {
         guard !busy else { return }
         refreshing = true
-        Haptics.light()
+        if announcesResult { Haptics.prepare(.success) }
         defer { refreshing = false }
         let client = store.client
         var failures: [String] = []
@@ -195,7 +196,7 @@ struct UsageView: View {
         }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
-        if failures.isEmpty { Haptics.success() } else { Haptics.error() }
+        if announcesResult { Haptics.play(failures.isEmpty ? .success : .error) }
     }
     @MainActor private func load() async {
         if metric == "Limits" { await accountsResource.refresh() }

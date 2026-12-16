@@ -38,6 +38,6 @@ struct TicketActionsSheet: View {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         components?.fragment = "/workspace/\(ticket.id)"
         UIPasteboard.general.url = components?.url
-        Haptics.success(); dismiss()
+        Haptics.play(.success); dismiss()
     }
 }

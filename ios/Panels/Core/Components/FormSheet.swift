@@ -18,14 +18,14 @@ import SwiftUI
 
     private func begin() -> Bool {
         guard !busy else { return false }
-        busy = true; error = nil; Haptics.light()
+        busy = true; error = nil; Haptics.play(.press); Haptics.prepare(.success)
         return true
     }
 
     private func finish(_ work: () async throws -> Void) async -> Bool {
         defer { busy = false }
-        do { try await work(); Haptics.success(); return true }
-        catch { self.error = error.localizedDescription; Haptics.error(); return false }
+        do { try await work(); Haptics.play(.success); return true }
+        catch { self.error = error.localizedDescription; Haptics.play(.error); return false }
     }
 }
 
