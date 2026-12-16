@@ -432,6 +432,13 @@ export interface ViewPlanProgress {
 export interface ViewRestFacts {
   latest_happened: ViewRestEvent | null;
   latest_turn: ConversationViewTurn | null;
+  /** The task's own turn, even if Focus omits its head. Null duration while live. */
+  background_work?: {
+    key: string;
+    started_at_unix_milliseconds: number;
+    duration_seconds: number | null;
+    hidden_in_focus: boolean;
+  };
   latest_tool: ViewRestTool | null;
   permission_title_excerpt: string | null;
   latest_owner_message_sequence: number;

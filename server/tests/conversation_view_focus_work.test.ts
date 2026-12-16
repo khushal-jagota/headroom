@@ -8,7 +8,7 @@ import {
 } from '../conversation/record/codec.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
 import { append_projection } from '../conversation/views/data/writer.ts';
-import { read_status } from '../conversation/views/status.ts';
+import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
@@ -412,6 +412,81 @@ test('a resend folds the refused message it sends again away, in both lenses', (
   });
 });
 
+const live: ViewStatusLiveOutput = {
+  runtime_epoch: 'test',
+  output: () => null,
+  status: () => [0, null, 0],
+  latest_tool_id: () => null,
+  progress: () => null,
+  read_chunk: () => {
+    throw new Error('No live output');
+  },
+};
+
+test('Focus times overlapping background tasks through cancellation on their own turn', () => {
+  const check = { task_id: 'check', task_description: 'Check tests' };
+  const build = { task_id: 'build', task_description: 'Build package' };
+  const first: [ConversationEventKind, unknown][] = [
+    [
+      'prompt',
+      {
+        sender_label: 'owner',
+        text: 'Delegate the check',
+        mode: 'queue',
+        sender: owner,
+        sent_at_unix_milliseconds: 100750,
+      },
+    ],
+    ['background_task_started', check],
+    ['background_task_started', build],
+    ['turn_ended', { ending: 'failed', error_summary: 'Earlier failure' }],
+  ];
+  const cancelled: [ConversationEventKind, unknown] = [
+    'background_task_ended',
+    { ...build, task_status: 'cancelled' },
+  ];
+  const timing = (rows: typeof first) =>
+    projected(rows).read(
+      (sql) => read_status(sql, 'c', 'focus', live, { running: false }).rest.background_work,
+    );
+  // Losing the task without an end row must not invent a finish time.
+  expect(timing(first)).toBeUndefined();
+  first.push(['background_task_ended', { ...check, task_status: 'completed' }]);
+  // Concurrent tasks share one interval. Cancellation ends it at the last event.
+  expect(timing([...first, cancelled])).toEqual({
+    key: 'turn:e1',
+    started_at_unix_milliseconds: 100750,
+    duration_seconds: 5,
+    hidden_in_focus: false,
+  });
+  const withBuild = (rows: typeof first) => {
+    const db = projected(rows);
+    db.write((tx) =>
+      tx.run("INSERT INTO conversation_background_tasks VALUES ('c','build','Build package')"),
+    );
+    return db;
+  };
+  withBuild(first).read((sql) => {
+    const status = read_status(sql, 'c', 'focus', live, { running: false });
+    expect(status.activity).toBe('background');
+    expect(status.rest.background_work).toMatchObject({ key: 'turn:e1', duration_seconds: null });
+  });
+
+  const next: typeof first = [
+    ...first,
+    ['agent_turn_started', { turn_number: 2, reason: "Sub-agent 'Check tests' finished" }],
+  ];
+  withBuild(next).read((sql) => {
+    const status = read_status(sql, 'c', 'focus', live, { running: true });
+    expect(status.rest.latest_turn?.started_at_unix_milliseconds).toBe(106000);
+    expect(status.rest.background_work).toBeUndefined();
+  });
+  // Even after the second turn settles, the old build belongs to the first.
+  expect(
+    timing([...next, ['turn_ended', { ending: 'completed', error_summary: null }], cancelled]),
+  ).toMatchObject({ key: 'turn:e1', duration_seconds: 7 });
+});
+
 // A prompted turn no longer supplies every turn boundary. Prove the new start opens
 // its own projected turn so status can name it and tools cannot attach to the old turn.
 test('an agent-started turn owns its work and keeps background task history', () => {
@@ -430,22 +505,7 @@ test('an agent-started turn owns its work and keeps background task history', ()
     ],
   ]);
   database.read((sql) => {
-    const status = read_status(
-      sql,
-      'c',
-      'focus',
-      {
-        runtime_epoch: 'test',
-        output: () => null,
-        status: () => [0, null, 0],
-        latest_tool_id: () => null,
-        progress: () => null,
-        read_chunk: () => {
-          throw new Error('No live output');
-        },
-      },
-      { running: true },
-    );
+    const status = read_status(sql, 'c', 'focus', live, { running: true });
     expect(status).toMatchObject({
       turn_key: 'turn:e5',
       turn_running: true,
