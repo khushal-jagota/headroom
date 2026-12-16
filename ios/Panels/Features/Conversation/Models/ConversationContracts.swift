@@ -15,6 +15,17 @@ struct ConversationPage: Codable, Sendable {
     var projectionVersion: Int? = nil
     var scope: ConversationCursor.Scope? = nil
     var newer: ConversationCursor? = nil
+    enum CodingKeys: String, CodingKey { case items, older, projectionVersion, scope, newer }
+}
+extension ConversationPage {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try ConversationItem.lossyList(values, forKey: .items)
+        older = try values.decodeIfPresent(ConversationCursor.self, forKey: .older)
+        projectionVersion = try values.decodeIfPresent(Int.self, forKey: .projectionVersion)
+        scope = try values.decodeIfPresent(ConversationCursor.Scope.self, forKey: .scope)
+        newer = try values.decodeIfPresent(ConversationCursor.self, forKey: .newer)
+    }
 }
 struct ConversationCursor: Codable, Sendable {
     let projectionVersion: Int
@@ -61,6 +72,33 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
         guard kind == "turn" || kind == "work_group" else { return nil }
         return .init(kind: kind, key: key)
     }
+}
+extension ConversationItem {
+    /// The items of one page or frame. An item that this build cannot read takes its place
+    /// as a row that says so, so one new row shape never costs the whole update.
+    private struct Header: Decodable {
+        let key: String
+        let turnKey: String?
+        let sourceSequence: Int?
+        let order: ConversationCursor.Order?
+    }
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    static func lossyList<Key: CodingKey>(_ values: KeyedDecodingContainer<Key>, forKey key: Key) throws -> [ConversationItem] {
+        var list = try values.nestedUnkeyedContainer(forKey: key)
+        var items: [ConversationItem] = []
+        while !list.isAtEnd {
+            // A failed decode leaves the list at the same element.
+            if let item = try? list.decode(ConversationItem.self) { items.append(item); continue }
+            guard let header = try? list.decode(Header.self) else { _ = try list.decode(Skip.self); continue }
+            let body = ConversationBody(kind: "unsupported", content: nil, title: unsupportedText, detail: nil, state: nil,
+                ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil)
+            items.append(ConversationItem(kind: "row", key: header.key, senderMessageId: nil, turnKey: header.turnKey,
+                sourceSequence: header.sourceSequence, body: .init(kind: "inline", value: body, reference: nil),
+                order: header.order, rowKind: "unsupported"))
+        }
+        return items
+    }
+    static let unsupportedText = "This item needs a newer version of the app."
 }
 struct ConversationDeliveredBody: Equatable, Codable, Sendable {
     let kind: String
@@ -327,6 +365,18 @@ struct ConversationConfiguration: Decodable, Sendable {
         }
     }
 }
+extension ConversationConfiguration.HeldPrompt {
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text, queueReason }
+    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
+        senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
+        if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }
+        else { content = [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)] }
+        queueReason = try values.decodeIfPresent(String.self, forKey: .queueReason)
+    }
+}
 struct ConversationRow: Identifiable, Equatable {
     let id: String
     let text: String
@@ -399,6 +449,20 @@ struct ConversationTailChanges: Decodable, Sendable {
     let removedKeys: [String]
     let invalidatedScopes: [ConversationCursor.Scope]
     let status: ConversationStatus
+    enum CodingKeys: String, CodingKey { case lens, fromSequence, coverage, upserts, scopeChanges, removedKeys, invalidatedScopes, status }
+}
+extension ConversationTailChanges {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        lens = try values.decode(String.self, forKey: .lens)
+        fromSequence = try values.decode(Int.self, forKey: .fromSequence)
+        coverage = try values.decode(ConversationCoverage.self, forKey: .coverage)
+        upserts = try ConversationItem.lossyList(values, forKey: .upserts)
+        scopeChanges = try values.decode([ScopeChanges].self, forKey: .scopeChanges)
+        removedKeys = try values.decode([String].self, forKey: .removedKeys)
+        invalidatedScopes = try values.decode([ConversationCursor.Scope].self, forKey: .invalidatedScopes)
+        status = try values.decode(ConversationStatus.self, forKey: .status)
+    }
 }
 enum ConversationTailFrame: Sendable {
     case snapshot(ConversationSnapshot)

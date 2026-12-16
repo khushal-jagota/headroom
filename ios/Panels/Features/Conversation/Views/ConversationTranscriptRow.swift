@@ -66,39 +66,31 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-            .task(id: "\(item.key)|\(model.lens)|\(model.scopeReaderReady)") {
-                if model.lens == .full, model.scopeReaderReady { await model.loadScope(item, using: store.client) }
-            }
             scopeFooter(item)
         }
     }
 
     @ViewBuilder private var workGroup: some View {
         if let item = row.item {
-            if item.entryCount == 1 {
-                Color.clear.frame(height: 0)
-                    .task(id: "\(item.key)|\(model.lens)|\(model.scopeReaderReady)") {
-                        if model.scopeReaderReady { await model.loadScope(item, using: store.client) }
+            // Full's timeline holds every message and every run of one call, so a run loads
+            // its calls only when the reader opens it, as on the web.
+            Button {
+                Task { await model.toggleScope(item, using: store.client) }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: row.scopeExpanded ? "chevron.down" : "chevron.right")
+                        .font(ConversationTypography.caption)
+                    Text(item.entryCount.map { "\($0) tool calls" } ?? "Tool calls")
+                    Spacer(minLength: 8)
+                    if item.settled != true {
+                        Text(activityUnknown ? "Unknown" : "Running").font(ConversationTypography.metadata)
                     }
-            } else {
-                Button {
-                    Task { await model.toggleScope(item, using: store.client) }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: row.scopeExpanded ? "chevron.down" : "chevron.right")
-                            .font(ConversationTypography.caption)
-                        Text(item.entryCount.map { "\($0) tool calls" } ?? "Tool calls")
-                        Spacer(minLength: 8)
-                        if item.settled != true {
-                            Text(activityUnknown ? "Unknown" : "Running").font(ConversationTypography.metadata)
-                        }
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(PanelsTheme.muted)
-                .accessibilityIdentifier("conversation-work-disclosure")
-                .accessibilityValue(row.scopeExpanded ? "Expanded" : "Collapsed")
-                if row.scopeLoading { RingSpinner(size: .compact) }
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.plain).foregroundStyle(PanelsTheme.muted)
+            .accessibilityIdentifier("conversation-work-disclosure")
+            .accessibilityValue(row.scopeExpanded ? "Expanded" : "Collapsed")
+            if row.scopeLoading { RingSpinner(size: .compact) }
             scopeFooter(item)
         }
     }
