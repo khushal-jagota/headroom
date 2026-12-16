@@ -29,6 +29,7 @@
 .tipRow { display: flex; min-width: 0; align-items: center; gap: 8px; margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
 .tipSwatch { width: 10px; height: 2.5px; flex: none; border-radius: 2px; background: var(--series); }
 .tipSwatch[data-dashed] { background: repeating-linear-gradient(to right, var(--series) 0 3px, transparent 3px 5px); }
+.tipSwatch[data-square] { width: 8px; height: 8px; }
 .tipName { min-width: 0; flex: 1; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .tipValue { flex: none; margin-left: 8px; color: var(--foreground); font-weight: var(--weight-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
 

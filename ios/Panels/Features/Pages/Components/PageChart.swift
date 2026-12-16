@@ -7,7 +7,6 @@ struct PageChart: View {
     var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active: String?
-    @State private var bodyVisible = false
     private var preference: PageChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
     @State private var drawnRange: String?
@@ -70,7 +69,7 @@ struct PageChart: View {
         .onChange(of: range, initial: true) { _, value in drawnRange = value }
     }
     private var chart: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: supporting ? 0 : 20) {
             if supporting {
                 Button { toggle() } label: {
                     VStack(alignment: .leading, spacing: 10) {
@@ -103,25 +102,20 @@ struct PageChart: View {
                     }
                 }
             }
-            if !supporting || preference.expanded {
-                VStack(alignment: .leading, spacing: 20) {
-                    if supporting { rangeSwitch }
-                    if quiet == nil { plot }
-                    if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
-                    if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
-                }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0)
-                    .transition(supporting && !reduceMotion ? .pageDisclosure : .opacity)
+            if supporting {
+                PageFold(open: preference.expanded) { chartBody }
+            } else {
+                chartBody
             }
         }
         .modifier(PageChartContainer(framed: !integrated || supporting))
-        .onAppear {
-            bodyVisible = preference.expanded
-        }
-        .task(id: preference.expanded) {
-            let open = preference.expanded
-            if open { try? await Task.sleep(for: .seconds(reduceMotion ? 0 : PanelsTheme.PageKit.delay)) }
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(open ? PanelsTheme.PageKit.standardDuration : PanelsTheme.PageKit.instantDuration)) { bodyVisible = open }
+    }
+    private var chartBody: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if supporting { rangeSwitch }
+            if quiet == nil { plot }
+            if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
+            if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
         }
     }
     @ViewBuilder private var title: some View {
