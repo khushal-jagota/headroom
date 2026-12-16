@@ -492,8 +492,9 @@ card above the row. Only one is open at a time, the same icon closes it, and it 
 Sidebar. A tall card stops at about half the Sidebar and scrolls. Settled lists the settled
 Managers; each row has Reopen, which uses the existing Manager endpoint, and stays visible
 because a phone has no hover. Usage shows each account's limits with one refresh, read only
-while the card is open. Settings lists the iPhone's Settings places: the Notifications, Config
-and Scheduled tabs, then Usage, Updates and Diagnostics. A place opens its page. The Sidebar
+while the card is open. Settings lists the iPhone's Settings places in the desktop's groups:
+Panels (Notifications), Agents (Config, Scheduled) and System (Usage, Updates, Diagnostics).
+A place opens its page. The Usage icon draws the desktop's thin bars, which no system symbol has. The Sidebar
 opens on a Settings page with this card open and the place on screen marked. The store holds
 the Settings tab, so a place can open Settings at its tab.
 

@@ -103,9 +103,10 @@ struct SidebarView: View {
         HStack(spacing: PanelsTheme.Web.Rail.gap) {
             reviewCard
             HStack(spacing: 0) {
-                placeButton(.settled, symbol: "archivebox", label: "Settled", identifier: "sidebar-settled")
-                placeButton(.usage, symbol: "chart.bar", label: "Usage", identifier: "sidebar-usage")
-                placeButton(.settings, symbol: "slider.horizontal.3", label: "Settings", identifier: "sidebar-settings")
+                placeButton(.settled, label: "Settled", identifier: "sidebar-settled") { Image(systemName: "archivebox") }
+                // No system symbol has the desktop's thin bars, so Usage draws them.
+                placeButton(.usage, label: "Usage", identifier: "sidebar-usage") { UsageBarsGlyph().frame(width: 22, height: 22) }
+                placeButton(.settings, label: "Settings", identifier: "sidebar-settings") { Image(systemName: "slider.horizontal.3") }
             }
             .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         }
@@ -148,8 +149,9 @@ struct SidebarView: View {
         .accessibilityAddTraits(onReview ? .isSelected : [])
     }
 
-    private func placeButton(_ kind: SidebarDrawer, symbol: String, label: String, identifier: String) -> some View {
-        Button { toggle(kind) } label: { Image(systemName: symbol).font(.system(size: 17)) }
+    private func placeButton<Glyph: View>(_ kind: SidebarDrawer, label: String, identifier: String,
+                                          @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button { toggle(kind) } label: { glyph().font(.system(size: 17)) }
             .buttonStyle(SidebarPlaceStyle(open: drawer == kind))
             .accessibilityLabel(label)
             .accessibilityValue(drawer == kind ? "Expanded" : "Collapsed")
@@ -214,24 +216,33 @@ struct SidebarView: View {
             .frame(minHeight: 44)
     }
 
-    /// The places the iPhone's Settings holds: its three tabs, then the pages under it.
+    /// The places the iPhone's Settings holds, in the desktop's groups, each under its heading.
     private var settingsRows: some View {
-        VStack(spacing: 0) {
-            ForEach(SettingsPlace.allCases) { place in
-                if place == .usage { Color.clear.frame(height: PanelsTheme.Web.Rail.gap) }
-                let marked = settingsPlace == place
-                Button { openSettings(place) } label: {
-                    Text(place.title).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 44)
-                        .background(marked ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SidebarButtonStyle(resting: marked ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary))
-                .panelsScaledFont(size: PanelsTheme.Web.rowSize)
-                .accessibilityIdentifier("sidebar-settings-\(place.rawValue)")
-                .accessibilityAddTraits(marked ? .isSelected : [])
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(SettingsPlace.groups, id: \.title) { group in
+                Text(group.title.uppercased())
+                    .panelsScaledFont(size: 11, weight: .medium).tracking(0.66)
+                    .foregroundStyle(PanelsTheme.Web.tertiary)
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
+                    .padding(.top, PanelsTheme.Space.sm).padding(.bottom, 3)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(group.places) { settingsRow($0) }
             }
         }
+    }
+
+    private func settingsRow(_ place: SettingsPlace) -> some View {
+        let marked = settingsPlace == place
+        return Button { openSettings(place) } label: {
+            Text(place.title).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 44)
+                .background(marked ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarButtonStyle(resting: marked ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary))
+        .panelsScaledFont(size: PanelsTheme.Web.rowSize)
+        .accessibilityIdentifier("sidebar-settings-\(place.rawValue)")
+        .accessibilityAddTraits(marked ? .isSelected : [])
     }
 
     private func drawerHeading<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -265,6 +276,12 @@ enum SidebarDrawer: Equatable { case settled, usage, settings }
 enum SettingsPlace: String, CaseIterable, Identifiable {
     case notifications, config, scheduled, usage, updates, diagnostics
     var id: Self { self }
+    /// The desktop's Settings groups, with only the places the iPhone has.
+    static let groups: [(title: String, places: [SettingsPlace])] = [
+        ("Panels", [.notifications]),
+        ("Agents", [.config, .scheduled]),
+        ("System", [.usage, .updates, .diagnostics])
+    ]
     var title: String {
         switch self {
         case .notifications: "Notifications"
@@ -301,6 +318,28 @@ enum SettingsPlace: String, CaseIterable, Identifiable {
         case .vps?: return .diagnostics
         default: return allCases.first { $0.tab == tab } ?? .config
         }
+    }
+}
+
+/// The desktop's Usage icon: three thin bars over a base line, on its 24-unit grid.
+private struct UsageBarsGlyph: View {
+    var body: some View {
+        Canvas { context, size in
+            let unit = size.width / 24
+            var path = Path()
+            let lines: [(CGPoint, CGPoint)] = [
+                (CGPoint(x: 4.5, y: 19.25), CGPoint(x: 19.5, y: 19.25)),
+                (CGPoint(x: 7.5, y: 15.5), CGPoint(x: 7.5, y: 12)),
+                (CGPoint(x: 12, y: 15.5), CGPoint(x: 12, y: 6.5)),
+                (CGPoint(x: 16.5, y: 15.5), CGPoint(x: 16.5, y: 9.75))
+            ]
+            for (start, end) in lines {
+                path.move(to: CGPoint(x: start.x * unit, y: start.y * unit))
+                path.addLine(to: CGPoint(x: end.x * unit, y: end.y * unit))
+            }
+            context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.6 * unit, lineCap: .round))
+        }
+        .accessibilityHidden(true)
     }
 }
 
