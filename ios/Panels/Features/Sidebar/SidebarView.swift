@@ -91,14 +91,13 @@ struct SidebarView: View {
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
         HStack(spacing: 8) {
-            Button { select(.manager(manager.id)) } label: {
+            SidebarChoice(copy: manager.title) { select(.manager(manager.id)) } label: {
                 HStack {
                     Text(manager.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ConversationSignalMark(signal: manager.conversationSignal)
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
-                .systemCopyText(manager.title)
                 .conversationAccessibility(label: manager.title, signal: manager.conversationSignal)
             Button("Reopen") { reopen(manager.id) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
@@ -171,7 +170,7 @@ private struct SidebarCard: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        SidebarChoice(copy: title, action: action) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
@@ -200,7 +199,6 @@ private struct SidebarCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarCardStyle())
-        .systemCopyText(title)
         // One button element carries the whole card: its label, signal and identifier.
         .accessibilityLabel([eyebrow, title, tagLabel.map { "Headline: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(signal?.spokenState ?? "")
@@ -209,9 +207,55 @@ private struct SidebarCard: View {
     }
 }
 
+/// A sidebar choice keeps the normal iOS press: its pressed look shows while the finger is down.
+/// A long press opens Copy, and the release after it does not open the page.
+private struct SidebarChoice<Label: View>: View {
+    let copy: String
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var gate = SidebarChoiceGate()
+    var body: some View {
+        Button(action: { if gate.opens() { action() } }, label: label)
+            .systemCopyText(copy, tookPress: $gate.longPressed)
+            .environment(\.sidebarChoicePressChanged) { pressed in
+                if pressed { gate.pressBegan() }
+                // The release's action, if any, runs in this turn. The mark goes after it, so a
+                // press that ends without an action, as a cancel does, leaves nothing behind.
+                else { DispatchQueue.main.async { gate.pressSettled() } }
+            }
+    }
+}
+
+/// Whether a sidebar choice's action opens its page. A long press marks its own press, and
+/// that press's release does not open the page. The mark lasts only until the press ends.
+struct SidebarChoiceGate {
+    var longPressed = false
+    mutating func pressBegan() { longPressed = false }
+    mutating func pressSettled() { longPressed = false }
+    mutating func opens() -> Bool {
+        defer { longPressed = false }
+        return !longPressed
+    }
+}
+
+extension EnvironmentValues {
+    /// Set by a sidebar choice; its button style reports each change of the pressed state.
+    @Entry var sidebarChoicePressChanged: ((Bool) -> Void)? = nil
+}
+
+/// Reports a sidebar button style's pressed state to its choice.
+private struct SidebarPressReport: ViewModifier {
+    let pressed: Bool
+    @Environment(\.sidebarChoicePressChanged) private var changed
+    func body(content: Content) -> some View {
+        content.onChange(of: pressed) { _, pressed in changed?(pressed) }
+    }
+}
+
 private struct SidebarCardStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .background(configuration.isPressed ? PanelsTheme.Web.hover : PanelsTheme.Web.rail)
             .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
     }
@@ -221,6 +265,7 @@ private struct SidebarButtonStyle: ButtonStyle {
     var resting = PanelsTheme.Web.railRow
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .foregroundStyle(configuration.isPressed ? PanelsTheme.Web.strong : resting)
             .background(configuration.isPressed ? PanelsTheme.Web.hover : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
     }

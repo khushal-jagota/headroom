@@ -17,6 +17,10 @@ struct AppShell: View {
     @State private var sidebar = SidebarPresentation()
     /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
+    /// Card closes still sliding over the page they opened.
+    @State private var arrivals = 0
+    /// The last card close. A later destination drops its page switch.
+    @State private var cardClose: SidebarCardClose?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
@@ -91,6 +95,7 @@ struct AppShell: View {
         .onChange(of: destination) { _, _ in Haptics.play(.selection) }
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.play(.tap) } }
         .onChange(of: store.baseURL) { _, _ in
+            cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }
         }
@@ -122,6 +127,7 @@ struct AppShell: View {
             root(shown)
         }
         .id(shown)
+        .environment(\.sidebarPageArriving, arrivals > 0)
     }
 
     @ViewBuilder private func root(_ destination: AppDestination) -> some View {
@@ -167,6 +173,17 @@ struct AppShell: View {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
+        }
+        cardClose?.dropSwitch()
+        let server = store.baseURL
+        if next != destination, !reduceMotion, sidebar.shown,
+           let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+                                              switchPage: { if store.baseURL == server { showDestination(next) } },
+                                              end: { arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
+            cardClose = close
+            arrivals += 1
+            sidebar.reset()
+            return
         }
         showDestination(next)
         closeSidebar()
@@ -216,6 +233,7 @@ struct AppShell: View {
     /// A Ticket opens on top of Review; Chief and a Manager open their own destination.
     private func openNotification() {
         guard let destination = notifications.consumeOpen(for: store.baseURL) else { return }
+        cardClose?.dropSwitch()
         sidebar.reset()
         switch destination {
         case .review(let ticketID):

@@ -70,7 +70,9 @@ Explicit refresh and confirmed writes reconcile affected reads immediately.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Domain deadlines cover
-calendar changes without a database write.
+calendar changes without a database write. A read starts as soon as its key is
+demanded. Reads do not wait in a queue, so a page that opens never waits behind the
+reads of a page that was left.
 
 Headlines, holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
@@ -459,9 +461,23 @@ mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
 continues at the finger's speed and stops without a bounce. The button, a tap and
-a choice use the 0.22 s open and 0.15 s close curves. The panel stays on screen
-until it has slid away, and a finger can catch it on the way. With Reduce Motion,
-drags still follow the finger; other moves fade in 0.15 s.
+a choice use the 0.22 s open and 0.15 s close curves. Each motion starts its clock on
+its first drawn frame, so a late frame plays the whole motion and does not skip to its
+end. The panel stays on screen until it has slid away, and a finger can catch it on the
+way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15 s.
+
+A choice that opens another page closes in a different way (`SidebarCardClose`). The
+offset engine draws on the main thread, and a new page holds the main thread while it
+builds. So the choice takes a picture of the panel, commits its slide to Core Animation
+at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
+turn and fades with the slide. Core Animation keeps both moving while the page builds. The
+page switch runs on the first frame after that turn is committed. While the picture slides,
+the shade takes touches, so a quick second tap does not reach the page underneath. The
+shade fades its colour, not its alpha, because a view takes touches by its final values.
+Under the closing panel the new page builds only its frame: bar, title and recap. Its
+Tickets, sections, artifacts row and chat dock mount when the close ends
+(`AfterSidebarClose`), with their saved content. A choice of the page already on
+screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
 with its project eyebrow, its page headline's status tag ("Off track", "At risk"
@@ -476,6 +492,8 @@ so opening the Sidebar does not change the stream. Expanding Settled adds its wi
 while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
 Each Chief or Manager page carries at most one headline: a chart or checklist block on
 that page, whose status the server computes. The whole card opens the holder's page.
+A card or a Settled row shows its pressed look while the finger is down, as a normal
+button does. A long press on it opens Copy for its title and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
