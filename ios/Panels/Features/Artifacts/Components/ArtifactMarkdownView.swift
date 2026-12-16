@@ -19,11 +19,15 @@ struct ArtifactMarkdownView: View {
 /// own width, so a short message keeps a short bubble.
 /// The size a caller reads Markdown at. Long documents read at the body size; Review cards,
 /// Ticket fields keep the compact size. Conversation prose uses its approved 15-point size.
+/// Manager and Chief page text reads at 15 points in the recap's tone, so it sits under the
+/// page's head as it does on the web, and its headings take the same tone.
 /// Every size sets its headings one point over its paragraphs and its code 1.5 points under them.
 enum PanelsMarkdownTextSize {
-    case compact, reading, conversation
+    case compact, reading, conversation, page
     /// The paragraph size before Dynamic Type: `.reading` is the system body size.
-    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation: 15 } }
+    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation, .page: 15 } }
+    var paragraphColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.text }
+    var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
 }
 
 struct PanelsMarkdown: View {
@@ -65,7 +69,7 @@ struct PanelsMarkdown: View {
                 }
             case .heading(let level):
                 text(document.inline[block.id], pointSize: (size + 1) * scale,
-                     weight: level == 2 || level == 3 ? .semibold : .bold, color: PanelsTheme.Web.strong).accessibilityAddTraits(.isHeader)
+                     weight: level == 2 || level == 3 ? .semibold : .bold, color: textSize.headingColor).accessibilityAddTraits(.isHeader)
                     .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
             case .quote:
                 HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
@@ -77,7 +81,7 @@ struct PanelsMarkdown: View {
                 else {
                     let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
                     text(document.inline[block.id], pointSize: (lead ? size + 1 : size) * scale, weight: lead ? .medium : .regular,
-                         color: lead ? PanelsTheme.Web.strong : PanelsTheme.Web.text, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
+                         color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
                 }
             }
         }
