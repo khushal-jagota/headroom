@@ -204,6 +204,9 @@
   const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
   const hiddenTurn = $derived(reader.lens === 'focus' && workTurn?.hidden_in_focus ? workTurn : null);
+  // Focus can keep a task row but drop its turn head. Keep the clock above that turn's work.
+  const firstWorkRow = $derived(hiddenTurn ? drawnSlots.find(({item}) =>
+      item?.kind === 'row' && item.turn_key === hiddenTurn.key && presentation.has(item.key)) : undefined);
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   // Bodies that stopped being true are dropped where they are held, so the rows that
@@ -262,6 +265,12 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
+{#snippet workHead()}
+  {#if hiddenTurn}
+    <TurnAnchor {activityUncertain} {destinationName} settled={!background}
+      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
+  {/if}
+{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
@@ -272,6 +281,7 @@
     {#each historyEdges.filter(boundary => boundary.direction === 'older' && boundary.anchorKey === item?.key) as boundary (`older:${boundary.scope.kind}:${boundary.scope.key}`)}
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
     {/each}
+    {#if slot === firstWorkRow}{@render workHead()}{/if}
     {#if slot.local !== null || item !== null && isMessageRow(item)}
       <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
         <ProjectedMessage item={item?.kind === 'row' ? item : null} local={slot.local} {reader} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
@@ -315,10 +325,7 @@
     <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
-  {#if hiddenTurn}
-    <TurnAnchor {activityUncertain} {destinationName} settled={!background}
-      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
-  {/if}
+  {#if !firstWorkRow}{@render workHead()}{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
