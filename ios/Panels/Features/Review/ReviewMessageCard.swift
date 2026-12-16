@@ -91,8 +91,10 @@ extension AppStore {
 
     func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
         Haptics.play(.press); Haptics.prepare(.success)
+        let shown = decision.error
         Task {
-            if await decision.markRead() { Haptics.play(.success); finish(onResolve: onResolve) } else { Haptics.play(.error) }
+            if await decision.markRead() { Haptics.play(.success); finish(onResolve: onResolve) }
+            else { Haptics.playError(shown: shown, now: decision.error) }
         }
     }
     func send(_ decision: ReviewMessageDecision, destinationIsCurrent: @escaping () -> Bool,
@@ -156,9 +158,11 @@ struct ReviewMessageDock: View {
             }
         }
         .onChange(of: live.addressCurrent, initial: true) { _, current in decision.updateAddressCurrent(current) }
-        .onChange(of: decision.attempt?.state) { _, state in
-            guard isActive else { return }
-            if state == .failed { Haptics.play(.error) }
+        // A reply the server refuses after it was sent; a refused reply that loads with the
+        // card stays silent.
+        .onChange(of: decision.attempt?.state) { old, state in
+            guard isActive, old != nil, old != .failed, state == .failed else { return }
+            Haptics.play(.error)
         }
         .onChange(of: decision.sendError) { _, error in if isActive, error != nil { Haptics.play(.error) } }
         .onChange(of: decision.acceptedReplyThrough) { _, through in

@@ -32,6 +32,13 @@ enum Haptic {
     /// drag that can cross a threshold, or when a write starts whose outcome will play.
     static func prepare(_ haptic: Haptic) { player.prepare(haptic) }
 
+    /// Plays `error` only when an attempt left a new reason on screen. An attempt refused
+    /// without a reason (busy, already sent, nothing to do), or one that leaves the reason
+    /// already shown, stays silent.
+    static func playError(shown: String?, now: String?) {
+        if let now, now != shown { play(.error) }
+    }
+
     private static let player = HapticPlayer()
 }
 

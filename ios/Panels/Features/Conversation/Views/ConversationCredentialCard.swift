@@ -178,13 +178,16 @@ struct ConversationCredentialCard: View {
         }
     }
 
-    /// A key write plays `press`, then its outcome: `warning` when the key changed under it,
-    /// `error` beside its reason, or `success`.
+    /// A key write plays `press`, then its outcome: `warning` when this write found the key
+    /// changed under it, `error` beside a new reason, or `success`.
     private func keyWrite(_ draft: CredentialRequestDraft, _ work: @escaping @MainActor () async -> Void) {
         Haptics.play(.press); Haptics.prepare(.success)
+        let wasStale = draft.stale, shown = draft.error
         Task {
             await work()
-            if draft.stale { Haptics.play(.warning) } else if draft.error != nil { Haptics.play(.error) } else { Haptics.play(.success) }
+            if draft.stale && !wasStale { Haptics.play(.warning) }
+            else if draft.error == nil { Haptics.play(.success) }
+            else { Haptics.playError(shown: shown, now: draft.error) }
         }
     }
 

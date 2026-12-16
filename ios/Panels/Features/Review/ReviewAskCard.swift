@@ -146,12 +146,15 @@ struct ReviewAskCard: View {
     }
 
     @discardableResult private func sendAnswer() -> Bool {
-        guard decision.sendAnswer(item: item, api: store.client) else { Haptics.play(.error); return false }
+        let shown = decision.error
+        guard decision.sendAnswer(item: item, api: store.client) else { Haptics.playError(shown: shown, now: decision.error); return false }
         Haptics.play(.success); finish()
         return true
     }
     private func answer(_ option: ReviewAskState.PermissionOption) {
-        if decision.answerPermission(option, item: item, api: store.client) { Haptics.play(.success); finish() } else { Haptics.play(.error) }
+        let shown = decision.error
+        if decision.answerPermission(option, item: item, api: store.client) { Haptics.play(.success); finish() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
     }
     private func finish() {
         guard !finished else { return }

@@ -255,13 +255,14 @@ struct TicketDecisionDock: View {
                     if presentation.finalApproval {
                         // The decision shows its own failure on the card.
                         Haptics.prepare(.success)
+                        let shown = decision.error
                         Task {
                             do {
                                 try await decision.approve(snapshot) {
                                     store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
                                 }
                                 Haptics.play(.success)
-                            } catch { if decision.error != nil { Haptics.play(.error) } }
+                            } catch { Haptics.playError(shown: shown, now: decision.error) }
                         }
                     } else {
                         decision.sheet = .approve
@@ -269,9 +270,10 @@ struct TicketDecisionDock: View {
                 }, onSendBack: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     Haptics.prepare(.success)
+                    let shown = decision.error
                     Task {
                         do { try await decision.sendBack(snapshot); Haptics.play(.success) }
-                        catch { if decision.error != nil { Haptics.play(.error) } }
+                        catch { Haptics.playError(shown: shown, now: decision.error) }
                     }
                 })
         }

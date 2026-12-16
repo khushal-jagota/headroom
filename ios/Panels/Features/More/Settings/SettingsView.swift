@@ -140,11 +140,12 @@ struct SettingsView: View {
                     Section {
                         ForEach(subject.types) { preference in
                             Toggle(isOn: Binding(get: { preference.enabled }, set: { enabled in
+                                let shown = notificationEditor.error
                                 Task {
                                     await notificationEditor.save(subjectKey: subject.key, type: preference.id, enabled: enabled,
                                                                   using: store.client, resources: store.resources)
                                     // The switch plays its own tap; only a failed save adds one.
-                                    if notificationEditor.error != nil { Haptics.play(.error) }
+                                    Haptics.playError(shown: shown, now: notificationEditor.error)
                                 }
                             })) {
                                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {

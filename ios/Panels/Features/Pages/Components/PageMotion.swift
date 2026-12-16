@@ -139,7 +139,7 @@ struct PageSaveFailure: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
                     HStack(spacing: 16) {
-                        Button("Retry save") { Task { await session.retry(); if session.saveError == nil { Haptics.play(.success) } } }
+                        Button("Retry save") { retry() }
                         Button("Discard edit") { Task { await session.discard() } }
                     }.disabled(session.busy)
                 }.font(.footnote).accessibilityIdentifier("page-save-error")
@@ -147,6 +147,14 @@ struct PageSaveFailure: View {
         }
         // Only the owner's own page writes fail here, so each new reason plays once.
         .onChange(of: session.saveError) { _, error in if error != nil { Haptics.play(.error) } }
+    }
+    /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
+    private func retry() {
+        let shown = session.saveError
+        Task {
+            await session.retry()
+            if session.saveError == nil { Haptics.play(.success) } else if session.saveError == shown { Haptics.play(.error) }
+        }
     }
 }
 

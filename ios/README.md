@@ -406,7 +406,7 @@ Pull-to-refresh and the toolbar refresh button ask every available machine at on
 for fresh allowances and reread local CLI records, just like Usage on the web. An
 unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
-Refresh gives haptic feedback.
+The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names

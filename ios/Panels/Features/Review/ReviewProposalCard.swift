@@ -193,11 +193,12 @@ struct ReviewProposalDock: View {
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
         if captured.final {
-            Haptics.play(.press); Haptics.prepare(.success)
+            Haptics.prepare(.success)
             busyAction = "approve"
+            let shown = decision.error
             Task {
                 if await saveApproval(captured) { Haptics.play(.success); finishApproval() }
-                else { busyAction = nil; if decision.error != nil { Haptics.play(.error) } }
+                else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
             }
         } else {
             approval = captured
@@ -219,8 +220,9 @@ struct ReviewProposalDock: View {
     }
     private func sendBack() async {
         busyAction = "back"; Haptics.prepare(.success)
+        let shown = decision.error
         if await decision.sendBack(api: api, message: decision.revisionDraft) { complete() }
-        else { busyAction = nil; if decision.error != nil { Haptics.play(.error) } }
+        else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
     }
     /// The decision is saved: the card leaves now, or once its sheet has closed.
     private func complete() {

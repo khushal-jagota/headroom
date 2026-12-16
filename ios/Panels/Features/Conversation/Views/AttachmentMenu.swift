@@ -111,12 +111,13 @@ struct AttachmentMenu<Trigger: View>: View {
         }
     }
 
-    /// Attaching plays an error only when the attempt leaves a new reason on screen.
+    /// Attaching plays an error only when the attempt leaves a new reason in the composer's
+    /// error line. A video or file that fails to prepare shows on its own tile instead.
     private func attaching(_ work: @escaping @MainActor () async -> Void) {
         let shown = model.error
         Task {
             await work()
-            if model.error != nil && model.error != shown { Haptics.play(.error) }
+            Haptics.playError(shown: shown, now: model.error)
         }
     }
 }

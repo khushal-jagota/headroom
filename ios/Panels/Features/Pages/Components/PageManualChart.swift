@@ -175,7 +175,7 @@ struct PageManualFailure: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
                     HStack {
-                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { Task { await editor.retry(); if editor.error == nil { Haptics.play(.success) } } } }
+                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { retry() } }
                         else if editor.pending == nil { Button("Retry") { Task { await editor.refresh() } } }
                         Button("Discard edit") { Task { await editor.discard() } }
                     }.disabled(editor.busy)
@@ -184,6 +184,14 @@ struct PageManualFailure: View {
         }
         // A reading the owner wrote failed to save; a failed read stays silent.
         .onChange(of: editor.error) { _, error in if error != nil, editor.pending != nil { Haptics.play(.error) } }
+    }
+    /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
+    private func retry() {
+        let shown = editor.error
+        Task {
+            await editor.retry()
+            if editor.error == nil { Haptics.play(.success) } else if editor.error == shown { Haptics.play(.error) }
+        }
     }
 }
 

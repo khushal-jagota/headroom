@@ -182,11 +182,14 @@ extension AppStore {
     func runUpdate(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) {
         let api = client
         let resource = updateResource
+        guard !updateActions.busy(status) else { return }
         Haptics.play(.press); Haptics.prepare(.success)
+        let shown = updateActions.error
         Task {
             guard api.baseURL == baseURL else { return }
             await updateActions.perform(action, status: status, api: api) { await resource.refresh() }
-            Haptics.play(updateActions.error == nil ? .success : .error)
+            // Success means the server accepted the request; the update itself reports on this page.
+            if updateActions.error == nil { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: updateActions.error) }
         }
     }
 }

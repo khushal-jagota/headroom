@@ -207,7 +207,7 @@ struct ConversationComposer: View {
             let shownError = model.error
             Task {
                 let accepted = await model.send(to: owner, using: store.client)
-                if accepted { Haptics.play(.success) } else if model.error != nil && model.error != shownError { Haptics.play(.error) }
+                if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
             }
         } else if stopsTurn, let id = model.conversationID {
             Haptics.play(.press)
@@ -225,7 +225,8 @@ struct ConversationComposer: View {
             Task { @MainActor in
                 if let data {
                     let fileName = (name as NSString).pathExtension.isEmpty ? name + "." + (type.preferredFilenameExtension ?? "png") : name
-                    if await model.attach(data, type: type, fileName: fileName) == false, model.error != nil { Haptics.play(.error) }
+                    let shown = model.error
+                    if await model.attach(data, type: type, fileName: fileName) == false { Haptics.playError(shown: shown, now: model.error) }
                 } else if let error { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
