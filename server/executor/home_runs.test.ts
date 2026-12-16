@@ -92,6 +92,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     access: 'full' as const,
     workspace_folder: '/private/fixture',
     workspace_path_policy: 'home_relative' as const,
+    dangerous_mode: false,
     role_materials: {
       role_text: 'Manager',
       identity_environment_variables: [

@@ -138,6 +138,7 @@ async function ensure_child(
   const resolved = new ResolvedConversationStart({
     ...previous,
     ...message.selection_change,
+    dangerous_mode: host.options.dangerous_mode?.() ?? false,
   });
   const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);

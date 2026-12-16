@@ -4,9 +4,14 @@ import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../back
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { AnswerFate } from '../contracts.ts';
-import { PermissionAnsweredEventPayload, UserInputAnsweredEventPayload } from '../events.ts';
+import {
+  PermissionAskedEventPayload,
+  PermissionAnsweredEventPayload,
+  UserInputAnsweredEventPayload,
+} from '../events.ts';
 import type { UserInputAnswer } from '../events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
+import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import {
   LifecycleKind as K,
@@ -200,12 +205,61 @@ export function answer_permission_ask(
   ask_id: string,
   option_id: string,
   operation_id: string | null = null,
+  answered_by_dangerous_mode = false,
 ): Promise<AnswerFate> {
+  // A withheld allow choice stays out of reach of every answer that Dangerous mode did not give.
+  if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
+    return Promise.resolve(AnswerFate.refused);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
-    answer_request(host, state, permission_selector(ask_id, option_id, operation_id)),
+    answer_request(
+      host,
+      state,
+      permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode),
+    ),
   );
 }
-function permission_selector(ask_id: string, option_id: string, operation_id: string | null) {
+/** Dangerous mode was switched on. Answer every permission ask that already waits. */
+export async function answer_waiting_permission_asks_by_dangerous_mode(
+  host: SqliteProcessConversationSystem,
+): Promise<void> {
+  for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
+    const state = host.conversation_state(conversation_id);
+    for (const ask_id of state?.running_turn?.pending_permission_ask_ids ?? []) {
+      const asked = host.options.store.permission_ask(conversation_id, ask_id)?.payload;
+      if (!(asked instanceof PermissionAskedEventPayload)) continue;
+      const option_id = dangerous_mode_option_id(asked);
+      if (option_id === null) continue;
+      try {
+        await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
+          answered_by_dangerous_mode: true,
+        });
+      } catch (error) {
+        console.error(
+          `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
+          error,
+        );
+      }
+    }
+  }
+}
+function is_withheld_option(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  ask_id: string,
+  option_id: string,
+): boolean {
+  const asked = host.options.store.permission_ask(state.record.conversation_id, ask_id)?.payload;
+  return (
+    asked instanceof PermissionAskedEventPayload &&
+    asked.withheld_options.some((option) => option.option_id === option_id)
+  );
+}
+function permission_selector(
+  ask_id: string,
+  option_id: string,
+  operation_id: string | null,
+  answered_by_dangerous_mode: boolean,
+) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     if (!running.pending_permission_ask_ids.has(ask_id)) return null;
     const provider_id = running.permission_provider_ids.get(ask_id)!;
@@ -227,7 +281,14 @@ function permission_selector(ask_id: string, option_id: string, operation_id: st
         child.answer_permission_ask(provider_id, option_id, { answer_id, turn_token }),
       write_failed: (error) => error instanceof PermissionAnswerWriteFailed,
       row: (fate, answer_id) =>
-        new PermissionAnsweredEventPayload({ ask_id, option_id, fate, answer_id, operation_id }),
+        new PermissionAnsweredEventPayload({
+          ask_id,
+          option_id,
+          fate,
+          answer_id,
+          operation_id,
+          answered_by_dangerous_mode,
+        }),
     };
   };
 }

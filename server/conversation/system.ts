@@ -669,12 +669,20 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ask_id: string,
     option_id: string,
     operation_id: string | null = null,
+    options: { answered_by_dangerous_mode?: boolean } = {},
   ): Promise<AnswerFate> {
     const state = this.conversation_state(conversation_id);
     return state
       ? own_settlement(
           state,
-          answers.answer_permission_ask(this, state, ask_id, option_id, operation_id),
+          answers.answer_permission_ask(
+            this,
+            state,
+            ask_id,
+            option_id,
+            operation_id,
+            options.answered_by_dangerous_mode ?? false,
+          ),
         )
       : AnswerFate.refused;
   }
@@ -691,6 +699,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
           answers.answer_user_input(this, state, request_id, values, operation_id),
         )
       : AnswerFate.refused;
+  }
+  /** Dangerous mode was switched on: answer every permission ask that already waits. */
+  answer_waiting_permission_asks_by_dangerous_mode(): Promise<void> {
+    return answers.answer_waiting_permission_asks_by_dangerous_mode(this);
   }
   /** The saved fate of an answer sent with this operation ID, or null if none was saved. */
   answer_receipt(conversation_id: string, operation_id: string): AnswerFate | null {

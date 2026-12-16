@@ -1,6 +1,7 @@
 /** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
+import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
 import { close_run_and_record_machine_process_interruption } from '../executor/interruption_coordinator.ts';
@@ -140,6 +141,7 @@ export function create_production_conversation_core(
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
     publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
+    dangerous_mode: () => context.database.read(read_dangerous_mode).enabled,
     emit_change: () => context.changes.emit(),
   });
   return system;

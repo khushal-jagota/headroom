@@ -940,6 +940,7 @@ export async function resume_undelivered_prompt(
               new ResolvedConversationStart({
                 ...previous,
                 ...selection_change_from_wire(prompt, previous),
+                dangerous_mode: host.options.dangerous_mode?.() ?? false,
               }),
               { vendor_session_cursor: cursor, ...(wait ? { require_session_load: true } : {}) },
             ),

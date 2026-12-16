@@ -206,13 +206,15 @@ export function row_body(
         answered_option_label:
           answer === null
             ? null
-            : (source.options.find((option) => option.option_id === answer.option_id)?.label ??
-              answer.option_id),
+            : ([...source.options, ...source.withheld_options].find(
+                (option) => option.option_id === answer.option_id,
+              )?.label ?? answer.option_id),
       } as PermissionRowBody;
       if (answer?.answer_id) {
         body.answer_fate =
           answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
+      if (answer?.answered_by_dangerous_mode) body.answered_by_dangerous_mode = true;
       return body;
     }
     case 'user_input_requested':

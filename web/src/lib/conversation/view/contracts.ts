@@ -115,6 +115,8 @@ export interface PermissionRowBody {
   dead_reason: AskDeadReason | null;
   answered_option_label: string | null;
   answer_fate: "saved" | "applied" | "unconfirmed";
+  /** Dangerous mode gave the answer. No person chose it. */
+  answered_by_dangerous_mode?: boolean;
 }
 
 export interface UserInputOption {
