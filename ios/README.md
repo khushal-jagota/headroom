@@ -640,13 +640,15 @@ is read once per connection and again when the owner's latest message or the
 turn's running state changes. A gap or reset reopens the tail for a fresh
 snapshot. Full subscribes
 to live output and reads its versioned text body. Streaming and recorded replies
-share a visual identity. Focus follows the server's reply-only contract. Earlier
-pages and deferred bodies load on demand. Turn heads preserve elapsed and settled
-work. Focus can disclose folded earlier messages without revealing tool activity.
+share a visual identity. The server selects the same Focus rows for iPhone and web.
+Focus includes messages between agents in both directions, blocked safety checks,
+background tasks and subagents. Each task keeps one row through completion.
+Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
+settled work. Earlier messages in Focus exclude steps and work notes.
 Full reads the turn and tool-run scopes, preserves narration and system history,
 and opens native tool disclosures for details. Short 28-point separators are two
-points thick between adjacent agent messages. Each continuing background task has
-its own description and ring after the turn ends. Conversation prose, code,
+points thick between adjacent agent messages. In Full, each continuing background
+task has its own description and ring after the turn ends. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
 use 20 points, status uses 15 points, and attribution stays compact at 13 points. Review card styles are unchanged.
 

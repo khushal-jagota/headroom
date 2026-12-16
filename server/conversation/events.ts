@@ -20,6 +20,7 @@ export const ConversationEventKind = {
   prompt_discarded: 'prompt_discarded',
   agent_message: 'agent_message',
   message_to_owner: 'message_to_owner',
+  message_to_agent: 'message_to_agent',
   retired_explicit_reply_missing: 'explicit_reply_missing',
   tool_call_started: 'tool_call_started',
   tool_call_finished: 'tool_call_finished',
@@ -364,6 +365,39 @@ export class RetiredExplicitReplyMissingEventPayload {
   }
 }
 
+/** A message this conversation's agent sent to another agent: a Ticket, a Manager or the
+ *  Chief. The recipient's conversation receives it as a prompt; this is the sender's record. */
+export class MessageToAgentEventPayload {
+  readonly kind = ConversationEventKind.message_to_agent;
+  readonly content: MessageContent;
+  readonly sender: Principal;
+  readonly recipient: Principal;
+  readonly sender_label: string;
+  readonly sender_message_id: string | null;
+  readonly sent_at_unix_milliseconds: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  readonly delivery_failure: string | null;
+  constructor(values: {
+    content: MessageContent;
+    sender: Principal;
+    recipient: Principal;
+    sender_label: string;
+    sender_message_id?: string | null;
+    sent_at_unix_milliseconds?: number | null;
+    delivery_failure?: string | null;
+  }) {
+    this.content = values.content;
+    this.sender = values.sender;
+    this.recipient = values.recipient;
+    this.sender_label = values.sender_label;
+    this.sender_message_id =
+      values.sender_message_id === undefined ? null : values.sender_message_id;
+    this.sent_at_unix_milliseconds =
+      values.sent_at_unix_milliseconds === undefined ? null : values.sent_at_unix_milliseconds;
+    this.delivery_failure = values.delivery_failure ?? null;
+  }
+}
+
 export class ToolCallStartedEventPayload {
   readonly kind = ConversationEventKind.tool_call_started;
   readonly tool_call_id: string;
@@ -650,6 +684,7 @@ export type ConversationEventPayload =
   | SystemNoticeEventPayload
   | CommandReplyEventPayload
   | SafetyCheckRefusedEventPayload
+  | MessageToAgentEventPayload
   | TicketCreatedEventPayload
   | TurnEndedEventPayload;
 
@@ -666,6 +701,7 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'command_reply',
   'safety_check_refused',
   'system_notice',
+  'message_to_agent',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,

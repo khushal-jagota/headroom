@@ -55,9 +55,7 @@
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
-    liveUserInputFrom,
-    ASK_CARD_CONTEXT,
-    type AskCardReading
+    liveUserInputFrom
   } from "../../lib/conversation/transcript";
   import {
     answerPermissionAsk,
@@ -283,12 +281,6 @@
   const userInputAvailabilityUnknown = $derived(userInputCustomNote === null && remote && !userInputAvailable);
   let permissionNote = $derived(permissionCustomNote ?? (permissionAvailabilityUnknown ? executorAskUncertain(destinationName) : null));
   let userInputNote = $derived(userInputCustomNote ?? (userInputAvailabilityUnknown ? executorAskUncertain(destinationName) : null));
-  // The transcript leaves a waiting ask to the card that reports its unknown availability.
-  setContext<AskCardReading>(ASK_CARD_CONTEXT, {
-    saysAvailabilityUnknown: (kind, id) => kind === "permission"
-      ? ask?.askId === id && permissionAvailabilityUnknown
-      : userInput?.requestId === id && userInputAvailabilityUnknown
-  });
   // What the composer has picked, so a refused message sent again from the thread runs
   // under the model the person is looking at — the one its next step asks them to choose.
   let composerSelection: RunSelection | null = null;

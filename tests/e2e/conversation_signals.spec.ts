@@ -603,7 +603,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await openConversationLayer(page);
   const line = page.locator(
-    `a[data-conversation-row="ticket_created"][href="#/workspace/${created.id}"]`,
+    `[data-conversation-row="ticket_created"] a[href="#/workspace/${created.id}"]`,
   );
   await line.hover({ timeout: WAIT_MS });
   const card = page.locator('[data-rail-hover-panel][aria-hidden="false"]');

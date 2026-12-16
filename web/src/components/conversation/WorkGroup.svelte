@@ -34,30 +34,24 @@
 
   let expanded = $state(false);
   let summary = $derived(summarizeToolRun(entries));
-  let regionId = $derived(`c2-run-${entries[0]?.toolCallId ?? "empty"}`);
 </script>
 
 {#if !hidden && entries.length > 0}
-  <div
-    class="c2-run"
-    data-conversation-work-group
-    data-conversation-work-expanded={expanded ? "true" : "false"}
-  >
+  <div class="c2-run" data-conversation-work-group data-conversation-work-expanded={expanded ? "true" : "false"}>
     {#if entries.length > 1}
-      <ToolRunSummary {summary} callCount={entries.length} open={expanded} controls={expanded ? regionId : undefined} {activityUncertain} onToggle={() => (expanded = !expanded)} />
-    {/if}
-    {#if entries.length === 1 || expanded}
-      <div class="acp-steps c2-run-rows" id={regionId} data-conversation-work-entries>
-        {#each entries as entry (entry.key)}
-          <ToolCallRow row={entry} {conversationId} {openRows} {wholeDetails} {activityUncertain} />
-        {/each}
-      </div>
+      <ToolRunSummary {summary} open={expanded} {activityUncertain} onToggle={() => (expanded = !expanded)}>
+        {#snippet steps()}
+          {#each entries as entry (entry.key)}
+            <ToolCallRow row={entry} {conversationId} {openRows} {wholeDetails} {activityUncertain} nested />
+          {/each}
+        {/snippet}
+      </ToolRunSummary>
+    {:else}
+      <ToolCallRow row={entries[0]!} {conversationId} {openRows} {wholeDetails} {activityUncertain} />
     {/if}
   </div>
 {/if}
 
 <style>
   .c2-run { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
-  /* Rows stack with no gap: each is 32 tall and its hover fill is its own edge. */
-  .c2-run-rows { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 </style>

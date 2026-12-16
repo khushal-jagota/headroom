@@ -41,19 +41,32 @@ async function start(initial = snapshot()) {
   return reader;
 }
 
-// A reader made at the bottom (a switch from Focus to Full, say) used to skip entry, so it
+// A reader made at the bottom (a switch from Full to Focus, say) used to skip entry, so it
 // was drawn before it was placed. It must enter hidden like a first open, and following the
 // bottom asks for no restoration history.
 it('keeps a reader made at the bottom hidden until its snapshot is placed, without a history read', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-  const reader = new ConversationViewReader('c', 'full', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
+  const reader = new ConversationViewReader('c', 'focus', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
   readers.push(reader);
   expect(reader.entryPhase).toBe('loading');
-  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', viewSnapshot('c', 'full', rows)); await ready;
+  // A message between ordinary turns leaves a sequence gap. It must not cost a Full page.
+  const initial = snapshot();
+  const turn = (sequence: number) => ({
+    kind: 'turn' as const, key: 'turn:e' + sequence, order: { sequence, slot: 1 },
+    changed_through_sequence: sequence + 1, settled: true, stopped: false,
+    started_at_unix_milliseconds: 1000, ending: 'completed' as const, duration_seconds: 1,
+    tool_call_count: 0, folded_message_count: 0, latest_message_key: null, is_latest: sequence === 4,
+  });
+  initial.page.items = [turn(1), { ...initial.page.items[0], order: { sequence: 3, slot: 0 } }, turn(4)];
+  initial.coverage.through_sequence = 5;
+  initial.status.rest.latest_turn = turn(4);
+  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   expect(reader.entryPhase).toBe('placing');
   reader.finishEntry();
   expect(reader.entryPhase).toBe('complete');
+  Source.all.at(-1)!.drop();
+  Source.all.at(-1)!.send('snapshot', initial);
   await vi.advanceTimersByTimeAsync(1000);
   expect(fetch).not.toHaveBeenCalled();
 });

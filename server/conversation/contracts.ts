@@ -347,6 +347,17 @@ export interface RecordMessageToOwnerOptions {
   recording_receipt?: NativeMessageOperation | null;
 }
 
+/** The sender's own record of a message its agent sent to another agent. */
+export interface RecordMessageToAgentOptions {
+  sender_label: string;
+  sender: Principal;
+  recipient: Principal;
+  sender_message_id?: string | null;
+  sent_at_unix_milliseconds?: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  delivery_failure: string | null;
+}
+
 export interface ConversationSystem {
   /** Runs a domain write and saves the events it returns to one chat, in one transaction. */
   record_events_transaction?<T>(
@@ -382,6 +393,11 @@ export interface ConversationSystem {
     conversation_id: string,
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
+  ): Promise<void>;
+  record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: RecordMessageToAgentOptions,
   ): Promise<void>;
   interrupt(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;

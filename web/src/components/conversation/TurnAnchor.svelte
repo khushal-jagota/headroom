@@ -28,6 +28,7 @@
   import { waitingWords, type AskWaitingFor } from "../../lib/conversation/dockPresentation";
   import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
   import SystemLine from "./SystemLine.svelte";
+  import ItemIcon from "./items/ItemIcon.svelte";
 
   let {
     activityUncertain = false,
@@ -86,25 +87,21 @@
   >
     {#if settled && foldCount !== ""}
         <!-- The one place to open what this turn said before its answer. -->
-        <SystemLine>
-          <button
-            type="button"
-            class="c2-turn-fold"
-            data-conversation-turn-fold
-            aria-expanded={expanded}
-            onclick={() => onToggle?.()}
-          >
-            <span data-conversation-turn-label>{foldLabel}</span>
-            <span aria-hidden="true">·</span>
-            <span>{foldCount}</span>
-            <svg class="c2-turn-chevron" class:is-open={expanded} viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
-          </button>
-        </SystemLine>
+        <button
+          type="button"
+          class="c2-turn-fold"
+          data-conversation-turn-fold
+          aria-expanded={expanded}
+          onclick={() => onToggle?.()}
+        >
+          <span class="c2-turn-fold-mark" aria-hidden="true"><ItemIcon name="check" size={14} /></span>
+          <span><span data-conversation-turn-label>{foldLabel}</span> · {foldCount}</span>
+        </button>
     {:else}
       <!-- One line for the live and the plain settled head. Unknown activity has no mark,
            because nothing is known to be running. -->
       <SystemLine
-        mark={settled || activityUncertain ? null : waiting ? "dot" : "spinner"}
+        mark={settled ? "check" : activityUncertain ? null : waiting ? "waiting" : "spinner"}
         role={settled ? undefined : "status"}
         data-conversation-alive={settled ? undefined : ""}
         data-conversation-turn-settled-head={settled ? "" : undefined}
@@ -125,34 +122,33 @@
 
 <style>
   .c2-turn { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
-  /* The fold is the line itself: no fill, its words brighten when pointed at. */
+  /* The fold is the line itself: a 32 px row that fills when pointed at, the check in the
+     mark's slot, no chevron. */
   .c2-turn-fold {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 0;
+    gap: var(--cv-s2);
+    box-sizing: border-box;
+    width: calc(100% + var(--cv-s4));
+    height: 32px;
+    margin: -6px calc(var(--cv-s2) * -1);
+    padding: 0 var(--cv-s2);
     border: 0;
+    border-radius: var(--cv-r-md);
     background: none;
-    color: inherit;
-    font: inherit;
+    color: var(--cv-system-ink);
+    font-family: var(--cv-font);
+    font-size: var(--cv-type-meta);
+    line-height: var(--cv-leading-meta);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
     cursor: pointer;
-    transition: color var(--cv-dur-fast) var(--cv-ease-out);
+    transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-turn-fold:hover { color: var(--cv-system-action-ink); }
-  .c2-turn-fold:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; border-radius: var(--cv-r-sm); }
-  .c2-turn-chevron {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    transition: transform var(--cv-dur-expand) var(--cv-ease-out);
-  }
-  .c2-turn-chevron.is-open { transform: rotate(90deg); }
+  .c2-turn-fold:hover { background: var(--cv-control); color: var(--cv-t2); }
+  .c2-turn-fold:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
+  .c2-turn-fold-mark { flex: none; display: grid; place-items: center; width: var(--cv-mark-slot); height: var(--cv-mark-slot); }
   @media (prefers-reduced-motion: reduce) {
-    .c2-turn-fold, .c2-turn-chevron { transition: none; }
+    .c2-turn-fold { transition: none; }
   }
 </style>

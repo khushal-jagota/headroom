@@ -11,7 +11,10 @@ import type { ConversationViewItem, ConversationViewStatus } from "../src/lib/co
 import type { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
 // Every system and lifecycle line is the one SystemLine, no line is a card, and a message
-// that was not delivered says so inside its own bubble.
+// that was not delivered says so on one line under its bubble.
+
+const read = vi.hoisted(() => ({ data: undefined as { title: string } | undefined, error: null as Error | null }));
+vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => read }));
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" }>;
 const words = [{ piece: "text" as const, text: "Are you still on this?" }];
@@ -45,25 +48,23 @@ describe("what a status says", () => {
 });
 
 describe("a turn's status line", () => {
-  it("a failed turn is one line: the red dot, 'This turn failed · reason', then its text actions", () => {
+  it("a failed turn is one line that opens onto the backend's words, with its next step under it", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", rateLimited)!, role: "alert" } }).body;
-    expect(html).toContain('data-conversation-system-line="start"');
-    expect(html).toContain('data-conversation-system-mark="failure"');
+    expect(html).toContain('data-conversation-status-tone="error"');
     expect(html).toMatch(/This turn failed<span aria-hidden="true">( · )<\/span><span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
-    // The real next step comes before Details; the backend's words wait closed behind Details.
-    expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(-1);
-    expect(html.indexOf("data-conversation-status-choose-model")).toBeLessThan(html.indexOf("data-conversation-status-details"));
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-conversation-status-details/);
-    expect(html).toMatch(/class="c2-backend-words[^"]*"[^>]*\bhidden\b/);
-    expect(html.indexOf("data-conversation-status-copy")).toBeGreaterThan(html.indexOf("data-conversation-status-detail"));
-    // No card, no pill buttons.
+    // The line itself is the disclosure: no separate Details button. Closed, the words wait.
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*data-conversation-status-details/);
+    expect(html).not.toMatch(/>Details</);
+    expect(html).not.toMatch(/<pre data-conversation-status-detail/);
+    // The real next step stands under the line.
+    expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
     expect(html).not.toMatch(/callout|cv-button/);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
     expect(html).toMatch(/aria-expanded="true"/);
-    expect(html).toMatch(/<div class="c2-backend-words[^"]*"(?![^>]*\bhidden\b)[^>]*>/);
+    expect(html).toMatch(/<pre data-conversation-status-detail[^>]*>something nobody has seen<\/pre>/);
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -85,30 +86,34 @@ describe("a turn's status line", () => {
 });
 
 describe("a message's system lines", () => {
-  it("a message that was not delivered says so inside its bubble, under a rule, with its actions", () => {
+  it("a message that was not delivered says so on one line under its bubble: the reason, then its menu", () => {
     const sentence = "codex app-server exited with code 1 before it accepted the prompt";
     const html = draw({ ...base, kind: "prompt_refused", reason: "backend_did_not_start", sentence });
-    const bubble = html.slice(html.indexOf("data-conversation-bubble"));
-    expect(html).toMatch(/class="c2-bubble[^"]*is-failed/);
-    expect(bubble.indexOf("Are you still on this?")).toBeLessThan(bubble.indexOf("c2-undelivered"));
-    expect(bubble).toMatch(/Not delivered\. The agent did not start\./);
-    expect(bubble).toContain('role="alert"');
-    expect(bubble.indexOf("data-conversation-status-choose-model")).toBeLessThan(bubble.indexOf("data-conversation-status-details"));
-    // Details wears the same chevron as the failed turn's Details (hands-on test 1, item 18).
-    expect(bubble).toMatch(/data-conversation-status-details=""[^>]*>Details<svg class="c2-details-chevron/);
+    // The bubble wears no failure outline, and holds only the words.
+    expect(html).not.toContain("is-failed");
+    const bubble = html.slice(html.indexOf("data-conversation-bubble"), html.indexOf("message-status-window"));
+    expect(bubble).not.toContain("c2-undelivered");
+    const line = html.slice(html.indexOf('class="c2-undelivered'));
+    expect(line).toContain('role="alert"');
+    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The agent did not start<\/span>/);
+    // The backend's words are behind Copy error, not a Details disclosure.
+    expect(html).not.toContain("data-conversation-status-details");
+    expect(line).toContain('aria-haspopup="menu"');
     // No separate card, no "!" beside the bubble.
-    expect(html).not.toMatch(/callout|has-callout|undelivered"/);
+    expect(html).not.toMatch(/callout|has-callout/);
     expect(html).not.toContain("data-conversation-system-line");
   });
 
-  it("a message the offline machine turned away is not delivered, in its bubble, with Try Again and the server's words", () => {
+  it("a message the offline machine turned away offers one Try again, the rest in its menu", () => {
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
     const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
-    expect(html).toMatch(/class="c2-bubble[^"]*is-failed/);
-    expect(html).toMatch(/Not delivered\. The machine is offline\./);
-    expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try Again</);
-    expect(html).toContain("Waiting for Build host");
+    expect(html).not.toContain("is-failed");
+    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The machine is offline/);
+    expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
+    // Dismiss and the other actions wait in the closed menu.
+    expect(html).not.toContain("data-conversation-held-stop-drawing");
+    expect(html).toContain('title="Waiting for Build host"');
   });
 
   it("ordinary and steered messages have no status line", () => {
@@ -116,17 +121,33 @@ describe("a message's system lines", () => {
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
-  it("a message from Panels is a left-aligned line with no pill", () => {
+  it("a message from Panels is one item, \"Panels system\" and the message", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
-    expect(html).toMatch(/data-conversation-system-line="start"[^>]*data-conversation-system-note=""/);
-    expect(html).toContain("From Panels");
+    expect(html).toContain('data-conversation-message-from="panels"');
+    expect(html).toMatch(/cv-item-label[^>]*>Panels system<\/span>/);
+    expect(html).toMatch(/data-conversation-item-preview[^>]*>Are you still on this\?<\/span>/);
     expect(html).not.toContain("c2-bubble");
   });
 
-  it("a note from another sender says who sent it, with no system mark", () => {
-    const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Chief of Staff", content: [{ piece: "text", text: "Look at the flaky test first." }] });
-    expect(html).toContain("From Chief of Staff");
-    expect(html).not.toContain("data-conversation-system-mark");
+  it("a message from another agent is \"Message received\" from its Ticket's title, or from Chief", () => {
+    const fromTicket = { ...base, kind: "prompt" as const, mode: "queue" as const, sentAtUnixMilliseconds: 1000,
+      senderLabel: 'Worker on "Fix the composer" (ticket t_1), under Chief', sender: { kind: "ticket", id: "t_1" } };
+    read.data = undefined;
+    // Until the Ticket is read, its title comes from the label Panels wrote.
+    expect(draw(fromTicket)).toMatch(/Message received<\/span>[^]*data-conversation-item-preview[^>]*>from Fix the composer</);
+    read.data = { title: "Keep the composer height steady" };
+    expect(draw(fromTicket)).toMatch(/data-conversation-item-preview[^>]*>from Keep the composer height steady</);
+    const fromChief = draw({ ...fromTicket, senderLabel: "Chief", sender: { kind: "chief", id: "chief" } });
+    expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from Chief</);
+    expect(fromChief).not.toContain("c2-bubble");
+    expect(fromChief).not.toContain("data-conversation-system-mark");
+    // One that did not reach this agent is not "received": its own item says what became of it.
+    const refused = draw({ ...fromTicket, kind: "prompt_refused" as const, reason: "backend_rejected_prompt" as const,
+      sentence: "The agent was busy." });
+    expect(refused).toMatch(/cv-item-label[^>]*>Message<\/span>/);
+    expect(refused).toMatch(/data-conversation-item-ended[^>]*>Not delivered</);
+    expect(refused).not.toContain("Message received");
+    expect(refused).not.toContain("data-conversation-message-status");
   });
 });
 

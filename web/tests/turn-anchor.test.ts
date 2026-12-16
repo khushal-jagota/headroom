@@ -50,7 +50,7 @@ describe("a turn's head", () => {
     expect(running).toContain('data-conversation-alive-word="">Working</span>');
     const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 420 } }).body;
     expect(settled).toContain('data-conversation-system-line="start"');
-    expect(settled).not.toContain("data-conversation-system-mark");
+    expect(settled).toContain('data-conversation-system-mark="check"');
     expect(settled).toContain("Worked for 7m");
   });
 });
@@ -76,7 +76,6 @@ describe("a tool call row", () => {
     const html = draw({ ...base, title: "npm run check", detail: "svelte-check found 1 error" });
     expect(html).toContain("Failed");
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("c2-tool-chevron");
   });
 
   it("opens a call that printed nothing onto saying so", () => {
@@ -90,23 +89,25 @@ describe("a tool call row", () => {
     expect(html).not.toContain("data-conversation-tool-output");
   });
 
-  it("says a call still running in the present tense, beside the live mark", () => {
+  it("says a call still running in the present tense, with the ring in its icon's place", () => {
     const html = draw({ ...base, title: "npm test", status: "running", detail: null });
     expect(html).toContain("Running");
-    expect(html).toContain('aria-label="Running"');
+    expect(html).toContain("data-conversation-live-mark");
+    expect(draw({ ...base, title: "npm test", status: "completed", detail: "ok" })).not.toContain("data-conversation-live-mark");
   });
 
-  it("opens a failed call onto its output in a block whose header says it failed", () => {
+  it("opens a failed call onto its output, its problem words marked, with copy", () => {
     const row = { ...base, title: "npm run check", detail: "src/a.ts:1 error TS2304\nExit code 1" };
     const html = render(ToolCallRow, {
       props: { row, conversationId: "c", openRows: new SvelteSet<string>(["t1"]), wholeDetails: new SvelteMap<string, string>() }
     }).body;
     expect(html).toContain("Exit code 1");
-    expect(html).toContain("data-conversation-tool-copy");
+    expect(html).toContain("data-conversation-item-copy");
     expect(html).toContain('class="c2-tool-problem');
     const passed = render(ToolCallRow, {
       props: { row: { ...row, status: "completed" as const, detail: "one\ntwo" }, conversationId: "c", openRows: new SvelteSet<string>(["t1"]), wholeDetails: new SvelteMap<string, string>() }
     }).body;
-    expect(passed).toContain("Output · 2 lines");
+    expect(passed.replace(/<!--[^]*?-->/g, "")).toContain("one\ntwo");
+    expect(passed).not.toContain("c2-tool-problem");
   });
 });
