@@ -7,6 +7,7 @@ import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
+import { add_chief_conversation_signals } from './signals.ts';
 export { validate_launch_defaults } from './logic/launch_defaults.ts';
 import {
   change_launch_defaults,
@@ -120,6 +121,13 @@ export function update_worker_launch_defaults(
   return database.read((sql) =>
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
+}
+/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
+export function read_worker_roster(sql: ReadSql) {
+  return {
+    workers: read_worker_management_index(configured_worker_type_registry()),
+    chief_of_staff: add_chief_conversation_signals(sql, read_chief_settings(sql)),
+  };
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
   const row = sql.get<

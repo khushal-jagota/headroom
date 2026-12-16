@@ -1203,9 +1203,7 @@ def main() -> int:
                                 waiting_since=min(item["waiting_since"] for item in held),
                                 skipped=all(item["skipped"] for item in held), skip_mark=combined,
                                 message=unread, ask=question))
-        return dict(available=True, installation_id="fixture",
-                    running_worker_count=7 if REVIEW_COMPLETION else 4 if REVIEW_QUEUE else 0,
-                    counts=counts, entries=entries)
+        return dict(available=True, installation_id="fixture", counts=counts, entries=entries)
 
     def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
         """The server's scoped view for this fixture: owners, rail windows, counts."""

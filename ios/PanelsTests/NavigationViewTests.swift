@@ -202,7 +202,6 @@ final class NavigationViewTests: XCTestCase {
         let payload: [String: Any] = [
             "available": true,
             "installation_id": "install-1",
-            "running_worker_count": 2,
             "counts": ["new_entries": 2, "skipped_entries": 0, "new_cards": 3, "skipped_cards": 1],
             "entries": [
                 [
@@ -249,7 +248,6 @@ final class NavigationViewTests: XCTestCase {
         ]
         let decoded = try ReviewQueueResponse.decode(JSONSerialization.data(withJSONObject: payload))
         let review = try XCTUnwrap(decoded.reviewResponse(current: true))
-        XCTAssertEqual(review.runningWorkerCount, 2)
         XCTAssertEqual(review.entryTotal, 2)
         XCTAssertEqual(review.items.map(\.reviewItemType), ["proposal", "message", "ask", "ask"])
         XCTAssertEqual(review.items.map(\.serverSkipped), [true, false, false, false])
@@ -267,7 +265,7 @@ final class NavigationViewTests: XCTestCase {
 
         // Fail closed when the server says the queue is unavailable.
         let unavailableData = try JSONSerialization.data(withJSONObject: [
-            "available": false, "installation_id": NSNull(), "running_worker_count": NSNull(), "counts": NSNull(), "entries": []
+            "available": false, "installation_id": NSNull(), "counts": NSNull(), "entries": []
         ])
         let unavailable = try ReviewQueueResponse.decode(unavailableData)
         XCTAssertFalse(unavailable.available)

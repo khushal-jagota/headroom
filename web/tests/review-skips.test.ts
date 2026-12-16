@@ -289,7 +289,6 @@ describe('projectWebReviewQueue', () => {
     const unavailable: ReviewQueueResponse = {
       available: false,
       installation_id: null,
-      running_worker_count: null,
       entries: [],
       counts: null,
     };
@@ -308,7 +307,6 @@ describe('projectWebReviewQueue', () => {
     const response: Extract<ReviewQueueResponse, { available: true }> = {
       available: true,
       installation_id: 'server-1',
-      running_worker_count: 2,
       entries: [
         {
           kind: 'ticket',
@@ -382,7 +380,6 @@ describe('projectWebReviewQueue', () => {
     const initial = projectWebReviewQueue(response, emptyMasks());
     expect(initial.available).toBe(true);
     expect(initial.summary).toEqual({ new: 1, skipped: 1 });
-    expect(initial.runningWorkerCount).toBe(2);
     expect(initial.cards.map((card) => [card.key, card.skipped])).toEqual([
       ['ticket:t1', false],
       ['message:c2', true],

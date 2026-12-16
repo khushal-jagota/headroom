@@ -10,6 +10,8 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { routes as tickets } from '../tickets/routes.ts';
 import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
+import { TicketListResources } from '../tickets/resource_versions.ts';
+import type { FastifyRequest } from 'fastify';
 
 const owner = { kind: 'owner', id: 'owner' };
 async function setup() {
@@ -152,7 +154,8 @@ test('the live list orders by need, pages after need filtering, and counts what 
 });
 
 // Distinct risk: the installed iPhone app cannot change with the server. Its three exact list
-// requests must keep their old filtering and created_at order.
+// requests must keep their old filtering and created_at order. The phone reads the same lists as
+// versioned resources, so a provider that filters or annotates differently shows other Tickets.
 test('the iPhone and older CLI list requests without scope or needs keep the flag behaviour', async () => {
   const f = await setup();
   try {
@@ -196,6 +199,31 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     ]);
     expect((await f.app.inject(`/api${base}&active=true&is_backlogged=true`)).statusCode).toBe(400);
     expect((await f.app.inject(`/api${base}&active=true&scope=live`)).statusCode).toBe(400);
+    const resources = new TicketListResources();
+    const capture = (key: string) =>
+      f.database.read((sql) => resources.capture(sql, {} as FastifyRequest, key)?.read() ?? null);
+    for (const filter of [
+      'is_backlogged=false',
+      'is_backlogged=true',
+      'include_terminal=true&stage=done',
+    ])
+      for (const key of [
+        `/api${base}&${filter}&${holder}`,
+        `/api/tickets?detail=summary&limit=2&offset=1&${filter}&${holder}`,
+        `/api${base}&${filter}&manager_kind=chief`,
+      ]) {
+        const body = capture(key);
+        expect(body, key).not.toBeNull();
+        expect(JSON.parse(JSON.stringify(body)), key).toEqual((await f.app.inject(key)).json());
+      }
+    for (const key of [
+      '/api/tickets?detail=summary&scope=live',
+      '/api/tickets?detail=summary&stage=done',
+      '/api/tickets?detail=summary&manager_kind=manager',
+      '/api/tickets?detail=summary&manager_kind=chief&manager_id=other',
+      '/api/tickets?detail=full',
+    ])
+      expect(capture(key), key).toBeNull();
   } finally {
     await f.app.close();
   }

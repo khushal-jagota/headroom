@@ -16,7 +16,7 @@ import XCTest
         let session = ReviewSession()
         var shown = item()
         shown.latestOwnerMessageSequence = 66
-        session.update(review: .init(items: [shown], runningWorkerCount: 0), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, freshSession: nil)
         session.startPass(.new)
         let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
         await decision.load(item: shown, api: api)
@@ -53,7 +53,7 @@ import XCTest
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
-        session.update(review: .init(items: [newer], runningWorkerCount: 0), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, freshSession: nil)
         XCTAssertEqual(session.cards, [newer])
         heldRead.release.signal()
         await refresh.value
