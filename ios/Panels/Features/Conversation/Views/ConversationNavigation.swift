@@ -441,9 +441,8 @@ struct ConversationThread: View {
     private var activityUnknown: Bool {
         model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
     }
-    private var readBoundary: ConversationReadBoundary? {
-        model.visibleReadBoundary(rowIDs: visibleRowIDs, active: active && appeared && !store.contentCovered)
-    }
+    private var reading: Bool { active && appeared && !store.contentCovered }
+    private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -535,6 +534,9 @@ struct ConversationThread: View {
                         }
                     }
                 }
+                // Rows are scroll targets, so the scroll place is a row, not a distance from the
+                // top. A row above that changes height then does not move the one being read.
+                .scrollTargetLayout()
                 }.padding(.horizontal, 20).padding(.bottom, 12)
             }
             .font(ConversationTypography.body)
@@ -567,17 +569,8 @@ struct ConversationThread: View {
             .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
             .onChange(of: model.conversationID) { _, _ in visibleRowIDs = [] }
             .onChange(of: model.lens) { _, _ in visibleRowIDs = [] }
-            .task(id: readBoundary) {
-                await model.acknowledgeVisibleRows(visibleRowIDs, active: active && appeared && !store.contentCovered, using: store.client)
-            }
+            .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
             .contentMargins(.top, 12, for: .scrollContent)
-            .task {
-                await model.prepareOpening(using: store.client)
-                guard !Task.isCancelled else { return }
-                scrollPolicy.open(atUnread: model.firstUnreadID != nil)
-                if let id = model.firstUnreadID { proxy.scrollTo(id, anchor: .top) }
-                else { position.scrollTo(edge: .bottom) }
-            }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(scrollPolicy.shouldFollowContent ? .bottom : .top, for: .sizeChanges)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })

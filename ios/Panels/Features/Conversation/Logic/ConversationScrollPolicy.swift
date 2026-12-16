@@ -15,11 +15,6 @@ struct ConversationScrollPolicy {
 
     var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest }
 
-    mutating func open(atUnread: Bool) {
-        self = Self()
-        followsLatest = !atUnread
-    }
-
     mutating func beginGesture() {
         userScrolling = true
         followsLatest = false

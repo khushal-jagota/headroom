@@ -121,7 +121,14 @@ extension APIClient {
                     guard attachments.allSatisfy({ $0.localVideo == nil && $0.preparationError == nil }) else {
                         throw APIError(status: 0, message: "An attachment is not ready.")
                     }
-                    entry["attachments"] = try JSONSerialization.jsonObject(with: encoder.encode(attachments))
+                    // The answer route takes only these four fields on a picture or file, so
+                    // a photo's size stays on the phone. Uploads carry theirs.
+                    let wire = attachments.map { piece in
+                        var piece = piece
+                        if piece.uploadId == nil { piece.width = nil; piece.height = nil }
+                        return piece
+                    }
+                    entry["attachments"] = try JSONSerialization.jsonObject(with: encoder.encode(wire))
                 }
                 answers[question.id] = entry
             }

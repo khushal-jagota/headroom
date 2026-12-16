@@ -191,6 +191,13 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
+        static let mediaBoxMaximumHeight = 240.0
+        /// The height of a picture's or video's box at the row's width, fixed before the
+        /// picture loads: its known shape, at most the limit, or the limit with no known size.
+        func mediaBoxHeight(width boxWidth: Double) -> Double {
+            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
+            return min(Self.mediaBoxMaximumHeight, boxWidth * Double(height) / Double(width))
+        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {
