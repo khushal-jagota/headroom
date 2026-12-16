@@ -339,7 +339,10 @@ import UniformTypeIdentifiers
         if let data = try? JSONEncoder().encode(settledMessageIDs) {
             try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
-        syncOutbox()
+        // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
+        // As in syncOutbox, only a message whose send finished stops drawing.
+        let settled = Set(added)
+        outgoing.removeAll { settled.contains($0.id) && (try? outgoingStore.outgoing.summary(server: server, id: $0.id))?.state == PendingWork.State.sent.rawValue }
     }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
@@ -883,8 +886,6 @@ import UniformTypeIdentifiers
     }
     private var loadedLens: ConversationLens?
     private var loadedConversationID: String?
-    /// The last frame of the open tail could not be admitted, so the tail waits as after a failed connection.
-    private(set) var tailFailed = false
     /// A read of this chat failed while it had no rows to show.
     private(set) var transcriptReadFailed = false
     /// The chat has no rows yet because none arrived, as opposed to a chat that is empty.
@@ -914,19 +915,24 @@ import UniformTypeIdentifiers
         let requestedLens = lens
         let generation = readerGeneration
         let streamGeneration = tailGeneration
+        let tailHadSnapshot = tailCoverage != nil
         do {
             let snapshot = try await service.conversationSnapshot(id, lens: requestedLens, transcript: transcript)
             guard generation == readerGeneration else { return }
+            // The open tail delivered its first snapshot while this read ran, so this read is
+            // older. It must not replace the tail's rows, which later frames build on.
+            guard tailHadSnapshot || tailCoverage == nil else { return }
             try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration, using: service)
-            await settleSideReads()
             error = nil
+            await settleSideReads()
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
     }
     /// A read that could not reach the server says nothing: the screen keeps what it has
     /// and reads again when the connection returns. With the conversation on screen, no
     /// connection error shows. Other failures still show.
-    func reportReadFailure(_ error: Error) {
-        if items.isEmpty { transcriptReadFailed = true }
+    /// `transcript` is false for a read that does not bring rows, such as the chat settings.
+    func reportReadFailure(_ error: Error, transcript: Bool = true) {
+        if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
         guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
         self.error = note
     }
@@ -945,7 +951,6 @@ import UniformTypeIdentifiers
     }
     @discardableResult func beginTail(resuming: Bool = false) -> Int {
         tailGeneration += 1
-        tailFailed = false
         if !resuming { tailCoverage = nil; tailFirstOrder = nil }
         currentRemoteKeys = []
         return tailGeneration
@@ -990,7 +995,7 @@ import UniformTypeIdentifiers
                 if !held.isEmpty { scopeRevision += 1 }
                 error = nil
                 return true
-            } catch { if !Task.isCancelled, generation == tailGeneration { tailFailed = true; reportReadFailure(error) }; return false }
+            } catch { if !Task.isCancelled, generation == tailGeneration { reportReadFailure(error) }; return false }
         case .changes(let changes):
             guard let coverage = tailCoverage, changes.fromSequence == coverage, changes.lens == requestedLens.rawValue,
                   changes.removedKeys.count > 0 || !changes.invalidatedScopes.contains(where: { $0.kind == "timeline" }),
@@ -1072,7 +1077,7 @@ import UniformTypeIdentifiers
                 if !invalidated.isEmpty { scopeRevision += 1 }
                 error = nil
                 return true
-            } catch { if !Task.isCancelled, generation == tailGeneration { tailFailed = true; reportReadFailure(error) }; return false }
+            } catch { if !Task.isCancelled, generation == tailGeneration { reportReadFailure(error) }; return false }
         }
     }
 
@@ -1135,31 +1140,45 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var liveTextRead: Task<Void, Never>?
     @ObservationIgnored private var receiptRead: Task<Void, Never>?
     @ObservationIgnored private var receiptsAgain = false
+    @ObservationIgnored private var liveTextAgain = false
 
     private func followSideReads(id: String, transcript: Bool, using service: any ConversationServing) {
         if transcript { followLiveText(id: id, using: service) }
         followReceipts(id: id, using: service)
     }
-    /// Waits until no side read runs. The explicit read waits, so its caller sees one whole state.
+    /// Waits for the side reads that run now and their catch-up reads, at most four reads.
+    /// The explicit read waits, so its caller sees one whole state. The limit keeps a
+    /// streaming turn, which starts a new read for each change, from holding it.
     func settleSideReads() async {
-        while let task = liveTextRead ?? receiptRead { await task.value }
+        for _ in 0..<4 {
+            guard let task = liveTextRead ?? receiptRead else { return }
+            await task.value
+        }
     }
     private func followLiveText(id: String, using service: any ConversationServing) {
         guard let output = status?.liveOutput else { applyLive(nil, text: nil, id: id); return }
         // A new message's output: the recorded row replaced the earlier text.
         if liveRow != nil, liveConversationID != id || liveReference?.version != output.reference.version { liveRow = nil }
-        guard liveTextRead == nil, !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
+        // A read runs already: it reads again when it ends, for the chat on screen then.
+        guard liveTextRead == nil else { liveTextAgain = true; return }
+        guard !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
         let generation = readerGeneration
         liveTextRead = Task { [weak self] in
             let text = try? await service.conversationLiveText(id, reference: output.reference)
             guard let self else { return }
             self.liveTextRead = nil
-            guard generation == self.readerGeneration, id == self.conversationID, let current = self.status?.liveOutput else { return }
+            let again = self.liveTextAgain
+            self.liveTextAgain = false
+            guard generation == self.readerGeneration, id == self.conversationID, let current = self.status?.liveOutput else {
+                // Another chat or lens asked while this read ran.
+                if again, let current = self.conversationID { self.followLiveText(id: current, using: service) }
+                return
+            }
             // Text read for an earlier length of the same message is still its start.
             if let text, current.reference.version == output.reference.version { self.applyLive(output, text: text, id: id) }
             // The output moved on while this read ran: read its newest text. A failed read of
             // an unchanged output waits for the next frame.
-            if current.reference != output.reference { self.followLiveText(id: id, using: service) }
+            if again || current.reference != output.reference { self.followLiveText(id: id, using: service) }
         }
     }
     private func followReceipts(id: String, using service: any ConversationServing) {

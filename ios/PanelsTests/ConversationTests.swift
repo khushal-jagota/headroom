@@ -446,6 +446,27 @@ import UniformTypeIdentifiers
         let reads = await service.liveReads
         XCTAssertEqual(reads, 1)
     }
+    // The 4 s fallback read can end after the tail's first snapshot. Its older page must not
+    // replace the tail's rows: later frames build on them and never resend them.
+    func testFallbackReadThatEndsAfterTheTailSnapshotKeepsTheTailRows() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
+            var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
+        }
+        await service.setSnapshot(Self.snapshot([ordered("old", 1, "Older page")]))
+        await service.holdNextSnapshot()
+        model.beginTail()
+        let fallback = Task { await model.refresh(using: service, transcript: true) }
+        while !(await service.snapshotHeld) { await Task.yield() }
+        var snapshot = try JSONSerialization.jsonObject(with: Data(Self.snapshot([ordered("a", 1, "First"), ordered("b", 2, "Second")]).utf8)) as! [String: Any]
+        snapshot["coverage"] = ["through_sequence": 2]
+        let applied = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: snapshot))), using: service)
+        XCTAssertTrue(applied)
+        await service.releaseSnapshot()
+        await fallback.value
+        XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
+    }
     /// Every page, item and status shape that the server writes now, from
     /// server/conversation/views/testing/phone_wire_corpus.ts, decodes whole.
     func testEveryConversationShapeTheServerWritesDecodes() throws {

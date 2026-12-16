@@ -199,7 +199,7 @@ private struct ConversationSurface: View {
                     currentConversationConfirmed = current == conversationID
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    model.reportReadFailure(error)
+                    model.reportReadFailure(error, transcript: false)
                 }
             }
             // The open tail below delivers the transcript and status. A conversation that
@@ -226,8 +226,6 @@ private struct ConversationSurface: View {
                     for try await frame in store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
                         let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
-                            // A frame that could not be admitted is a failure, not a quiet end.
-                            failed = model.tailFailed
                             break
                         }
                         // Held prompts, the read boundary and the running model change with a
@@ -244,7 +242,7 @@ private struct ConversationSurface: View {
                 }
                 if Task.isCancelled { return }
                 // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection or frame after 2 s. A stream the server ends cleanly before its
+                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
                 // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
                 // not cost it a request every 2 s.
                 misses = applied || failed ? 0 : misses + 1
@@ -276,7 +274,7 @@ private struct ConversationSurface: View {
         } catch {
             // A configuration this build cannot read says so, as any other failed read does.
             guard !Task.isCancelled, generation == model.readerGeneration, id == model.conversationID else { return }
-            model.reportReadFailure(error)
+            model.reportReadFailure(error, transcript: false)
         }
     }
 
