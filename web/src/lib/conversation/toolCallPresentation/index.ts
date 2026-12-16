@@ -440,11 +440,13 @@ export const SUBAGENT_LABEL = "Subagent";
  *  is not counted, because its end is not at hand. */
 function searchCount(line: ToolCallLine, row: ToolCallRow, detail: string | null): string | null {
   if (!line.title.startsWith(TOOL_CALL_PHRASES.search!) || row.status !== "completed" || row.cappedDetailSequence !== null) return null;
-  const lines = (detail ?? "").split("\n").map(each => each.trim()).filter(each => each !== "");
+  // A context separator ("--") is not a match.
+  const lines = (detail ?? "").split("\n").map(each => each.trim()).filter(each => each !== "" && each !== "--");
   if (lines.length === 0) return null;
-  const found = /^Found (\d+) /.exec(lines[0]!);
-  const count = found === null ? lines.length : Number(found[1]);
-  return `${count} ${count === 1 ? "match" : "matches"}`;
+  // "Found 3 files" says its own count and noun.
+  const found = /^Found (\d+) (\w+)/.exec(lines[0]!);
+  if (found !== null) return `${found[1]} ${found[2]}`;
+  return `${lines.length} ${lines.length === 1 ? "match" : "matches"}`;
 }
 
 export function presentToolCall(row: ToolCallRow): ToolCallPresentation {

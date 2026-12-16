@@ -585,9 +585,10 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     });
     expect(await accept(first)).toEqual(refusal);
     expect(await accept(reply)).toEqual(recorded);
-    expect(f.store.read_events_after(w.child.conversation_id, 0).map((row) => row.kind)).toEqual([
-      'message_to_owner',
-    ]);
+    // The refused send stays in the Chief's own thread as a failed Message sent row.
+    const events = f.store.read_events_after(w.child.conversation_id, 0);
+    expect(events.map((row) => row.kind)).toEqual(['message_to_agent', 'message_to_owner']);
+    expect(events[0]).toMatchObject({ payload: { delivery_failure: expect.any(String) } });
     held.resolve();
     await holder;
     await lock.run(async () => {});

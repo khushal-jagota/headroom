@@ -141,6 +141,13 @@ describe("a message's system lines", () => {
     expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from Chief</);
     expect(fromChief).not.toContain("c2-bubble");
     expect(fromChief).not.toContain("data-conversation-system-mark");
+    // One that did not reach this agent is not "received": its own item says what became of it.
+    const refused = draw({ ...fromTicket, kind: "prompt_refused" as const, reason: "backend_rejected_prompt" as const,
+      sentence: "The agent was busy." });
+    expect(refused).toMatch(/cv-item-label[^>]*>Message<\/span>/);
+    expect(refused).toMatch(/data-conversation-item-ended[^>]*>Not delivered</);
+    expect(refused).not.toContain("Message received");
+    expect(refused).not.toContain("data-conversation-message-status");
   });
 });
 

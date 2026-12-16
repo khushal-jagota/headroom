@@ -160,6 +160,9 @@
   // The person's message that was not delivered says so on one line under its bubble:
   // "Not delivered · <reason>", its one primary action, and the rest in "…".
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
+  /** A message from another agent that did not reach this one says so on its own item. */
+  const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' ? null
+    : row.kind === 'prompt_refused' ? "Not delivered" : row.kind === 'prompt_uncertain' ? "Not confirmed" : "Discarded");
   let root = $state<HTMLElement | null>(null);
   const uploadFailed = $derived(!!upload?.failed && !!actions);
   /** The one action the line offers at rest: sending the message again, however it was sent. */
@@ -232,14 +235,15 @@
     <ConversationItem icon="panels" label="Panels system" preview={systemText} open={panelsMessageOpen}
       onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} details={panelsMessageWords} data-conversation-message-from="panels"/>
   {:else if label !== null}
-    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} data-conversation-message-from="agent"/>
+    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
+      failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
   <div class="message-status-window" use:conversationHeight><div class="message-status">
     {#if undelivered}
       {@render undeliveredLine()}
-    {:else if status}
+    {:else if status && agentOutcome === null}
       <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>

@@ -58,6 +58,10 @@
           }
       return found?.name ?? null;
   });
+  /** A task with no ending that the conversation no longer runs (its stream ended or the
+   *  server restarted): it stops turning. While the status is unread, it is taken as live. */
+  const taskGone = $derived(body?.kind === 'background_task_started' && body.task_status === null && reader.status !== null
+      && !reader.status.background_tasks.some(task => task.task_id === body.task_id));
   /** How long this ending's turn ran, from its head in the pages held. */
   const turnDuration = $derived.by(() => {
       if (item.turn_key === null) return null;
@@ -111,7 +115,7 @@
   <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
   {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}

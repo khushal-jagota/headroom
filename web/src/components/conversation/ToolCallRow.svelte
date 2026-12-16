@@ -8,7 +8,7 @@
    * screen. While the call runs, the ring stands in its icon's place.
    *
    * A call that runs a subagent is not a step: it is "Subagent" and the task, and it opens
-   * onto the subagent's report.
+   * onto the subagent's report. It is still while it runs with nothing to show.
    *
    * Whether this row is open is not this row's to keep. A turn that ends puts its work
    * behind a fold, which destroys these rows, so the answer belongs to the thread and is
@@ -121,7 +121,7 @@
   {open}
   {nested}
   onToggle={toggle}
-  details={output}
+  details={presentation.subagent && presentation.outcome === "running" && !hasOutput ? undefined : output}
   copyText={hasOutput ? () => shownDetail ?? "" : undefined}
   data-conversation-row="tool_call"
   data-conversation-tool={row.toolCallId}

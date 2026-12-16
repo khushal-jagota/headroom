@@ -586,22 +586,3 @@ export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined
   };
 }
 
-/** What the ask card above the composer is saying right now, as the transcript needs to
- *  know it. Given by the live conversation; absent, the card is taken to say nothing. */
-export const ASK_CARD_CONTEXT = Symbol("conversation-ask-card");
-export type AskCardReading = {
-  /** Whether the card for this ask is showing that its availability on the machine is unknown. */
-  saysAvailabilityUnknown(kind: "permission" | "user_input", id: string): boolean;
-};
-
-/** A live ask nobody has answered yet is shown once, by its card above the composer, and
- *  the turn head already says it waits. Its transcript row is the record, drawn once the
- *  ask is answered, saved, failed or dead. While the machine's activity is unknown the row
- *  stays, because it says so, unless the card is already saying the same. */
-export function askShownByItsCard(
-  row: { state: string; answerFate?: string | null },
-  activityUncertain = false,
-  cardSaysAvailabilityUnknown = false
-): boolean {
-  return row.state === "live" && !row.answerFate && (!activityUncertain || cardSaysAvailabilityUnknown);
-}

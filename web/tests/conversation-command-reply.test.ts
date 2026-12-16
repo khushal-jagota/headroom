@@ -104,6 +104,19 @@ it("draws a background task as one row that runs, then completes", () => {
   expect(html).toContain('data-conversation-task-status="completed"');
   expect(html.match(/>Background task<\/span>/g)).toHaveLength(2);
   expect(html).not.toContain("Background task started");
+  // A task the conversation no longer runs, with no ending recorded, stops turning.
+  const gone = render(ConversationTranscript, {
+    props: {
+      rows: [],
+      visibleRows: [],
+      lens: "full",
+      conversationId: "c",
+      taskGone: true,
+      projectedItems: [{ kind: "row" as const, key: rows[0]!.key, row: rows[0]!, behindTheFoldOf: null }],
+    },
+  }).body;
+  expect(gone).toContain('data-conversation-task-status="gone"');
+  expect(gone).not.toContain("data-conversation-live-mark");
 });
 
 // File-only answers have no answer text. Prove projection and rendering retain the actual

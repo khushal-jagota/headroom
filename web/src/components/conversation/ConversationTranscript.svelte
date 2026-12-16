@@ -55,6 +55,7 @@
     projectedItems = null,
     narration = null,
     commandName = null,
+    taskGone = false,
     outgoingMessages = [], onStopDrawingMessage, onSendAgain
   }: {
     outgoingMessages?: readonly SentMessage[];
@@ -63,6 +64,8 @@
     projectedItems?: readonly ThreadItem[] | null;
     /** The slash command a command reply answers ("/status"), when the thread holds it. */
     commandName?: string | null;
+    /** A background task with no ending that the conversation no longer runs. */
+    taskGone?: boolean;
     /** v6: whether an agent message is the turn's narration (not its final message, or any
      *  message while the turn is live), when the caller knows its turn. Null: told by toOwner. */
     narration?: boolean | null;
@@ -130,7 +133,8 @@
     return `Model changed to ${parts.join(" · ")}`;
   }
 
-  /** Which items the reader opened, by row key. Owned by the thread, as the tool rows' are. */
+  /** Which items the reader opened, by row key. Each row draws its own transcript, so this
+   *  lives as long as the row. */
   let openItems = new SvelteSet<string>();
   function toggleItem(key: string): void {
     if (openItems.has(key)) openItems.delete(key);
@@ -185,9 +189,9 @@
       <!-- One row for the task's whole life: the ring while it runs, its icon once it ends. -->
       {@const subagent = item.row.kind === "background_task_started" && item.row.launchesSubagent}
       {@const taskStatus = item.row.taskStatus}
-      <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null ? "running" : "done"} turning={!activityUncertain}
+      <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null && !taskGone ? "running" : "done"} turning={!activityUncertain}
         label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
-        data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? "running"}/>
+        data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? (taskGone ? "gone" : "running")}/>
     {:else if item.row.kind === "message_to_agent"}
       <MessageSentItem row={item.row} {conversationId}/>
     {:else if item.row.kind === "agent_message"}
