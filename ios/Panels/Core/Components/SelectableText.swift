@@ -381,9 +381,11 @@ private struct SystemCopyText: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
         if let tookPress {
-            anchored.simultaneousGesture(LongPressGesture()
-                .onChanged { _ in tookPress.wrappedValue = false }
-                .onEnded { _ in anchor.present(onPresent: { tookPress.wrappedValue = true }) })
+            anchored.simultaneousGesture(LongPressGesture().onEnded { _ in
+                // A long press never opens the control's page, even if the menu cannot show.
+                tookPress.wrappedValue = true
+                anchor.present()
+            })
         } else {
             anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
         }
@@ -400,8 +402,8 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
     /// The long press runs beside the control's own press, so the control shows its pressed look at once.
-    /// `tookPress` turns true when Copy opens and false when the next press starts. The control must skip
-    /// its action while it is true.
+    /// `tookPress` turns true when the long press is recognised, whether or not the menu can show. The
+    /// control skips its action while it is true, and sets it false when its press ends or is cancelled.
     func systemCopyText(_ text: String, tookPress: Binding<Bool>) -> some View {
         modifier(SystemCopyText(text: text, tookPress: tookPress))
     }

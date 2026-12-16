@@ -223,17 +223,34 @@ import UIKit
 /// close takes a picture of the panel, hands its slide to Core Animation at once, and switches
 /// the page on a later frame. The slide then runs on its own while the page builds, and the
 /// page shows under the panel as it closes.
-@MainActor enum SidebarCardClose {
-    /// Starts the close. It returns false when it cannot take the picture, and the caller then
+///
+/// The close always ends. The slide's end, the app leaving the foreground and a timeout each
+/// end it, and whichever comes first removes the picture and the shade.
+@MainActor final class SidebarCardClose {
+    /// The page switch and the close's end, apart from the views.
+    private(set) var steps: SidebarCardCloseSteps!
+    private var views: [UIView] = []
+    private var animators: [UIViewPropertyAnimator] = []
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {}
+
+    /// Starts the close. It returns nil when it cannot take the picture, and the caller then
     /// closes the Sidebar the usual way. `switchPage` runs on the first frame after this turn's
-    /// changes are committed, `done` when the slide ends.
-    static func run(panelOffset: CGFloat, dim: CGFloat, switchPage: @escaping () -> Void, done: @escaping () -> Void) -> Bool {
+    /// changes are committed, unless `dropSwitch()` comes first. `end` runs once, when the slide
+    /// is over and a frame after the switch is drawn.
+    static func start(panelOffset: CGFloat, dim: CGFloat, switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
         guard panelOffset > 0,
-              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return false }
+              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
         // The panel's colour reaches past the leading safe area to the screen edge.
         let visible = window.safeAreaInsets.left + panelOffset
         let frame = CGRect(x: 0, y: 0, width: visible, height: window.bounds.height)
-        guard let panel = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return false }
+        guard let panel = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+        let close = SidebarCardClose()
+        close.steps = SidebarCardCloseSteps(switchPage: switchPage, end: {
+            close.stopWatching()
+            end()
+        })
         panel.frame = frame
         // The same shadow as the live panel. A SwiftUI shadow radius is twice a layer's.
         panel.layer.shadowColor = UIColor.black.cgColor
@@ -242,13 +259,16 @@ import UIKit
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
         panel.accessibilityElementsHidden = true
         window.addSubview(panel)
+        close.views.append(panel)
         let slide = closeAnimator()
         slide.addAnimations { panel.frame.origin.x = -visible }
+        // An interrupted slide also reports here, with a position other than the end.
         slide.addCompletion { _ in
-            panel.removeFromSuperview()
-            done()
+            close.removeViews()
+            close.steps.slideEnded()
         }
         slide.startAnimation()
+        close.animators.append(slide)
         // Commit the slide now, so it moves even if the rest of this turn runs long. The
         // picture covers the live panel exactly, so this commit changes nothing on screen.
         CATransaction.flush()
@@ -260,23 +280,127 @@ import UIKit
         shade.backgroundColor = .black.withAlphaComponent(0.55 * dim)
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
+        close.views.append(shade)
         let fade = closeAnimator()
         fade.addAnimations { shade.backgroundColor = .black.withAlphaComponent(0) }
-        fade.addCompletion { _ in shade.removeFromSuperview() }
         fade.startAnimation()
-        NextFrame.run(switchPage)
-        return true
+        close.animators.append(fade)
+        // A display link pauses in the background, and an animation can stop there without
+        // its completion. Leaving the foreground cuts the close short at once.
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
+            close.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { close.cutShort() }
+            })
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + timeoutMargin) { close.cutShort() }
+        NextFrame.run { close.steps.frameArrived() }
+        return close
     }
 
-    /// The Sidebar's 0.15 s close curve.
+    /// A later choice, a notification's page or a server change replaced this close's page.
+    func dropSwitch() { steps.dropSwitch() }
+
+    /// The background or the timeout: remove the views and end the close now.
+    private func cutShort() {
+        removeViews()
+        steps.cutShort()
+    }
+
+    /// Only the first call does anything.
+    private func removeViews() {
+        for animator in animators where animator.state == .active { animator.stopAnimation(true) }
+        animators = []
+        views.forEach { $0.removeFromSuperview() }
+        views = []
+    }
+
+    private func stopWatching() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+    }
+
+    /// The Sidebar's close length.
+    static let duration = PanelsTheme.Motion.base
+    /// How long past its length a close waits for its own end before it is cut short.
+    static let timeoutMargin: TimeInterval = 0.5
+
+    /// The Sidebar's close curve.
     private static func closeAnimator() -> UIViewPropertyAnimator {
-        UIViewPropertyAnimator(duration: PanelsTheme.Motion.base,
+        UIViewPropertyAnimator(duration: duration,
             timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 1)))
     }
 }
 
+/// The order of a card close's steps. The page switch runs at most once, and never after a
+/// later destination dropped it. The page's heavy parts wait for the slide's end and for a
+/// frame drawn after the switch, so they never mount in the same frame as the switch. The
+/// close ends exactly once.
+@MainActor final class SidebarCardCloseSteps {
+    private var switchPage: (() -> Void)?
+    private var end: (() -> Void)?
+    private var slideOver = false
+    private var switchDrawn = false
+    private let nextFrame: (@escaping () -> Void) -> Void
+
+    init(switchPage: @escaping () -> Void, end: @escaping () -> Void,
+         nextFrame: @escaping (@escaping () -> Void) -> Void = { NextFrame.run($0) }) {
+        self.switchPage = switchPage
+        self.end = end
+        self.nextFrame = nextFrame
+    }
+
+    var ended: Bool { end == nil }
+
+    /// The first frame after the tap's turn.
+    func frameArrived() { runSwitch() }
+
+    /// Another destination came first. The switch does not run.
+    func dropSwitch() {
+        guard switchPage != nil else { return }
+        switchPage = nil
+        switchDrawn = true
+        release()
+    }
+
+    /// The slide reached its end, or an interruption stopped it. If the main thread was busy
+    /// and the switch still waits, it runs now, and the end waits for a frame drawn with it.
+    func slideEnded() {
+        slideOver = true
+        runSwitch()
+        release()
+    }
+
+    /// The app left the foreground, or the timeout passed. A waiting switch runs now, and the
+    /// close ends without waiting for frames, which a paused screen does not draw.
+    func cutShort() {
+        slideOver = true
+        if let switchPage {
+            self.switchPage = nil
+            switchPage()
+        }
+        switchDrawn = true
+        release()
+    }
+
+    private func runSwitch() {
+        guard let switchPage else { return }
+        self.switchPage = nil
+        switchPage()
+        nextFrame { [self] in
+            switchDrawn = true
+            release()
+        }
+    }
+
+    private func release() {
+        guard slideOver, switchDrawn, let end else { return }
+        self.end = nil
+        end()
+    }
+}
+
 /// Runs an action once, on the first screen frame that starts after the call.
-@MainActor private final class NextFrame: NSObject {
+@MainActor final class NextFrame: NSObject {
     private let action: () -> Void
     private let called = CACurrentMediaTime()
     private init(_ action: @escaping () -> Void) { self.action = action }
