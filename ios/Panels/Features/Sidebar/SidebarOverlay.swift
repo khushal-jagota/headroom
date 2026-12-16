@@ -242,8 +242,9 @@ import UIKit
         panel.layer.shadowOpacity = Float(0.65 * dim)
         panel.layer.shadowRadius = 10.5
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
+        // While it slides, the picture and its shade take touches, so a quick second tap
+        // does not reach the page underneath.
         for view in [shade, panel] {
-            view.isUserInteractionEnabled = false
             view.accessibilityElementsHidden = true
             window.addSubview(view)
         }
@@ -266,9 +267,10 @@ import UIKit
     }
 }
 
-/// Runs an action once, on the next screen frame.
+/// Runs an action once, on the first screen frame that starts after the call.
 @MainActor private final class NextFrame: NSObject {
     private let action: () -> Void
+    private let called = CACurrentMediaTime()
     private init(_ action: @escaping () -> Void) { self.action = action }
 
     static func run(_ action: @escaping () -> Void) {
@@ -277,6 +279,9 @@ import UIKit
     }
 
     @objc private func fire(_ link: CADisplayLink) {
+        // A new link can fire at once for a frame that started before the call, before this
+        // turn's changes are committed. That frame is skipped.
+        guard link.timestamp > called else { return }
         link.invalidate()
         action()
     }
