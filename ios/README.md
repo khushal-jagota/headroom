@@ -531,8 +531,10 @@ catalogs and viewers keep their existing presentation.
 
 One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
-size: the artifact page and page prose read at the system body size, and Review cards,
-Ticket fields and conversation rows keep the compact size. Code and tables scroll
+size: the artifact page reads at the system body size. Manager and Chief page prose reads
+at 15 points in the recap's tone, with its headings one point larger, so it sits under
+the page's head as it does on the web. Review cards, Ticket fields and conversation rows
+keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
 so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
