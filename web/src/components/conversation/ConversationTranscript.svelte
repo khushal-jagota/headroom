@@ -133,6 +133,7 @@
     if (activityUncertain && row.state === "live") return `pending · availability on ${destinationName ?? "the machine"} unknown`;
     if (row.answerFate === "saved") return `Answer saved at home; delivery to ${destinationName ?? "the machine"} is pending`;
     if (row.answerFate === "unconfirmed") return `Answer was saved; application on ${destinationName ?? "the machine"} is unconfirmed`;
+    if (row.state === "answered" && row.answeredByDangerousMode) return `allowed by Dangerous mode · ${row.answeredOptionLabel ?? ""}`;
     if (row.state === "answered") return `answered · ${row.answeredOptionLabel ?? ""}`;
     if (row.state === "dead") return askDeadSentence(row.deadReason);
     return "waiting for you";

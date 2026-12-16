@@ -41,7 +41,7 @@ Creating a Ticket acts on the selected supervisor’s work. A handoff acts on th
 - **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
 - **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. A message speaks for its sender and grants no control over either party. Only the uploader can attach a file, and only to its original destination.
 - **[Measure sources](measures.md)** and their outputs follow the saved source owner. A Worker can build a source under its Ticket. After a Manager takes it over the Worker loses access. A Manager also owns the manual measures it creates.
-- **Panels itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
+- **Panels itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. [Dangerous mode](conversations.md#dangerous-mode) is stricter: only the owner can turn it on or off. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
 
 ## Reads and requests
 

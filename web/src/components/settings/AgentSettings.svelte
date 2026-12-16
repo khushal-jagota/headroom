@@ -7,6 +7,7 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
+  import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
@@ -27,6 +28,7 @@
   const managerDefaults = createQuery(() => ({ ...queries.managerLaunchDefaults(), enabled: id === null || id === "manager" }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: id === null }));
   const drivers = createQuery(() => ({ ...queries.drivers(), enabled: id === null }));
+  const dangerousMode = createQuery(() => ({ ...queries.dangerousMode(), enabled: id === null }));
 
   const profiles = {
     manager: {
@@ -54,6 +56,10 @@
   function saveChiefLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
     return mutateJson<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", { method: "PUT", body: next })
       .then((saved) => saved.launch_defaults);
+  }
+
+  function saveDangerousMode(enabled: boolean): Promise<unknown> {
+    return mutateJson("/api/dangerous-mode", { method: "PUT", body: { enabled } });
   }
 
   function saveManagerLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
@@ -84,6 +90,14 @@
         </SettingsSection>
       {/if}
     </ResourceState>
+    {#if dangerousMode.data}
+      <SettingsSection title="Permissions">
+        <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
+          description="Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command."
+          checked={dangerousMode.data.enabled} save={saveDangerousMode}
+          failureText="Could not save. Panels did not change Dangerous mode." />
+      </SettingsSection>
+    {/if}
   {:else if id === "chief-of-staff"}
     <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading agent…">
       {#if chief}

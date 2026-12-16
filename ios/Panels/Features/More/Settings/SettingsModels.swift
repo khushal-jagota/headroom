@@ -38,11 +38,14 @@ struct SettingsNotifications: Codable, Sendable {
     }
     let subjects: [Subject]
 }
+/// The owner's Dangerous mode switch. Only the owner can change it.
+struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
     func settingsSkills() async throws -> SettingsSkills { try await get("/api/skills") }
     func settingsSchedules() async throws -> SettingsSchedules { try await get("/api/schedules") }
     func settingsNotifications() async throws -> SettingsNotifications { try await get("/api/notifications/settings") }
+    func settingsDangerousMode() async throws -> SettingsDangerousMode { try await get("/api/dangerous-mode") }
     func setNotificationPreference(subjectKey: String, type: String, enabled: Bool) async throws -> SettingsNotifications {
         struct Body: Encodable { let enabled: Bool }
         let endpoint = try url("/api/notifications/preferences").appending(component: subjectKey).appending(component: type)
@@ -54,6 +57,17 @@ extension APIClient {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return try Self.decoder().decode(SettingsNotifications.self, from: data)
+    }
+    func setDangerousMode(enabled: Bool) async throws -> SettingsDangerousMode {
+        struct Body: Encodable { let enabled: Bool }
+        var request = try self.request(try url("/api/dangerous-mode"))
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 25
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Body(enabled: enabled))
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.decoder().decode(SettingsDangerousMode.self, from: data)
     }
 }
 enum SettingsServerAddress {
@@ -100,6 +114,39 @@ enum SettingsResources {
     static let skills = ResourceRegistration<SettingsSkills>(key: "/api/skills", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let schedules = ResourceRegistration<SettingsSchedules>(key: "/api/schedules", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let notifications = ResourceRegistration<SettingsNotifications>(key: "/api/notifications/settings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+}
+
+/// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
+@MainActor @Observable final class DangerousModeEditor {
+    private(set) var isSaving = false
+    private(set) var error: String?
+    private var failedChange: Bool?
+
+    func save(enabled: Bool, using client: APIClient, resources: ResourceOwner) async {
+        guard !isSaving else { return }
+        isSaving = true
+        error = nil
+        failedChange = nil
+        let generation = resources.admissionGeneration
+        defer { isSaving = false }
+        do {
+            let result = try await client.setDangerousMode(enabled: enabled)
+            guard generation == resources.admissionGeneration else { return }
+            resources.handle(SettingsResources.dangerousMode).accept(result)
+        } catch {
+            guard generation == resources.admissionGeneration else { return }
+            self.error = "Could not change Dangerous mode. \(error.localizedDescription)"
+            failedChange = enabled
+        }
+    }
+
+    func retry(using client: APIClient, resources: ResourceOwner) async {
+        guard let enabled = failedChange else { return }
+        await save(enabled: enabled, using: client, resources: resources)
+    }
+
+    func resetError() { error = nil; failedChange = nil }
 }
 
 /// Preference writes retain the confirmed catalogue until the server accepts a change.
