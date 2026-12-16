@@ -20,6 +20,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 // Risk: Dangerous mode reaches Letta Code and MastraCode only through their launch arguments.
 // For MastraCode it also reaches the yolo state and the policy handed to runMC. No test launched
 // either backend before. A scripted peer stands in for each CLI, so neither backend runs here.
+// It starts four processes, about a second when the machine is quiet, so it allows 30 seconds.
 const PEER = `
 import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2);
@@ -212,4 +213,4 @@ test('Letta Code and MastraCode start in full-access mode only while Dangerous m
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-});
+}, 30_000);
