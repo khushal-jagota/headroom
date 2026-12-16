@@ -14,7 +14,6 @@
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
   import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
-  import { workDuration } from '../../../lib/conversation/view/workTime';
   import TurnAnchor from '../TurnAnchor.svelte';
   import { askWaitingFor } from '../../../lib/conversation/dockPresentation';
   import ProjectedRow from './ProjectedRow.svelte';
@@ -190,10 +189,9 @@
   const endsWithMessage = $derived(layout.endsWithMessage);
   const liveOutputDrawn = $derived(reader.lens === 'full' && (reader.status?.live_output?.byte_count ?? 0) > 0);
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
-  const workTurn = $derived(reader.workTurn);
+  const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
-  const hiddenTurn = $derived(reader.lens === 'focus' && workTurn && workTurn.key !== reader.status?.rest.latest_turn?.key
-      && (background || reader.workEnds.has(workTurn.key)) ? workTurn : null);
+  const hiddenTurn = $derived(reader.lens === 'focus' && workTurn?.hidden_in_focus ? workTurn : null);
   const backgroundTasks = $derived(activityUncertain ? [] : backgroundTasksAfterTheTurn(reader.status));
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : backgroundTasks.length > 0 ? 'background' : null);
@@ -273,7 +271,7 @@
       {#if item.kind==='turn'}
         <div use:demand={item}>
           {#if headDrawn(item)}
-          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled && !(background && workTurn?.key === item.key)} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={workDuration(item, reader.workEnds)} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
+          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled && !(background && workTurn?.key === item.key)} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
@@ -302,7 +300,7 @@
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
   {#if hiddenTurn}
     <TurnAnchor {activityUncertain} {destinationName} settled={!background}
-      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={workDuration(hiddenTurn, reader.workEnds)} />
+      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
   {/if}
   <!-- The turn has ended but work it started is still live: say so, one line per task,
        from the record the sidebar spinner reads, until that task ends. -->

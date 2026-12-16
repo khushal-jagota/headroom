@@ -52,6 +52,8 @@ describe("the opened pane's top bar", () => {
     expect(conversationState(all).state).toBe("waiting");
     expect(conversationState({ ...all, activity: "working" }).state).toBe("failed");
     expect(conversationState({ ...all, activity: "working", failure: "not_delivered" }).state).toBe("undelivered");
+    expect(conversationState({ ...all, activity: "background" }).state).toBe("failed");
+    expect(conversationState({ ...all, activity: "background", failure: "not_delivered" }).state).toBe("undelivered");
     expect(conversationState({ ...all, activity: "working", failure: null }).state).toBe("working");
     expect(conversationState({ ...all, activity: "idle", failure: null }).state).toBe("setting-up");
     expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Interrupted", mark: "stop" });
@@ -74,6 +76,9 @@ describe("the dock's status line", () => {
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
+    expect(failedSend).toContain("Message not delivered");
+    expect(failedSend).toContain("2m 14s");
     expect(status({})).toEqual({ kind: "idle", clock: null });
     // A failure, a stop or a proposal on the page says itself elsewhere; the dock says Idle.
     for (const facts of [{ waitingOnPage: "approval" as const },

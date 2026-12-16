@@ -145,27 +145,33 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
-    func testFocusRestoresWorkThroughTheLastTaskFromFullHistory() async throws {
+    func testFocusWorkTimingNeedsNoFullSnapshot() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")
-        let full = #"""
-        {"coverage":{"through_sequence":6},"status":{"authority":"current","turn_running":false,
-          "rest":{"plan_progress":{},"latest_turn":{"key":"turn:e1","order":{"sequence":1,"slot":1},"started_at_unix_milliseconds":10000}}},
-          "page":{"items":[{"kind":"row","key":"e4","row_kind":"turn_ended","turn_key":"turn:e1","created_at":20},
-                           {"kind":"row","key":"e5","row_kind":"background_task_ended","created_at":35},
-                           {"kind":"row","key":"e6","row_kind":"background_task_ended","created_at":50}]}}
-        """#
-        await service.setSnapshot(full)
-        let focus = #"{"coverage":{"through_sequence":6},"status":{"authority":"current","turn_running":false,"rest":{"plan_progress":{}}},"page":{"items":[]}}"#
-        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(focus.utf8))
         model.beginTail()
-        let applied = await model.applyTail(.snapshot(snapshot), using: service)
-        XCTAssertTrue(applied)
-        await model.settleSideReads()
-        let turn = try XCTUnwrap(model.hiddenWorkTurn)
-        XCTAssertEqual(model.workDuration(key: "turn:e1", start: turn.startedAtUnixMilliseconds), 40)
-        XCTAssertTrue(model.items.isEmpty, "Full diagnostic rows stay out of Focus")
+        func apply(_ json: String) async throws {
+            let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(json.utf8))
+            let applied = await model.applyTail(.snapshot(snapshot), using: service)
+            XCTAssertTrue(applied)
+            await model.settleSideReads()
+        }
+        try await apply(#"""
+        {"coverage":{"through_sequence":5},"status":{"authority":"current","turn_running":false,
+          "rest":{"plan_progress":{},"latest_turn":{"key":"turn:e4","changed_through_sequence":5}}},
+          "page":{"items":[{"kind":"turn","key":"turn:e1","order":{"sequence":1,"slot":1},"changed_through_sequence":2},
+                           {"kind":"row","key":"e3","row_kind":"prompt","order":{"sequence":3,"slot":0}},
+                           {"kind":"turn","key":"turn:e4","order":{"sequence":4,"slot":1},"changed_through_sequence":5}]}}
+        """#)
+        XCTAssertNil(model.hiddenWorkTurn)
+        try await apply(#"""
+        {"coverage":{"through_sequence":9},"status":{"authority":"current","turn_running":false,
+          "rest":{"plan_progress":{},"background_work":{"key":"turn:e6","hidden_in_focus":true,
+          "started_at_unix_milliseconds":10000,"duration_seconds":40}}},"page":{"items":[]}}
+        """#)
+        XCTAssertEqual(model.hiddenWorkTurn?.durationSeconds, 40)
+        let reads = await service.requestedLenses
+        XCTAssertTrue(reads.isEmpty)
     }
 
     func testPreviewStatusDecodesPendingRequestsElapsedStartAndActivity() throws {

@@ -37,7 +37,8 @@
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
   // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
   let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
-  let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working for ${formatDuration(elapsed.seconds)}` : preview.activity
+  const showWorkClock = $derived(preview.activity === "Working");
+  let activity = $derived(showWorkClock ? elapsed.seconds !== null ? `Working for ${formatDuration(elapsed.seconds)}` : preview.activity
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
@@ -175,8 +176,9 @@
     const moved = event.relatedTarget as Node | null;
     if (moved !== null && !element?.contains(moved)) { focusVisit = false; onLeave?.(); }
   }}>
-  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if preview.running}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
-  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!preview.running} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
+  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
+  <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
+  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}

@@ -76,7 +76,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
 
   const status = $derived(reader?.status ?? null);
   const unknownMachine = $derived(source().locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
-  const running = $derived(!unknownMachine && (status?.activity === "working" || status?.activity === "background"));
+  const running = $derived(!unknownMachine && (status?.activity === "working" || status?.activity === "waiting_for_you" || status?.activity === "background"));
   const modelLabel = $derived.by(() => {
     const values = source().conversationId === null ? start.data : record.data;
     if (!values) return "";
@@ -101,6 +101,6 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     get reader() { return reader; },
     get activity() { return activity; },
     get running() { return running; },
-    get startedAtUnixMilliseconds() { return running ? reader?.workTurn?.started_at_unix_milliseconds ?? null : null; }
+    get startedAtUnixMilliseconds() { return running ? reader?.workStartedAt ?? null : null; }
   };
 }

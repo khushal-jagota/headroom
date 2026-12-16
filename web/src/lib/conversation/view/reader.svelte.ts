@@ -1,11 +1,10 @@
-import { hasTurnGap, workEndTimes } from './workTime';
 import { clientFetch } from "../../clientIdentity";
 import type { ViewPageRequestOwner } from './requestContracts';
 import { copyViewReaderAnchor } from './copyAnchor';
 import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry';
 /** One selected view: bounded pages, one stream, and cancellable demand reads. */
 import { SvelteSet } from 'svelte/reactivity';
-import type { ConversationViewTurn, ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewTailDelta, ViewBodyReference, ViewMessageReceipts } from './contracts';
+import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewTailDelta, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
@@ -35,6 +34,8 @@ export type HeldPage = {
 export class ConversationViewReader {
     pages = $state.raw<readonly HeldPage[]>([]);
     status = $state.raw<ConversationViewStatus | null>(null);
+    workStartedAt = $derived(this.status?.rest.background_work?.started_at_unix_milliseconds
+        ?? this.status?.rest.latest_turn?.started_at_unix_milliseconds ?? null);
     coverage = $state(0);
     /** Stream progress is not evidence that a retained history window took a row. */
     safeReadThroughSequence = $state(0);
@@ -367,43 +368,10 @@ export class ConversationViewReader {
         this.accept(page, false);
     }
     /** Diagnostics that expired take every body read from them with them. */
-    private noteStatus(status: ConversationViewStatus, through: number, snapshot = false): void {
+    private noteStatus(status: ConversationViewStatus): void {
         if (status.diagnostics_expired && this.status?.diagnostics_expired !== true) this.discardedBodies++;
-        const previous = this.status;
         this.status = status;
-        if (this.lens !== 'focus') return;
-
-        // A quiet turn can disappear from Focus the moment it settles. Keep its
-        // start through the handoff. On direct entry Full knows the actual head.
-        const live = status.activity === 'background';
-        if (live && previous?.turn_running) this.fullTurn = previous.rest.latest_turn;
-        const latest = status.rest.latest_turn;
-        const timeline = this.heldTimeline();
-        const last = latest?.changed_through_sequence ?? timeline.at(-1)?.order.sequence ?? 0;
-        const ended = previous?.activity === 'background' && !live;
-        const history = this.transcript && (ended || snapshot && (
-            !live && !status.turn_running && through > last || hasTurnGap(timeline)
-        ));
-        const missingStart = live && through > last && !this.fullTurn;
-        if (!history && !missingStart) return;
-
-        // A dock needs only the start. A transcript also needs the task end
-        // timestamps. Keep those apart from Focus rows and read receipts.
-        void this.get<ConversationViewSnapshot>('', { lens: 'full', transcript: String(history) })
-            .then(full => {
-                if (this.disposed || full.coverage.through_sequence !== this.coverage) return;
-                this.fullTurn = full.status.rest.latest_turn;
-                if (history) this.focusEnds = workEndTimes(full.page.items);
-            }).catch(() => { /* Keep the turn's own time when history is unavailable. */ });
     }
-    private fullTurn = $state.raw<ConversationViewTurn | null>(null);
-    private focusEnds = $state.raw(new Map<string, number>());
-    workEnds = $derived.by(() => this.lens === 'full' ? workEndTimes(this.heldTimeline()) : this.focusEnds);
-    workTurn = $derived.by(() => {
-        const visible = this.status?.rest.latest_turn;
-        return this.fullTurn && this.fullTurn.order.sequence > (visible?.order.sequence ?? 0)
-            ? this.fullTurn : visible ?? null;
-    });
     private heldTimeline(): readonly ConversationViewItem[] {
         return this.pages.find(page => page.scope.kind === 'timeline')?.items ?? [];
     }
@@ -563,7 +531,7 @@ export class ConversationViewReader {
                         this.initialLiveOutputTurn = value.status.live_output ? JSON.stringify([value.status.live_output.runtime_epoch, value.status.live_output.turn_key]) : null;
                     }
                     base = value.status;
-                    this.noteStatus(value.status, value.coverage.through_sequence, true);
+                    this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.restoring) await this.restoreAnchor();
                     // Fresh entry retains the admitted newest snapshot. Presentation
@@ -604,12 +572,11 @@ export class ConversationViewReader {
                         }
                         return;
                     }
-                    const resuming = this.resuming;
                     this.resumed(value.status, value.coverage.through_sequence);
                     const hadReadWitness = this.newestReadWitness !== undefined;
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
                     base = value.status;
-                    this.noteStatus(value.status, value.coverage.through_sequence, resuming);
+                    this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.transcript && (value.upserts.length > 0 || value.removed_keys.length > 0 || value.scope_changes.some(change => change.removed_keys.length > 0) || stoppedChanged)) {
                         const updates = new Map(value.upserts.map(item => [item.key, item]));

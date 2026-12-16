@@ -321,7 +321,7 @@ private struct ConversationSurface: View {
                             if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.workTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
@@ -481,9 +481,9 @@ struct ConversationThread: View {
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if let turn = model.hiddenWorkTurn, let key = turn.key {
+                    if let turn = model.hiddenWorkTurn {
                         HStack(spacing: 8) {
-                            ConversationWorkLabel(model: model, key: key, startedAt: turn.startedAtUnixMilliseconds,
+                            ConversationWorkLabel(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
                                                   settled: true, duration: nil, activityUnknown: activityUnknown)
                         }
                         .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)

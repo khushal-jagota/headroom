@@ -271,7 +271,7 @@
   let rowsForLens = $derived(visibleRows ?? rows);
 
   let turnStartedAt = $derived(reader?.status
-    ? reader.workTurn?.started_at_unix_milliseconds ?? null
+    ? reader.workStartedAt
     : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest

@@ -143,11 +143,6 @@ import UniformTypeIdentifiers
     private(set) var hasNewerHistory = false
 
     private func invalidateReader() {
-        workRead?.cancel()
-        workRead = nil
-        workThrough = nil
-        fullTurn = nil
-        workEnds = [:]
         readerGeneration += 1
         historyGeneration += 1
         releaseOversizedBody()
@@ -433,14 +428,7 @@ import UniformTypeIdentifiers
         }
     }
 
-    var items: [ConversationItem] = [] {
-        didSet {
-            guard oldValue != items else { return }
-            projectionRevision += 1
-            credentialDrafts.settle(items)
-            if lens == .full { workEnds = Self.workEndTimes(items) }
-        }
-    }
+    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus?
@@ -1034,14 +1022,12 @@ import UniformTypeIdentifiers
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
                 displayByteSizes.merge(sizes) { _, new in new }
-                let previous = status
                 if status != changes.status { status = changes.status }
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
                     tailCoverage = changes.coverage.throughSequence
                     error = nil
-                    readWorkTime(through: changes.coverage.throughSequence, previous: previous, transcript: false, using: service)
                     followSideReads(id: id, transcript: false, using: service)
                     return true
                 }
@@ -1094,7 +1080,6 @@ import UniformTypeIdentifiers
                 tailTranscript = true
                 transcriptReadFailed = false
                 saveDisplay()
-                readWorkTime(through: changes.coverage.throughSequence, previous: previous, transcript: true, using: service)
                 followSideReads(id: id, transcript: true, using: service)
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
@@ -1127,7 +1112,6 @@ import UniformTypeIdentifiers
         // is older. It must not replace the tail's rows, which later frames build on.
         if tailHadSnapshot == false, tailCoverage != nil { return }
         displayByteSizes.merge(sizes) { _, new in new }
-        let previous = status
         if status != snapshot.status { status = snapshot.status }
         if transcript {
             pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
@@ -1166,7 +1150,6 @@ import UniformTypeIdentifiers
             saveDisplay()
         }
         if !transcript { scopedTranscriptGeneration = nil }
-        readWorkTime(through: snapshot.coverage?.throughSequence, previous: previous, transcript: transcript, snapshot: true, using: service)
         followSideReads(id: id, transcript: transcript, using: service)
     }
 
@@ -1175,74 +1158,9 @@ import UniformTypeIdentifiers
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
 
-    // MARK: Work time
-    @ObservationIgnored private var workRead: Task<Void, Never>?
-    @ObservationIgnored private var workThrough: Int?
-    private var fullTurn: ConversationStatus.LatestTurn?
-    private var workEnds: [String: Double] = [:]
-    var workTurn: ConversationStatus.LatestTurn? {
-        let visible = status?.rest.latestTurn
-        if let fullTurn, (fullTurn.order?.sequence ?? 0) > (visible?.order?.sequence ?? 0) { return fullTurn }
-        return visible
-    }
-    var hiddenWorkTurn: ConversationStatus.LatestTurn? {
-        guard lens == .focus, let turn = workTurn, let key = turn.key, key != status?.rest.latestTurn?.key,
-              status?.activity == .background || workEnds[key] != nil else { return nil }
-        return turn
-    }
-    func workDuration(key: String, start: Int64?) -> Double? {
-        guard let end = workEnds[key], let start else { return nil }
-        return max(0, end - Double(start) / 1000)
-    }
-
-    // Full records a task's end even when the task outlives its turn. A new
-    // turn owns its own clock, so only count endings before that next turn.
-    static func workEndTimes(_ items: [ConversationItem]) -> [String: Double] {
-        var ends: [String: Double] = [:]
-        var turn: String?
-        for item in items {
-            if item.kind == "turn" { turn = nil }
-            if item.rowKind == "turn_ended" { turn = item.turnKey }
-            if item.rowKind == "background_task_ended", item.turnKey == nil, let turn {
-                ends[turn] = item.createdAt
-            }
-        }
-        return ends
-    }
-
-    private var hasTurnGap: Bool {
-        var end: Int?
-        for item in items where item.kind == "turn" {
-            if let end, let sequence = item.order?.sequence, sequence > end + 1 { return true }
-            end = item.changedThroughSequence
-        }
-        return false
-    }
-
-    // Focus hides task endings and can hide the turn itself. Keep the start
-    // across a live handoff. On direct entry, Full knows the actual turn.
-    private func readWorkTime(through: Int?, previous: ConversationStatus?, transcript: Bool,
-                              snapshot: Bool = false, using service: any ConversationServing) {
-        guard lens == .focus, let id = conversationID, let through, let status else { return }
-        let live = status.activity == .background
-        if live, previous?.turnRunning == true { fullTurn = previous?.rest.latestTurn }
-        let last = status.rest.latestTurn?.changedThroughSequence ?? items.last?.order?.sequence ?? 0
-        let ended = previous?.activity == .background && !live
-        let history = transcript && (ended || snapshot && (
-            !live && status.turnRunning == false && through > last || hasTurnGap
-        ))
-        let missingStart = live && through > last && previous?.turnRunning != true && fullTurn == nil
-        guard history || missingStart, through != workThrough else { return }
-        workRead?.cancel()
-        workThrough = through
-        workRead = Task { [weak self] in
-            let full = try? await service.conversationSnapshot(id, lens: .full, transcript: history)
-            guard !Task.isCancelled, let self else { return }
-            workRead = nil
-            guard let full, full.coverage?.throughSequence == through else { workThrough = nil; return }
-            fullTurn = full.status.rest.latestTurn
-            if history { workEnds = Self.workEndTimes(full.page.items) }
-        }
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
     }
 
     // MARK: Side reads
@@ -1265,7 +1183,7 @@ import UniformTypeIdentifiers
     /// streaming turn, which starts a new read for each change, from holding it.
     func settleSideReads() async {
         for _ in 0..<4 {
-            guard let task = liveTextRead ?? receiptRead ?? workRead else { return }
+            guard let task = liveTextRead ?? receiptRead else { return }
             await task.value
         }
     }

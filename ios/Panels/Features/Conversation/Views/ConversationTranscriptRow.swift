@@ -263,13 +263,14 @@ struct ConversationWorkLabel: View {
 
     var body: some View {
         let activity = model.status?.activity
-        let live = !settled || (activity == .background && model.workTurn?.key == key)
+        let work = model.status?.rest.backgroundWork
+        let live = !settled || (activity == .background && work?.key == key)
         if live {
             if !activityUnknown { RingSpinner(size: .compact) }
             if activityUnknown { Text("Current activity is unknown") }
             else if activity == .waitingForYou { Text(ConversationActivity.waitingForYou.busyWords) }
             else { ConversationElapsedLabel(prefix: "Working for", startedAt: startedAt) }
-        } else if let seconds = model.workDuration(key: key, start: startedAt) ?? duration {
+        } else if let seconds = (work?.key == key ? work?.durationSeconds : nil) ?? duration {
             Text("Worked for " + ConversationElapsedLabel.duration(max(0, Int(seconds))))
         } else { Text("Worked") }
     }
