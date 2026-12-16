@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StageMark from "./StageMark.svelte";
   import { conversationPreview } from "../lib/conversation/preview.svelte";
   import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
@@ -36,7 +37,7 @@
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
   // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
   let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
-  let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working · ${formatDuration(elapsed.seconds)}` : preview.activity
+  let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working for ${formatDuration(elapsed.seconds)}` : preview.activity
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
@@ -174,8 +175,8 @@
     const moved = event.relatedTarget as Node | null;
     if (moved !== null && !element?.contains(moved)) { focusVisit = false; onLeave?.(); }
   }}>
-  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{activity ?? ""}</span></div>
-  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
+  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if preview.running}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
+  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!preview.running} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
@@ -196,7 +197,7 @@
   .interactive { pointer-events:auto; }
   .instant { transition:none; }
   .kicker { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
-  .activity { margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
+  .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }

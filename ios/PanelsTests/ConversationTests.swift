@@ -145,6 +145,29 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
+    func testFocusRestoresWorkThroughTheLastTaskFromFullHistory() async throws {
+        let model = ConversationModel()
+        model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        let full = #"""
+        {"coverage":{"through_sequence":6},"status":{"authority":"current","turn_running":false,
+          "rest":{"plan_progress":{},"latest_turn":{"key":"turn:e1","order":{"sequence":1,"slot":1},"started_at_unix_milliseconds":10000}}},
+          "page":{"items":[{"kind":"row","key":"e4","row_kind":"turn_ended","turn_key":"turn:e1","created_at":20},
+                           {"kind":"row","key":"e5","row_kind":"background_task_ended","created_at":35},
+                           {"kind":"row","key":"e6","row_kind":"background_task_ended","created_at":50}]}}
+        """#
+        await service.setSnapshot(full)
+        let focus = #"{"coverage":{"through_sequence":6},"status":{"authority":"current","turn_running":false,"rest":{"plan_progress":{}}},"page":{"items":[]}}"#
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(focus.utf8))
+        model.beginTail()
+        let applied = await model.applyTail(.snapshot(snapshot), using: service)
+        XCTAssertTrue(applied)
+        await model.settleSideReads()
+        let turn = try XCTUnwrap(model.hiddenWorkTurn)
+        XCTAssertEqual(model.workDuration(key: "turn:e1", start: turn.startedAtUnixMilliseconds), 40)
+        XCTAssertTrue(model.items.isEmpty, "Full diagnostic rows stay out of Focus")
+    }
+
     func testPreviewStatusDecodesPendingRequestsElapsedStartAndActivity() throws {
         let json = #"{"authority":"current","turn_running":false,"rest":{"plan_progress":{},"latest_turn":{"started_at_unix_milliseconds":1234}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"u","row_key":"input","source_sequence":2},"background_tasks":[{"task_id":"task","task_description":"Build"}]}"#
         func decode(_ text: String) throws -> ConversationStatus { try APIClient.decoder().decode(ConversationStatus.self, from: Data(text.utf8)) }

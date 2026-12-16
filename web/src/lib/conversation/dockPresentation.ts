@@ -104,10 +104,9 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
   if (facts.waitingOnPage) return { state: 'waiting', text: waitingWords(facts.waitingOnPage), mark: 'dot' };
-  if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
-  if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
-  if (facts.activity === 'working') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
-  if (facts.activity === 'background') return { state: 'working', text: 'Working in the background', mark: 'spinner' };
+  if (facts.activity !== 'background' && facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
+  if (facts.activity !== 'background' && facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
+  if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Interrupted', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
@@ -126,15 +125,10 @@ export function waitingWords(kind: AskWaitingFor): string {
     : 'Needs you';
 }
 
-/** The states the opened pane's top bar says. Each state is said once, in one place: working
- * by the running turn's own line, waiting by the ask docked over the composer, a failure by its
- * callout or note in the thread, an interruption by its callout. The top bar says only what the
- * thread has no place for: a machine still being set up, or one Panels cannot read, and a past
- * conversation. */
-const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['setting-up', 'offline', 'read-only']);
+const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'setting-up', 'offline', 'read-only']);
 export type PaneHeadStatus = ConversationStateReading;
 export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | null {
-  const reading = conversationState(facts);
+  const reading = conversationState({ ...facts, waitingOnPage: null });
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 

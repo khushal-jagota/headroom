@@ -321,7 +321,7 @@ private struct ConversationSurface: View {
                             if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.workTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
@@ -465,7 +465,7 @@ struct ConversationThread: View {
                             if row.own { Spacer(minLength: 28) }
                             if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
                                 editableID: readOnly ? nil : row.editableID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
+                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
                         }
@@ -480,6 +480,14 @@ struct ConversationThread: View {
                         Text("Stopped before it finished")
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
+                    }
+                    if let turn = model.hiddenWorkTurn, let key = turn.key {
+                        HStack(spacing: 8) {
+                            ConversationWorkLabel(model: model, key: key, startedAt: turn.startedAtUnixMilliseconds,
+                                                  settled: true, duration: nil, activityUnknown: activityUnknown)
+                        }
+                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+                        .padding(.bottom, 20)
                     }
                     if model.status?.activity == .background {
                         ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in

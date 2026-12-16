@@ -14,13 +14,11 @@ describe("the opened pane's top bar", () => {
     expect(paneTitleFor(null, "Worker")).toBe("Worker");
   });
 
-  it("says each state once: the top bar only says what the thread has no place for", () => {
+  it("shows one clock for the turn and its background work, leaving asks to the ask card", () => {
     expect(paneHeadStatus(quiet)).toBeNull();
-    // Working is the running turn's own line; waiting is the docked ask's; neither repeats here.
-    expect(paneHeadStatus({ ...quiet, activity: "working", elapsed: "2m 14s" })).toBeNull();
+    for (const activity of ["working", "background"] as const)
+      expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
-    expect(paneHeadStatus({ ...quiet, activity: "background" })).toBeNull();
-    expect(conversationState({ ...quiet, activity: "working", elapsed: "2m 14s" })).toMatchObject({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your approval", mark: "dot" });
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your approval");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])

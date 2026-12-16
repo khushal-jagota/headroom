@@ -53,6 +53,8 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let sourceSequence: Int?
     let body: ConversationDeliveredBody?
     var order: ConversationCursor.Order? = nil
+    var changedThroughSequence: Int? = nil
+    var createdAt: Double? = nil
     var rowKind: String? = nil
     var workGroupKey: String? = nil
     var foldRule: String? = nil
@@ -251,6 +253,9 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     }
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
+        var key: String? = nil
+        var order: ConversationCursor.Order? = nil
+        var changedThroughSequence: Int? = nil
     }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
