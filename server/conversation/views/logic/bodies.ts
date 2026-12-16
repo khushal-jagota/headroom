@@ -1,6 +1,7 @@
 /** Resolve a bounded view row from canonical source and settlement records. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail } from '../../tool_detail.ts';
+import { launches_subagent } from '../../recognized_tool_calls.ts';
 import type { ConversationEventPayload, PromptEventPayload } from '../../events.ts';
 import type { MessageContent } from '../../message_content.ts';
 import {
@@ -63,27 +64,40 @@ export function sent_at_milliseconds(payload: PromptEventPayload, created_at: nu
   }
   return minted;
 }
-export function in_focus(payload: ConversationEventPayload, owner_label = 'owner'): boolean {
+/**
+ * Whether Focus shows this event. Focus is what was said between people and agents, what
+ * needs the person, and the work that runs beside the turn: background tasks and subagents.
+ * Steps, working notes, Panels' own system prompts and thread changes stay in Full. The
+ * writer (effects.ts) stores the answer, and every client reads it from there.
+ */
+export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
     case 'prompt':
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
     case 'prompt_discarded':
+      // The owner's messages, and messages from another agent: a Ticket, a Manager or the
+      // Chief. A prompt with no sender is Panels' own, unless it is an owner message
+      // recorded before prompts carried their sender.
       return (
-        payload.sender?.kind === 'owner' ||
-        (payload.sender === null &&
-          payload.recipient === null &&
-          payload.sender_label === owner_label)
+        payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
       );
     case 'message_to_owner':
       return payload.recipient.kind === 'owner';
+    case 'message_to_agent':
+      return true;
     case 'turn_ended':
       return payload.ending !== 'completed';
+    case 'tool_call_started':
+      return subagent;
     // A command reply answers a command the person typed, so it stays with the prompt
-    // that asked for it. effects.ts and the browser's lens read this same rule.
+    // that asked for it.
     case 'agent_turn_started':
+    case 'background_task_started':
+    case 'background_task_ended':
     case 'command_reply':
     case 'system_notice':
+    case 'safety_check_refused':
     case 'ticket_created':
     case 'credential_request':
     case 'permission_asked':
@@ -122,10 +136,13 @@ export function row_body(
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':
+      // One row for the task: it runs until its ending settles it.
       return {
         kind: source.kind,
         task_id: source.task_id,
         task_description: source.task_description,
+        task_status: settlement?.kind === 'background_task_ended' ? settlement.task_status : null,
+        launches_subagent: launches_subagent(source, backend_key),
       };
     case 'background_task_ended':
       return {
@@ -139,6 +156,7 @@ export function row_body(
         kind: 'prompt',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
         mode: source.mode,
         sent_at_unix_milliseconds: sent_at_milliseconds(source, created_at),
       };
@@ -147,6 +165,7 @@ export function row_body(
         kind: 'prompt_refused',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
         reason: source.refusal_reason,
         refusal_detail: source.refusal_detail,
       };
@@ -156,6 +175,7 @@ export function row_body(
         kind: source.kind === 'prompt_delivery_uncertain' ? 'prompt_uncertain' : 'prompt_discarded',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
       };
     case 'agent_message':
     case 'message_to_owner':
@@ -163,6 +183,13 @@ export function row_body(
         kind: 'agent_message',
         content: content_pieces(source.content),
         to_owner: source.kind === 'message_to_owner',
+      };
+    case 'message_to_agent':
+      return {
+        kind: 'message_to_agent',
+        content: content_pieces(source.content),
+        recipient: source.recipient,
+        delivery_failure: source.delivery_failure,
       };
     case 'tool_call_started':
     case 'tool_call_finished': {
@@ -190,6 +217,7 @@ export function row_body(
         started_detail: start?.detail ?? null,
         capped_detail_sequence: capped ? settlement_sequence : null,
         status: finish?.tool_call_status ?? 'running',
+        launches_subagent: start !== null && launches_subagent(start, backend_key),
       };
     }
     case 'permission_asked': {
