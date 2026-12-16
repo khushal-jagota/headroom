@@ -783,7 +783,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(Set(keys), ["/api/headlines", "/api/managers/A/page"])
         XCTAssertEqual(handles[2].value, "1")
     }
-    func testBurstCoalescesReconciliationAndBoundsProbeBatchesAndReads() async throws {
+    func testBurstCoalescesReconciliationBoundsProbeBatchesAndStartsReadsAtOnce() async throws {
         let transport = OwnerTransport(); await transport.delayReads()
         let owner = self.owner(transport)
         let handles = (0..<65).map { owner.handle(ResourceRegistration<String>(key: "/api/resource/\($0)")) }
@@ -798,7 +798,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let batches = await transport.probeBatches, concurrency = await transport.maxConcurrent
         XCTAssertEqual(batches.count, 4, "A burst retains one active and one pending reconciliation")
         XCTAssertTrue(batches.allSatisfy { $0.count <= 64 })
-        XCTAssertLessThanOrEqual(concurrency, 3)
+        XCTAssertGreaterThan(concurrency, 3, "A demanded read never waits behind other reads")
         XCTAssertTrue(handles.allSatisfy { $0.value == "1" })
     }
     func testDeadlineResumesAfterDemandReleaseAndReacquisition() async throws {

@@ -17,6 +17,8 @@ struct AppShell: View {
     @State private var sidebar = SidebarPresentation()
     /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
+    /// Card closes still sliding over the page they opened.
+    @State private var arrivals = 0
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
@@ -122,6 +124,7 @@ struct AppShell: View {
             root(shown)
         }
         .id(shown)
+        .environment(\.sidebarPageArriving, arrivals > 0)
     }
 
     @ViewBuilder private func root(_ destination: AppDestination) -> some View {
@@ -167,6 +170,13 @@ struct AppShell: View {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
+        }
+        if next != destination, !reduceMotion, sidebar.shown,
+           SidebarCardClose.run(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+                                switchPage: { showDestination(next) }, done: { arrivals -= 1 }) {
+            arrivals += 1
+            sidebar.reset()
+            return
         }
         showDestination(next)
         closeSidebar()

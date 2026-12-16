@@ -1,4 +1,5 @@
 import XCTest
+import QuartzCore
 @testable import Panels
 
 /// The Sidebar's release rule and its stretch past fully open. These numbers decide where
@@ -44,5 +45,30 @@ final class SidebarMotionTests: XCTestCase {
         sidebar.show(width: width, reduceMotion: false)
         sidebar.fit(width: 400)
         XCTAssertEqual(sidebar.offset, 400, "A rotation after the button skipped the fit")
+    }
+
+    /// Work on the main thread can delay a motion's first frame. The motion then plays from
+    /// its start, and does not skip to where the clock says it should be.
+    @MainActor func testAMotionStartsItsClockOnItsFirstDrawnFrame() {
+        let sidebar = SidebarPresentation()
+        defer { sidebar.reset() }
+        let frame = 1.0 / 60
+        sidebar.show(width: width, reduceMotion: false)
+        let opened = CACurrentMediaTime() + 0.5
+        sidebar.step(opened, frame: frame)
+        sidebar.step(opened + 1, frame: frame)
+        XCTAssertEqual(sidebar.offset, width)
+
+        sidebar.hide(reduceMotion: false)
+        // The first frame shows 0.2 s after the choice, longer than the whole 0.15 s close.
+        let late = CACurrentMediaTime() + 0.2
+        sidebar.step(late, frame: frame)
+        XCTAssertGreaterThan(sidebar.offset, width * 0.9, "A late first frame skipped the close to its end")
+        sidebar.step(late + 0.075, frame: frame)
+        XCTAssertGreaterThan(sidebar.offset, 0, "The close ended before its duration")
+        XCTAssertLessThan(sidebar.offset, width, "The close did not move")
+        sidebar.step(late + 0.2, frame: frame)
+        XCTAssertEqual(sidebar.offset, 0)
+        XCTAssertFalse(sidebar.shown, "The Sidebar stayed on screen after its close")
     }
 }

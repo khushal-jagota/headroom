@@ -68,11 +68,13 @@ struct ConversationNavigation: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
-                    ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
-                                        active: !(conversationModels?.openPages.contains(owner) ?? false),
-                                        open: { textEntry.endEditingBeforeNavigation { open() } },
-                                        model: model, speech: speech, refreshError: refreshError, retry: retry)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
+                    AfterSidebarClose {
+                        ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
+                                            active: !(conversationModels?.openPages.contains(owner) ?? false),
+                                            open: { textEntry.endEditingBeforeNavigation { open() } },
+                                            model: model, speech: speech, refreshError: refreshError, retry: retry)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
+                    }
                 } else {
                     Color.clear.frame(height: surfaceHeight).accessibilityHidden(true)
                 }

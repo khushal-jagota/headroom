@@ -376,10 +376,17 @@ extension EnvironmentValues {
 
 private struct SystemCopyText: ViewModifier {
     let text: String
+    var tookPress: Binding<Bool>? = nil
     @State private var anchor = CopyMenuAnchorView()
-    func body(content: Content) -> some View {
-        content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-            .highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+    @ViewBuilder func body(content: Content) -> some View {
+        let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
+        if let tookPress {
+            anchored.simultaneousGesture(LongPressGesture()
+                .onChanged { _ in tookPress.wrappedValue = false }
+                .onEnded { _ in anchor.present(onPresent: { tookPress.wrappedValue = true }) })
+        } else {
+            anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+        }
     }
 }
 
@@ -392,4 +399,10 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
+    /// The long press runs beside the control's own press, so the control shows its pressed look at once.
+    /// `tookPress` turns true when Copy opens and false when the next press starts. The control must skip
+    /// its action while it is true.
+    func systemCopyText(_ text: String, tookPress: Binding<Bool>) -> some View {
+        modifier(SystemCopyText(text: text, tookPress: tookPress))
+    }
 }

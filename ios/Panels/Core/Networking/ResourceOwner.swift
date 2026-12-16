@@ -14,7 +14,6 @@ struct ResourceRegistration<Value: Decodable & Sendable>: Sendable {
 
 enum ResourceLimits {
     static let probeBatch = 64
-    static let concurrentReads = 3
     static let inactiveEntries = 64
     static let inactiveBytes = 4 * 1024 * 1024
     static let inactiveSeconds: TimeInterval = 300
@@ -173,7 +172,6 @@ struct ResourceCacheEnvelope: Codable {
     private var generation = 0
     private var entries: [String: ResourceEntry] = [:]
     private var handles: [String: [ObjectIdentifier: Any]] = [:]
-    private var activeReads = 0
     #if DEBUG
     var fallbackClock: (now: () -> Date, sleepUntil: @MainActor (Date) async throws -> Void)?
     #endif
@@ -471,13 +469,8 @@ struct ResourceCacheEnvelope: Codable {
         let expected = generation, readGeneration = entry.generation, api = api
         let task = Task { [weak self] in
             guard let self else { return }
-            while activeReads >= ResourceLimits.concurrentReads {
-                do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
-                guard expected == generation, readGeneration == entry.generation else { return }
-            }
             guard expected == generation, readGeneration == entry.generation, !Task.isCancelled else { return }
-            activeReads += 1; entry.lastAttempt = fallbackNow
-            defer { activeReads -= 1 }
+            entry.lastAttempt = fallbackNow
             for attempt in 0..<2 {
                 do {
                     let probeGeneration = entry.probeGeneration

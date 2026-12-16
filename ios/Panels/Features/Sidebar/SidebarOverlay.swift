@@ -6,7 +6,10 @@ import UIKit
 /// Where the Sidebar is and how it moves. One offset, from 0 (hidden) to the panel width
 /// (open), places the panel, the dim and the shadow. A finger sets it directly. A release,
 /// the button, a tap on the dim and a choice animate it here frame by frame, so the offset
-/// is always where the panel is on screen and a finger can catch it mid-slide.
+/// is always where the panel is on screen and a finger can catch it mid-slide. Each motion
+/// starts its clock on its first drawn frame, so a frame that comes late plays the whole
+/// motion instead of skipping to its end. A choice that opens another page closes with
+/// `SidebarCardClose` instead, because that close must keep moving while the page builds.
 @MainActor @Observable final class SidebarPresentation {
     /// The panel's distance out from hidden, in points. Past the width only while stretched.
     private(set) var offset: CGFloat = 0
@@ -21,15 +24,28 @@ import UIKit
     @ObservationIgnored private var dragStart: CGFloat = 0
     /// True between a drag's start and its release. A reset ends it, and the rest of that drag does nothing.
     @ObservationIgnored private var dragging = false
-    @ObservationIgnored private lazy var ticker = FrameTicker { [weak self] now in self?.step(now) }
+    @ObservationIgnored private lazy var ticker = FrameTicker { [weak self] now, frame in self?.step(now, frame: frame) }
 
+    /// Each motion's start is nil until its first frame is drawn.
     private enum Motion {
         /// A release: a spring with no bounce that starts at the finger's speed.
-        case spring(from: CGFloat, to: CGFloat, velocity: CGFloat, start: CFTimeInterval)
+        case spring(from: CGFloat, to: CGFloat, velocity: CGFloat, start: CFTimeInterval?)
         /// The button, a tap on the dim or a choice: the approved timing curves.
-        case curve(from: CGFloat, to: CGFloat, duration: Double, curve: UnitCurve, start: CFTimeInterval)
+        case curve(from: CGFloat, to: CGFloat, duration: Double, curve: UnitCurve, start: CFTimeInterval?)
         /// Reduce Motion: the layer fades in or out where it is.
-        case fade(from: Double, to: Double, start: CFTimeInterval)
+        case fade(from: Double, to: Double, start: CFTimeInterval?)
+
+        var start: CFTimeInterval? {
+            switch self { case let .spring(_, _, _, start), let .curve(_, _, _, _, start), let .fade(_, _, start): start }
+        }
+
+        func started(at time: CFTimeInterval) -> Motion {
+            switch self {
+            case let .spring(from, to, velocity, _): .spring(from: from, to: to, velocity: velocity, start: time)
+            case let .curve(from, to, duration, curve, _): .curve(from: from, to: to, duration: duration, curve: curve, start: time)
+            case let .fade(from, to, _): .fade(from: from, to: to, start: time)
+            }
+        }
     }
 
     private static let settle = Spring(duration: 0.3, bounce: 0)
@@ -65,12 +81,12 @@ import UIKit
         open = opens
         let target = opens ? width : 0
         if reduceMotion {
-            if opens { offset = target; finish() } else { start(.fade(from: 1, to: 0, start: CACurrentMediaTime())) }
+            if opens { offset = target; finish() } else { start(.fade(from: 1, to: 0, start: nil)) }
             return opens
         }
         // A stretched panel returns without first travelling further out.
         let speed = offset > width ? min(velocity, 0) : velocity
-        start(.spring(from: offset, to: target, velocity: speed, start: CACurrentMediaTime()))
+        start(.spring(from: offset, to: target, velocity: speed, start: nil))
         return opens
     }
 
@@ -86,10 +102,10 @@ import UIKit
             let from = shownOpacity
             opacity = from
             offset = width
-            start(.fade(from: from, to: 1, start: CACurrentMediaTime()))
+            start(.fade(from: from, to: 1, start: nil))
         } else {
             opacity = 1
-            start(.curve(from: offset, to: width, duration: Self.openDuration, curve: Self.openCurve, start: CACurrentMediaTime()))
+            start(.curve(from: offset, to: width, duration: Self.openDuration, curve: Self.openCurve, start: nil))
         }
     }
 
@@ -98,10 +114,10 @@ import UIKit
         guard shown else { return }
         open = false
         if reduceMotion {
-            start(.fade(from: opacity, to: 0, start: CACurrentMediaTime()))
+            start(.fade(from: opacity, to: 0, start: nil))
         } else {
             opacity = 1
-            start(.curve(from: offset, to: 0, duration: Self.closeDuration, curve: Self.closeCurve, start: CACurrentMediaTime()))
+            start(.curve(from: offset, to: 0, duration: Self.closeDuration, curve: Self.closeCurve, start: nil))
         }
     }
 
@@ -136,10 +152,13 @@ import UIKit
         ticker.stop()
     }
 
-    private func step(_ now: CFTimeInterval) {
-        guard let motion else { return ticker.stop() }
+    /// `now` is the time the frame will show, and `frame` is one frame's length.
+    func step(_ now: CFTimeInterval, frame: CFTimeInterval) {
+        guard var motion else { return ticker.stop() }
+        // The first drawn frame shows one frame of progress.
+        if motion.start == nil { motion = motion.started(at: now - frame); self.motion = motion }
         switch motion {
-        case let .spring(from, to, velocity, start):
+        case let .spring(from, to, velocity, start?):
             let time = now - start
             let value = from + Self.settle.value(target: to - from, initialVelocity: velocity, time: time)
             // The panel stops at its rest the moment it reaches it, so it never bounces.
@@ -149,14 +168,16 @@ import UIKit
             } else {
                 offset = value
             }
-        case let .curve(from, to, duration, curve, start):
+        case let .curve(from, to, duration, curve, start?):
             let fraction = min(1, (now - start) / duration)
             offset = from + (to - from) * CGFloat(curve.value(at: fraction))
             if fraction >= 1 { finish() }
-        case let .fade(from, to, start):
+        case let .fade(from, to, start?):
             let fraction = min(1, (now - start) / Self.closeDuration)
             opacity = from + (to - from) * fraction
             if fraction >= 1 { finish() }
+        case .spring(_, _, _, nil), .curve(_, _, _, _, nil), .fade(_, _, nil):
+            break
         }
     }
 
@@ -175,9 +196,10 @@ import UIKit
 /// Calls back once per screen frame while started.
 @MainActor private final class FrameTicker: NSObject {
     private var link: CADisplayLink?
-    private let tick: @MainActor (CFTimeInterval) -> Void
+    /// The time the frame will show, and one frame's length.
+    private let tick: @MainActor (CFTimeInterval, CFTimeInterval) -> Void
 
-    init(tick: @escaping @MainActor (CFTimeInterval) -> Void) { self.tick = tick }
+    init(tick: @escaping @MainActor (CFTimeInterval, CFTimeInterval) -> Void) { self.tick = tick }
 
     func start() {
         guard link == nil else { return }
@@ -193,7 +215,91 @@ import UIKit
         link = nil
     }
 
-    @objc private func frame(_ link: CADisplayLink) { tick(link.targetTimestamp) }
+    @objc private func frame(_ link: CADisplayLink) { tick(link.targetTimestamp, link.targetTimestamp - link.timestamp) }
+}
+
+/// The close after a choice that opens another page. Building that page holds the main
+/// thread for a moment, and a close that the main thread draws stops while it waits. So this
+/// close takes a picture of the panel and the dim, hands their slide to Core Animation, and
+/// switches the page one frame later, after the slide is on its way. The slide then runs on
+/// its own while the page builds, and the page shows under the panel as it closes.
+@MainActor enum SidebarCardClose {
+    /// Starts the close. It returns false when it cannot take the picture, and the caller then
+    /// closes the Sidebar the usual way. `switchPage` runs on the next frame, `done` when the slide ends.
+    static func run(panelOffset: CGFloat, dim: CGFloat, switchPage: @escaping () -> Void, done: @escaping () -> Void) -> Bool {
+        guard panelOffset > 0,
+              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return false }
+        // The panel's colour reaches past the leading safe area to the screen edge.
+        let visible = window.safeAreaInsets.left + panelOffset
+        let frame = CGRect(x: 0, y: 0, width: visible, height: window.bounds.height)
+        guard let panel = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return false }
+        let shade = UIView(frame: window.bounds)
+        shade.backgroundColor = .black
+        shade.alpha = 0.55 * dim
+        panel.frame = frame
+        // The same shadow as the live panel. A SwiftUI shadow radius is twice a layer's.
+        panel.layer.shadowColor = UIColor.black.cgColor
+        panel.layer.shadowOpacity = Float(0.65 * dim)
+        panel.layer.shadowRadius = 10.5
+        panel.layer.shadowOffset = CGSize(width: 18, height: 0)
+        for view in [shade, panel] {
+            view.isUserInteractionEnabled = false
+            view.accessibilityElementsHidden = true
+            window.addSubview(view)
+        }
+        let slide = UIViewPropertyAnimator(duration: PanelsTheme.Motion.base,
+            timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 1)))
+        slide.addAnimations {
+            panel.frame.origin.x = -visible
+            shade.alpha = 0
+        }
+        slide.addCompletion { _ in
+            panel.removeFromSuperview()
+            shade.removeFromSuperview()
+            done()
+        }
+        slide.startAnimation()
+        // A display link fires after this turn's changes are on screen, so the slide is
+        // already with Core Animation when the page starts to build.
+        NextFrame.run(switchPage)
+        return true
+    }
+}
+
+/// Runs an action once, on the next screen frame.
+@MainActor private final class NextFrame: NSObject {
+    private let action: () -> Void
+    private init(_ action: @escaping () -> Void) { self.action = action }
+
+    static func run(_ action: @escaping () -> Void) {
+        // The link keeps its target until it is invalidated.
+        CADisplayLink(target: NextFrame(action), selector: #selector(fire(_:))).add(to: .main, forMode: .common)
+    }
+
+    @objc private func fire(_ link: CADisplayLink) {
+        link.invalidate()
+        action()
+    }
+}
+
+extension EnvironmentValues {
+    /// True while the Sidebar closes over the page that a choice opened.
+    @Entry var sidebarPageArriving = false
+}
+
+/// A heavy part of a page that the Sidebar opens, such as its Tickets, its sections or its
+/// chat dock. It mounts when the Sidebar's close ends, so the page's frame alone builds
+/// under the closing panel. Once mounted, it stays.
+struct AfterSidebarClose<Content: View>: View {
+    @Environment(\.sidebarPageArriving) private var arriving
+    @State private var mounted = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if mounted || !arriving {
+            content().onAppear { mounted = true }
+        }
+    }
 }
 
 /// The dim and the sliding panel. It alone reads the offset, so a moving finger redraws

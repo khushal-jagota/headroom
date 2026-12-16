@@ -91,14 +91,13 @@ struct SidebarView: View {
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
         HStack(spacing: 8) {
-            Button { select(.manager(manager.id)) } label: {
+            SidebarChoice(copy: manager.title) { select(.manager(manager.id)) } label: {
                 HStack {
                     Text(manager.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ConversationSignalMark(signal: manager.conversationSignal)
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
-                .systemCopyText(manager.title)
                 .conversationAccessibility(label: manager.title, signal: manager.conversationSignal)
             Button("Reopen") { reopen(manager.id) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
@@ -171,7 +170,7 @@ private struct SidebarCard: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        SidebarChoice(copy: title, action: action) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
@@ -200,12 +199,24 @@ private struct SidebarCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarCardStyle())
-        .systemCopyText(title)
         // One button element carries the whole card: its label, signal and identifier.
         .accessibilityLabel([eyebrow, title, tagLabel.map { "Headline: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A sidebar choice keeps the normal iOS press: its pressed look shows while the finger is down.
+/// A long press opens Copy, and the release after it does not open the page.
+private struct SidebarChoice<Label: View>: View {
+    let copy: String
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var copyTookPress = false
+    var body: some View {
+        Button(action: { if copyTookPress { copyTookPress = false } else { action() } }, label: label)
+            .systemCopyText(copy, tookPress: $copyTookPress)
     }
 }
 

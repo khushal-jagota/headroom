@@ -25,11 +25,13 @@ struct OrchestratorView: View {
                     }
                 }
                 if let detail {
-                    HolderContent(holder: .manager(detail.id), editOwner: editOwner)
-                    VStack(spacing: 0) {
-                        Divider().overlay(PanelsTheme.border)
-                        ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
-                    }.font(PanelsTheme.TypeScale.body)
+                    AfterSidebarClose {
+                        HolderContent(holder: .manager(detail.id), editOwner: editOwner)
+                        VStack(spacing: 0) {
+                            Divider().overlay(PanelsTheme.border)
+                            ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
+                        }.font(PanelsTheme.TypeScale.body)
+                    }
                 }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
         }
@@ -46,7 +48,7 @@ struct OrchestratorView: View {
         .id(currentManagerID)
         .resourceDemand(resource)
         .resourceDemand(contentResource)
-        .task(id: store.baseURL.absoluteString + (store.managerStamp(currentManagerID) ?? "")) { await resource.refresh() }
+        .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refresh() }
         .panelsRefreshable { await load() }
         .screenLoadState("orchestrator", hasContent: detail != nil, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")
