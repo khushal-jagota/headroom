@@ -223,6 +223,8 @@ test('resource reads cannot reopen credential or Measure Source routes', async (
     '/api/credentials',
     measureSource,
     '/api/conversation/backends?refresh=true',
+    // Only the Manager page's summary lists are resources here.
+    '/api/tickets?detail=full&limit=30&offset=0&is_backlogged=false',
   ]) {
     const response = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));
     expect(response.status).toBe(404);

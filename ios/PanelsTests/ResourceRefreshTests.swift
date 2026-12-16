@@ -733,6 +733,23 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         handle.release()
     }
 
+    func testInvalidatedCopyIsReadEvenWhenTheCheckReturnsTheHeldRevision() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/invalidated"))
+        handle.acquire(); defer { handle.release(); shared.stop() }
+        try await until { handle.value == "1" }
+        // A mutation marks the copy stale, and its read fails. The stored revision does not move.
+        await transport.failReads()
+        shared.invalidate(["/api/invalidated"])
+        try await until { handle.failure != nil }
+        await transport.recover(); await transport.setBody("changed")
+        handle.entry.retryAt = .distantPast
+        await shared.reconcile()
+        try await until { handle.value == "changed" }
+        XCTAssertFalse(handle.isStale)
+    }
+
     func testQueuedRecoveryDoesNotIssueReadsAfterStop() async throws {
         let transport = OwnerTransport()
         let shared = owner(transport, api: APIClient(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session))

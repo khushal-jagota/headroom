@@ -60,6 +60,9 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var supportsVersionedRead = true
     /// A screen opened with this held copy and waits for the next version check.
     @ObservationIgnored var openCheck = false
+    /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
+    /// may not cover that change, so a matching version check does not clear `isStale`.
+    @ObservationIgnored var invalidated = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var probeGeneration = 0
     @ObservationIgnored var targetStamp: (String, String)?
@@ -343,7 +346,7 @@ struct ResourceCacheEnvelope: Codable {
     }
     func invalidate(_ keys: [String]) {
         for entry in entries.values where entry.server == server && keys.contains(entry.key) {
-            entry.isStale = true; supersede(entry)
+            entry.isStale = true; entry.invalidated = true; supersede(entry)
             if entry.demands > 0 { Task { await self.refresh(entry) } }
         }
     }
@@ -406,7 +409,7 @@ struct ResourceCacheEnvelope: Codable {
             let changed = knownRevision != nil && (entry.epoch != stamp?.0 || entry.revision != knownRevision)
             if (changed || failed || (entry.versioned && knownRevision == nil)), !entry.isStale { entry.isStale = true }
             // The check names the version this phone holds, so its copy is current without a read.
-            else if !changed, knownRevision != nil, entry.data != nil, entry.isStale { entry.isStale = false }
+            else if !changed, knownRevision != nil, entry.data != nil, entry.isStale, !entry.invalidated { entry.isStale = false }
             if let stamp, let revision = stamp.1 { entry.targetStamp = (stamp.0, revision); entry.probeGeneration += 1 }
             let fallback = failed || (entry.versioned && knownRevision == nil)
             let opened = entry.openCheck; entry.openCheck = false
@@ -538,6 +541,7 @@ struct ResourceCacheEnvelope: Codable {
                     if entry.epoch != epoch { entry.epoch = epoch }
                     if entry.revision != revision { entry.revision = revision }
                     if entry.isStale != (revision == nil) { entry.isStale = revision == nil }
+                    entry.invalidated = false
                     if entry.failure != nil { entry.failure = nil }
                     entry.lastUsed = Date()
                     entry.failures = 0; entry.retryAt = .distantPast
@@ -597,7 +601,7 @@ struct ResourceCacheEnvelope: Codable {
         entry.deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, timestamp - Date().timeIntervalSince1970))) } catch { return }
             guard let self, expected == generation, entry.demands > 0 else { return }
-            entry.nextRefreshAt = nil; entry.isStale = true; await refresh(entry)
+            entry.nextRefreshAt = nil; entry.isStale = true; entry.invalidated = true; await refresh(entry)
         }
     }
     private func evict() {

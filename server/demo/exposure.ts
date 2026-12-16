@@ -64,8 +64,8 @@ const resources = new Set([
 ]);
 const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
-// A Manager page's Ticket lists. `/api/tickets` is readable here, so its pages are too.
-const ticketListResource = /^\/api\/tickets\?/;
+// A Manager page's Ticket lists, as summaries. `/api/tickets` is readable here, so its pages are too.
+const ticketListResource = /^\/api\/tickets\?detail=summary(?:&|$)/;
 
 export const DEMO_REQUEST_BURST = 240;
 // Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
