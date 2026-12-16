@@ -277,7 +277,7 @@ struct PagePlot: View {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
                         let id = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
-                        if id != nil, active != nil, id != active { PageChartHaptics.play(.selection) }
+                        if id != nil, active != nil, id != active { Haptics.play(.selection) }
                         active = id
                     }
                 }
@@ -354,21 +354,6 @@ private struct PageTipPlacement: Layout, Animatable {
     }
 }
 
-/// The chart hold's haptic moments, named as the app's haptic scale names them. When that
-/// scale lands, its `Haptics.prepare(.snap)`, `Haptics.play(.snap)` and
-/// `Haptics.play(.selection)` replace these two functions.
-@MainActor enum PageChartHaptics {
-    enum Moment { case snap, selection }
-    /// The current haptics keep no generator warm, so there is nothing to prepare yet.
-    static func prepare(_ moment: Moment) {}
-    static func play(_ moment: Moment) {
-        switch moment {
-        case .snap: Haptics.medium()
-        case .selection: Haptics.selection()
-        }
-    }
-}
-
 /// Press and hold over a bar plot. The hold begins after a short still press, so a swipe
 /// still scrolls the page; once it begins, the page stops scrolling and a sideways slide
 /// moves between columns. Reports the held column, or nil when the finger lifts.
@@ -400,7 +385,7 @@ struct PageColumnHold: UIViewRepresentable {
             case .began:
                 for pan in pans.compactMap(\.pan) { pan.isEnabled = false; pan.isEnabled = true }
                 pans = []
-                held = column(press); PageChartHaptics.play(.snap); owner.changed(held)
+                held = column(press); Haptics.play(.snap); owner.changed(held)
             case .changed:
                 let next = column(press)
                 if next != held { held = next; owner.changed(next) }
@@ -410,7 +395,7 @@ struct PageColumnHold: UIViewRepresentable {
             }
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            PageChartHaptics.prepare(.snap)
+            Haptics.prepare(.snap)
             return true
         }
         /// The page keeps scrolling until the hold begins.
