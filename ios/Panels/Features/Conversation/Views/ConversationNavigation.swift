@@ -566,7 +566,7 @@ struct ConversationThread: View {
             .scrollPosition($position)
             .onScrollPhaseChange { old, phase, context in
                 scrollPhase = phase
-                if phase != .idle { readingRow.target = nil }
+                if phase != .idle { readingRow.held.release() }
                 chooseReadingRow()
                 if phase == .tracking || phase == .interacting { scrollPolicy.beginGesture() }
                 if phase == .idle {
@@ -585,8 +585,7 @@ struct ConversationThread: View {
             }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
-                // The scroll place reached the held target.
-                if let target = readingRow.target, abs(target - new.offset) < 0.5 { readingRow.target = nil }
+                readingRow.held.measure(new.offset)
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
@@ -679,11 +678,7 @@ struct ConversationThread: View {
         let moved = place.top - previous.top
         guard abs(moved) > 0.5, scrollPhase == .idle,
               !scrollPolicy.shouldFollowContent, !scrollPolicy.returningToLatest else { return }
-        // Moves that come before the scroll place reaches the last target add up: each
-        // starts from the place the last one asked for, not from the stale measure.
-        let target = (readingRow.target ?? readingRow.offset) + moved
-        readingRow.target = target
-        position.scrollTo(y: target)
+        position.scrollTo(y: readingRow.held.hold(moved: moved, measured: readingRow.offset))
     }
     /// The reader's row is the one at the top edge of the screen. It changes only when the
     /// reader scrolls, so a layout change cannot hand the hold to a row it moved.
@@ -716,10 +711,9 @@ private struct ThreadScroll: Equatable {
         let bottomOnScreen: CGFloat
     }
     var id: String?
-    /// The scroll place as last measured, and the place the hold last asked for, until the
-    /// measure reaches it or the reader scrolls.
+    /// The scroll place as last measured, and the place the hold asked for since then.
     var offset: Double = 0
-    var target: Double?
+    var held = ConversationHeldScroll()
     var places: [String: Place] = [:]
 }
 

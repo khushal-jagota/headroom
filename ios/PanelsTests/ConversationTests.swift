@@ -281,6 +281,25 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.showLatest, "A pre-alignment layout measurement must not detach following")
     }
 
+    func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
+        var held = ConversationHeldScroll()
+        // Two moves before the scroll lands add up from the measured place.
+        XCTAssertEqual(held.hold(moved: 100, measured: 500), 600)
+        XCTAssertEqual(held.hold(moved: 50, measured: 500), 650)
+        held.measure(500) // Content grew, the scroll has not landed yet.
+        XCTAssertEqual(held.target, 650)
+        held.measure(650)
+        XCTAssertNil(held.target)
+        // The list clamped the scroll short of the target: the next move starts from there.
+        _ = held.hold(moved: 300, measured: 650)
+        held.measure(800)
+        XCTAssertNil(held.target)
+        XCTAssertEqual(held.hold(moved: 20, measured: 800), 820)
+        // Rows above shrank near the top: the target stops at the top of the content.
+        held.release()
+        XCTAssertEqual(held.hold(moved: -80, measured: 30), 0)
+    }
+
     func testLatestGestureInterruptsReturnAndKeepsReadingPosition() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
