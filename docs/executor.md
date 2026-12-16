@@ -67,7 +67,7 @@ A lease reads pending work and the current cleanup evidence. The slower workspac
 
 On each machine, background and start-time cleanup refreshes run in order. A start checks its Ticket after any older refresh has finished, so an older scan cannot replace its newer evidence. Native child starts and mailbox polling remain independent of that reconciliation.
 
-Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
+Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. It retires the old process’s open work and checks the interrupted turn’s saved answer IDs for replies the agent can miss. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
 
 ## Commands and output
 

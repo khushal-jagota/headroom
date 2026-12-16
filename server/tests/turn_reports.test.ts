@@ -46,10 +46,19 @@ test('a turn follows the attempt only once the opener reached the conversation',
   db.write((tx) => report_ticket_turns(tx, turn(1, 'running'), now));
   db.write((tx) => report_ticket_turns(tx, turn(1, 'failed'), now));
   expect(attempt()).toMatchObject({ state: 'active', turn_number: null });
+  // An uncertain outcome shares the opener's sender index but is not a receipt.
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO conversation_events VALUES('conv',1,'prompt_delivery_uncertain',json_object('sender_message_id',?),0)",
+      [attempt().opener_message_id],
+    ),
+  );
+  db.write((tx) => report_ticket_turns(tx, turn(2, 'running'), now));
+  expect(attempt().turn_number).toBeNull();
   // The opener's own turn takes the attempt, and its end makes the attempt wait.
   db.write((tx) =>
     tx.run(
-      "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('conv',1,'prompt',json_object('sender_message_id',?),0)",
+      "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('conv',2,'prompt',json_object('sender_message_id',?),0)",
       [attempt().opener_message_id],
     ),
   );

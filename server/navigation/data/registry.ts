@@ -126,6 +126,19 @@ export function createNavigationRegistry(): NavigationRegistry {
       const roots = new Map<string, NavigationKey>();
       const add = (root: NavigationKey) => roots.set(key(root), root);
       for (const changed of dirty) {
+        // Tickets inherit the Manager's project. Addresses depend on its existence.
+        // Settlement affects the view, which compares its own previous value below.
+        if (
+          changed.kind === 'managers' &&
+          tx.get(
+            "SELECT 1 FROM managers m JOIN navigation_records r ON r.kind='manager' AND r.id=m.id " +
+              "WHERE m.id=? AND m.project_id IS json_extract(r.value,'$.project_id')",
+            [changed.id],
+          )
+        ) {
+          add(['manager', changed.id]);
+          continue;
+        }
         for (const root of tx.all<{ kind: string; id: string }>(
           'SELECT kind,id FROM navigation_dependencies WHERE source_kind=? AND source_id=? ORDER BY kind,id',
           [changed.kind, changed.id],
