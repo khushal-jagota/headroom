@@ -40,9 +40,9 @@ Panels passes basic system variables and the selected profile to each driver. Ve
 
 Muse Code uses the Muse Session Protocol. Panels asks for models in an empty folder without shell access, writes or a project session. A cached list does not prove that the account can run a model. Panels streams replies, checks the saved session ID before reuse and waits for Muse to confirm Stop. Interactive requests end the turn without approval.
 
-MastraCode uses its installed SDK. Panels checks the exact thread, workspace, conversation and model before delivery. It disables automatic approval on the session and denies tool requests that need approval. Stop ends the local session. The provider can continue, so Panels holds queued messages across restarts until you review the work.
+MastraCode uses its installed SDK. Panels checks the exact thread, workspace, conversation and model before delivery. It disables automatic approval on the session and denies tool requests that need approval. With [Dangerous mode](#dangerous-mode) on, a new session starts in MastraCode's own full-access mode instead. Stop ends the local session. The provider can continue, so Panels holds queued messages across restarts until you review the work.
 
-Letta Code runs in local mode with Ollama. Each Panels conversation gets a separate agent and memory. Panels checks the agent, conversation, workspace and model before delivery. Only a successful end of the turn clears the local record of unfinished work. After Stop or an uncertain exit, the queue stays on hold across restarts.
+Letta Code runs in local mode with Ollama. Each Panels conversation gets a separate agent and memory. Letta starts with the `standard` permission mode, or `unrestricted` while [Dangerous mode](#dangerous-mode) is on. Panels checks the agent, conversation, workspace and model before delivery. Only a successful end of the turn clears the local record of unfinished work. After Stop or an uncertain exit, the queue stays on hold across restarts.
 
 Pi uses its native RPC interface. Panels lists the models from Pi’s account settings and starts Pi in the conversation workspace. Pi runs tools with the machine account’s permissions. Panels streams replies and waits for Pi to finish automatic retries. Stop asks Pi to abort the turn. On restart, Panels checks the saved file and session ID before it sends another prompt.
 
@@ -254,9 +254,19 @@ Claude tool refusals appear as a "Safety check blocked" row in Focus and Full. T
 
 The model picker warns that some agents can use the machine account’s permissions without a prompt. Panels can show only the requests an agent sends.
 
-For ACP requests, Panels shows the requested access and the file paths or command the agent supplied. If the access or target is missing, Panels explains the gap and keeps the agent’s denial choices. Plan bypass and persistent access have separate labels. Only an ordinary one-time approval can use the 1 key. If the agent offers no answers, stop the turn to cancel the request.
+For ACP requests, Panels shows the requested access and the file paths or command the agent supplied. If the access or target is missing, Panels explains the gap and offers only the agent’s denial choices. Only Dangerous mode can choose an allow choice that is held back this way. Plan bypass and persistent access have separate labels. Only an ordinary one-time approval can use the 1 key. If the agent offers no answers, stop the turn to cancel the request.
 
-Permission asks wait for an answer. Panels does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+Permission asks wait for an answer, unless Dangerous mode is on. Panels does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+
+### Dangerous mode
+
+Dangerous mode is a switch in Settings on web, desktop and iPhone. It is off by default. The route is `GET` and `PUT /api/dangerous-mode`. Only the owner can change it. The Chief, Managers, Workers and the CLI get `agent_forbidden`.
+
+While the switch is on, Panels answers each permission ask with its first allow choice as soon as it records the ask. Turning the switch on also answers the asks that already wait. These asks raise no alert and no Review card, and the row in the conversation ends with "by Dangerous mode". An ask with no allow choice still waits, and so do questions and Muse Code requests.
+
+Each automatic answer reads the switch again under the conversation lock, just before Panels tells the agent. Turning the switch off waits up to five seconds for answers already on their way, all at once. An answer that takes longer counts as sent and is recorded when the agent replies. After that, no ask is answered automatically. If an automatic answer does not happen, because the switch went off or the answer failed, a `dangerous_mode_released` event gives the ask back to people with its normal alert and Review card. Turning the switch on again answers a released ask that still waits. A failure while the switch settles is logged, and the saved switch still stands. A restarted server holds no waiting ask, so a restart has nothing to settle.
+
+Letta Code and MastraCode fix their approval mode when they start, and they approve tools themselves, so their approvals do not reach the notebook. A Letta Code or MastraCode agent restarts with the new setting before its next message after the switch changes, and it resumes its session. These agents take no steer, so a turn in progress is never cut short. It keeps its old setting until it ends.
 
 ## The workspace for an agent
 
@@ -298,4 +308,4 @@ The pane reads a stored view that is built from the notebook. When the app conne
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
-_Last verified: 2026-12-15._
+_Last verified: 2026-12-16._

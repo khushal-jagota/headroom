@@ -112,6 +112,19 @@ function mode(stored: ObjectValue) {
 function record(value: unknown): ObjectValue {
   return object(value, 'entry must be an object');
 }
+function permission_options(stored: ObjectValue, key: string): E.PermissionAskOption[] {
+  return sequence(stored, key).map((value) => {
+    const fields = record(value);
+    return new E.PermissionAskOption({
+      option_id: text(fields, 'option_id'),
+      label: text(fields, 'label'),
+      option_kind: text(fields, 'option_kind'),
+    });
+  });
+}
+function stored_permission_option(option: E.PermissionAskOption) {
+  return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
+}
 
 /** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
@@ -333,14 +346,12 @@ export function conversation_event_payload_from_canonical_json(
         title: text(stored, 'title'),
         detail: optionalText(stored, 'detail'),
         reason: optionalText(stored, 'reason'),
-        options: sequence(stored, 'options').map((value) => {
-          const fields = record(value);
-          return new E.PermissionAskOption({
-            option_id: text(fields, 'option_id'),
-            label: text(fields, 'label'),
-            option_kind: text(fields, 'option_kind'),
-          });
-        }),
+        options: permission_options(stored, 'options'),
+        withheld_options:
+          stored.withheld_options === undefined
+            ? []
+            : permission_options(stored, 'withheld_options'),
+        dangerous_mode_option_id: optionalText(stored, 'dangerous_mode_option_id'),
       });
     case 'permission_answered':
       return new E.PermissionAnsweredEventPayload({
@@ -349,9 +360,12 @@ export function conversation_event_payload_from_canonical_json(
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
+        answered_by_dangerous_mode: stored.answered_by_dangerous_mode === true,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
+    case 'dangerous_mode_released':
+      return new E.DangerousModeReleasedEventPayload({ ask_id: text(stored, 'ask_id') });
     case 'user_input_requested':
       return new E.UserInputRequestedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -571,11 +585,13 @@ export function conversation_event_payload_json_object(
         title: payload.title,
         detail: payload.detail,
         reason: payload.reason,
-        options: payload.options.map((option) => ({
-          option_id: option.option_id,
-          label: option.label,
-          option_kind: option.option_kind,
-        })),
+        options: payload.options.map(stored_permission_option),
+        ...(payload.withheld_options.length === 0
+          ? {}
+          : { withheld_options: payload.withheld_options.map(stored_permission_option) }),
+        ...(payload.dangerous_mode_option_id === null
+          ? {}
+          : { dangerous_mode_option_id: payload.dangerous_mode_option_id }),
       };
     case 'permission_answered':
       return {
@@ -583,9 +599,12 @@ export function conversation_event_payload_json_object(
         option_id: payload.option_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
+        ...(payload.answered_by_dangerous_mode ? { answered_by_dangerous_mode: true } : {}),
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };
+    case 'dangerous_mode_released':
+      return { ask_id: payload.ask_id };
     case 'user_input_requested':
       return {
         request_id: payload.request_id,

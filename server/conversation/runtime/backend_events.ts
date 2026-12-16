@@ -23,6 +23,7 @@ import type {
 } from '../backends/contracts.ts';
 import { new_running_turn } from './delivery.ts';
 import {
+  PermissionAskedEventPayload,
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
   BackgroundTaskEndedEventPayload,
@@ -54,6 +55,7 @@ import {
 import { tell_agent_about_lost_background_tasks, TIMER_RUN_STOPPED_NOTICE } from './maintenance.ts';
 import { randomUUID } from 'node:crypto';
 import { observe_promise } from '../../core/promise_observer.ts';
+import * as answers from './answers.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { ConversationLiveTailFrame } from '../events.ts';
 import { AgentMessageDeltaFrame, ToolCallProgressFrame, ModelThinkingFrame } from '../events.ts';
@@ -128,6 +130,7 @@ export async function take_backend_event_with_receipt(
   let applied = false;
   let broken_child: BackendChild | null = null;
   let lost_background_tasks: readonly string[] = [];
+  let dangerous_mode_answer: { ask_id: string; option_id: string } | null = null;
   const background_task_news =
     event instanceof BackgroundTaskStarted ||
     event instanceof BackgroundTaskEnded ||
@@ -245,6 +248,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.lifecycle_facts(state.record.conversation_id)
               : [],
+            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
           )
         : {
             payloads: [],
@@ -394,6 +398,9 @@ export async function take_backend_event_with_receipt(
     accepted = result;
     if (!result.taken) return result;
     applied = true;
+    const asked = interpreted.payloads[0];
+    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
+      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     host.note_written(state, result.written);
     if (
@@ -467,8 +474,26 @@ export async function take_backend_event_with_receipt(
     if (broken_child !== null) retire_broken_local_child(host, state, broken_child);
   }
   if (applied) tell_agent_about_lost_background_tasks(host, state, lost_background_tasks);
+  if (dangerous_mode_answer !== null) answer_by_dangerous_mode(host, state, dangerous_mode_answer);
   if (drain) host.schedule_drain(state);
   return accepted;
+}
+
+/** The ask was recorded with Dangerous mode's choice. Answer it after this event's lease. */
+function answer_by_dangerous_mode(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  answer: { ask_id: string; option_id: string },
+): void {
+  const conversation_id = state.record.conversation_id;
+  void answers
+    .answer_by_dangerous_mode(host, conversation_id, answer.ask_id, answer.option_id)
+    .catch((error: unknown) =>
+      console.error(
+        `dangerous mode release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
+        error,
+      ),
+    );
 }
 
 /** Rule 4: a broken local child takes no further prompt. Hold new work until it is stopped.

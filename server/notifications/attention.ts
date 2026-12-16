@@ -55,6 +55,7 @@ interface AttentionEvent {
   ask_id?: string;
   request_id?: string;
   ending?: string;
+  dangerous_mode_option_id?: string | null;
 }
 export interface AttentionEventRecord {
   sequence: number;
@@ -65,7 +66,15 @@ function advance_pending(permission: Set<string>, input: Set<string>, event: Att
   if (event.kind === 'turn_ended') {
     permission.clear();
     input.clear();
-  } else if (event.kind === 'permission_asked' && event.ask_id != null)
+  } else if (
+    event.kind === 'permission_asked' &&
+    event.ask_id != null &&
+    // Dangerous mode answers this ask at once, so it raises no alert unless it is released.
+    event.dangerous_mode_option_id == null
+  )
+    permission.add(event.ask_id);
+  // Dangerous mode did not answer it after all, so from now on it waits like any other ask.
+  else if (event.kind === 'dangerous_mode_released' && event.ask_id != null)
     permission.add(event.ask_id);
   else if (event.kind === 'permission_answered' && event.ask_id != null)
     permission.delete(event.ask_id);

@@ -1,20 +1,24 @@
 /** Run the installed npm package in the supervised child, never in the Panels process. */
 import { createInterface } from 'node:readline';
-const [entry, resource, model, saved] = process.argv.slice(2);
+import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
+const [entry, resource, model, saved, access] = process.argv.slice(2);
+// Dangerous mode: MastraCode's own full access. Otherwise it denies every tool that asks.
+const dangerous_mode = access === 'dangerous_mode';
 function emit(value: object) {
   process.stdout.write(JSON.stringify(value) + '\n');
 }
 async function main() {
   console.log = console.error;
   process.env.MASTRACODE_DISABLE_TITLE_GENERATION = '1';
-  const { createMastraCode, runMC, denyPolicy } = await import(entry);
+  const { createMastraCode, runMC, denyPolicy, autoApprovePolicy } = await import(entry);
+  const policy = dangerous_mode ? dangerous_mode_policy(autoApprovePolicy, denyPolicy) : denyPolicy;
   const boot = await createMastraCode({
     cwd: process.cwd(),
     createInitialThread: false,
     resumeLatestThread: false,
     disableEnvFile: true,
     unixSocketPubSub: false,
-    initialState: { projectPath: process.cwd(), yolo: false },
+    initialState: { projectPath: process.cwd(), yolo: dangerous_mode },
   });
   const { controller, session } = boot;
   const models = (await controller.listAvailableModels())
@@ -37,11 +41,11 @@ async function main() {
   if (!thread || (saved && thread !== saved))
     throw new Error('MastraCode could not select the exact thread.');
   await session.model.switch(model);
-  // A saved session preference can override initialState and bypass denyPolicy.
-  await session.state.set({ yolo: false });
+  // A saved session preference can override initialState and bypass the policy.
+  await session.state.set({ yolo: dangerous_mode });
   function check() {
     if (
-      session.state.get().yolo !== false ||
+      session.state.get().yolo !== dangerous_mode ||
       session.identity.getResourceId() !== resource ||
       session.thread.getId() !== thread ||
       session.model.get() !== model
@@ -59,7 +63,7 @@ async function main() {
       thread: { id: thread },
       resourceId: resource,
       model,
-      policy: denyPolicy,
+      policy,
     });
     for await (const event of run) {
       switch (event.type) {

@@ -154,8 +154,15 @@ export class MastraChild implements BackendChild {
       throw new SessionLoadFailed(error_text(cause), { cause });
     }
     try {
-      const args = [process.execPath, bridge, await sdk_entry(executable), resource, start.model];
-      if (thread) args.push(thread);
+      const args = [
+        process.execPath,
+        bridge,
+        await sdk_entry(executable),
+        resource,
+        start.model,
+        thread ?? '',
+        start.dangerous_mode ? 'dangerous_mode' : 'approval_required',
+      ];
       const supervisor = await WorkerSupervisor.create(this.environment, cwd, {
         runtime: worker_supervision,
         conversation_id,

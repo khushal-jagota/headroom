@@ -28,12 +28,17 @@ export function permission_scope({ toolCall: tool, options }: RequestPermissionR
   else if (!has_target) detail.push('The agent did not specify a target.');
 
   // A reply carries only an ID. If two choices share one, neither can be selected unambiguously.
-  const offered = options.filter(
-    (option) =>
-      options.filter((other) => other.optionId === option.optionId).length === 1 &&
-      (option.kind.startsWith('reject') || (access && has_target)),
+  const distinct = options.filter(
+    (option) => options.filter((other) => other.optionId === option.optionId).length === 1,
   );
-  return { detail: detail.join('\n'), offered };
+  const shown = (option: PermissionOption) =>
+    option.kind.startsWith('reject') || (!!access && has_target);
+  // An allow choice without a named target stays hidden. Only Dangerous mode can choose it.
+  return {
+    detail: detail.join('\n'),
+    offered: distinct.filter(shown),
+    withheld: distinct.filter((option) => !shown(option)),
+  };
 }
 
 export function permission_choice(option: PermissionOption): PermissionAskOption {

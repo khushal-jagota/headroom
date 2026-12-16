@@ -142,7 +142,8 @@ export class LettaChild implements BackendChild {
       '--model',
       start.model,
       '--permission-mode',
-      'standard',
+      // Dangerous mode: Letta Code's own full access. Otherwise Panels declines its asks.
+      start.dangerous_mode ? 'unrestricted' : 'standard',
       '-p',
       '--input-format',
       'stream-json',
