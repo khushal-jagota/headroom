@@ -17,7 +17,7 @@ page.on('framenavigated', (f) => { if (f === page.mainFrame()) note({ kind: 'nav
 await page.goto(base + '#/workspace/chief-of-staff', { waitUntil: 'load' });
 await page.waitForTimeout(5000);
 const state = () => page.evaluate(() => ({ boot: document.querySelector('meta[name="panels-app-sha"]')?.content ?? null,
-  paused: !!document.querySelector('main.shell-content')?.classList.contains('update-dimmed') || !!document.querySelector('main.shell-content')?.classList.contains('update-in-progress') }));
+  paused: !!document.querySelector('main.shell-content')?.classList.contains('update-in-progress') }));
 note({ kind: 'start', ...(await state()) });
 let typed = false, last = '';
 while (!existsSync(stop)) {

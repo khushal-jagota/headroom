@@ -1,6 +1,6 @@
 // Keep one page open on the Chief while the COPY updates from the live release to the candidate.
 // Records, every 250 ms, only changes of: the screens' boot SHA (meta panels-app-sha), the route,
-// the status card, the update dimming, and the streams that the page opened (EventSource and
+// the status card, and the streams that the page opened (EventSource and
 // WebSocket, by path). Also records navigations, API answers of 400 or more, and failed requests.
 // It shows whether a page from the live release reloads onto the candidate's screens by itself.
 // Ends after DURATION_S, or earlier when STOP_FILE exists.
@@ -51,7 +51,6 @@ const read = () => page.evaluate(() => {
     status_state: card?.getAttribute('data-status-state') ?? null,
     word: card?.querySelector('.status-word')?.textContent?.trim() ?? null,
     detail: card?.querySelector('.status-detail')?.textContent?.trim() ?? null,
-    dimmed: !!main?.classList.contains('update-dimmed'),
     updating_class: !!main?.classList.contains('update-in-progress'),
     open_streams: open,
   };

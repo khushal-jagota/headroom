@@ -25,6 +25,7 @@
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
+  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
   import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
@@ -114,6 +115,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
       if (!await recoverReviewDecision(saved)) return;
       submittedNote.clearSubmitted(saved.command.message ?? "");
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
@@ -163,6 +165,7 @@
         clearAttachments();
         resolved = true;
       } else {
+        await reachPanels(NOT_DONE_UNREACHABLE);
         await onScope({ ...(change.ceiling === undefined ? {} : { ceiling:change.ceiling }), ceiling_holder:change.holder });
       }
     } catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }

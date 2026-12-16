@@ -32,7 +32,7 @@ The browser and iPhone use this same route. The browser saves unresolved decisio
 
 An ask shows in the same card style as a proposal. A permission ask answers with one click on its options. A question shows its numbered options and a field for the owner's answer, and Send answer submits them. A key request shows the same form as in its conversation. The ask itself is read from its conversation, and a key request from the conversation record. A card leaves when its own answer closes the ask, or when the queue no longer holds it. It never leaves because its read finds no ask, so the screen counts what the badge counts. The queue carries the waiting ask, while it is still open and 4 KB or less, and the sequence of the newest message to the owner, so the phone can act offline on a card it never read. The phone's outbox can send each answer with an operation ID and resend it, because the server returns the saved fate for a repeat ([conversations](conversations.md#models-and-asks)). Answering removes only that part of the card. The agent then continues, and a second ask in the same turn shows in its place.
 
-If the index is not yet trustworthy, Review says it is unavailable instead of showing an empty queue that might be wrong.
+If the index is not yet trustworthy, Review says it is unavailable instead of showing an empty queue that might be wrong. A read that fails after Review has a queue keeps that queue, so the open card and file stay through a lost connection.
 
 On iPhone, Review and its badge share a snapshot of saved outgoing work. If the phone learns of a replacement before the queue refreshes, the open card becomes read-only. Its messages and draft stay intact.
 

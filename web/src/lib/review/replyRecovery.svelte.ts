@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { AGENT_DID_NOT_CONFIRM } from '../conversation/sentMessages/fate';
+import { NOT_SENT_UNREACHABLE } from '../connectionSign';
 import type { ReviewReplyComposer } from './replyComposer.svelte';
 
 /** Return refused or uncertain replies once, even if Review closed during the send. */
@@ -20,7 +21,8 @@ export function watchReplyRecovery(composer: ReviewReplyComposer): void {
     });
   });
   $effect(() => {
-    if (composer.returnedNote && (composer.sending || composer.text !== returnedText)) {
+    // The note for a reply that waits for Panels stays while the person edits. It goes when Panels is back.
+    if (composer.returnedNote && composer.returnedNote !== NOT_SENT_UNREACHABLE && (composer.sending || composer.text !== returnedText)) {
       composer.returnedNote = undefined;
     }
   });

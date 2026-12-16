@@ -39,7 +39,7 @@ describe("the update cover and sidebar", () => {
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
     expect(updatePresentation({ ...base, pageIsBehind: true }).state).toBe("refresh_needed");
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
-    expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable", dimmed: true });
+    expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
     expect(updateCard("offline", undefined).word).toBe("This device is offline");
     expect(updateCard("available", status)).toMatchObject({ word: "Update available", action: { label: "Update" }, detail: undefined });
     expect(updateCard("failed", failed)).toMatchObject({ word: "Update didn't install", action: { label: "Try again" }, detail: undefined });

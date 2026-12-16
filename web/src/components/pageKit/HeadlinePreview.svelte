@@ -12,6 +12,7 @@
  import PageChart from './PageChart.svelte';
  import PageChecklist from './PageChecklist.svelte';
  import ErrorLine from '../ErrorLine.svelte';
+ import { shownReadError } from '../../lib/connectionSign';
  // The sidebar's preview of one holder's headline. The parent keys it by holder, so a late
  // checklist edit keeps the holder it began on.
  let {headline}:{headline:HolderHeadline}=$props();
@@ -38,8 +39,8 @@
 </script>
 {#if chart}
  <PageChart block={chart} {pageId} values={readings.data?.values??[]} projection={readings.data?.charts?.[chart.id]} narrow supporting integrated compact status={headline.status} completed={headline.completed}/>
- {#if readings.error}<ErrorLine error={readings.error}/>{/if}
+ {#if shownReadError(readings.error, readings.data !== undefined)}<ErrorLine error={readings.error}/>{/if}
 {:else if checklist}
  {#key checklist.id}<PageChecklist block={checklist} presentation="small" supplementary/>{/key}
- {#if page.error}<ErrorLine error={page.error}/>{/if}
+ {#if shownReadError(page.error, page.data !== undefined)}<ErrorLine error={page.error}/>{/if}
 {/if}

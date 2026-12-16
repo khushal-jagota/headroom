@@ -4,6 +4,7 @@ import { refreshScreen } from "../resourceVersions/refresh";
 import { readReviewDraft, saveReviewDraft } from "./messages";
 import type { SentMessagePiece } from "../conversation/wire";
 import type { DecisionCommand, DecisionReceipt, SavedDecision } from "./contracts";
+import { NOT_DONE_UNREACHABLE, reachPanels } from "../connectionSign";
 
 export type ReviewDecisionBody = Omit<DecisionCommand, "decision" | "field">;
 export type ReviewDecision = { action: DecisionCommand["decision"]; body: ReviewDecisionBody };
@@ -157,6 +158,8 @@ async function resolve(identity: string, saved: SavedDecision): Promise<Decision
   return receipt!;
 }
 export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<DecisionReceipt> {
+  // A decision made while Panels cannot be reached is not kept for later: the card says so.
+  await reachPanels(NOT_DONE_UNREACHABLE);
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const attachmentCount = attachments.length || undefined;

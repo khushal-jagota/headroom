@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
@@ -171,6 +172,7 @@
     note = null;
     noteSaved = false;
     try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
@@ -193,6 +195,7 @@
     note = null;
     noteSaved = false;
     try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
       const submitted = answers;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
       const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
