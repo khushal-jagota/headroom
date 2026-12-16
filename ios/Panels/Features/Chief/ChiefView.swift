@@ -61,8 +61,6 @@ struct HolderTickets: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            PanelsSelectableText("Tickets", font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title3).pointSize, weight: .semibold), color: UIColor(PanelsTheme.muted))
-                .accessibilityAddTraits(.isHeader)
             if let active {
                 if active.tickets.isEmpty {
                     Text("No active workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).padding(.vertical, PanelsTheme.Space.md)

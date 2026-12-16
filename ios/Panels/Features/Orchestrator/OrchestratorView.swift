@@ -65,12 +65,13 @@ struct AgentPageTitle: View {
     let title: String
     var signal: ConversationSignal? = nil
     var body: some View {
+        let unread = signal?.messageForOwner == true ? signal : nil
         HStack(alignment: .center) {
             PanelsSelectableText(title, font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold), color: UIColor(PanelsTheme.strong))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Spacer(minLength: PanelsTheme.Space.sm)
-            ConversationSignalMark(signal: signal)
-        }.conversationAccessibility(label: title, signal: signal)
+            ConversationSignalMark(signal: unread)
+        }.conversationAccessibility(label: title, signal: unread)
     }
 }
 
