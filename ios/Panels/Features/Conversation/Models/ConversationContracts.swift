@@ -129,6 +129,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var senderLabel: String? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
+    var deliveryFailure: String? = nil
+    var toolName: String? = nil
+    var launchesSubagent: Bool? = nil
     var taskId: String? = nil
     var taskDescription: String? = nil
     var taskStatus: String? = nil
@@ -196,8 +199,12 @@ struct ConversationBody: Equatable, Codable, Sendable {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
-        case "background_task_started": return "Background task started · " + (taskDescription ?? "Task")
-        case "background_task_ended": return "Background task " + (taskStatus ?? "ended") + " · " + (taskDescription ?? "Task")
+        case "safety_check_refused":
+            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: " · ")
+        case "background_task_started", "background_task_ended":
+            let label = launchesSubagent == true ? "Subagent" : "Background task"
+            let state = taskStatus ?? (kind == "background_task_started" ? "started" : "ended")
+            return "\(label) \(state) · " + (taskDescription ?? "Task")
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
@@ -252,6 +259,12 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
     }
+    struct BackgroundWork: Equatable, Codable, Sendable {
+        let key: String
+        let startedAtUnixMilliseconds: Int64
+        let durationSeconds: Double?
+        let hiddenInFocus: Bool
+    }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
         let latestOwnerMessageSequence: Int?
@@ -260,6 +273,7 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         let planProgress: Plan
         var latestOwnerMessagePreview: String? = nil
         var latestTurn: LatestTurn? = nil
+        var backgroundWork: BackgroundWork? = nil
     }
     struct Happened: Equatable, Codable, Sendable {
         let kind: String

@@ -407,7 +407,18 @@ import UniformTypeIdentifiers
             return marked(rendered(work), state: fact.state, note: fact.note)
         }.filter { !supersededIDs.contains($0.id) }
     }
-    var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
+    var lens: ConversationLens = .focus {
+        didSet {
+            guard oldValue != lens else { return }
+            projectionRevision += 1
+            invalidateReader()
+            // Only the server knows which Full rows belong in Focus. Wait for its page.
+            if lens == .focus, loadedLens == .full {
+                items = []; expandedBodies = [:]; older = nil
+                loadedConversationID = nil; loadedLens = nil; hasNewerHistory = false
+            }
+        }
+    }
 
     private var lensPreferenceKey: String? {
         guard let api = persistenceAPI, let id = conversationID else { return nil }
@@ -717,7 +728,9 @@ import UniformTypeIdentifiers
             let kind = item.rowKind ?? body?.kind
             if kind == "token_usage" { return nil }
             if lens == .focus {
-                if ["tool_call", "model_changed", "context_compacted", "background_task_started", "background_task_ended"].contains(kind ?? "") { return nil }
+                // An opened turn can include steps. A subagent stands outside every run,
+                // even before its deferred body arrives.
+                if kind == "tool_call", item.workGroupKey != nil || (body != nil && body?.launchesSubagent != true) { return nil }
                 if kind == "agent_message", body?.toOwner == false { return nil }
                 if item.foldRule == "earlier_message", let key = item.turnKey, let turn = map[key],
                    turn.settled == true, turn.latestMessageKey != item.key,
@@ -733,6 +746,7 @@ import UniformTypeIdentifiers
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
             switch body.kind {
+            case "message_to_agent": note = body.deliveryFailure.map { "Not delivered · " + ConversationDelivery.refusalText($0) }
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
             case "prompt_discarded": note = "Not delivered · no longer applicable"
@@ -742,7 +756,7 @@ import UniformTypeIdentifiers
             }
             let presentation: ConversationRow.Presentation
             switch body.kind {
-            case "prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded": presentation = .message
+            case "prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded", "message_to_agent": presentation = .message
             case "agent_message":
                 let turn = item.turnKey.flatMap { map[$0] }
                 let narration = lens == .full && turn.map { $0.settled != true || $0.latestMessageKey != item.key } == true
@@ -1157,6 +1171,11 @@ import UniformTypeIdentifiers
     /// Tests run code here, in the wait between a read's answer and its admission.
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
+
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
+    }
 
     // MARK: Side reads
 

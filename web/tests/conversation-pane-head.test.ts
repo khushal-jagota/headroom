@@ -14,13 +14,11 @@ describe("the opened pane's top bar", () => {
     expect(paneTitleFor(null, "Worker")).toBe("Worker");
   });
 
-  it("says each state once: the top bar only says what the thread has no place for", () => {
+  it("shows one clock for the turn and its background work, leaving asks to the ask card", () => {
     expect(paneHeadStatus(quiet)).toBeNull();
-    // Working is the running turn's own line; waiting is the docked ask's; neither repeats here.
-    expect(paneHeadStatus({ ...quiet, activity: "working", elapsed: "2m 14s" })).toBeNull();
+    for (const activity of ["working", "background"] as const)
+      expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
-    expect(paneHeadStatus({ ...quiet, activity: "background" })).toBeNull();
-    expect(conversationState({ ...quiet, activity: "working", elapsed: "2m 14s" })).toMatchObject({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your approval", mark: "dot" });
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your approval");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
@@ -54,6 +52,8 @@ describe("the opened pane's top bar", () => {
     expect(conversationState(all).state).toBe("waiting");
     expect(conversationState({ ...all, activity: "working" }).state).toBe("failed");
     expect(conversationState({ ...all, activity: "working", failure: "not_delivered" }).state).toBe("undelivered");
+    expect(conversationState({ ...all, activity: "background" }).state).toBe("failed");
+    expect(conversationState({ ...all, activity: "background", failure: "not_delivered" }).state).toBe("undelivered");
     expect(conversationState({ ...all, activity: "working", failure: null }).state).toBe("working");
     expect(conversationState({ ...all, activity: "idle", failure: null }).state).toBe("setting-up");
     expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Interrupted", mark: "stop" });
@@ -76,6 +76,9 @@ describe("the dock's status line", () => {
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
+    expect(failedSend).toContain("Message not delivered");
+    expect(failedSend).toContain("2m 14s");
     expect(status({})).toEqual({ kind: "idle", clock: null });
     // A failure, a stop or a proposal on the page says itself elsewhere; the dock says Idle.
     for (const facts of [{ waitingOnPage: "approval" as const },

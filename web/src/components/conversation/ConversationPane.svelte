@@ -271,15 +271,13 @@
   let rowsForLens = $derived(visibleRows ?? rows);
 
   let turnStartedAt = $derived(reader?.status
-    ? reader.status.rest.latest_turn?.started_at_unix_milliseconds ?? null
+    ? reader.workStartedAt
     : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.
   let headTitle = $derived(paneTitleFor(title, roleLabel));
-    /** v5: the header carries the title alone, in every state. The composer's placeholder
-   *  ("Message <role>") already names who does the work. */
-  const headElapsed = elapsedTurnTime(() => running && !activityUncertain ? turnStartedAt : null);
+  const headElapsed = elapsedTurnTime(() => (running || activity === "background") && !activityUncertain ? turnStartedAt : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
@@ -305,7 +303,6 @@
       interrupted: headInterrupted
     };
   }
-  // Said once: the top bar carries only the states the thread has no place for.
   let headStatus = $derived(paneHeadStatus(stateFacts()));
   /** The dock's line: setting up, working, waiting on the person, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
@@ -859,6 +856,17 @@
     font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .cv-state[data-conversation-head-status="working"] { flex-shrink: 0; }
+  @container conversation-pane (max-width: 540px) {
+    .chat-head:has([data-conversation-head-status="working"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-rows: 32px 24px;
+      row-gap: 0;
+    }
+    .chat-head-identity:has([data-conversation-head-status="working"]) { display: contents; }
+    .cv-state[data-conversation-head-status="working"] { grid-area: 2 / 1 / 3 / -1; }
   }
   .cv-state :global(.cv-system-line-words) { overflow: hidden; text-overflow: ellipsis; }
 

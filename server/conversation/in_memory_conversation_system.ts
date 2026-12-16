@@ -42,6 +42,7 @@ import type { SelectionChange } from './logic/run_choice.ts';
 
 type SendOptions = Parameters<ConversationSystem['send']>[2];
 type OwnerMessageOptions = Parameters<ConversationSystem['record_message_to_owner']>[2];
+type AgentMessageOptions = Parameters<ConversationSystem['record_message_to_agent']>[2];
 
 export const InMemoryConversationObservationKind = {
   prompt_delivered: 'prompt_delivered',
@@ -55,6 +56,7 @@ export const InMemoryConversationObservationKind = {
   user_input_answered: 'user_input_answered',
   model_changed: 'model_changed',
   message_to_owner: 'message_to_owner',
+  message_to_agent: 'message_to_agent',
 } as const;
 export type InMemoryConversationObservationKind =
   (typeof InMemoryConversationObservationKind)[keyof typeof InMemoryConversationObservationKind];
@@ -371,6 +373,26 @@ export class InMemoryConversationSystem implements ConversationSystem {
         content,
         sender_label: options.sender_label,
         sender_message_id,
+        sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
+        sender: options.sender,
+        recipient: options.recipient,
+      }),
+    );
+  }
+  async record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: AgentMessageOptions,
+  ): Promise<void> {
+    require_message_content(content);
+    const state = this._conversations.get(conversation_id);
+    if (!state) throw new Error('no such conversation');
+    state.observations.push(
+      new InMemoryConversationObservation({
+        kind: 'message_to_agent',
+        content,
+        sender_label: options.sender_label,
+        sender_message_id: options.sender_message_id ?? null,
         sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
         sender: options.sender,
         recipient: options.recipient,

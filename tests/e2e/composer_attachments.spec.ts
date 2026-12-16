@@ -213,6 +213,8 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
   await page.locator('[data-conversation-lens-choice="full"]').click();
   const recorded = page.locator('[data-conversation-user-input-state="answered"]');
   await expect(recorded).toHaveCount(1);
+  // The answered row is "Question answered"; it opens onto the answers.
+  await recorded.locator('button[aria-expanded="false"]').click();
   const rows = recorded.locator('[data-conversation-user-input-answers] > div');
   const scope = rows.filter({ has: page.getByText('Scope', { exact: true }) });
   const proof = rows.filter({ has: page.getByText('Proof', { exact: true }) });

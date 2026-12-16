@@ -34,6 +34,8 @@ export type HeldPage = {
 export class ConversationViewReader {
     pages = $state.raw<readonly HeldPage[]>([]);
     status = $state.raw<ConversationViewStatus | null>(null);
+    workStartedAt = $derived(this.status?.rest.background_work?.started_at_unix_milliseconds
+        ?? this.status?.rest.latest_turn?.started_at_unix_milliseconds ?? null);
     coverage = $state(0);
     /** Stream progress is not evidence that a retained history window took a row. */
     safeReadThroughSequence = $state(0);

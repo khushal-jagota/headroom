@@ -484,7 +484,8 @@ function candidate_members(
         'FROM conversation_view_rows r ' +
         (focus ? join : '') +
         'WHERE r.conversation_id=? AND r.removed=0 ' +
-        `AND ${visible}r.row_kind<>'tool_call'` +
+        // A call outside every run, a subagent, stands on the timeline as its own row.
+        `AND ${visible}(r.row_kind<>'tool_call' OR r.work_group_key IS NULL)` +
         folded,
       [],
     ],
@@ -838,6 +839,10 @@ export function scope_contains_item(
       !row.focus_visible &&
       sequence !== latest
     );
+  }
+  if (row.row_kind === 'tool_call' && row.work_group_key === null) {
+    // A subagent stands on the timeline as its own row, in both lenses.
+    return lens === 'full' || row.focus_visible === 1;
   }
   if (row.row_kind === 'tool_call') {
     // Focus reaches tool calls only through an opened turn, never on the timeline.
