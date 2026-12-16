@@ -217,10 +217,11 @@
     background: var(--accent-surface);
     color: var(--accent-bright);
   }
+  /* A number reads as a chart's reading does: clearly under the page title, never level with it. */
   .metric-value {
     margin: var(--space-4) 0 0;
     color: var(--text-strong);
-    font-size: var(--type-hero);
+    font-size: var(--page-reading);
     font-weight: var(--weight-title);
     font-variant-numeric: tabular-nums;
     letter-spacing: var(--tracking-title);
@@ -250,7 +251,7 @@
   }
   .fact dd {
     margin: var(--space-1) 0 0;
-    color: var(--text-strong);
+    color: var(--text-default);
     font-size: var(--type-md);
     font-weight: var(--weight-body);
     line-height: 1.4;
@@ -325,7 +326,7 @@
   .row-copy { min-width: 0; }
   .row-title {
     margin: 0;
-    color: var(--text-strong);
+    color: var(--text-default);
     font-size: var(--type-md);
     font-weight: var(--weight-body);
     line-height: 1.4;
