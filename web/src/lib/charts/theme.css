@@ -71,6 +71,8 @@
   .integrated-card .completion-headline { margin:0; min-height:var(--space-6); }
   .integrated-card .completion-context { margin-top:var(--space-2); }
   .bar-plot { position:relative; }
+  /* A bar column's popup, in the line chart's popup style, as wide as what it holds. */
+  .bar-tip { position:absolute; z-index:1; display:grid; gap:4px; width:max-content; max-width:min(220px, 100%); padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:var(--shadow-floating); pointer-events:none; }
   /* A plot with no readings keeps its size and says so in its middle. */
   .chart-plot-message { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--tone-tertiary); font-size:var(--type-row); pointer-events:none; }
   .chart-empty-value { color:var(--chart-muted); text-align:center; padding:32px 0; }

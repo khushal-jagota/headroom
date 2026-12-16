@@ -199,6 +199,13 @@ import UIKit
         XCTAssertEqual(week.bars, 8)
         XCTAssertEqual(week.series, 2)
     }
+    /// A held column's popup lists only shown parts with a reading other than 0, in order.
+    func testHeldColumnPopupLeavesOutZeroMissingAndHiddenParts() {
+        let keys = ["atlas", "beacon", "cobalt", "dune", "target"]
+        let values = ["atlas": 3.0, "beacon": 0, "dune": -2, "target": 5]
+        XCTAssertEqual(PageChartPresentation.inspectionKeys(keys, values: values, hidden: []), ["atlas", "dune", "target"])
+        XCTAssertEqual(PageChartPresentation.inspectionKeys(keys, values: values, hidden: ["dune"]), ["atlas", "target"])
+    }
     func testUncertainManualWriteRetriesExactIdentityAndDoesNotRegressState() async throws {
         PageProtocol.state.reset(try page())
         let editor = PageManualEditor(measureID: "m", cumulative: true, api: client())

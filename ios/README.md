@@ -944,8 +944,11 @@ changing the stored row order. Grids stack on the phone.
 
 Charts have two sizes. Main charts use the web's small presentation. Supporting
 charts and extra checklists fold in place; each chart remembers its range and
-open state while the app runs. A line follows a finger and clears inspection on
-release. Bars and rings retain the selected reading. Missing readings stay
+open state while the app runs. A folding chart stays in place while it closes,
+inside the card. A line follows a finger and clears inspection on release. A
+bar column is read by press and hold, with a haptic; a slide moves across
+columns, and release clears it. Its popup fits its content and leaves out parts
+at 0. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes

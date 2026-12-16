@@ -44,7 +44,6 @@ struct PageManualChart: View {
     var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active: String?
-    @State private var bodyVisible = false
     private var editor: PageManualEditor { session.manual(block) }
     private var preference: PageChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
@@ -71,7 +70,7 @@ struct PageManualChart: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 0) {
             if supporting {
                 Button {
                     withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.disclosure) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
@@ -82,46 +81,45 @@ struct PageManualChart: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, current)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else { title }
-            if !supporting || preference.expanded {
-                VStack(alignment: .leading, spacing: 16) {
-                    if editor.cumulative {
-                        PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
-                        HStack(spacing: 12) {
-                            Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
-                            Spacer(minLength: 0)
-                            increments
-                        }.frame(minHeight: 40)
-                    } else {
-                        HStack(alignment: .center, spacing: 8) {
-                            if preview { PageManualCounter(block: block, value: current, size: 40) }
-                            else { PageManualValue(editor: editor, block: block) }
-                            Spacer(minLength: 8)
-                            if block["manual"]["model"].text == "daily_quota" { increments }
-                        }.frame(minHeight: 48).padding(.bottom, 8)
-                        let pick: ((String) -> Void)? = preview ? nil : { date in Task { await editor.refresh(date: date) } }
-                        if block["manual"]["model"].text == "daily_quota" {
-                            PageManualBars(block: block, data: data, today: editor.state?.currentDate, selected: editor.state?.date, active: $active, select: pick)
-                        } else {
-                            PagePlot(block: block.setting("kind", .string("line")), data: data, series: [], range: preference.range, active: $active, manual: true, select: pick)
-                        }
-                    }
-                    if !block["ranges"].array.isEmpty {
-                        PageRangeSwitch(choices: block["ranges"].array.map { ($0.id, $0["label"].text) }, selection: Binding(get: { preference.range }, set: { range in
-                            var next = preference; next.range = range; session.remember(block.id, next)
-                            if !editor.cumulative, let date = PageChartPresentation.data(block, values: history, range: range).last?.id { Task { await editor.refresh(date: date) } }
-                        }))
-                    }
-                }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0).transition(supporting && !reduceMotion ? .pageDisclosure : .opacity)
+            if supporting {
+                PageFold(open: preference.expanded) { manualBody }
+            } else {
+                manualBody.padding(.top, 20)
             }
-            PageManualFailure(editor: editor)
+            PageManualFailure(editor: editor).padding(.top, editor.error == nil ? 0 : 20)
         }.modifier(PageChartContainer(framed: !integrated || supporting))
-            .task(id: preference.expanded) {
-                let open = preference.expanded
-                if open { try? await Task.sleep(for: .seconds(reduceMotion ? 0 : PanelsTheme.PageKit.delay)) }
-                guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(open ? PanelsTheme.PageKit.standardDuration : PanelsTheme.PageKit.instantDuration)) { bodyVisible = open }
-            }
             .task(id: session.readings?.revision) { await editor.refresh() }
+    }
+    private var manualBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if editor.cumulative {
+                PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
+                HStack(spacing: 12) {
+                    Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
+                    Spacer(minLength: 0)
+                    increments
+                }.frame(minHeight: 40)
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    if preview { PageManualCounter(block: block, value: current, size: 40) }
+                    else { PageManualValue(editor: editor, block: block) }
+                    Spacer(minLength: 8)
+                    if block["manual"]["model"].text == "daily_quota" { increments }
+                }.frame(minHeight: 48).padding(.bottom, 8)
+                let pick: ((String) -> Void)? = preview ? nil : { date in Task { await editor.refresh(date: date) } }
+                if block["manual"]["model"].text == "daily_quota" {
+                    PageManualBars(block: block, data: data, today: editor.state?.currentDate, selected: editor.state?.date, active: $active, select: pick)
+                } else {
+                    PagePlot(block: block.setting("kind", .string("line")), data: data, series: [], range: preference.range, active: $active, manual: true, select: pick)
+                }
+            }
+            if !block["ranges"].array.isEmpty {
+                PageRangeSwitch(choices: block["ranges"].array.map { ($0.id, $0["label"].text) }, selection: Binding(get: { preference.range }, set: { range in
+                    var next = preference; next.range = range; session.remember(block.id, next)
+                    if !editor.cumulative, let date = PageChartPresentation.data(block, values: history, range: range).last?.id { Task { await editor.refresh(date: date) } }
+                }))
+            }
+        }
     }
     /// The web's completion line under a cumulative gauge.
     private var completion: String {
