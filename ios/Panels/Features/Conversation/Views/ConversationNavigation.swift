@@ -448,6 +448,8 @@ struct ConversationThread: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var readingRow = ConversationReadingRow()
+    @State private var scrollPhase = ScrollPhase.idle
     private func note(_ row: ConversationRow) -> String? {
         guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
@@ -491,26 +493,7 @@ struct ConversationThread: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
                         .accessibilityIdentifier("conversation-transcript-loading")
                     }
-                    ForEach(model.rows) { row in
-                        HStack {
-                            if row.own { Spacer(minLength: 28) }
-                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
-                                editableID: readOnly ? nil : row.editableID) }
-                            if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
-                                askCard(request)
-                            } else {
-                                ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
-                                    .layoutPriority(1)
-                            }
-                            if !row.own { Spacer(minLength: 0) }
-                        }
-                            .padding(.bottom, row.presentation == .workGroup && row.item?.entryCount == 1 && model.bodyErrors[row.item?.key ?? ""] == nil ? 0 : 20)
-                            .id(row.id)
-                            .onScrollVisibilityChange(threshold: 0.01) { visible in
-                                if visible { visibleRowIDs.insert(row.id) }
-                                else { visibleRowIDs.remove(row.id) }
-                            }
-                    }
+                    ForEach(model.rows) { row in threadRow(row) }
                     // Status also names requests outside the retained transcript.
                     ForEach(requests, id: \.rowKey) { request in
                         if !model.rows.contains(where: { $0.item?.key == request.rowKey }) {
@@ -534,10 +517,8 @@ struct ConversationThread: View {
                         }
                     }
                 }
-                // Rows are scroll targets, so the scroll place is a row, not a distance from the
-                // top. A row above that changes height then does not move the one being read.
-                .scrollTargetLayout()
                 }.padding(.horizontal, 20).padding(.bottom, 12)
+                .coordinateSpace(.named(ConversationReadingRow.space))
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
@@ -577,6 +558,8 @@ struct ConversationThread: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition($position)
             .onScrollPhaseChange { old, phase, context in
+                scrollPhase = phase
+                chooseReadingRow()
                 if phase == .tracking || phase == .interacting { scrollPolicy.beginGesture() }
                 if phase == .idle {
                     if scrollPolicy.returningToLatest {
@@ -592,8 +575,10 @@ struct ConversationThread: View {
             } action: { _, _ in
                 if scrollPolicy.shouldFollowContent { position.scrollTo(edge: .bottom) }
             }
-            .onScrollGeometryChange(for: Double.self) { distanceFromLatest($0) } action: { _, distance in
-                scrollPolicy.measure(distance: distance)
+            .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
+                readingRow.offset = new.offset
+                if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
+                scrollPolicy.measure(distance: new.distanceFromLatest)
             }
             .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, _ in
                 if old != nil { scrollPolicy.receiveOutput() }
@@ -645,9 +630,80 @@ struct ConversationThread: View {
         .reviewArtifactLinks(dock: .conversation(owner))
     }
 
+    @ViewBuilder private func threadRow(_ row: ConversationRow) -> some View {
+        HStack {
+            if row.own { Spacer(minLength: 28) }
+            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
+                editableID: readOnly ? nil : row.editableID) }
+            if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
+                askCard(request)
+            } else {
+                ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
+                    .layoutPriority(1)
+            }
+            if !row.own { Spacer(minLength: 0) }
+        }
+            .padding(.bottom, row.presentation == .workGroup && row.item?.entryCount == 1 && model.bodyErrors[row.item?.key ?? ""] == nil ? 0 : 20)
+            .id(row.id)
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if visible { visibleRowIDs.insert(row.id) }
+                else { visibleRowIDs.remove(row.id) }
+            }
+            .onGeometryChange(for: ConversationReadingRow.Place.self) {
+                let onScreen = $0.frame(in: .scrollView(axis: .vertical))
+                return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY,
+                                                    onScreen: onScreen.minY, bottomOnScreen: onScreen.maxY)
+            } action: { place in hold(row.id, place: place) }
+            .onDisappear { readingRow.places[row.id] = nil }
+    }
+
+    /// Keeps the row being read where it is on screen while the reader is still and a row
+    /// above it changes height or leaves the kept window. The scroll place moves by exactly
+    /// as much as that row moved in the content. While the list scrolls, its own height
+    /// guesses are its business: a correction then would fight the finger or the fling.
+    private func hold(_ id: String, place: ConversationReadingRow.Place) {
+        let previous = readingRow.places[id]
+        readingRow.places[id] = place
+        // A row the list drew again has no earlier place to compare.
+        guard readingRow.id == id, let previous else { return }
+        let moved = place.top - previous.top
+        guard abs(moved) > 0.5, scrollPhase == .idle,
+              !scrollPolicy.shouldFollowContent, !scrollPolicy.returningToLatest else { return }
+        position.scrollTo(y: readingRow.offset + moved)
+    }
+    /// The reader's row is the one at the top edge of the screen. It changes only when the
+    /// reader scrolls, so a layout change cannot hand the hold to a row it moved.
+    private func chooseReadingRow() {
+        let places = readingRow.places
+        let id = places.first { $0.value.onScreen <= 0.5 && $0.value.bottomOnScreen > 0.5 }?.key
+            ?? places.filter { $0.value.onScreen > 0.5 }.min { $0.value.onScreen < $1.value.onScreen }?.key
+        readingRow.id = id
+    }
+
     private func distanceFromLatest(_ geometry: ScrollGeometry) -> Double {
         max(0, geometry.contentSize.height - geometry.visibleRect.maxY)
     }
+}
+
+private struct ThreadScroll: Equatable {
+    /// The scroll place as `ScrollPosition` counts it: from the top of the content, inside its insets.
+    let offset: Double
+    let distanceFromLatest: Double
+}
+
+/// The row the reader is on and where it sits in the thread's content. Plain storage, not
+/// observed: every row reports its place on each layout, which must not redraw the thread.
+@MainActor final class ConversationReadingRow {
+    static let space = "conversation-thread-content"
+    /// A row's top in the thread's content and on the screen.
+    struct Place: Equatable {
+        let top: CGFloat
+        let onScreen: CGFloat
+        let bottomOnScreen: CGFloat
+    }
+    var id: String?
+    var offset: Double = 0
+    var places: [String: Place] = [:]
 }
 
 /// A backend's mark in a 16-point frame: the bundled mark, the driver's PNG icon, or its
