@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 enum ReviewStyle {
     static let gutter: CGFloat = 20
@@ -11,8 +10,6 @@ enum ReviewStyle {
     static let swipeOut = 0.15
     static let swipeFraction: CGFloat = 0.30
     static var entrance: Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: enter) }
-    @MainActor static func error() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
-    @MainActor static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
 /// Review's two button tiers, equal width in a row: the quiet secondary fill, and the
@@ -209,7 +206,7 @@ struct DecisionNoteActions: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
             ReviewButtonRow {
                 if let onSkip {
-                    Button { Haptics.light(); textEntry?.endEditing(); onSkip() } label: { Text("Skip") }
+                    Button { Haptics.play(.tap); textEntry?.endEditing(); onSkip() } label: { Text("Skip") }
                         .buttonStyle(ReviewButtonStyle()).disabled(!skipEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.skip")
                 }

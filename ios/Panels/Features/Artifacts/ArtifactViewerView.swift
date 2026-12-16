@@ -115,7 +115,7 @@ struct ArtifactViewerView: View {
                     }
                     Button("Refresh", systemImage: "arrow.clockwise") { reloadPreview() }.disabled(isLoading)
                     Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(pageURL) }
-                    Button("Copy link", systemImage: "link") { UIPasteboard.general.url = pageURL; Haptics.success() }
+                    Button("Copy link", systemImage: "link") { UIPasteboard.general.url = pageURL; Haptics.play(.success) }
                     Button("Share", systemImage: "square.and.arrow.up") { Task { await share() } }
                         .disabled((document == nil && htmlURL == nil) || isPreparingShare)
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
@@ -164,7 +164,7 @@ struct ArtifactViewerView: View {
 
     private func htmlContent(_ url: URL) -> some View {
         VStack(spacing: 0) {
-            Picker("Preview width", selection: $desktopPreview) {
+            Picker("Preview width", selection: Binding(get: { desktopPreview }, set: { desktopPreview = $0; Haptics.play(.selection) })) {
                 Text("Phone width").tag(false)
                 Text("Fit desktop").tag(true)
             }.pickerStyle(.segmented).padding(PanelsTheme.Space.md)
@@ -245,7 +245,7 @@ struct ArtifactViewerView: View {
             sharePresented = true
         } catch {
             shareError = error.localizedDescription
-            Haptics.error()
+            Haptics.play(.error)
         }
     }
     private func reloadPreview() {
@@ -276,7 +276,6 @@ struct ArtifactViewerView: View {
             if (error as? APIError)?.status == 404 { document = nil; image = nil }
             if !Task.isCancelled, !hasContent, let note = ServerReadFailure.note(error) {
                 self.error = note
-                Haptics.error()
             }
         }
     }

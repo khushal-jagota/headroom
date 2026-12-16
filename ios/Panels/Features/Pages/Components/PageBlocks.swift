@@ -95,7 +95,7 @@ private struct PageBlock: View {
                 HStack(spacing: 20) {
                     ForEach(views, id: \.id) { view in
                         VStack(spacing: 4) {
-                            Button(view["label"].text) { selectedView = view.id }
+                            Button(view["label"].text) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
                                 .panelsScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                                 .accessibilityAddTraits(current?.id == view.id ? .isSelected : [])
                             Rectangle().fill(current?.id == view.id ? PanelsTheme.muted : .clear).frame(height: 1)
@@ -144,7 +144,7 @@ private struct PageTable: View {
                         ForEach(Array(block["columns"].array.enumerated()), id: \.offset) { index, column in
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
-                                Button { if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + column.text)
+                                Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + column.text)
                             }.fixedSize().font(.caption).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }
