@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -113,6 +113,7 @@ const peer = createServer((request, response) => {
     }
     case '/api/updates/install': {
       posts++;
+      log(`server received install request ${posts}`);
       let body = '';
       request.setEncoding('utf8').on('data', chunk => { body += chunk; }).on('end', () => {
         if (!combined || stage !== 'offered' || JSON.parse(body).app_sha !== to) {
@@ -123,7 +124,10 @@ const peer = createServer((request, response) => {
         stage = 'server';
         if (scenario === 'quit-late') {
           offline = true;
-          response.destroy(); // The first process never gets a receipt.
+          // Hold a partial reply until the process quits. Closing a reused
+          // socket before any headers can trigger a transport-level retry.
+          response.writeHead(200, { 'Content-Type': 'application/json' });
+          response.write('{"attempt":');
         } else send({ attempt: { ...receipt, state: 'installing' } });
       });
       break;
@@ -193,14 +197,27 @@ try {
     await until(() => processIds().length === 0, 'full exit of A');
     assert.equal(installedVersion(), releases.a.version);
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+    const file = readdirSync(resources).find(name => name.startsWith('confirmed-update-') && name.endsWith('.json'));
+    assert(file, 'A full quit must leave the confirmation on disk.');
+    const saved = JSON.parse(readFileSync(join(resources, file), 'utf8'));
+    log(`after exit: ${JSON.stringify(saved)}`);
+    assert.equal(saved.step, offline ? 'server' : 'machines');
+    assert.equal(saved.failure, null);
+    assert.equal(saved.server.receipt, offline ? null : receipt.attempt_id);
+    assert.equal(posts, 1);
     const polls = missedPolls;
     app = launch();
     assert.notEqual(app.pid, original);
     page = await connect();
     if (offline) {
       await until(() => missedPolls > polls, 'recovery during the outage');
-      await page.getByText('Updating the server', { exact: true }).waitFor();
+      await page.locator('[data-update-cover][open]').waitFor();
       await page.screenshot({ path: join(evidence, 'offline.png') });
+      const restored = await page.evaluate(() =>
+        (window as unknown as { panels: { desktopUpdate(action: 'status'): Promise<unknown> } }).panels.desktopUpdate('status'));
+      log(`offline view: ${JSON.stringify(restored)}`);
+      assert.deepEqual(restored, { phase: 'running', status: null, step: 'server' });
+      await page.getByText('Updating the server', { exact: true }).waitFor();
       offline = false;
     }
     log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
@@ -264,6 +281,8 @@ try {
 
   await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);
   assert.equal(installedVersion(), releases.c.version);
+  assert(!readdirSync(resources).some(name => name.startsWith('confirmed-update-') && name.endsWith('.json')),
+    'The installed app must clear the completed confirmation.');
   assert(!runningVersions.has(releases.b.version));
   const relaunch = processIds();
   assert.equal(relaunch.length, 1);
