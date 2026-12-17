@@ -678,7 +678,8 @@ struct ConversationThread: View {
                 let onScreen = $0.frame(in: .scrollView(axis: .vertical))
                 let gap = layout.gapAbove[row.id] ?? 0
                 return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY + gap,
-                                                    onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY)
+                                                    onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY,
+                                                    alignedAtTop: abs(onScreen.minY) <= 0.5)
             } action: { place in hold(row.id, place: place, proxy: proxy) }
             .onDisappear {
                 readingRow.places[row.id] = nil
@@ -712,7 +713,9 @@ struct ConversationThread: View {
             if !page.requested {
                 readingRow.page?.requested = true
                 proxy.scrollTo(id, anchor: .top)
-            } else if let previous, abs(place.top - previous.top) <= 0.5 {
+            } else if place.alignedAtTop {
+                // A short last page can land in one pass. The padded row
+                // reaches the top even when its text starts lower down.
                 readingRow.page = nil
                 let rest = place.onScreen - page.screen
                 if abs(rest) > 0.5 { position.scrollTo(y: place.top - page.screen) }
@@ -755,6 +758,7 @@ private struct ThreadScroll: Equatable {
         let top: CGFloat
         let onScreen: CGFloat
         let bottomOnScreen: CGFloat
+        let alignedAtTop: Bool
     }
     struct Page {
         let id: String
