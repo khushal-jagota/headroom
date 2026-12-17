@@ -1,4 +1,4 @@
-name: TypeScript backend checkpoint with orchard socket comparison
+name: TypeScript backend checkpoint with three orchard builds
 
 on:
   pull_request:
@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: warn
 
   orchard:
-    name: Orchard (${{ matrix.backend }}, Node 22)
+    name: Orchard ${{ matrix.history }} (${{ matrix.backend }}, Node 22)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -104,6 +104,7 @@ jobs:
       fail-fast: false
       matrix:
         backend: ['typescript']
+        history: ['50000', 'short', '5000', '10000', '20000']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -124,6 +125,7 @@ jobs:
           persist-credentials: false
       - name: Set up and run isolated browser gates
         env:
+          ORCHARD_HISTORY: ${{ matrix.history }}
           BROWSER_BACKEND: ${{ matrix.backend }}
         shell: bash
         run: |
@@ -166,6 +168,7 @@ jobs:
             cp .orchard-seed.mjs "$build/"
             (cd "$build/web" && node node_modules/vite/bin/vite.js build)
           done
+          (cd web && node node_modules/vite/bin/vite.js build)
           cp .orchard-probe tests/e2e/orchard.spec.ts
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
@@ -175,6 +178,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: orchard-evidence-${{ matrix.backend }}-node-22
+          name: orchard-evidence-${{ matrix.history }}
           path: ${{ runner.temp }}/browser-evidence-${{ matrix.backend }}
           if-no-files-found: warn

@@ -13,9 +13,9 @@ test('Orchard review',async({browser})=>{
  const opts={host:'test_host',fakeNow:new Date().toISOString().slice(0,19)}
  const servers=[]
  const all=[]
- const versions={stored,staging}
- const repeat=2
- const samples=2
+ const versions={stored,staging,candidate}
+ const repeat=5
+ const samples=5
  const save=(tag,data)=>{
   console.log(tag,JSON.stringify(data))
   all.push({tag,...data})
@@ -23,7 +23,7 @@ test('Orchard review',async({browser})=>{
  }
  try{
  for(const [name,version] of Object.entries(versions))servers.push({name,version,server:await version.startServer(opts)})
- for(const shape of ['5000','short']){
+ for(const shape of [process.env.ORCHARD_HISTORY]){
  for(const lens of ['focus','full']){
  const targets=[]
  for(const {name,version,server} of servers){
