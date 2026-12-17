@@ -144,3 +144,23 @@ export async function listed_targets(
   }
   return result;
 }
+
+/** Count visible documents for the heading only. A site with an index is one document.
+ * Use directory entries alone so that counting never needs to open or stat each file. */
+export async function count_documents(root: string, rows: CatalogEntry[]): Promise<number> {
+  const pending = rows.flatMap((row) => (row.directory ? [join(root, row.directory)] : []));
+  let count = rows.length - pending.length;
+  while (pending.length) {
+    const folder = pending.pop()!;
+    const children = await visible(folder, () => false);
+    if (children.some((entry) => entry.isFile() && entry.name === 'index.html')) {
+      count++;
+      continue;
+    }
+    for (const child of children) {
+      if (child.isFile()) count++;
+      else pending.push(join(folder, child.name));
+    }
+  }
+  return count;
+}

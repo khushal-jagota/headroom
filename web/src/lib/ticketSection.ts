@@ -59,24 +59,18 @@ export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigatio
   };
 }
 
-export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
+export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
   const row=section.record.value,facts=ticketSectionFacts(section,view);
+  if (row.is_backlogged) return 'Backlogged';
   switch(facts.group) {
-    case 'awaiting_approval': case 'status_awaiting_approval': return 'Waiting at';
-    case 'awaiting_answer': return 'Waiting for your answer at';
-    case 'blocked': return 'Blocked on';
-    case 'errored': return 'Error working on';
-    case 'assigned': return 'Paired on';
+    case 'awaiting_approval': case 'status_awaiting_approval': return 'Awaiting approval';
+    case 'awaiting_answer': return 'Needs your answer';
+    case 'blocked': return 'Blocked';
+    case 'errored': return 'Errored';
+    case 'assigned': return 'Paired';
   }
-  return row.stage==='needs_brief' ? 'Waiting for'
-    : facts.agent_state==='setting_up' ? 'Setting up'
-    : facts.agent_state==='working' ? 'Currently working on'
-    : facts.group==='agent' || row.gating_field==='consequences' ? 'At' : 'Waiting at';
-}
-
-export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string | null {
-  const group=ticketSectionFacts(section,view).group;
-  return group==='awaiting_approval' ? 'Awaiting approval' : group==='assigned' ? "Paired" : null;
+  if (facts.agent_state==='setting_up') return 'Setting up';
+  return facts.agent_state==='working' ? 'Working' : 'Waiting';
 }
 
 const MARKER_STATUS:Partial<Record<TicketPresentation['group'],string>>={

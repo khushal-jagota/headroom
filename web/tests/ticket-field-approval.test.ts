@@ -6,7 +6,7 @@ import type { TicketFieldApproval } from '../src/lib/types';
 function field(approval?: TicketFieldApproval): string {
   return render(TicketStageSection, { props: {
     name: 'plan', value: 'Agreed plan', ticketStage: 'done', stageState: 'completed',
-    readerLeftItOpen: false, approval
+    approval
   } }).body;
 }
 
@@ -22,14 +22,14 @@ describe('Ticket field approval presentation', () => {
     const labels = ['Approved by Khushal', 'Approved by Chief', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
     approvals.forEach((approval, index) => {
       const html = field(approval);
-      expect(html.match(/<details[^>]*>/)?.[0]).not.toMatch(/\sopen(?:[\s=>]|$)/);
-      expect(html.match(/<summary[^>]*>[\s\S]*?<\/summary>/)?.[0]).toContain(labels[index]);
+      expect(html).toContain('aria-expanded="false"');
+      expect(html.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0]).toContain(labels[index]);
       expect(html).not.toContain('Agreed plan');
       expect(html).not.toContain('data-markdown-inline-edit');
       expect(html).not.toContain('Project release');
       expect(html).not.toContain('item-private-id');
     });
-    expect(field()).not.toContain('ticket-field-approval');
+    expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
   });
 });

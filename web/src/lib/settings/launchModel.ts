@@ -14,6 +14,15 @@ export function launchModelText(
   backends: readonly BackendSnapshot[],
   drivers: readonly DriverPresentation[] | undefined
 ): string {
+  const { model, effort } = launchModelParts(value, backends, drivers);
+  return [model, effort].filter(Boolean).join(" ");
+}
+
+export function launchModelParts(
+  value: EmployeeConfigurationSnapshot,
+  backends: readonly BackendSnapshot[],
+  drivers: readonly DriverPresentation[] | undefined
+) {
   const view = resolveModelPicker({
     backendKey: value.employee_backend,
     drivers,
@@ -21,5 +30,5 @@ export function launchModelText(
     reasoningEffort: value.employee_launch_reasoning_effort,
     backends
   });
-  return [view.modelFace || view.backendName, view.effortFace].filter(Boolean).join(" ");
+  return { model: view.modelFace || view.backendName, effort: view.effortFace };
 }

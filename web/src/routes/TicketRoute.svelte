@@ -7,19 +7,17 @@
   import MachineActivityMark from "../components/machines/MachineActivityMark.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
-  import { onDestroy, tick, untrack } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionHeading, ticketSectionRunLabel, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionRunLabel, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
   import {
-    fieldLabelFor,
     buildLifecycle,
     stageLabelFor
   } from "../lib/lifecycle";
@@ -47,7 +45,6 @@
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
-  import { workerPageHistory } from "../lib/workerPageHistory";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
   import { proposalContentIdentity } from "../lib/review/proposalState";
@@ -145,8 +142,6 @@
     return holderLabelFor(ticketManager, holder);
   }
 
-  const emptyTicketFieldText = "Not written yet.";
-
   let headerError = $state<unknown>(null);
 
   /** How far open this page's conversation is.
@@ -206,11 +201,6 @@
     if (artifactForPressOnThePage(event)) proposalBarDetached = false;
     artifact.claimPress(event);
   }
-  // Which stages the reader has opened or closed with their own hands, by field name. A
-  // stage that settles moves into the fold above and is rebuilt there, so the answer
-  // cannot live in the stage. It lives here, where it outlives the move.
-  let readerStageFolds = new SvelteMap<string, boolean>();
-  let stepsOpen = $state(false);
   // What became of an action from the page's menu, shown under the recap.
   let cleanupNote = $state<string | null>(null);
   let actionError = $state<unknown>(null);
@@ -389,58 +379,43 @@
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
         <div bind:this={sectionElement} class="ticket-col" data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
-          {#if section}
-            {@const currentField = section.record.value.gating_field}
-            {@const history = workerPageHistory(lc, detail)}
-            {@const completedFields = history.completed}
-            {@const stepFields = history.fields}
-            {#if currentField}
-              <section class:worker-live-card={detail.pending_proposal?.field !== currentField} class="worker-current" data-worker-live-card data-proposal-created-at={detail.pending_proposal?.created_at} data-proposal-id={detail.pending_proposal?.proposal_id}>
-                {#if detail.pending_proposal?.field === currentField}
+          <div class="page-list ticket-steps">
+            {#each lc.fieldIds as name (`${stableId}:${name}`)}
+              {@const current = name === section.record.value.gating_field}
+              {#snippet proposal(heading: Snippet, open: boolean, bodyId: string)}
+                {#if detail.pending_proposal}
                   {#key pageProposalKey}
-                    <WorkerProposalCard conversationId={detail.conversation_id} ticketId={stableId} proposal={detail.pending_proposal} lifecycle={lc} stage={detail.stage}
+                    <WorkerProposalCard step={{ heading, open, bodyId }} conversationId={detail.conversation_id} ticketId={stableId} proposal={detail.pending_proposal} lifecycle={lc} stage={detail.stage}
                       ceiling={detail.ceiling} holder={detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(detail.conversation_id)}
                       onAccept={async () => {}}
                       onScope={updateScope}
                       onReturn={async () => {}}
                       briefDetail={detail} />
                   {/key}
-                {:else}
-                  <h2>{ticketSectionHeading(section,currentView)}{ticketSectionHeading(section,currentView)==="Setting up" ? "" : ` ${fieldLabelFor(lc, currentField)}`}</h2>
-                  {#if detail.stage !== "needs_brief"}
-                    <div class="worker-ceiling-line" data-leash>
-                      <CeilingPicker document newStage={detail.stage} lifecycle={lc} ceiling={detail.ceiling} holder={detail.ceiling_holder}
-                        triggerLabel={`Approved until ${stageLabelFor(lc, detail.ceiling)}${detail.ceiling === "done" ? "" : `, then ${pageHolderLabel(detail.ceiling_holder)} reviews`}`}
-                        holderLabel={pageHolderLabel} manager={ticketManager} below onComplete={(change) => void updateScope(change.ceiling === undefined
-                          ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
-                    </div>
-                  {/if}
-                  {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
                 {/if}
-              </section>
-            {/if}
-            <div class="worker-bands">
-              <details class="worker-steps" data-stage-fold bind:open={stepsOpen}>
-                <summary data-stage-fold-open>Steps<span class="band-count">{completedFields.length} of {lc.fieldIds.length} done</span></summary>
-                {#if stepsOpen}
-                <div class="worker-step-rows">
-                  {#each stepFields as name (`${detail.id}:${name}`)}
-                    {@const stageState = ticketSectionFieldState(section,currentView,name)}
-                    <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
-                      approval={detail.field_approvals?.[name]}
-                      {stageState} lifecycle={lc} ticketStage={detail.stage}
-                      emptyText={emptyTicketFieldText} editableValue={true}
-                      readerLeftItOpen={readerStageFolds.get(name) ?? false}
-                      onReaderToggle={(open) => readerStageFolds.set(name, open)}
-                      runLabel={name === currentField ? ticketSectionRunLabel(section,currentView) : null}
-                      onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
-                  {/each}
-                </div>
+              {/snippet}
+              {#snippet work()}
+                {#if detail.stage !== "needs_brief"}
+                  <div class="worker-ceiling-line" data-leash>
+                    <CeilingPicker document newStage={detail.stage} lifecycle={lc} ceiling={detail.ceiling} holder={detail.ceiling_holder}
+                      triggerLabel={`Approved until ${stageLabelFor(lc, detail.ceiling)}${detail.ceiling === "done" ? "" : `, then ${pageHolderLabel(detail.ceiling_holder)} reviews`}`}
+                      holderLabel={pageHolderLabel} manager={ticketManager} below onComplete={(change) => void updateScope(change.ceiling === undefined
+                        ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
+                  </div>
                 {/if}
-              </details>
-              <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
-            </div>
-          {/if}
+                {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
+              {/snippet}
+              <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+                approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,currentView,name)}
+                lifecycle={lc} ticketStage={detail.stage} {work}
+                proposal={current && detail.pending_proposal?.field === name ? proposal : undefined}
+                runLabel={current ? ticketSectionRunLabel(section,currentView) : null}
+                onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
+            {/each}
+          </div>
+          <div class="worker-bands">
+            <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
+          </div>
         </div>
         {/if}
       </main>
@@ -525,24 +500,19 @@
   .ticket-title-mark { flex:none; display:flex; align-items:center; justify-content:center; height:32px; }
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
-  .worker-current { margin-top:var(--space-6); }
-  .worker-live-card { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  .worker-live-card h2 { margin:0; letter-spacing:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; color:var(--tone-primary); }
-  .worker-ceiling-line { margin-top:var(--space-3); }
-  .worker-ceiling-line :global([data-scope-ceiling]) { font-family:var(--font-ui); font-size:var(--type-body); line-height:20px; color:var(--tone-secondary); padding:var(--space-2) var(--space-3); margin-inline:calc(-1 * var(--space-3)); border:0; border-radius:var(--radius-md); background:transparent; box-shadow:none; text-align:left; }
+  .ticket-steps { margin-top:var(--space-6); }
+  .worker-ceiling-line { display:flow-root; padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
+  .worker-ceiling-line :global(.document), .worker-ceiling-line :global(.listbox-picker) { display:flow-root; }
+  .worker-ceiling-line :global([data-scope-ceiling]) {
+    font:var(--weight-body) var(--type-body)/var(--cv-leading-ui) var(--font-ui); color:var(--tone-secondary);
+    padding:var(--space-2) var(--space-3); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
+    border:0; border-radius:var(--radius-md); background:transparent; box-shadow:none; text-align:left;
+  }
+  @supports (text-box:trim-both cap alphabetic) {
+    .worker-ceiling-line :global([data-scope-ceiling]) { text-box:trim-both cap alphabetic; padding-block:var(--cv-s4); margin-block:calc(-1 * var(--cv-s4)); }
+  }
   .worker-ceiling-line :global([data-scope-ceiling]:hover) { background-image:var(--interaction-hover); }
   /* Steps and Artifacts are staging's two bands between hairlines: the label at the left in
      Small print, its count at the right. */
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
-  .worker-steps { border-top:var(--border-hairline) solid var(--border-color); }
-  .worker-steps > summary { display:flex; align-items:center; gap:var(--space-3); padding:14px var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-sm); font-size:var(--type-small); font-weight:var(--weight-title); color:var(--tone-secondary); cursor:pointer; list-style:none; }
-  .worker-steps > summary::-webkit-details-marker { display:none; }
-  .worker-steps > summary:hover { background-image:var(--interaction-hover); color:var(--tone-strong); }
-  .band-count { margin-left:auto; font-weight:var(--weight-small); color:var(--tone-tertiary); }
-  .worker-step-rows { padding-bottom:var(--space-4); }
-  .worker-step-rows :global(.disclosure--stage) { margin:0; border:0; }
-  .worker-step-rows :global(.disclosure--stage > .disclosure-summary) { padding:var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-md); font-size:var(--type-body); color:var(--tone-secondary); }
-  .worker-step-rows :global(.disclosure--stage > .disclosure-summary:hover) { background-image:var(--interaction-hover); color:var(--tone-strong); }
-  .worker-step-rows :global(.disclosure--stage > .disclosure-body) { padding:var(--space-2) var(--space-2) var(--space-5); font-family:var(--font-ui); font-size:var(--type-body); color:var(--tone-primary); }
-  .worker-step-rows :global(.disclosure-stage-name) { text-transform:none; font-size:var(--type-body); letter-spacing:normal; }
 </style>

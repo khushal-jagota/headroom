@@ -28,7 +28,7 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { list_folder, listed_targets } from './catalog/folder.ts';
+import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
@@ -213,6 +213,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       prefix = `/files/${kind === 'manager' ? 'managers' : kind + 's'}/${owner}/`;
     const listing = await list_folder(root, prefix, directory),
       rows = listing.rows;
+    // The total for paging counts directory entries. Only the separate summary counts files.
+    const documents =
+      query.count === 'files' && !directory ? await count_documents(root, rows) : null;
     // Only the Ticket root merges linked files, and it hides those that a folder already lists.
     const listed =
       !directory && kind === 'ticket'
@@ -245,6 +248,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           )?.revision ?? 0,
         );
       }
+      if (documents !== null) return { files: documents + (total - rows.length) };
       const entries = [];
       let used = 0;
       for (const row of window) {

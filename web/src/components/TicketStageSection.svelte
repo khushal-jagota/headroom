@@ -1,33 +1,16 @@
 <script lang="ts">
-  import Disclosure from "./Disclosure.svelte";
+  import type { Snippet } from "svelte";
+  import "./pageKit/pageList.css";
   import StageMark from "./StageMark.svelte";
   import TicketFieldBody from "./TicketFieldBody.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import type { TicketFieldApproval } from "../lib/types";
-  import { type FieldStageVisualState } from "../lib/ui";
-  import {
-    fieldIsPassedFor,
-    fieldLabelFor,
-    gatingFieldFor,
-    type Lifecycle
-  } from "../lib/lifecycle";
+  import type { FieldStageVisualState } from "../lib/ui";
+  import { fieldIsPassedFor, fieldLabelFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
 
   let {
-    name,
-    value,
-    ticketId,
-    draft,
-    ticketStage,
-    approval,
-    lifecycle = null,
-    stageState = "upcoming",
-    emptyText = "Not written yet.",
-    editableValue = true,
-    runLabel = null,
-    runLabelAttention = false,
-    readerLeftItOpen = null,
-    onReaderToggle,
-    onSaveValue
+    name, value, ticketId, draft, ticketStage, approval, lifecycle = null, stageState = "upcoming",
+    runLabel, proposal, work, onSaveValue
   }: {
     name: string;
     value?: string;
@@ -37,73 +20,62 @@
     approval?: TicketFieldApproval;
     lifecycle?: Lifecycle | null;
     stageState?: FieldStageVisualState;
-    emptyText?: string;
-    editableValue?: boolean;
     runLabel?: string | null;
-    runLabelAttention?: boolean;
-    /** How the reader last left this stage, when they have touched it. A settling stage
-     *  moves into the fold above and is rebuilt there, so the answer is kept by the
-     *  screen rather than by this component. */
-    readerLeftItOpen?: boolean | null;
-    onReaderToggle?: (open: boolean) => void;
-    /** `replaced` is the settled text the editor showed when the edit began. */
+    proposal?: Snippet<[Snippet, boolean, string]>;
+    work?: Snippet;
     onSaveValue?: (raw: string, replaced: string) => Promise<unknown>;
   } = $props();
 
-  let approvalLabel = $derived(approval?.method === "explicit_accept" && approval.principal?.kind === "manager"
-    ? "Approved by Manager"
-    : approval?.display_label);
-  let fieldLabel = $derived(fieldLabelFor(lifecycle, name));
-  let isGating = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
-  let passed = $derived(fieldIsPassedFor(lifecycle, name, ticketStage));
-  let defaultOpen = $derived(readerLeftItOpen ?? isGating);
-
+  const approvalLabel = $derived(approval?.method === "explicit_accept" && approval.principal?.kind === "manager"
+    ? "Approved by Manager" : approval?.display_label);
+  const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
+  const passed = $derived(fieldIsPassedFor(lifecycle, name, ticketStage));
+  // Only a change to this step's current state resets the reader's choice.
+  let open = $derived(current);
+  const bodyId = $props.id();
+  // Mount field editors on first use and keep them through the closing animation.
+  let visited = $state(false);
+  $effect(() => { if (open && !current) visited = true; });
 </script>
 
-<Disclosure
-  variant="stage"
-  lazy
-  {defaultOpen}
-  {onReaderToggle}
-  chevron="none"
-  data-field={name}
-  data-stage-state={stageState}
->
-  {#snippet summary()}
-    <StageMark state={stageState} />
-    <span class="disclosure-stage-name">{fieldLabel}</span>
-    {#if approvalLabel}
-      <span class="ticket-field-approval">{approvalLabel}</span>
+{#snippet heading()}
+  <button type="button" class="page-line page-heading step" class:current aria-expanded={open}
+    aria-controls={bodyId} onclick={() => open = !open}>
+    <span class="page-slot"><StageMark state={stageState} /></span>
+    <span class="page-name">{fieldLabelFor(lifecycle, name)}</span>
+    {#if !proposal && (approvalLabel || runLabel)}
+      <span class="page-meta">{approvalLabel || runLabel}</span>
     {/if}
-    {#if runLabel}
-      <span
-        class="ticket-stage-run"
-        class:ticket-stage-run--attention={runLabelAttention}
-        data-stage-run-label={runLabel}
-      >
-        {runLabel}
-      </span>
-    {/if}
-  {/snippet}
-  <TicketFieldBody {ticketId} {name} {value} {draft} {emptyText}
-    editable={editableValue && passed} onSave={onSaveValue} />
-</Disclosure>
+  </button>
+{/snippet}
+
+<section class="list-card" class:open class:review={!!proposal} data-field={name} data-stage-state={stageState}
+  data-worker-live-card={current || undefined}>
+  {#if proposal}
+    {@render proposal(heading, open, bodyId)}
+  {:else}
+    {@render heading()}
+    <div class="page-fold" class:open inert={!open} id={bodyId}>
+      <div>
+        {#if current && work}
+          {@render work()}
+        {:else if open || visited}
+          <div class="detail" class:page-meta={!passed}>
+            <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
+              editable={passed} onSave={onSaveValue} />
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</section>
 
 <style>
-  .ticket-field-approval {
-    font-family: var(--font-ui);
-    font-size: var(--type-sm);
-    font-weight: var(--weight-small);
-    color: var(--text-faintest);
-    margin-left: auto;
-    text-align: right;
-  }
-
-  @media (max-width: 420px) {
-    .ticket-field-approval {
-      font-size: var(--type-xs);
-      max-width: 52%;
-      overflow-wrap: anywhere;
-    }
-  }
+  :global(.list-card) + .list-card { margin-top:var(--cv-s1); }
+  .list-card.review.open { background:var(--cv-surface); }
+  .step { flex:1; }
+  .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
+  .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
+  .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
+  @media (max-width:359px) { .step .page-meta { font-size:var(--cv-type-caption); } }
 </style>

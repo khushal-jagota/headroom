@@ -15,6 +15,7 @@
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tanstack/svelte-query": "6.1.38",
     "chart.js": "^4.5.1",
+    "d3-dsv": "3.0.1",
     "motion": "^12.23.24",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -32,6 +33,7 @@
     "zustand": "5.0.13"
   },
   "devDependencies": {
+    "@types/d3-dsv": "3.0.7",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "svelte-check": "^4.1.4",

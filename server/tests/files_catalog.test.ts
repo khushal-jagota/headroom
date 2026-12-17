@@ -79,6 +79,11 @@ test('the file catalog reads one folder, whatever the size of the owner folder',
       'artifacts/site/asset.png',
       'artifacts/nested/deeper/later.md',
     ]);
+    // 20k nested files, plan, one site, one nested note and two extra links.
+    const summary = await app.inject({
+      url: `/api/artifact-catalog/ticket/${ticket.id}?count=files`,
+    });
+    expect(summary.json()).toEqual({ files: 20005 });
     const artifacts = await read('artifacts');
     expect(artifacts.entries.map((row) => [row.path, row.directory, row.child_count])).toEqual(
       expect.arrayContaining([

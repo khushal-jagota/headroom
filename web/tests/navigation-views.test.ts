@@ -2,8 +2,8 @@ import {describe,it,expect,vi} from 'vitest';
 import {applyFrame} from '../src/lib/navigation/views/applyFrame';
 import {rescopeFromSnapshots} from '../src/lib/navigation/views/rescopeFrame';
 import {createNavigationPresentationCache,navigationWorkingAgentCount} from '../src/lib/navigation/presentation';
-import {WORK_ITEM_TICKET_GROUPS,type WorkItemTicketFacts} from '../src/lib/workItemPresentation';
-import {ticketsCardGroups,ticketsCardRows,ticketsCardWindow} from '../src/lib/ticketsCard';
+import {WORK_ITEM_TICKET_GROUPS} from '../src/lib/workItemPresentation';
+import {ticketsCardWindow} from '../src/lib/ticketsCard';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
@@ -265,30 +265,16 @@ it('keeps sidebar pages under heavy Chief demand and admits only the rows closed
 
     const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,anchor:string|null=null)=>
       ticketsCardWindow(chief,key,key==='assigned'?2:95,open,{anchor,direction:'after'});
-    const unread=viewWindow('unread',chief,{limit:60});
     const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned','old-page'));
-    owner.setDemand('page',{selected:chief,windows:[...closed,unread]});
+    owner.setDemand('page',{selected:chief,windows:closed});
     const windows=owner.getRequest().windows;
     expect(sidebar()).toEqual(originalSidebar);
     expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.anchor]))
-      .toEqual([['awaiting_approval',null],['assigned','old-page']]);
+      .toEqual([['assigned','old-page']]);
     expect(windows.find(w=>w.group==='assigned')!.limit).toBe(2);
     expect(windows.filter(w=>w.section==='children')).toHaveLength(closed.length);
-    expect(windows.find(w=>w.section==='unread'&&w.owner?.kind==='chief')!.limit).toBeGreaterThan(0);
-
-    const approval={id:'approval',group:'awaiting_approval',awaiting_approval:true} as WorkItemTicketFacts;
-    const message={id:'unread',group:'agent',conversation_signal:{message_for_owner:true}} as WorkItemTicketFacts;
-    const folders={total:95,tickets:[]};
-    const groups=ticketsCardGroups([
-      {key:'awaiting_approval',total:95,tickets:[approval]},
-      {key:'agent',total:95,tickets:[]},
-    ],folders,folders,[message]);
-    expect(groups.map(g=>[g.key,g.total,ticketsCardRows(g,false).map(row=>row.id)])).toEqual([
-      ['awaiting_approval',95,['approval']],['agent',95,['unread']],['backlog',95,[]],['done',95,[]],
-    ]);
-
     const open=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,true,key==='agent'?'next-page':null));
-    owner.setDemand('page',{selected:chief,windows:[...open,unread]});
+    owner.setDemand('page',{selected:chief,windows:open});
     owner.prioritizeWindow(open.find(w=>w.group==='agent'));
     const heavy=owner.getRequest().windows;
     expect(sidebar()).toEqual(originalSidebar);

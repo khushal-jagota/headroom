@@ -229,9 +229,8 @@ test('the screens reach the server through the app, and links leave it', async (
     }, { timeout: WAIT_MS * 3 });
 
     // Links that leave the app go to the browser, and the app stays on its screens.
-    await page.locator('details[data-stage-fold]').evaluate(node => { (node as HTMLDetailsElement).open = true; });
-    const brief = page.locator('details[data-field="brief"]').first();
-    await brief.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    const brief = page.locator('[data-stage-state][data-field="brief"]');
+    await brief.locator('.step').click();
     await brief.locator('[data-markdown-inline-edit] a').click();
     await page.evaluate(() => {
       const link = Object.assign(document.createElement('a'), { href: 'https://example.org/plain-link' });
