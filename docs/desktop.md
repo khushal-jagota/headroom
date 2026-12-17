@@ -85,7 +85,9 @@ Check for Updates in the Mac menu, the sidebar and the bundled server update pag
 
 Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
 
-One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check failed, the server and machines can still finish. After confirmation, Try again retries only the Mac part.
+One confirmation covers the server, its selected machines and the Mac. The app saves that choice for this server before the first request. After a quit, it checks the same attempt and resumes the unfinished step. An expired attempt or a different server build releases the workspace.
+
+When the server and machines finish, the app checks the Mac feed again. It installs a verified release even if the release appeared after confirmation. After restart, it checks the installed version. A Mac retry leaves the server and machines alone.
 
 The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 

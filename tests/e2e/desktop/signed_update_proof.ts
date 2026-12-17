@@ -11,7 +11,7 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['combined', 'mac-only', 'failed-signature'].includes(scenario ?? ''))
+  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const bundle = '/Applications/Panels.app';
@@ -23,7 +23,9 @@ const logPath = join(evidence, 'proof.log');
 const log = (text: string) => appendFileSync(logPath, `${new Date().toISOString()} ${text.trimEnd()}\n`);
 const from = 'a'.repeat(40);
 const to = 'c'.repeat(40);
-const combined = scenario === 'combined';
+const quit = scenario === 'quit' || scenario === 'quit-late';
+const late = scenario === 'late' || scenario === 'quit-late';
+const combined = scenario === 'combined' || quit || late;
 const archiveName = 'Panels-mac-arm64.zip';
 
 function release(build: 'a' | 'b' | 'c') {
@@ -54,6 +56,8 @@ if (scenario === 'failed-signature') {
 let feed = combined ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
+let offline = false;
+let missedPolls = 0;
 const runningVersions = new Set<string>();
 const machine = { machine_id: 'proof-machine', name: 'Proof machine', changed: true, target_build_id: 'proof-build' };
 const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: to, deadline_at: null, interruption: null };
@@ -86,6 +90,11 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/updates': {
+      if (offline) {
+        missedPolls++;
+        response.writeHead(503).end();
+        break;
+      }
       const offered = combined && stage === 'offered';
       const finished = stage === 'machine' || stage === 'done';
       send({
@@ -112,7 +121,10 @@ const peer = createServer((request, response) => {
         }
         log('server accepted selected release');
         stage = 'server';
-        send({ attempt: { ...receipt, state: 'installing' } });
+        if (scenario === 'quit-late') {
+          offline = true;
+          response.destroy(); // The first process never gets a receipt.
+        } else send({ attempt: { ...receipt, state: 'installing' } });
       });
       break;
     }
@@ -152,20 +164,48 @@ try {
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
-  const app = spawn(executable, ['--remote-debugging-port=18770', '-ApplePersistenceIgnoreState', 'YES']);
-  app.stdout.on('data', value => log(String(value)));
-  app.stderr.on('data', value => log(String(value)));
-  app.on('exit', (code, signal) => log(`initial Mac exited with ${code ?? signal}`));
+  function launch() {
+    const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
+      '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
+    log(`launched A with PID ${child.pid}`);
+    child.stdout.on('data', value => log(String(value)));
+    child.stderr.on('data', value => log(String(value)));
+    child.on('exit', (code, signal) => log(`PID ${child.pid} exited with ${code ?? signal}`));
+    return child;
+  }
+  async function connect() {
+    await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
+    const context = browser.contexts()[0]!;
+    return context.pages()[0] ?? await context.waitForEvent('page');
+  }
+  let app = launch();
   const output = () => readFileSync(logPath, 'utf8');
   const assertStillA = () => {
     assert.deepEqual(processIds(), [app.pid]);
     assert.equal(installedVersion(), releases.a.version);
     assert(!output().includes('native install requested'));
   };
-  await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
-  const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
-  const context = browser.contexts()[0]!;
-  const page = context.pages()[0] ?? await context.waitForEvent('page');
+  let page = await connect();
+  async function reopen() {
+    const original = app.pid;
+    assert(app.kill('SIGTERM'));
+    await until(() => processIds().length === 0, 'full exit of A');
+    assert.equal(installedVersion(), releases.a.version);
+    execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+    const polls = missedPolls;
+    app = launch();
+    assert.notEqual(app.pid, original);
+    page = await connect();
+    if (offline) {
+      await until(() => missedPolls > polls, 'recovery during the outage');
+      await page.getByText('Updating the server', { exact: true }).waitFor();
+      await page.screenshot({ path: join(evidence, 'offline.png') });
+      offline = false;
+    }
+    log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
+    assertStillA();
+  }
   if (combined) {
     await page.routeWebSocket('**/api/live', socket => {
       socket.onMessage(message => {
@@ -178,7 +218,7 @@ try {
     await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
   }
   assertStillA();
-  feed = badRelease ?? releases.c;
+  if (!late) feed = badRelease ?? releases.c;
   log(`offered ${feed.version} while A remained open`);
   await page.reload();
   if (combined) {
@@ -190,19 +230,27 @@ try {
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
-  await dialog.getByText('The Mac app restarts after the update.', { exact: false }).waitFor();
+  const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
+  if (late) assert.equal(await restart.count(), 0);
+  else await restart.waitFor();
   await page.screenshot({ path: join(evidence, 'confirmation.png') });
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
   if (combined) {
     await until(() => stage === 'server', 'server attempt');
     assertStillA();
+    if (scenario === 'quit-late') await reopen();
     stage = 'machine';
     log('server completed, machine still updates');
     await page.getByText('Waiting for machine updates').waitFor();
-    await page.reload();
+    if (scenario === 'quit') await reopen();
+    else await page.reload();
     await page.getByText('Waiting for machine updates').waitFor();
     await page.screenshot({ path: join(evidence, 'machine-progress.png') });
     assertStillA();
+    if (late) {
+      feed = releases.c;
+      log(`offered ${feed.version} after confirmation while the machine was still updating`);
+    }
     stage = 'done';
     log('machine completed selected build');
   } else if (badRelease) {
@@ -221,6 +269,7 @@ try {
   assert.equal(relaunch.length, 1);
   assert.notEqual(relaunch[0], app.pid);
   assert.equal(posts, combined ? 1 : 0);
+  log(`server install requests: ${posts}`);
   assert.deepEqual(output().match(/native install requested for [^\n]+/g),
     [`native install requested for ${releases.c.version}`]);
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);

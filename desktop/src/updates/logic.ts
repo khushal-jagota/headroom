@@ -38,3 +38,9 @@ export function serverUpdateNotice(result: PromiseSettledResult<DesktopServerSta
     default: return 'The server has no update check result yet.';
   }
 }
+
+export function installedAtLeast(installed: string, target: string): boolean {
+  const current = desktopRelease(`desktop-v${installed}`, false, false);
+  const required = desktopRelease(`desktop-v${target}`, false, false);
+  return !!current && !!required && newestDesktopRelease([current, required]) === current;
+}

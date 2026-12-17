@@ -39,6 +39,7 @@ import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
+import { updateStore } from './updates/store';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
@@ -71,13 +72,21 @@ let screenRecovery = false;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
 const updateRun = desktopUpdateRun({
+  address: serverAddress,
+  store: updateStore,
   server: () => {
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
   checkMac: async () => shellUpdates?.checkForOffer() ?? false,
-  installMac: async requiredBridge => shellUpdates!.installForUpdate(requiredBridge),
-  changed: () => Menu.setApplicationMenu(applicationMenu()),
+  installMac: (...args) => shellUpdates!.installForUpdate(...args),
+  changed: () => {
+    Menu.setApplicationMenu(applicationMenu());
+    // A restored failure does not poll the bridge. A superseded build must
+    // release that window as soon as the server answers, too.
+    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL)
+      returnFromUpdate();
+  },
 });
 
 function createWindow(): BrowserWindow {
@@ -179,7 +188,7 @@ async function openRoute(route: string): Promise<void> {
 
 /** The last screen if the app holds a server. Otherwise ask where the server lives. */
 async function firstPage(): Promise<string> {
-  const stored = loadStoredServerAddress();
+  const stored = serverAddress();
   if (stored) {
     // A switch that stopped part way still leaves the old server's session to delete.
     await keepLastSessionFor(stored).catch(() => undefined);
@@ -322,9 +331,7 @@ function answerBridgeCalls(): void {
         break;
       default: throw new Error('Unknown Mac update action.');
     }
-    const view = updateRun.view();
-    if (view.phase === 'done' && updateRun.dismiss()) returnFromUpdate();
-    return view;
+    return updateRun.view();
   });
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
@@ -494,7 +501,12 @@ void app.whenReady().then(async () => {
   });
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
-  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current);
+  loadStoredServerAddress();
+  if (app.isPackaged && process.platform === 'darwin') {
+    updateRun.restore(app.getVersion());
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current);
+    updateRun.resume();
+  }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
@@ -533,7 +545,7 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(applicationMenu());
   const first = await firstPage();
   await screens.connect();
-  openWindow(first);
+  openWindow(updateRun.current() ? DESKTOP_UPDATE_URL : first);
   startingFirstWindow = false;
   screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
   screenInterval.unref();
