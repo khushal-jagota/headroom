@@ -398,7 +398,22 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     message_id: submitted[0].sender_message_id,
   });
   expect(submitted[0].conversation_id).toBe(conversation);
+  expect(bound).toBe(2);
   expect(submitted[0].owner_read_through_sequence).toBe(bound);
+  // Acceptance can precede delivery. The steer records the prompt and the read mark together.
+  await page.waitForFunction(
+    async ({ conversation, identity }) => {
+      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
+      const response = await fetch(endpoint);
+      const value = await response.json();
+      const rows = Array.isArray(value) ? value : value.events;
+      return rows.some(
+        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
+      );
+    },
+    { conversation, identity: submitted[0].sender_message_id as string },
+    { timeout: WAIT_MS },
+  );
   let snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
@@ -416,19 +431,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
   await expect(badge).toHaveText('1');
-  await page.waitForFunction(
-    async ({ conversation, identity }) => {
-      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
-      const response = await fetch(endpoint);
-      const value = await response.json();
-      const rows = Array.isArray(value) ? value : value.events;
-      return rows.some(
-        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
-      );
-    },
-    { conversation, identity: submitted[0].sender_message_id as string },
-    { timeout: WAIT_MS },
-  );
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The reply was recorded once, as a steer into the running turn.
