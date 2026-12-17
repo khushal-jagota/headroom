@@ -258,6 +258,7 @@ export function apply(
     operation_id,
     ticket_id,
     decision: command.decision,
+    ...(command.message != null ? { message: command.message } : {}),
     field: command.field,
     proposal_id: command.proposal_id,
     outcome: 'applied',

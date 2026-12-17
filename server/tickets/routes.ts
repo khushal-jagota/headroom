@@ -1,4 +1,5 @@
 import { defaultSupervisor } from '../core/authority/logic.ts';
+import { supervisor } from '../core/authority/service.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
@@ -159,7 +160,10 @@ export function write_create_ticket(
       'employee_launch_reasoning_effort' in raw
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
         : undefined;
-  const manager = 'manager' in raw ? parse_manager(raw.manager) : defaultSupervisor(principal),
+  const manager =
+      'manager' in raw
+        ? parse_manager(raw.manager)
+        : defaultSupervisor(principal, (id) => supervisor(sql, id)),
     project = resolveProject(sql, project_id, project_name);
   const ticket = apply(sql, 'create', {
     title,

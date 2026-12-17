@@ -426,6 +426,13 @@ test('approve respects the review assignment, refuses me, and send-back sends it
   });
   const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
   try {
+    const blank = await run(
+      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--note', ''],
+      chief,
+    );
+    expect(blank.exit_code).toBe(1);
+    expect(blank.stderr).toContain('--note');
+    expect(request).not.toHaveBeenCalled();
     request.mockResolvedValueOnce(detail('implementation'));
     const refused = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--holder', 'me'],

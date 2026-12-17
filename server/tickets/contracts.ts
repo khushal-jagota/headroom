@@ -33,6 +33,7 @@ export interface DecisionReceipt {
   operation_id: string;
   ticket_id: string;
   decision: DecisionCommand['decision'];
+  message?: string;
   field: string;
   proposal_id: ProposalId;
   outcome: 'applied' | 'refused';

@@ -359,6 +359,7 @@ async function decide(inv: Invocation, tid: string, command: Body): Promise<Body
 }
 async function approve(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
+  if (v.note != null && !v.note.trim()) fail_validation(inv, '--note must not be blank');
   const tid: string = v.ticket_id;
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   const stage = detail.stage;

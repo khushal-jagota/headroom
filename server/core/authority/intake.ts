@@ -5,7 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import { PlannerError } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { requestContext } from './identity.ts';
-import { requireAbove } from './service.ts';
+import { requireAbove, supervisor } from './service.ts';
 import { commandTarget, workTarget, type TargetFacts } from './logic.ts';
 import type { AuthoritySql } from './service.ts';
 import { current_manager_id } from '../../managers/id_replacements.ts';
@@ -51,6 +51,7 @@ export function admitMessage(caller: Principal, recipient: Principal): void {
 }
 function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
   return {
+    supervisor: (id) => supervisor(sql, id),
     conversation(id) {
       const current = canonical_principal(sql, id);
       if (current) return workTarget(current);

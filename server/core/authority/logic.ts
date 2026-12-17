@@ -42,8 +42,10 @@ export function sameAuthor(actor: Principal, author: Principal): boolean {
 export function ownerReceipt(sender: Principal | null | undefined): boolean {
   return !!sender && sameAuthor(sender, OWNER);
 }
-export function defaultSupervisor(actor: Principal): Principal {
-  return actor.kind === 'manager' ? actor : CHIEF;
+export function defaultSupervisor(actor: Principal, supervisor: Supervisor): Principal {
+  if (actor.kind === 'manager') return actor;
+  const id = actor.kind === 'ticket' ? supervisor(actor.id) : null;
+  return id === null ? CHIEF : { kind: 'manager', id };
 }
 export function manualManager(actor: Principal): string | null {
   return scopeOf(actor).manager;
@@ -70,6 +72,7 @@ export function workTarget(raw: unknown): Target {
 }
 
 export interface TargetFacts {
+  supervisor: Supervisor;
   conversation(id: string): Target;
   upload(id: string): { destination: unknown; uploader: Principal } | undefined;
   credentialRequest(id: string): Target;
@@ -100,7 +103,9 @@ export function commandTarget(
     if (!id) {
       // A Worker submits its own Brief. The creation writer checks the assignment and ceiling.
       if (actor.kind === 'ticket' && method === 'POST' && !section) return owned(actor);
-      const parent = workTarget('manager' in body ? body.manager : defaultSupervisor(actor));
+      const parent = workTarget(
+        'manager' in body ? body.manager : defaultSupervisor(actor, facts.supervisor),
+      );
       return parent.kind === 'manager' ? owned({ kind: 'manager', id: parent.id }) : panels;
     }
     if (route.endsWith('/propose')) return proposalTarget(id);

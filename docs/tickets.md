@@ -37,7 +37,7 @@ The creator can submit the initial Brief. After creation, only the Ticket’s ow
 
 Approvals set the next ceiling and holder. A custom workflow or Worker type can omit Consequences. Approval of its last stage completes the Ticket. When Consequences is present, the Worker performs authorized follow-through and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
 
-Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and keep the ceiling there. It assigns the Ticket to the Chief or its own Manager and names the owner or that supervisor as reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the reviewer decides the Brief, even a direct message cannot start the new Worker.
+Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and keep the ceiling there. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to the Chief. The Worker names the owner or the new Ticket’s supervisor as reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the reviewer decides the Brief, even a direct message cannot start the new Worker.
 
 Other creators can leave the Brief blank for the new Worker to draft. They can set the initial ceiling at any Stage before Done. A later ceiling lets Panels accept the Brief automatically. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
 
