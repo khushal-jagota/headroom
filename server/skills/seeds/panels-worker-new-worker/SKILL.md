@@ -43,7 +43,7 @@ Propose a concise durable result for Purpose and Boundaries. It should carry for
 Decide the new worker's stages before touching any files. The work in Purpose and Boundaries should make this simple. A good **stages** proposal gives:
 
 - A ordered `needs_<x>` stages, each gating a same-named `<x>` field, each with one line on what it needs.
-- An **ownership mode for every non-terminal Stage** — `worker` or `user`. User ownership includes the worker as a collaborator. Terminal `done` has no ownership mode.
+- An **ownership mode for every non-terminal Stage** — Worker (`worker`) or Paired (`user`). Use `user` for discussion with the user. The saved value `paired` has a separate meaning. Terminal `done` has no ownership mode.
 - The **alternatives you weighed**.
 - What you **included or excluded, and why** — a stage earns its place only as a real, separately-reviewable beat; if two always get approved together, they're one.
 

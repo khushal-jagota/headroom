@@ -37,6 +37,8 @@ const page_inputs = () => [
   option('offset', '--offset <INTEGER>', integer(0), { default: 0 }),
 ];
 const MANAGER_ID = () => argument('manager_id', '<MANAGER_ID>', text);
+const TICKET_FIELDS =
+  'Text and JSON show ticket_status (workflow status), machine_id (assigned machine), and blocked (whether an active blocker exists).';
 const TICKET_ID = () => argument('ticket_id', '<TICKET_ID>', text);
 
 export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand {
@@ -53,6 +55,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
+    return current;
   };
   const command = (
     path: string,
@@ -67,6 +70,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     current.audience = audience;
     by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, { hidden: settings.hidden });
     by_path.set(path, current);
+    return current;
   };
 
   command(
@@ -83,6 +87,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'everyone', hidden: true },
   );
 
+  const daily_time = 'Use server-local 24-hour HH:MM with digits 0–9.';
   group('attention', 'Read where owner involvement went over selected dates.', 'data');
   command('attention setup-collection', 'Set up daily collection of attention figures.', [
     option('project_id', '--project <TEXT>', text, { required: true }),
@@ -90,7 +95,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Absolute database path on the Panels server, read-only during collection.',
       required: true,
     }),
-    option('local_time', '--local-time <TEXT>', text, { default: '00:05' }),
+    option('local_time', '--local-time <TEXT>', text, {
+      default: '00:05',
+      description: daily_time,
+    }),
     json_output(),
   ]);
   command(
@@ -398,7 +406,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'machine move-work',
-    'Move work to a machine with a fresh conversation. Owner only.',
+    'Move work under you to a machine with a fresh conversation.',
     [
       argument('machine_id', '<MACHINE_ID>', text, {}),
       option('ticket_id', '--ticket <TEXT>', text, {}),
@@ -407,7 +415,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('everything', '--everything', boolean, { default: false }),
       json_output(),
     ],
-    { audience: 'host' },
+    { audience: 'supervisor' },
   );
   command(
     'machine register',
@@ -657,11 +665,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Set who answers for a measure source from a JSON object.',
     [argument('source_id', '<SOURCE_ID>', text, {}), json_input(), json_output()],
   );
-  command('measure-source set-schedule', 'Set the daily schedule of a measure source from JSON.', [
-    argument('source_id', '<SOURCE_ID>', text, {}),
-    json_input(),
-    json_output(),
-  ]);
+  command(
+    'measure-source set-schedule',
+    `Set the daily schedule of a measure source from JSON. ${daily_time}`,
+    [argument('source_id', '<SOURCE_ID>', text, {}), json_input(), json_output()],
+  );
   command('measure-source show', 'Show the configuration and script revisions of a source.', [
     argument('source_id', '<SOURCE_ID>', text, {}),
     json_output(),
@@ -719,7 +727,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  // Only the Chief publishes previews. The parser refuses Workers and Managers.
+  group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
+  command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
+    argument('source', '<SOURCE_UDID>', text),
+    json_output(),
+  ]);
+
   group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
   const preview_ticket = () =>
     option('ticket_id', '--ticket <TICKET_ID>', text, {
@@ -833,8 +846,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     audience: 'host',
   });
 
-  group('skill', 'Read and edit the managed skills.', 'config');
-  command('skill apply', 'Apply a reviewed skill manifest in one step.', [
+  const skill_change_help =
+    "The owner can edit skills directly. The Chief must first get the owner's explicit approval in chat for the exact change. If the proposal changes, the Chief must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+  const skill_change_command = (
+    path: string,
+    summary: string,
+    inputs: Parameters<CliCommand['addInputs']>[0],
+  ) => command(path, summary + ' ' + skill_change_help, inputs).summary(summary);
+
+  group('skill', skill_change_help, 'config').summary('Read and edit the managed skills.');
+  skill_change_command('skill apply', 'Apply a reviewed skill manifest in one step.', [
     json_input(),
     json_output(),
   ]);
@@ -843,11 +864,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Report every skill that names a command, Stage, or skill this build lacks.',
     [json_output()],
   );
-  command('skill delete', 'Delete a skill and its folder, unless a Worker type uses it.', [
-    argument('name', '<NAME>', text, {}),
-    json_output(),
-  ]);
-  command('skill edit', "Change a skill's description or its Markdown body.", [
+  skill_change_command(
+    'skill delete',
+    'Delete a skill and its folder, unless a Worker type uses it.',
+    [argument('name', '<NAME>', text, {}), json_output()],
+  );
+  skill_change_command('skill edit', "Change a skill's description or its Markdown body.", [
     argument('name', '<NAME>', text, {}),
     option('description', '--description <TEXT>', text, {
       description: 'The one-line description in the frontmatter.',
@@ -860,7 +882,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument('name', '<NAME>', text, {}),
     json_output(),
   ]);
-  command('skill write-file', "Write a supporting file inside a skill's folder.", [
+  skill_change_command('skill write-file', "Write a supporting file inside a skill's folder.", [
     argument('name', '<NAME>', text, {}),
     argument('path', '<PATH>', text, {}),
     ...text_input(),
@@ -883,7 +905,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Who holds the next ceiling: owner, chief, or a Manager id. Default: the caller.',
+        'Choose owner or the direct supervisor (chief or the assigned Manager id). If Consequences comes next, the current eligible holder stays. Otherwise the caller is the default if eligible. If neither applies, name a holder.',
     }),
     option('kickoff_title', '--kickoff-title <TEXT>', text, {
       description: 'Retitle the Ticket while approving its brief.',
@@ -958,8 +980,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket list',
-    'List live Tickets and what each needs.',
+    'List live Tickets and what each needs. ' + TICKET_FIELDS,
     [
+      option('machine_id', '--machine-id <ID>', text, {
+        description: 'Only Tickets assigned to this machine.',
+      }),
+      option('unblocked', '--unblocked', boolean, {
+        description: 'Only Tickets with blocked=false, regardless of needs.',
+      }),
       option('manager', '--manager <MANAGER_ID>', text, {
         description: "Only this Manager's Tickets.",
       }),
@@ -1053,7 +1081,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'ticket show',
-    'Read a Ticket, or your own, as a header and its parts.',
+    'Read a Ticket, or your own, as a header and its parts. ' + TICKET_FIELDS,
     [
       argument('ticket_id', '[TICKET_ID]', text, {
         description: 'A Ticket id (t_...). Default: your own Ticket.',
@@ -1077,21 +1105,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('worker-type', 'Read and declare the Worker types.', 'config');
+  group('worker-type', skill_change_help, 'config').summary('Read and declare the Worker types.');
   command('worker-type delete', 'Remove a Worker type. Its Tickets keep their stages and skill.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
-  command('worker-type save', 'Declare or replace a Worker type from a JSON record.', [
-    json_input(),
-    json_output(),
-  ]);
-  command('worker-type show', 'Print one Worker type in the shape that save takes.', [
-    argument('worker_type', '<WORKER_TYPE>', text, {}),
-    json_output(),
-  ]);
+  skill_change_command(
+    'worker-type save',
+    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. For edits, include the original worker-type show record as edited_from.',
+    [json_input(), json_output()],
+  );
   command(
+    'worker-type show',
+    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
+    [argument('worker_type', '<WORKER_TYPE>', text, {}), json_output()],
+  );
+  skill_change_command(
     'worker-type skill',
     "Change the description or Markdown body of a Worker type's skill.",
     [

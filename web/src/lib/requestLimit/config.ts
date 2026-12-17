@@ -2,6 +2,8 @@
 export const REQUEST_LIMIT_MS = 25_000;
 /** A message send: a cold backend starts, or a running turn confirms that it stopped. */
 export const SEND_REQUEST_LIMIT_MS = 30_000;
+/** Give the socket this long to acknowledge an identified text send before HTTP takes over. */
+export const SEND_SOCKET_WAIT_MS = 750;
 /**
  * A read of the agent backends asks each CLI for its version, identity and models. The
  * server allows 20 s, 30 s and 30 s for those, and 35 s for the models of a remote machine.

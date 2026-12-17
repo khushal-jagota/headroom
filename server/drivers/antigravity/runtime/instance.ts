@@ -33,6 +33,7 @@ export async function create_antigravity_instance(
     expand_path,
   );
   const launch_options = {
+    environment: host.environment,
     home: expand_path(configured_home),
     worker_process_root: host.worker_process_root,
     panels_server_url: host.panels_server_url,

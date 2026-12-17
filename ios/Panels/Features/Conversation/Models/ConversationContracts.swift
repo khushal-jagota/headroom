@@ -15,6 +15,17 @@ struct ConversationPage: Codable, Sendable {
     var projectionVersion: Int? = nil
     var scope: ConversationCursor.Scope? = nil
     var newer: ConversationCursor? = nil
+    enum CodingKeys: String, CodingKey { case items, older, projectionVersion, scope, newer }
+}
+extension ConversationPage {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try ConversationItem.lossyList(values, forKey: .items)
+        older = try values.decodeIfPresent(ConversationCursor.self, forKey: .older)
+        projectionVersion = try values.decodeIfPresent(Int.self, forKey: .projectionVersion)
+        scope = try values.decodeIfPresent(ConversationCursor.Scope.self, forKey: .scope)
+        newer = try values.decodeIfPresent(ConversationCursor.self, forKey: .newer)
+    }
 }
 struct ConversationCursor: Codable, Sendable {
     let projectionVersion: Int
@@ -56,11 +67,46 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     var isLatest: Bool? = nil
     var entryCount: Int? = nil
     var latestEntryKey: String? = nil
+    /// A closed run's calls counted by kind, so its line can say what it did before its
+    /// calls are read (server/conversation/views/contracts.ts `call_summary`).
+    var callSummary: CallSummary? = nil
+    struct CallSummary: Equatable, Codable, Sendable {
+        struct Kind: Equatable, Codable, Sendable { let kind: String; let count: Int }
+        let kinds: [Kind]
+        let failedCount: Int
+    }
     var id: String { senderMessageId ?? key }
     var historyScope: ConversationCursor.Scope? {
         guard kind == "turn" || kind == "work_group" else { return nil }
         return .init(kind: kind, key: key)
     }
+}
+extension ConversationItem {
+    /// The items of one page or frame. An item that this build cannot read takes its place
+    /// as a row that says so, so one new row shape never costs the whole update.
+    private struct Header: Decodable {
+        let key: String
+        let turnKey: String?
+        let sourceSequence: Int?
+        let order: ConversationCursor.Order?
+    }
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    static func lossyList<Key: CodingKey>(_ values: KeyedDecodingContainer<Key>, forKey key: Key) throws -> [ConversationItem] {
+        var list = try values.nestedUnkeyedContainer(forKey: key)
+        var items: [ConversationItem] = []
+        while !list.isAtEnd {
+            // A failed decode leaves the list at the same element.
+            if let item = try? list.decode(ConversationItem.self) { items.append(item); continue }
+            guard let header = try? list.decode(Header.self) else { _ = try list.decode(Skip.self); continue }
+            let body = ConversationBody(kind: "unsupported", content: nil, title: unsupportedText, detail: nil, state: nil,
+                ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil)
+            items.append(ConversationItem(kind: "row", key: header.key, senderMessageId: nil, turnKey: header.turnKey,
+                sourceSequence: header.sourceSequence, body: .init(kind: "inline", value: body, reference: nil),
+                order: header.order, rowKind: "unsupported"))
+        }
+        return items
+    }
+    static let unsupportedText = "This item needs a newer version of the app."
 }
 struct ConversationDeliveredBody: Equatable, Codable, Sendable {
     let kind: String
@@ -89,8 +135,14 @@ struct ConversationBody: Equatable, Codable, Sendable {
     let reason: String?
     let questions: [Question]?
     var senderLabel: String? = nil
+    /// Who sent a prompt (null for Panels' own) and who a sent agent message went to.
+    var sender: Principal? = nil
+    var recipient: Principal? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
+    var deliveryFailure: String? = nil
+    var toolName: String? = nil
+    var launchesSubagent: Bool? = nil
     var taskId: String? = nil
     var taskDescription: String? = nil
     var taskStatus: String? = nil
@@ -105,7 +157,10 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var startedDetail: String? = nil
     var cappedDetailSequence: Int? = nil
     var automaticCompactionResult: String? = nil
+    var askId: String? = nil
     var answeredOptionLabel: String? = nil
+    /// Dangerous mode gave the answer. No person chose it.
+    var answeredByDangerousMode: Bool? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil
     var deadReason: String? = nil
@@ -123,6 +178,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
+    /// The owner, the Chief, a Manager, a Ticket, or Panels itself ("system").
+    struct Principal: Equatable, Codable, Sendable { let kind: String; let id: String }
     struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }
     struct RequestField: Equatable, Codable, Sendable { let name: String; let file: Bool }
     struct RequestReplacement: Equatable, Codable, Sendable { let credentialId: String; let name: String; let revision: Int }
@@ -152,14 +209,29 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
+        static let mediaBoxMaximumHeight = 240.0
+        /// A very wide picture still gets a box that can be seen and tapped.
+        static let mediaBoxMinimumHeight = 48.0
+        /// The height of a picture's or video's box at the row's width, fixed before the
+        /// picture loads: its known shape between the two limits, or the upper limit with no
+        /// known size.
+        func mediaBoxHeight(width boxWidth: Double) -> Double {
+            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
+            let shaped = boxWidth * Double(height) / Double(width)
+            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
+        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
-        case "background_task_started": return "Background task started · " + (taskDescription ?? "Task")
-        case "background_task_ended": return "Background task " + (taskStatus ?? "ended") + " · " + (taskDescription ?? "Task")
+        case "safety_check_refused":
+            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: " · ")
+        case "background_task_started", "background_task_ended":
+            let label = launchesSubagent == true ? "Subagent" : "Background task"
+            let state = taskStatus ?? (kind == "background_task_started" ? "started" : "ended")
+            return "\(label) \(state) · " + (taskDescription ?? "Task")
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
@@ -176,7 +248,19 @@ struct ConversationBody: Equatable, Codable, Sendable {
         return title ?? questions?.map(\.question).joined(separator: "\n") ?? errorSummary ?? detail ?? (kind == "deferred" ? "Long message — open on the web to read in full" : "")
     }
     var isPrompt: Bool { kind.hasPrefix("prompt") }
-    var isOwnerPrompt: Bool { isPrompt && (senderLabel == nil || ["You", "owner"].contains(senderLabel!)) }
+    /// The person's own message: the record names the owner as its sender, or, for a message
+    /// recorded before prompts carried their sender, its label is the owner's.
+    var isOwnerPrompt: Bool {
+        guard isPrompt else { return false }
+        if let sender { return sender.kind == "owner" }
+        return senderLabel == nil || ["You", "owner"].contains(senderLabel!)
+    }
+    /// A message Panels wrote itself, not an agent or a person.
+    var isFromPanels: Bool {
+        guard isPrompt, !isOwnerPrompt else { return false }
+        if let sender { return sender.kind == "system" }
+        return (senderLabel ?? "").trimmingCharacters(in: .whitespaces).range(of: #"^Panels\b"#, options: .regularExpression) != nil
+    }
 }
 struct ConversationStatus: Equatable, Codable, Sendable {
     let authority: String
@@ -201,6 +285,11 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
     }
 
+    var requests: [RequestIdentity] {
+        guard authority == "current", turnRunning == true else { return [] }
+        return [pendingPermission, pendingUserInput].compactMap { $0 }
+    }
+
     struct RequestIdentity: Equatable, Codable, Sendable {
         let kind: String
         let requestId: String
@@ -214,6 +303,12 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
     }
+    struct BackgroundWork: Equatable, Codable, Sendable {
+        let key: String
+        let startedAtUnixMilliseconds: Int64
+        let durationSeconds: Double?
+        let hiddenInFocus: Bool
+    }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
         let latestOwnerMessageSequence: Int?
@@ -222,6 +317,7 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         let planProgress: Plan
         var latestOwnerMessagePreview: String? = nil
         var latestTurn: LatestTurn? = nil
+        var backgroundWork: BackgroundWork? = nil
     }
     struct Happened: Equatable, Codable, Sendable {
         let kind: String
@@ -327,6 +423,18 @@ struct ConversationConfiguration: Decodable, Sendable {
         }
     }
 }
+extension ConversationConfiguration.HeldPrompt {
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text, queueReason }
+    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
+        senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
+        if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }
+        else { content = [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)] }
+        queueReason = try values.decodeIfPresent(String.self, forKey: .queueReason)
+    }
+}
 struct ConversationRow: Identifiable, Equatable {
     let id: String
     let text: String
@@ -399,6 +507,20 @@ struct ConversationTailChanges: Decodable, Sendable {
     let removedKeys: [String]
     let invalidatedScopes: [ConversationCursor.Scope]
     let status: ConversationStatus
+    enum CodingKeys: String, CodingKey { case lens, fromSequence, coverage, upserts, scopeChanges, removedKeys, invalidatedScopes, status }
+}
+extension ConversationTailChanges {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        lens = try values.decode(String.self, forKey: .lens)
+        fromSequence = try values.decode(Int.self, forKey: .fromSequence)
+        coverage = try values.decode(ConversationCoverage.self, forKey: .coverage)
+        upserts = try ConversationItem.lossyList(values, forKey: .upserts)
+        scopeChanges = try values.decode([ScopeChanges].self, forKey: .scopeChanges)
+        removedKeys = try values.decode([String].self, forKey: .removedKeys)
+        invalidatedScopes = try values.decode([ConversationCursor.Scope].self, forKey: .invalidatedScopes)
+        status = try values.decode(ConversationStatus.self, forKey: .status)
+    }
 }
 enum ConversationTailFrame: Sendable {
     case snapshot(ConversationSnapshot)

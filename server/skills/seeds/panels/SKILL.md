@@ -27,10 +27,11 @@ The workspace has these pieces:
 - An **idea** is a possibility that is not committed work. The Chief keeps ideas as
   Markdown files in `ideas/` in its home folder. Panels does not store them.
 
-Ordinary Managers keep their former Manager IDs and supervisor conversations.
-Workers name Chief or an ordinary manager explicitly. Assignment, Project, approval
-holder, and Chief authority are separate facts. The owner and Chief can settle ordinary
-Managers. Chief can never be settled. Settlement does not gate Worker continuation.
+An actor can do anything the owner can do to work under that actor. Everything sits under the owner and the Chief. A Manager controls its current Tickets and the work it owns. A Worker controls work under its Ticket. Only that Worker can file its proposals. The owner, Chief and current Manager can decide them, even when the owner holds the review. A message grants no authority.
+
+Use `panels machine move-work <MACHINE_ID> --ticket <id>` to move a Ticket under you. A handoff to another supervisor ends the former Manager’s authority immediately. The owner and Chief can also move a Manager, the Chief or all eligible work. They can settle an ordinary Manager. The Chief cannot be settled. Settlement does not gate Worker continuation.
+
+A measure source and its outputs follow their saved owner. A Worker building a source assigns it to its Ticket until the Manager takes it over. The Worker cannot edit the Manager’s sources. Measures without one owner belong to Panels, as do shared credentials and preview publication.
 
 Day records and date-range Sprints are removed, including their screens and read commands.
 Managers retain their Item identities and supervisors. Do not recreate calendar planning or replacement recurring reviews.
@@ -141,8 +142,7 @@ The command groups describe both the object being changed and the operation's au
 - **`panels-worker`** — working a single ticket: shaping it through its stages, executing it, and reviewing it.
 
 Skill text is a row in this Panels, and the row is what you read. The repository tree
-`server/skills/seeds` seeds a fresh install only, so an edit there reaches nobody. Skill
-writes are owner-only: write the exact text and hand it to the owner or the Chief.
+`server/skills/seeds` seeds a fresh install only, so an edit there reaches nobody. The owner can edit skills directly. The Chief must first obtain the owner’s explicit approval in chat for the exact change. Workers and Managers can send proposed wording to the owner or Chief.
 
 ## Continuation and schedules
 

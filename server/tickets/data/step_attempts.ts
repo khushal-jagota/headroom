@@ -408,8 +408,8 @@ export function opener_dispatched(
   );
 }
 
-function is_paired_stage(tx: ReadSql, row: AttemptRow): boolean {
-  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'user';
+export function is_paired_stage(tx: ReadSql, ticket_id: string): boolean {
+  return ticket_facts(tx, ticket_id)?.ownership_mode === 'user';
 }
 
 /** The open attempt, when it is still the one named. */
@@ -438,7 +438,7 @@ export function settle_opener(
   }
   const row = holds(tx, attempt_id, 'active');
   if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
-  const paired = is_paired_stage(tx, row);
+  const paired = is_paired_stage(tx, row.ticket_id);
   if (outcome.kind === 'accepted' || outcome.kind === 'delivered') {
     if (
       paired &&
@@ -544,8 +544,8 @@ export function attempt_started(
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
   if (row.state === 'active' && row.turn_number === turn_number) return;
-  // A user-owned stage's attempt waits once its opener ran. Its turns are the conversation's.
-  if (is_paired_stage(tx, row)) return;
+  // A Paired stage's attempt waits once its opener ran. Its turns are the conversation's.
+  if (is_paired_stage(tx, row.ticket_id)) return;
   tx.run(
     "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
     [turn_number, now, attempt_id],

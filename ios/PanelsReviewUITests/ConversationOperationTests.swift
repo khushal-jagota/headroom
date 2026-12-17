@@ -241,6 +241,8 @@ final class ConversationOperationTests: XCTestCase {
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base]
         app.launch()
         defer { app.terminate() }
+        // A settled request is one conversation item, read by its spoken words.
+        func item(_ spoken: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", spoken)).firstMatch }
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
         XCTAssertTrue(app.readableText("I asked for the three keys above.").waitForExistence(timeout: 8))
@@ -257,7 +259,7 @@ final class ConversationOperationTests: XCTestCase {
         capture(app, "credential-key-entered")
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(app.readableText("GitHub API key · GITHUB_CHARTS_TOKEN · Saved").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("API key saved, GitHub").waitForExistence(timeout: 8))
 
         // The fields request asks for each named value and a file for the private key.
         let keyID = app.secureTextFields["credential-field-key_id"]
@@ -283,13 +285,13 @@ final class ConversationOperationTests: XCTestCase {
         let saveFields = app.buttons["credential-save"].firstMatch
         XCTAssertTrue(saveFields.isEnabled, "Every field and the file are entered")
         saveFields.tap()
-        XCTAssertTrue(app.readableText("App Store Connect API key · APP_STORE_CONNECT · Saved").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("API key saved, App Store Connect").waitForExistence(timeout: 8))
 
         let decline = app.buttons["credential-decline"].firstMatch
         XCTAssertTrue(decline.waitForExistence(timeout: 5))
         if !decline.isHittable { app.swipeUp() }
         decline.tap()
-        XCTAssertTrue(app.readableText("PostHog API key · POSTHOG_PRODUCTION · Declined").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("API key declined, PostHog").waitForExistence(timeout: 8))
         XCTAssertFalse(app.secureTextFields["credential-secret"].exists)
         capture(app, "credential-cards-settled")
 

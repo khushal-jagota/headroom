@@ -17,7 +17,7 @@ import {
 import { CodexUsageAdapter } from './allowance_usage.ts';
 import { CodexModelCatalogUnavailable } from './contracts.ts';
 import { codex_manifest } from '../manifest.ts';
-import { read_stored_codex_login } from './login.ts';
+import { codex_home, read_stored_codex_login } from './login.ts';
 import { CodexSignInService } from './login_session.ts';
 import { probe_codex_model_catalog } from './model_catalog.ts';
 import { read_codex_rate_limits } from './usage.ts';
@@ -49,6 +49,7 @@ export function read_codex_login_standing(
   };
 }
 export interface CodexProviderContext {
+  environment?: Readonly<NodeJS.ProcessEnv>;
   database: Database;
   now(): Date;
   one_shot_children: OwnedOneShotChildren;
@@ -64,14 +65,20 @@ export interface CodexProviders {
 }
 export function create_codex_providers(context: CodexProviderContext): CodexProviders {
   // The instance calls this only after its independent test-mode refusal.
-  const environment = new SubprocessBackendProbeEnvironment(context.one_shot_children);
+  const environment = new SubprocessBackendProbeEnvironment(
+    context.one_shot_children,
+    context.environment,
+  );
   const rejection = create_durable_codex_login_rejection(context.database, context.now);
   const probes = new Map<AbortController, Promise<unknown>>();
   const failed_cleanup = new Set<ModelCatalogCleanupFailed>();
   const cleanup_history = new Set<unknown>();
   let services: Promise<PromiseSettledResult<void>[]> | undefined;
   let closed = false;
+  const home = codex_home(context.environment);
   const sign_in = new CodexSignInService({
+    environment: context.environment,
+    home,
     child_processes: context.child_processes,
     resolve_argv: async () => {
       if (backend_io_is_test())
@@ -97,6 +104,7 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
         );
       const controller = new AbortController();
       const operation = probe_codex_model_catalog(executable, {
+        environment: context.environment,
         signal: controller.signal,
         child_processes: context.child_processes,
       });
@@ -112,7 +120,7 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
     },
     read_login_standing() {
       if (backend_io_is_test()) throw new Error('Production login reads are unavailable in tests.');
-      return read_codex_login_standing(rejection);
+      return read_codex_login_standing(rejection, home);
     },
     sign_in: {
       read: () => sign_in.read(),
@@ -133,7 +141,7 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
         const operation = read_codex_rate_limits(
           executable,
           { ...options, signal },
-          { child_processes: context.child_processes },
+          { child_processes: context.child_processes, environment: context.environment },
         );
         probes.set(controller, operation);
         try {

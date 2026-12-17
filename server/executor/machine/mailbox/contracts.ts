@@ -65,12 +65,16 @@ export interface ReporterDependencies {
   journal: AsyncCommandJournal;
   on_failure(error: Error): void;
 }
-export interface PollDependencies extends ReporterDependencies {
+interface MirrorWarmup {
+  warm_repository?(url: string, signal: AbortSignal): Promise<void>;
+}
+export interface PollDependencies extends ReporterDependencies, MirrorWarmup {
   runner: MailboxRunner;
   incarnation: string;
   result_finished(): void;
 }
-export interface MailboxDependencies extends Omit<QueueDependencies, 'result_finished'> {
+export interface MailboxDependencies
+  extends Omit<QueueDependencies, 'result_finished'>, MirrorWarmup {
   client: MailboxClient;
   incarnation: string;
 }

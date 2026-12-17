@@ -2,8 +2,9 @@
   import type { Snippet } from "svelte";
 
   /* One flat Settings row: label and description on the left, the control on the right.
-     A row with `href` is a link row with a chevron. `rowId` names the row for a test. */
-  let { label, tag, description, control, lead, after, error = null, href, rowId }: {
+     A row with `href` is a link row with a chevron. `rowId` names the row for a test.
+     A `danger` row names a setting that removes a safeguard: its title is in the error color. */
+  let { label, tag, description, control, lead, after, error = null, href, rowId, danger = false }: {
     label: string;
     tag?: string;
     description?: string | Snippet;
@@ -13,13 +14,14 @@
     error?: string | null;
     href?: string;
     rowId?: string;
+    danger?: boolean;
   } = $props();
 </script>
 
 {#snippet body()}
   {@render lead?.()}
   <div class="settings-row-label">
-    <div class="settings-row-title">{label}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
+    <div class="settings-row-title" class:settings-row-title--danger={danger}>{label}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
     {#if typeof description === "string"}<div class="settings-row-description">{description}</div>
     {:else if description}<div class="settings-row-description">{@render description()}</div>{/if}
   </div>
@@ -46,6 +48,7 @@
   .settings-row--link:focus-visible::before { outline:var(--focus-width) solid var(--focus-ring); }
   .settings-row-label { flex:1; min-width:0; }
   .settings-row-title { display:flex; align-items:baseline; gap:var(--space-2); font-size:var(--type-body); color:var(--tone-primary); }
+  .settings-row-title--danger { color:var(--accent-error); }
   .settings-row-tag { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
   .settings-row-description { margin-top:2px; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .settings-row-chevron { flex:none; width:14px; height:14px; color:var(--tone-faint); }

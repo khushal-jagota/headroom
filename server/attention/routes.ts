@@ -2,7 +2,10 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { integerQuery, QueryIntegerError, scalarQueries } from '../list_reads/http.ts';
 import { calendar_date } from '../measures/logic/dates.ts';
-import { read_summary } from './actions.ts';
+import { once } from 'node:events';
+import { Worker } from 'node:worker_threads';
+import { PlannerError } from '../core/contracts.ts';
+import type { SummaryJob, SummaryResult } from './contracts.ts';
 import { DEFAULT_LIMIT } from './configuration.ts';
 import { summary_request } from './contracts.ts';
 import type { GroupBy, ScopeKind } from './contracts.ts';
@@ -96,7 +99,22 @@ function date_query(raw: string, name: string): string | QueryFailure {
     return inexact();
   return date;
 }
+async function run_report(job: SummaryJob) {
+  const worker = new Worker(new URL('./summary_worker.ts', import.meta.url), {
+    workerData: job,
+    execArgv: [],
+  });
+  const [result] = (await once(worker, 'message')) as [SummaryResult];
+  if ('error' in result) {
+    const { code, message, detail } = result.error;
+    throw new PlannerError(code, message, detail);
+  }
+  return result.report;
+}
+
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  // Retain one history in memory at a time, as the synchronous route did.
+  let ready = Promise.resolve();
   app.get('/attention/summary', async (request, reply) => {
     const q = scalarQueries(request.query as Record<string, string | undefined>);
     const errors: unknown[] = [];
@@ -149,6 +167,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       limit,
       offset,
     });
-    return services.database.read((sql) => read_summary(sql, input, services.clock.nowUnix()));
+    const report = ready.then(() =>
+      run_report({
+        path: services.config.db_path,
+        input,
+        now: services.clock.nowUnix(),
+      }),
+    );
+    ready = report.then(
+      () => {},
+      () => {},
+    );
+    return report;
   });
 };

@@ -1,3 +1,4 @@
+import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
@@ -21,7 +22,7 @@ import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
 import { makeUsageService } from './conversation/usage/composition.ts';
 import { BackendStateStore } from './conversation/backend_state.ts';
-import { seed_machine_lease } from './machines/testing/lease.ts';
+import { seed_machine_lease } from './machines/fixture.ts';
 import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
@@ -78,6 +79,7 @@ await startServer({
           on_shutdown: context.revoke_signal,
           publish_event: (event) => record.live_tail.publish_event(event),
           publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
+          dangerous_mode: () => database.read(read_dangerous_mode).enabled,
           publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
           emit_change: () => changes.emit(),
           on_held_model_change: ticket_choice_fault.wrap(

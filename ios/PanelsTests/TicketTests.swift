@@ -32,7 +32,7 @@ final class TicketTests: XCTestCase {
         let ticket = try ticket()
         try await client.setTicketBacklogged(ticket, backlogged: true)
         try await client.setTicketBacklogged(ticket, backlogged: false)
-        try await client.setTicketApprovalLimit(ticket.id, ceiling: nil, holder: Principal(kind: "chief", id: "chief"))
+        try await client.setTicketApprovalLimit(ticket.id, ceiling: nil, holder: ticket.manager)
         try await client.setTicketApprovalLimit(ticket.id, ceiling: "done", holder: Principal(kind: "owner", id: "owner"))
         let delivery = try await client.requestTicketRecap(ticket.id)
         XCTAssertNil(delivery.note)
@@ -187,9 +187,9 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(request.httpMethod, "PATCH")
                 XCTAssertEqual(url.path, "/api/tickets/t_02zd37tz")
                 let holder = try XCTUnwrap(body["ceiling_holder"] as? [String: String])
-                if holder["kind"] == "chief" {
+                if holder["kind"] == "manager" {
                     XCTAssertNil(body["ceiling"])
-                    XCTAssertEqual(holder["id"], "chief")
+                    XCTAssertEqual(holder["id"], "si_rhx8xa9d")
                 } else {
                     XCTAssertEqual(body["ceiling"] as? String, "done")
                     XCTAssertEqual(holder, ["kind": "owner", "id": "owner"])

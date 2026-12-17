@@ -21,17 +21,20 @@
  */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleTransition } from '../conversation/record/lifecycle.ts';
+import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
+import { is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
 import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
 interface OpenAttempt {
+  readonly ticket_id: string;
   readonly attempt_id: number;
   readonly state: 'active' | 'waiting';
   readonly turn_number: number | null;
   readonly opener_message_id: string | null;
 }
 
-/** The attempt's opener is a prompt in the conversation. */
+/** Only a Worker can follow the turn. Match the sender index, then require actual delivery. */
 function opener_reached(
   tx: TransactionSql,
   conversation_id: string,
@@ -39,8 +42,9 @@ function opener_reached(
 ): boolean {
   return (
     attempt.opener_message_id !== null &&
+    !is_paired_stage(tx, attempt.ticket_id) &&
     tx.get(
-      "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?",
+      `SELECT 1 FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?`,
       [conversation_id, attempt.opener_message_id],
     ) !== undefined
   );
@@ -87,9 +91,10 @@ export function report_ticket_turns(
     (fact) => fact.kind === 'attempt' && fact.operation === 'steer' && fact.status === 'injected',
   );
   if (turn === undefined && steer === undefined) return;
+  // Match ticket_step_attempts_open before selecting the two states that accept reports.
   const attempt = tx.get<OpenAttempt>(
-    'SELECT a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
-      "ON a.ticket_id=t.id AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
+    'SELECT a.ticket_id,a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
+      "ON a.ticket_id=t.id AND a.state!='closed' AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
     [transition.conversation_id],
   );
   if (attempt === undefined) return;

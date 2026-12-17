@@ -98,13 +98,29 @@ export async function git(
     input,
   );
 }
-export function read_workspace_identity(ticket_root: string): WorkspaceIdentity {
+export function read_workspace_machine(tickets_root: string): string {
+  const marker = workspace_machine_marker(tickets_root);
+  if (!stat_sync(marker)?.isFile()) throw new Error('Missing workspace machine identity');
+  return uuid(readFileSync(marker, 'utf8').trim());
+}
+export function read_workspace_identity(
+  ticket_root: string,
+  expected_ticket?: string,
+): WorkspaceIdentity {
   if (stat_sync(ticket_root)?.isSymbolicLink() || stat_sync(dirname(ticket_root))?.isSymbolicLink())
     throw new Error('Ticket workspace must not be a symlink');
   const marker = join(ticket_root, OWNERSHIP_FILE);
   if (stat_sync(marker)?.isSymbolicLink())
     throw new Error('Ticket ownership must not be a symlink');
+  if (!stat_sync(marker)?.isFile()) throw new Error('Workspace marker is not a file');
   const value = JSON.parse(readFileSync(marker, 'utf8')) as WorkspaceMarker;
+  if (expected_ticket !== undefined) {
+    if (
+      value.ticket_id !== expected_ticket ||
+      read_workspace_machine(dirname(ticket_root)) !== uuid(value.machine_id)
+    )
+      throw new Error('Ticket or machine ownership changed');
+  }
   return { machine_id: uuid(value.machine_id), workspace_id: uuid(value.workspace_id) };
 }
 export function workspace_identity(
@@ -122,7 +138,7 @@ export function workspace_identity(
       attached = lstatSync(ticket_root);
     if (opened.dev !== attached.dev || opened.ino !== attached.ino)
       throw new Error('Ticket workspace changed before ownership inspection');
-    const machine_path = workspace_machine_marker(ticket_root);
+    const machine_path = workspace_machine_marker(dirname(ticket_root));
     const machine = openSync(
       machine_path,
       constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,

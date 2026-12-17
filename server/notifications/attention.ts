@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
-import { derive_ticket_status } from '../tickets/logic/status_presentation.ts';
+import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_presentation.ts';
 import type { EdgeKey } from './contracts.ts';
 // Task alerts describe a current obligation; message and error edges remain facts.
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
@@ -54,6 +55,7 @@ interface AttentionEvent {
   ask_id?: string;
   request_id?: string;
   ending?: string;
+  dangerous_mode_option_id?: string | null;
 }
 export interface AttentionEventRecord {
   sequence: number;
@@ -64,7 +66,15 @@ function advance_pending(permission: Set<string>, input: Set<string>, event: Att
   if (event.kind === 'turn_ended') {
     permission.clear();
     input.clear();
-  } else if (event.kind === 'permission_asked' && event.ask_id != null)
+  } else if (
+    event.kind === 'permission_asked' &&
+    event.ask_id != null &&
+    // Dangerous mode answers this ask at once, so it raises no alert unless it is released.
+    event.dangerous_mode_option_id == null
+  )
+    permission.add(event.ask_id);
+  // Dangerous mode did not answer it after all, so from now on it waits like any other ask.
+  else if (event.kind === 'dangerous_mode_released' && event.ask_id != null)
     permission.add(event.ask_id);
   else if (event.kind === 'permission_answered' && event.ask_id != null)
     permission.delete(event.ask_id);
@@ -468,6 +478,9 @@ export function forget_notification_subject(
 }
 /** The stored facts that a Ticket's attention flags read, one row per Ticket. */
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
+  (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
+  EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
+    AND json_extract(r.body,'$.state')='pending') pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
@@ -484,36 +497,44 @@ export interface TicketAttentionRow {
   updated_at: number;
   is_backlogged: number;
   has_live_blocker: number;
+  parent_settled: number | null;
+  pending_key: number;
+  integrity_error_reason: string | null;
 }
 export type TicketAttentionFlags = Record<
   'awaiting_reply' | 'awaiting_answer' | 'awaiting_approval' | 'assigned' | 'errored',
   boolean
 >;
-/**
- * The one rule for a Ticket's attention flags. A proposal waits for approval when the Ticket's
- * status says so and the owner holds the review: a proposal parked with the owner, or a review
- * moved to the owner. That is attention, not work for a runner.
- */
+/** Assignment and approval follow the same decision as the Ticket and its work lists. */
 export function ticket_attention_flags(
   row: TicketAttentionRow,
   conversation: ConversationAttention,
 ): TicketAttentionFlags {
+  const stage = workflow_from_row(row).stages.find((s) => s.id === row.stage);
+  const ticket_status = derive_ticket_status({
+    has_pending_proposal: row.pending_proposal !== null,
+    step_attempt_state: row.step_attempt_state,
+    stage_ownership_mode: stage?.ownership_mode,
+    has_live_blocker: !!row.has_live_blocker,
+  });
+  const { awaiting_approval, assigned, review_requests } = ticket_actions(
+    {
+      stage: row.stage,
+      terminal: stage?.is_terminal,
+      stage_ownership: stage?.ownership_mode,
+      ticket_status,
+      ceiling_holder: ticket_status === 'awaiting_approval' ? JSON.parse(row.ceiling_holder) : null,
+      is_backlogged: !!row.is_backlogged,
+      blocked: !!row.has_live_blocker,
+      ...(row.integrity_error_reason ? { integrity_error: row.integrity_error_reason } : {}),
+    },
+    !!row.parent_settled,
+  );
   return {
     awaiting_reply: conversation.unread_message,
-    awaiting_answer: conversation.pending_ask && !row.is_backlogged,
-    awaiting_approval:
-      derive_ticket_status({
-        has_pending_proposal: row.pending_proposal !== null,
-        step_attempt_state: row.step_attempt_state,
-        stage_ownership_mode: workflow_from_row(row).stages.find((s) => s.id === row.stage)
-          ?.ownership_mode,
-        has_live_blocker: !!row.has_live_blocker,
-      }) === 'awaiting_approval' &&
-      JSON.parse(row.ceiling_holder).kind === 'owner' &&
-      !row.is_backlogged,
-    assigned:
-      !row.is_backlogged &&
-      workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
+    awaiting_answer: review_requests && (conversation.pending_ask || !!row.pending_key),
+    awaiting_approval,
+    assigned,
     errored: row.step_attempt_state === 'errored' || conversation.errored,
   };
 }
@@ -534,6 +555,24 @@ export function capture_ticket_attention(
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
     record_attention(sql, 'ticket', id, kind, active, now);
 }
+/** Chief and Manager alerts use the same flags on a conversation write and at startup. */
+export function agent_attention_flags(
+  sql: ReadSql,
+  agent_key: string,
+  conversation_id: string | null,
+  attention: ConversationAttention,
+) {
+  const awaiting_answer =
+    agent_key === 'chief_of_staff' && conversation_id !== null
+      ? conversation_awaiting_answer(sql, conversation_id, attention.pending_ask)
+      : attention.pending_ask;
+  return [
+    ['awaiting_reply', attention.unread_message],
+    ['awaiting_answer', awaiting_answer],
+    ['errored', attention.errored],
+  ] as const;
+}
+
 export function capture_conversation_attention(
   sql: TransactionSql,
   conversation_id: string,
@@ -548,19 +587,20 @@ export function capture_conversation_attention(
     [conversation_id],
   ))
     capture_ticket_attention(sql, row.id, now, attention);
-  for (const row of sql.all<{ subject_kind: string; subject_id: string }>(
-    `SELECT CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
+  for (const row of sql.all<{ agent_key: string; subject_kind: string; subject_id: string }>(
+    `SELECT a.agent_key, CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
        COALESCE(i.id,a.agent_key) subject_id FROM agents a
      LEFT JOIN managers i ON a.agent_key='manager_' || i.id
      WHERE a.conversation_id=? AND (a.agent_key='chief_of_staff' OR i.id IS NOT NULL)
      ORDER BY subject_kind,subject_id`,
     [conversation_id],
   )) {
-    for (const [kind, active] of [
-      ['awaiting_reply', attention.unread_message],
-      ['awaiting_answer', attention.pending_ask],
-      ['errored', attention.errored],
-    ] as const)
+    for (const [kind, active] of agent_attention_flags(
+      sql,
+      row.agent_key,
+      conversation_id,
+      attention,
+    ))
       record_attention(sql, row.subject_kind, row.subject_id, kind, active, now);
   }
 }

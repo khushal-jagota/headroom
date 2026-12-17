@@ -29,7 +29,7 @@ import type {
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
-import { HttpSessions, read_bounded } from './sessions.ts';
+import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
@@ -195,6 +195,21 @@ export class MachineHttpClient {
       }),
     );
   }
+  /**
+   * The large JSON reads ask for gzip: the command poll (a start carries the skill text), the
+   * CLI reads and the cleanup state reads. Every other request keeps `Accept-Encoding: identity`
+   * from the client headers, which file transfers need for exact bytes.
+   */
+  private compressed_json(input: HttpRequest, limit = settings.MAX_ENVELOPE_BYTES) {
+    return this.sessions.request(
+      { ...input, headers: { ...input.headers, 'Accept-Encoding': 'gzip' } },
+      { ...this.headers, ...(input.body ? { 'Content-Type': 'application/json' } : {}) },
+      async (response) => ({
+        status: response.statusCode!,
+        body: await read_bounded_json(response, limit),
+      }),
+    );
+  }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
       loop: 'lease',
@@ -223,7 +238,7 @@ export class MachineHttpClient {
       after: String(after),
       wait: String(Math.trunc(hold_seconds)),
     });
-    const reply = await this.json(
+    const reply = await this.compressed_json(
       {
         loop: 'poll',
         method: 'GET',
@@ -331,7 +346,7 @@ export class MachineHttpClient {
     );
   }
   async read(request: LiveReadRequest, signal?: AbortSignal) {
-    const reply = await this.json({
+    const reply = await this.compressed_json({
       loop: 'reads',
       method: 'POST',
       path: '/api/executor/reads',
@@ -345,15 +360,20 @@ export class MachineHttpClient {
   async workspace_states(
     ticket_ids: readonly string[],
     signal?: AbortSignal,
+    simulator_issuer?: string,
   ): Promise<WorkspaceStatesReply> {
-    const reply = await this.json(
+    const reply = await this.compressed_json(
       {
         loop: 'reads',
         method: 'POST',
         path: '/api/executor/workspaces/states',
-        body: encode_bounded({ ticket_ids: [...ticket_ids] }, 'WorkspaceStatesRequest', {
-          limit: settings.MAX_WORKSPACE_STATES_BYTES,
-        }),
+        body: encode_bounded(
+          { ticket_ids: [...ticket_ids], ...(simulator_issuer ? { simulator_issuer } : {}) },
+          'WorkspaceStatesRequest',
+          {
+            limit: settings.MAX_WORKSPACE_STATES_BYTES,
+          },
+        ),
         timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
         signal,
       },

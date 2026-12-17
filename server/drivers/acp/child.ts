@@ -1,9 +1,12 @@
 /** One ACP agent child and session behind the conversation core's fixed backend contract. */
+import { check_session_continuity } from '../../conversation/backends/session.ts';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk/unstable';
 import type {
   ContentBlock,
   LoadSessionResponse,
+  InitializeResponse,
   NewSessionResponse,
   PromptResponse,
   SessionNotification,
@@ -26,6 +29,8 @@ import {
 import type {
   BackendChild,
   BackendChildFactory,
+  CancellationResult,
+  PendingCancellation,
   BackendEventSink,
   BackendSteerOutcome,
   TurnToken,
@@ -48,14 +53,12 @@ import type { ConversationMessageFiles } from '../../conversation/message_files.
 import type { LocalChildIdentity } from '../../conversation/local_child_contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
+import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtime/configuration.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { AcpLauncher } from './client.ts';
 import type { AcpClient } from './client.ts';
-import {
-  AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
-  CANCELLED_TURN_ENDING_TIMEOUT_SECONDS,
-} from './configuration.ts';
+import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
 import { AcpEvents } from './events.ts';
 import type { AcpTurn } from './events.ts';
@@ -67,6 +70,12 @@ import {
   acp_error_text,
 } from './session_configuration.ts';
 
+interface PromptReceipt {
+  turn: AcpTurn;
+  timing: { reply?: number; settled?: number; published?: number; cancelled?: number };
+  confirmed: boolean;
+  publication: Promise<CancellationResult>;
+}
 type PromptOptions = Parameters<BackendChild['write_prompt']>[2];
 /** The core's canonical automatic compaction request, sent as the agent's own command. */
 const COMPACT_COMMAND = 'compact';
@@ -87,6 +96,10 @@ export class AcpBackendChild implements BackendChild {
   private configuration: AcpSessionConfiguration | null = null;
   private stopped = false;
   private ready = false;
+  process_session_identity?: string;
+  // The reporter clears events.turn before its final writes. Keep the receipt through Stop.
+  private last_prompt: PromptReceipt | null = null;
+  private quarantined = false;
   private readonly shutdown = new AbortController();
   constructor(
     flavor: AcpFlavor,
@@ -122,44 +135,47 @@ export class AcpBackendChild implements BackendChild {
       if (error instanceof BackendAdapterError) throw error;
       throw new BackendSpawnFailed(acp_error_text(error), { cause: error });
     }
-    try {
-      const client = await this.launcher.start(
-        {
-          argv: launch.argv,
-          environment: acp_child_environment(
-            launch.environment_overrides,
-            resolved_start,
-            launch.inherited_environment,
-          ),
-        },
-        resolved_start,
-        {
-          session_update: async (params) => {
-            // session/load replays old schedule calls. Their timers died with the old process.
-            if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
-            if (await this.events.take_background_update(params.update)) return;
-            await this.admit_agent_activity(params.update.sessionUpdate);
-            await this.events.session_update(params);
-          },
-          request_permission: async (params, id) => {
-            await this.admit_agent_activity('permission');
-            return this.events.request_permission(params, id);
-          },
-          log: (error) => this.log(error),
-        },
+    const environment = acp_child_environment(
+      launch.environment_overrides,
+      resolved_start,
+      launch.inherited_environment,
+    );
+    const cursor = options.vendor_session_cursor;
+    if (cursor !== null && this.flavor.check_resume)
+      await check_session_continuity(() =>
+        this.flavor.check_resume!(cursor, environment, resolved_start),
       );
+    try {
+      const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
+        session_update: async (params) => {
+          if (this.quarantined || this.stopped) return;
+          // session/load replays old schedule calls. Their timers died with the old process.
+          if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
+          if (await this.events.take_background_update(params.update)) return;
+          await this.admit_agent_activity(params.update.sessionUpdate);
+          await this.events.session_update(params);
+        },
+        request_permission: async (params, id) => {
+          if (this.quarantined || this.stopped)
+            return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
+          await this.admit_agent_activity('permission');
+          return this.events.request_permission(params, id);
+        },
+        log: (error) => this.log(error),
+      });
       this.client = client;
-      const config = new AcpSessionConfiguration(client, this.flavor.label);
+      const config = new AcpSessionConfiguration(client, this.flavor);
       this.configuration = config;
       void client.closed
         .then(async () => {
-          if (this.stopped) return;
+          if (this.stopped || this.quarantined) return;
           await this.events.turn?.ending_reporter?.catch((error) => this.log(error));
           if (!this.stopped) await this.sink.report(null, new BackendStreamEnded());
         })
         .catch((error) => this.log(error));
+      let initialized: InitializeResponse;
       try {
-        await client.request('initialize', {
+        initialized = await client.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
           clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
         });
@@ -170,7 +186,6 @@ export class AcpBackendChild implements BackendChild {
       const binding = new Deferred<void>();
       try {
         let response: NewSessionResponse | LoadSessionResponse;
-        const cursor = options.vendor_session_cursor;
         try {
           response = await client.request(
             cursor === null ? 'session/new' : 'session/load',
@@ -197,7 +212,25 @@ export class AcpBackendChild implements BackendChild {
         binding.resolve();
       }
       this.require_running();
-      await config.start_values(resolved_start);
+      if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);
+      const agent = initialized.agentInfo;
+      if (
+        this.launcher.stop_requires_empty_group &&
+        agent &&
+        this.flavor.turn_ends_with_process?.(agent)
+      ) {
+        this.process_session_identity = createHash('sha256')
+          .update(
+            JSON.stringify([
+              resolved_start.backend_key,
+              resolved_start.workspace_folder,
+              config.bound_session(),
+              agent.name,
+              agent.version,
+            ]),
+          )
+          .digest('hex');
+      }
       this.ready = true;
     } catch (error) {
       try {
@@ -223,7 +256,7 @@ export class AcpBackendChild implements BackendChild {
   private async admit_agent_activity(
     kind: SessionNotification['update']['sessionUpdate'] | 'permission',
   ): Promise<void> {
-    if (!this.ready || this.stopped || this.events.turn !== null) return;
+    if (!this.ready || this.stopped || this.quarantined || this.events.turn !== null) return;
     if (
       ![
         'agent_message_chunk',
@@ -335,6 +368,14 @@ export class AcpBackendChild implements BackendChild {
     options: PromptOptions,
   ): Promise<BackendPromptAccepted> {
     this.require_live_child();
+    const previous_prompt = this.last_prompt;
+    if (previous_prompt && previous_prompt.timing.settled === undefined)
+      throw new PromptWriteRefused('The previous prompt has no terminal reply.');
+    if (previous_prompt?.confirmed) {
+      if ((await previous_prompt.publication) === 'publication_failed')
+        throw new PromptWriteRefused('The previous turn report failed.');
+      this.require_live_child();
+    }
     const native_command =
       (options.sender_message_count ?? 1) === 1 && this.is_catalog_command(options.sender_content);
     if (options.automatic_compaction)
@@ -355,6 +396,10 @@ export class AcpBackendChild implements BackendChild {
     // Composed before the selection changes, so a message that cannot be sent changes nothing.
     const prompt = await this.messages.prompt_blocks(content);
     const { config } = this.bound();
+    if (this.flavor.use_agent_defaults && options.selection_change !== null)
+      throw new PromptWriteRefused(
+        'The installed agent uses its own model and reasoning defaults.',
+      );
     const previous = [config.model, config.reasoning_effort] as const;
     try {
       if (options.selection_change !== null)
@@ -379,14 +424,21 @@ export class AcpBackendChild implements BackendChild {
   private async write_prompt_to_wire(token: TurnToken, prompt: ContentBlock[]): Promise<void> {
     const { client, config, sessionId } = this.bound();
     this.require_live_child();
-    await this.events.abandon_current();
+    if (this.events.turn !== null)
+      throw new PromptWriteRefused('The previous turn is still active.');
     const outcome_watch = this.events.watch_outcome(sessionId);
     const writing = new Deferred<void>();
     let turn: AcpTurn | null = null;
+    const timing: PromptReceipt['timing'] = {};
+    if (this.last_prompt?.timing.cancelled !== undefined)
+      this.trace_stop('next dispatch', this.last_prompt, performance.now());
     const request = client.begin_request<PromptResponse>(
       'session/prompt',
       { sessionId, prompt },
       {
+        on_reply: () => {
+          timing.reply = performance.now();
+        },
         after_response: async () => {
           await writing.promise;
           // The reporter owns diagnostics. Its failure must not deadlock the wire or
@@ -403,7 +455,35 @@ export class AcpBackendChild implements BackendChild {
         wire_ended: () => config.wire_ended,
         break_wire: (cause) => config.break_wire(cause),
       });
-      void turn.ending_reporter.catch((error) => this.log(error));
+      const receipt: PromptReceipt = {
+        turn,
+        timing,
+        confirmed: false,
+        publication: turn.ending_reporter
+          .then(
+            (): CancellationResult => 'published',
+            (error): CancellationResult => {
+              this.log(error);
+              return 'publication_failed';
+            },
+          )
+          .then((result) => {
+            if (this.quarantined) return 'unconfirmed' as const;
+            timing.published = performance.now();
+            if (timing.cancelled !== undefined) this.trace_stop(result, receipt);
+            return result;
+          }),
+      };
+      this.last_prompt = receipt;
+      void request.response.then(
+        () => {
+          timing.settled = performance.now();
+          receipt.confirmed = true;
+        },
+        () => {
+          timing.settled = performance.now();
+        },
+      );
     } catch (error) {
       config.break_wire(error);
       void request.response.catch((failure) => {
@@ -431,36 +511,63 @@ export class AcpBackendChild implements BackendChild {
       refusal_reason: PromptDeliveryRefusalReason.backend_cannot_steer,
     });
   }
-  /** `session/cancel`, then the prompt's own reply ends the turn as interrupted. */
-  async cancel_running_turn(): Promise<void> {
+  private trace_stop(outcome: string, receipt: PromptReceipt, dispatch?: number): void {
+    console.info('ACP Stop', { ...receipt.turn.token, ...receipt.timing, outcome, dispatch });
+  }
+  async cancel_running_turn(): Promise<void | CancellationResult | PendingCancellation> {
     const { client, config, sessionId } = this.bound();
     const turn = this.events.turn;
-    config.require_wire();
-    await config.guarded(() => client.notify('session/cancel', { sessionId }));
-    turn?.agent_outcome?.resolve({ stopReason: 'cancelled' });
-    if (turn) await this.wait_for_ending(turn);
-  }
-  private async wait_for_ending(turn: AcpTurn): Promise<void> {
-    const tasks = [turn.prompt, turn.ending_reporter].filter(
-      (task): task is Promise<PromptResponse> | Promise<void> => task !== null,
-    );
-    if (
-      !(
-        await observe_promise(
-          Promise.allSettled(tasks),
-          CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000,
-        )
-      ).completed
-    )
-      console.warn(
-        `conversation ${turn.token.conversation_id} did not hear its backend finish the turn it cancelled within ${CANCELLED_TURN_ENDING_TIMEOUT_SECONDS} seconds; carrying on`,
-      );
+    const receipt = this.last_prompt;
+    const limit = CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000;
+    if (turn?.agent_outcome || !receipt) {
+      config.require_wire();
+      await config.guarded(() => client.notify('session/cancel', { sessionId }));
+      turn?.agent_outcome?.resolve({ stopReason: 'cancelled' });
+      if (turn?.ending_reporter && !(await observe_promise(turn.ending_reporter, limit)).completed)
+        return {
+          completion: turn.ending_reporter.then(
+            () => 'published',
+            () => 'publication_failed',
+          ),
+        };
+      return 'published';
+    }
+    const stop = async (): Promise<CancellationResult> => {
+      if (receipt.timing.settled === undefined) {
+        try {
+          await client.notify('session/cancel', { sessionId });
+          receipt.timing.cancelled = performance.now();
+        } catch {
+          return 'unconfirmed';
+        }
+      }
+      try {
+        await receipt.turn.prompt;
+      } catch {
+        return 'unconfirmed';
+      }
+      return receipt.publication;
+    };
+    const result = await observe_promise(stop(), limit);
+    if (receipt.confirmed) {
+      if (result.completed && result.value !== 'unconfirmed') return result.value;
+      this.trace_stop('publication pending', receipt);
+      return { completion: receipt.publication };
+    }
+    this.quarantined = true;
+    const cause = new Error('Stop did not receive a terminal prompt reply');
+    config.break_wire(cause);
+    this.trace_stop('unconfirmed', receipt);
+    void this.events.abandon_current();
+    client.close(cause);
+    return 'unconfirmed';
   }
   async answer_permission_ask(ask_id: string, option_id: string): Promise<AnswerFate> {
     const turn = this.events.turn;
     const parked = turn?.parked_asks.get(ask_id);
     if (!turn || !parked || parked.answer.settled || parked.request_id === null)
       throw new PermissionAnswerWriteFailed(ask_id);
+    if (!parked.options.some((option) => option.optionId === option_id)) return AnswerFate.refused;
     let client: AcpClient;
     try {
       const bound = this.bound();

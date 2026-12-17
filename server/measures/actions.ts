@@ -1,3 +1,5 @@
+import { manualManager } from '../core/authority/logic.ts';
+import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { newId } from '../core/ids.ts';
@@ -37,6 +39,7 @@ export function create_measure(
     'id' | 'definition_revision' | 'created_at' | 'updated_at' | 'write_revision'
   >,
   now: number,
+  creator?: Principal,
 ): Measure {
   const m: Measure = {
     ...body,
@@ -55,7 +58,7 @@ export function create_measure(
     throw invalid('measure and source Projects differ');
   sql.run(
     `INSERT INTO measures(id,project_id,name,unit,origin,kind,timezone,period,
- source_id,formula,definition_revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+ source_id,formula,definition_revision,created_at,updated_at,manual_manager_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       m.id,
       m.project_id,
@@ -70,6 +73,7 @@ export function create_measure(
       1,
       now,
       now,
+      m.origin === 'manual' && creator ? manualManager(creator) : null,
     ],
   );
   edges(sql, m);

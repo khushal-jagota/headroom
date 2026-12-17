@@ -198,20 +198,24 @@ test('a direct message reaches a Done Ticket and leaves it Done', async () => {
   expect(world.take()).toEqual([]);
 });
 
-test('an agent message that a backlogged Ticket would drop is refused with its reason', async () => {
+test('only a supervisor can reach a backlogged Ticket', async () => {
   // The sender hears the refusal instead of `accepted`, so the message is not dropped unseen.
   const world = await open_world();
   const manager = await world.create_manager();
+  const other = await world.create_manager('Other');
   const ticket = await world.create({ supervisor: { manager } });
   expect((await world.owner.backlog(ticket)).status).toBe(200);
   await world.settle();
   world.take();
-  expect(await world.manager(manager).send_message({ ticket }, 'Status?')).toMatchObject({
+  expect(await world.manager(other).send_message({ ticket }, 'Status?')).toMatchObject({
     status: 400,
     body: { error: { detail: { ticket_id: ticket, reason: 'ticket_is_backlogged' } } },
   });
   await world.settle();
   expect(world.take()).toEqual([]);
+  expect((await world.manager(manager).send_message({ ticket }, 'Status?')).status).toBe(200);
+  await world.settle();
+  expect(world.take()).toMatchObject([{ to: 'ticket:' + ticket, kind: 'message' }]);
 });
 
 test('an accepted message that a backlog drops before delivery tells its sender once', async () => {
@@ -220,7 +224,7 @@ test('an accepted message that a backlog drops before delivery tells its sender 
   // so it hears of the drop through a notice.
   const world = await open_world();
   const manager = await world.create_manager();
-  const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+  const ticket = await world.create({ ceiling: 'needs_what_changes' });
   world.stop_steering();
   await world.settle();
   expect(await world.turn_running(ticket)).toBe(true);

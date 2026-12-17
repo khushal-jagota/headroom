@@ -15,7 +15,11 @@ export class BackendCommands {
   }
   private readonly controller = new AbortController();
   private readonly pending = new Set<Promise<CommandOutcome>>();
-  run(argv: readonly string[], options: BackendCommandOptions): Promise<CommandOutcome> {
+  run(
+    argv: readonly string[],
+    options: BackendCommandOptions,
+    environment: Readonly<NodeJS.ProcessEnv> = process.env,
+  ): Promise<CommandOutcome> {
     const signal = options.signal
       ? AbortSignal.any([options.signal, this.controller.signal])
       : this.controller.signal;
@@ -42,7 +46,7 @@ export class BackendCommands {
         {
           stdio: ['ignore', 'pipe', 'pipe'],
           detached: true,
-          env: { ...process.env, ...options.environment_overrides },
+          env: { ...environment, ...options.environment_overrides },
         },
         stop_owned,
       );

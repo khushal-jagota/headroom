@@ -1,3 +1,4 @@
+import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
 /** TypeScript schema steps: an ordered chain on top of the frozen Python baseline. */
 import { open_backend_keys_step } from './ts_0001_open_backend_keys.ts';
 import { project_repository_step } from './ts_0002_project_repository.ts';
@@ -51,6 +52,9 @@ import { manager_ids_step } from './ts_20261218_manager_ids.ts';
 import { interrupted_resume_attempt_step } from './ts_20261219_interrupted_resume_attempt.ts';
 import { turn_cancellations_step } from './ts_20261219_turn_cancellations.ts';
 import { native_timer_slots_step } from './ts_20261220_native_timer_slots.ts';
+import { work_turn_dates_step } from './ts_20261222_work_turn_dates.ts';
+import { simulator_keys_step } from './ts_20261224_simulator_keys.ts';
+import { dangerous_mode_step } from './ts_20261223_dangerous_mode.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -155,6 +159,10 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   interrupted_resume_attempt_step,
   turn_cancellations_step,
   native_timer_slots_step,
+  ticket_sources_step,
+  work_turn_dates_step,
+  dangerous_mode_step,
+  simulator_keys_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

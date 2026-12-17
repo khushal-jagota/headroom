@@ -139,6 +139,7 @@ export function read_cancellations(
       COALESCE(c.finished_at_ms, a.finished_at_ms) AS finished_at_ms,
       CASE
         WHEN c.state IN ('waiting', 'delivered') THEN 'pending'
+        WHEN json_extract(c.outcome_json, '$.child_outcome.result.cancellation')='publication_failed' THEN 'failed'
         WHEN json_extract(c.outcome_json, '$.child_outcome.disposition')='succeeded' THEN 'succeeded'
         WHEN json_extract(c.outcome_json, '$.child_outcome.disposition')='refused' THEN 'failed'
         WHEN c.outcome_json IS NOT NULL THEN 'uncertain'

@@ -104,8 +104,12 @@ export function accept_lease_in_transaction(
 ): AcceptedLease {
   request = decode_value(request, 'LeaseRequest');
   const incarnation = request.identity.executor_incarnation;
-  const seen = tx.get<{ replaced_at_ms: number | null; machine_id: string }>(
-    'SELECT replaced_at_ms,machine_id FROM executor_incarnations WHERE executor_incarnation=?',
+  const seen = tx.get<{
+    replaced_at_ms: number | null;
+    machine_id: string;
+    simulator_public_key: string | null;
+  }>(
+    'SELECT replaced_at_ms,machine_id,simulator_public_key FROM executor_incarnations WHERE executor_incarnation=?',
     [incarnation],
   );
   if (seen !== undefined && (seen.replaced_at_ms !== null || seen.machine_id !== machine_id))
@@ -119,8 +123,18 @@ export function accept_lease_in_transaction(
       [now_ms, machine_id, incarnation],
     );
     tx.run(
-      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,replaced_at_ms,machine_id) VALUES (?,?,NULL,?) ON CONFLICT(executor_incarnation) DO NOTHING',
-      [incarnation, now_ms, machine_id],
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,replaced_at_ms,machine_id,simulator_public_key) VALUES (?,?,NULL,?,?) ON CONFLICT(executor_incarnation) DO NOTHING',
+      [incarnation, now_ms, machine_id, request.simulator_public_key ?? null],
+    );
+  } else if (
+    request.simulator_public_key &&
+    request.simulator_public_key !== seen?.simulator_public_key
+  ) {
+    // A failed update trial can lease before its replacement replays the handoff.
+    // Once a Ticket has been assigned this incarnation may have signed records.
+    tx.run(
+      "UPDATE executor_incarnations SET simulator_public_key=? WHERE executor_incarnation=? AND NOT EXISTS (SELECT 1 FROM executor_child_assignments WHERE executor_incarnation=? AND principal_kind='ticket')",
+      [request.simulator_public_key, incarnation, incarnation],
     );
   }
   const current: PresenceRecord = {

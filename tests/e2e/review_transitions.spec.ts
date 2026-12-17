@@ -42,8 +42,8 @@ async function waitingMessages(server: ServerHandle, count: number): Promise<voi
 }
 
 test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signalServer, newContext }) => {
-  // Layout and a slow network are both needed: the next card loads its messages after it is
-  // drawn, and a card that is shown before they arrive grows or moves while it arrives.
+  // A prepared message card must keep its height and controls through the phone
+  // transition even when a fresh conversation read would take longer than the slide.
   test.setTimeout(120_000);
   const server = signalServer;
   await waitingMessages(server, 2);

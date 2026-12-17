@@ -338,39 +338,8 @@ test('publication failure after receipt commit does not append or deliver twice'
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #7: an old turn's terminal event must not end its successor.
-test('a turn ends once and its late terminal event does not end the next turn', async () => {
-  const f = setup();
-  await f.start();
-  await f.send();
-  const child = await f.child;
-  const old = f.core.runtime_turn('core')!.token;
-  await child.finish();
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  await f.send('two', 'second');
-  await child.emit(new TurnEnded({ ending: 'completed' }), old);
-  await child.emit(
-    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
-    old,
-  );
-  await child.emit(
-    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
-    old,
-  );
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
-  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-    'prompt',
-    'turn_ended',
-    'prompt',
-  ]);
-  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-});
-
 // Inventory #16: the queue entry disappears before its receipt, but sender identity must remain.
-test('dequeued sender identity waits for the receipt instead of crossing the wire again', async () => {
+test('a dequeued sender writes once and late events cannot end its turn', async () => {
   const f = setup();
   await f.start();
   await f.send();
@@ -380,6 +349,7 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   );
   const child = await f.child;
   await child.configure('write_prompt', { barrier: 'queued-receipt' });
+  const old = f.core.runtime_turn('core')!.token;
   await child.finish();
   await child.wait_for_barrier('queued-receipt');
   expect(await f.core.held_prompts('core')).toEqual([]);
@@ -393,6 +363,19 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
   ).toHaveLength(2);
+  // The old turn can still send stale terminal, text and tool events after the receipt.
+  await child.emit(new TurnEnded({ ending: 'completed' }), old);
+  await child.emit(
+    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
+    old,
+  );
+  await child.emit(
+    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
+    old,
+  );
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
     'prompt',
     'turn_ended',
@@ -540,19 +523,30 @@ test('a failed admission save releases preparation before any provider starts', 
 });
 
 // A too-old CLI is refused before the launch record, so no custody needs proving afterwards.
-test('the CLI floor check refuses a turn before child custody is written', async () => {
+test('a saved session must pass the CLI floor and continuity check before launch', async () => {
   const custody = () =>
     f.database.read((sql) => sql.all('SELECT state FROM conversation_child_custody'));
   const observed: unknown[] = [];
   const start = vi.fn();
+  const checking = new Deferred<void>();
+  const release = new Deferred<void>();
+  const check_resume = vi.fn(async () => {
+    checking.resolve();
+    await release.promise;
+    throw new Error('The saved account changed.');
+  });
+  let compatible = false;
   const factory: BackendChildFactory = () =>
     ({
       stop_outside_lock: false,
       async confirm_cli_compatible() {
+        if (compatible) return;
         observed.push(custody());
         throw new BackendSpawnFailed('Update Codex to at least 0.148.0.');
       },
+      check_resume,
       start,
+      async stop() {},
     }) as unknown as BackendChild;
   const f = setup({
     core: {
@@ -561,6 +555,8 @@ test('the CLI floor check refuses a turn before child custody is written', async
   });
   try {
     await f.start();
+    const state = f.core.conversations.get('core')!;
+    state.record = new ConversationRecord({ ...state.record, vendor_session_cursor: 'saved' });
     const before = custody();
     expect(before).not.toContainEqual({ state: 'launch_pending' });
     expect(await f.send()).toEqual(
@@ -571,7 +567,30 @@ test('the CLI floor check refuses a turn before child custody is written', async
     expect(observed).toEqual([before]);
     expect(custody()).toEqual(before);
     expect(start).not.toHaveBeenCalled();
+    expect(check_resume).not.toHaveBeenCalled();
+
+    // After the CLI update, a message arrives during the check. A failed
+    // check must prevent the ordinary refusal drain from sending it.
+    compatible = true;
+    const sending = f.send('retry', 'retry');
+    await checking.promise;
+    expect(await f.send('later', 'second')).toBeInstanceOf(PromptDeliveryQueued);
+    release.resolve();
+    expect(await sending).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+    await f.core.wait_until_quiescent();
+    expect(start).not.toHaveBeenCalled();
+    expect(check_resume).toHaveBeenCalledOnce();
+    expect(state.held_prompts.map((message) => message.sender_message_id)).toEqual(['second']);
+    expect(f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored)).toBe(
+      true,
+    );
+    expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
+      kind: 'turn_ended',
+      ending: 'failed',
+      error_summary: expect.stringContaining('The saved account changed.'),
+    });
   } finally {
+    release.resolve();
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
@@ -597,6 +616,7 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       fates.push(await f.send('one', `sender-${index}`));
     return {
       fates,
+      errored: f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
       refusals: f.store
         .read_events_after('core', 0)
         .filter((row) => row.kind === 'prompt_delivery_refused')
@@ -615,9 +635,11 @@ const SESSION_DID_NOT_LOAD = new PromptDeliveryRefused({
 });
 function expect_session_load_refusal(
   observed: Awaited<ReturnType<typeof refused_resume>>,
+  attempts: number,
   ...texts: string[]
 ): void {
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD]);
+  expect(observed.errored).toBe(false);
+  expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
   expect(observed.logged).toHaveLength(1);
@@ -697,43 +719,35 @@ function failing_codex(standard_error: string): BackendChildFactory {
   );
 }
 
-test("a failed Claude resume records Claude's own error text", async () => {
+test('repeated Claude resume failures record the original error once', async () => {
   expect_session_load_refusal(
-    await refused_resume(failing_claude()),
+    await refused_resume(failing_claude(), 2),
+    2,
     'No conversation found with session ID: lost-session',
     'session file is missing',
   );
 });
 
-test("a failed Codex resume records Codex's own error text", async () => {
-  expect_session_load_refusal(
-    await refused_resume(failing_codex('ERROR codex_core: rollout file is missing\n')),
-    'no rollout found for thread lost-session',
-    'rollout file is missing',
-  );
-});
-
 // A refusal detail is shown in place of the friendly sentence, so it must hold no secret.
-test('a backend failure text is redacted in the record and the log', async () => {
+test('Codex resume errors preserve the cause and redact secrets in the record and log', async () => {
   const observed = await refused_resume(
     failing_codex(
-      'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
+      'ERROR codex_core: rollout file is missing\n' +
+        'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
         'token rejected: Bearer BEARERSECRET\n' +
         'config api_key=sk-ASSIGNEDSECRET\n',
     ),
   );
-  expect_session_load_refusal(observed, 'no rollout found for thread lost-session', '[redacted]');
+  expect_session_load_refusal(
+    observed,
+    1,
+    'no rollout found for thread lost-session',
+    'rollout file is missing',
+    '[redacted]',
+  );
   const kept = JSON.stringify(observed.refusals) + observed.logged.join('\n');
   for (const secret of ['QUERYSECRET', 'BEARERSECRET', 'ASSIGNEDSECRET'])
     expect(kept).not.toContain(secret);
-});
-
-// A worker step retries a lost session. Each retry must not add another row and log line.
-test('a repeated identical session-load failure is recorded and logged once', async () => {
-  const observed = await refused_resume(failing_claude(), 2);
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD, SESSION_DID_NOT_LOAD]);
-  expect(observed.refusals).toHaveLength(1);
-  expect(observed.logged).toHaveLength(1);
 });
 
 // The selection plan replaced the adapters' own restart throws, and `reject` has no producer

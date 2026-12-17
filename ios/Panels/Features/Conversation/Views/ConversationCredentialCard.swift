@@ -11,7 +11,13 @@ struct ConversationCredentialCard: View {
     let readOnly: Bool
     /// Who asks, where the screen around the card does not say it.
     var requester: String? = nil
+    /// In the conversation thread the request is an item (the conversation items' design):
+    /// a row with the ring and "Needs a key" that opens onto the form. Review keeps its card.
+    var inThread = false
+    @State private var threadCardOpen = true
+    @State private var showsKey = false
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var importing = false
     /// The file field being chosen. The picker clears `importing` before its completion runs.
     @State private var importTarget: String?
@@ -20,7 +26,8 @@ struct ConversationCredentialCard: View {
         let draft = drafts.draft(for: request)
         let current = CredentialRequestEntry.current(request, draft: draft)
         Group {
-            if current.state != "pending" { settled(current, draft: draft) }
+            if inThread { threadItem(current, draft: draft) }
+            else if current.state != "pending" { settled(current, draft: draft) }
             else if readOnly {
                 quietLine("\(current.provider ?? "API") API key · \(current.name ?? "") · Requested")
             } else { pending(current, draft: draft) }
@@ -40,6 +47,13 @@ struct ConversationCredentialCard: View {
             if let note = CredentialRequestEntry.deliveryNote(current) {
                 Text(note.text).font(ConversationTypography.metadata)
                     .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
+            }
+            if !readOnly, current.delivery?.status == "refused" {
+                Button(draft.busy ? "Sending…" : "Retry delivery") {
+                    keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                }
+                .buttonStyle(ReviewButtonStyle())
+                .disabled(draft.busy)
             }
             if let error = draft.error { errorText(error) }
         }
@@ -98,7 +112,7 @@ struct ConversationCredentialCard: View {
             if current.help?.isEmpty == false || current.helpUrl != nil { help(current, draft: draft) }
             if let error = draft.error { errorText(error) }
             if draft.stale {
-                Button("Review current key") { Task { await draft.act(.review, current, row: request, using: store.client) } }
+                Button("Review current key") { keyWrite(draft) { await draft.act(.review, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-review")
             }
@@ -106,12 +120,12 @@ struct ConversationCredentialCard: View {
                 Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             }
             HStack(spacing: PanelsTheme.Space.sm) {
-                Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
+                Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
                 if !draft.stale {
                     Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
-                        Task { await draft.submit(current, row: request, using: store.client) }
+                        keyWrite(draft) { await draft.submit(current, row: request, using: store.client) }
                     }
                     .buttonStyle(ReviewButtonStyle(primary: true))
                     .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))
@@ -174,6 +188,20 @@ struct ConversationCredentialCard: View {
             draft.error = nil
         } catch {
             draft.error = (error as? CredentialRequestFailure)?.message ?? "That file could not be read."
+            Haptics.play(.error)
+        }
+    }
+
+    /// A key write plays `press`, then its outcome: `warning` when this write found the key
+    /// changed under it, `error` beside a new reason, or `success`.
+    private func keyWrite(_ draft: CredentialRequestDraft, _ work: @escaping @MainActor () async -> Void) {
+        Haptics.play(.press); Haptics.prepare(.success)
+        let wasStale = draft.stale, shown = draft.error
+        Task {
+            await work()
+            if draft.stale && !wasStale { Haptics.play(.warning) }
+            else if draft.error == nil { Haptics.play(.success) }
+            else { Haptics.playError(shown: shown, now: draft.error) }
         }
     }
 
@@ -203,6 +231,203 @@ struct ConversationCredentialCard: View {
     private func errorText(_ text: String) -> some View {
         Text(text).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.error)
             .accessibilityIdentifier("credential-error")
+    }
+}
+
+extension ConversationCredentialCard {
+    /// The request as a conversation item. Waiting: the ring, "Needs a key" and the key it
+    /// needs, open onto the form. Settled: one still row, "API key saved" and the provider.
+    @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
+        let provider = current.provider ?? "API"
+        if current.state != "pending" {
+            let label = current.state == "rejected" ? "API key declined" : current.state == "replaced" ? "API key replaced"
+                : current.state == "reused" ? "API key reused" : "API key saved"
+            VStack(alignment: .leading, spacing: 4) {
+                ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
+                if let note = CredentialRequestEntry.deliveryNote(current) {
+                    Text(note.text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+                        .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
+                }
+                // The agent refused the outcome: send it again, without the key.
+                if !readOnly, current.delivery?.status == "refused" {
+                    Button(draft.busy ? "Sending…" : "Retry delivery") {
+                        keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                    }
+                    .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+                    .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
+                    .disabled(draft.busy)
+                }
+                if let error = draft.error { errorText(error).padding(.leading, 24) }
+            }
+        } else if readOnly {
+            ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: "\(provider) API key"))
+        } else {
+            ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: CredentialRequestEntry.title(current)),
+                                open: $threadCardOpen) {
+                threadForm(current, draft: draft)
+            }
+        }
+    }
+
+    @ViewBuilder private func threadForm(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
+        @Bindable var draft = draft
+        let replacement = CredentialRequestEntry.isReplacement(current)
+        VStack(alignment: .leading, spacing: 12) {
+            if let use = current.use, !use.isEmpty {
+                Text(use).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
+            }
+            threadField("Key name") {
+                if replacement {
+                    Text(current.name ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text).textSelection(.enabled)
+                } else {
+                    TextField("KEY_NAME", text: $draft.name)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(nil)
+                        .disabled(draft.busy)
+                        .accessibilityLabel("Key name").accessibilityIdentifier("credential-name")
+                        .modifier(ThreadInput())
+                }
+            }
+            if !draft.stale {
+                if let fields = CredentialRequestEntry.requestedFields(current) {
+                    ForEach(fields, id: \.name) { requested in
+                        threadField(requested.name) {
+                            if requested.file { fileChooser(requested.name, draft: draft) }
+                            else {
+                                keyInput(requested.name, text: Binding(
+                                    get: { draft.fields[requested.name] ?? "" },
+                                    set: { draft.fields[requested.name] = $0; draft.saveFailed = false }),
+                                    identifier: "credential-field-" + requested.name, draft: draft)
+                                keyNote(CredentialRequestEntry.pastedKeyNote(draft.fields[requested.name] ?? "", bearer: false))
+                            }
+                        }
+                    }
+                } else {
+                    threadField(replacement ? "New API key" : "API key") {
+                        keyInput(replacement ? "Paste the new key" : "Paste the key", text: Binding(
+                            get: { draft.secret }, set: { draft.secret = $0; draft.saveFailed = false }),
+                            identifier: "credential-secret", draft: draft)
+                        keyNote(CredentialRequestEntry.pastedKeyNote(draft.secret, bearer: current.authKind == "bearer"))
+                    }
+                }
+            }
+            if replacement {
+                Text("Replaces this key everywhere it is used.").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
+            }
+            if draft.helpOpen, current.help?.isEmpty == false || current.helpUrl != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let help = current.help, !help.isEmpty {
+                        Text(help).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
+                    }
+                    if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
+                        Link("\(current.provider ?? "Provider") guide", destination: link)
+                            .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(Color(hex: 0xd9d9d9))
+                    }
+                }
+            }
+            if let error = draft.error { errorText(error) }
+            if draft.stale {
+                Button("Review current key") { keyWrite(draft) { await draft.act(.review, current, row: request, using: store.client) } }
+                    .buttonStyle(ThreadKeyButtonStyle()).disabled(draft.busy)
+                    .accessibilityIdentifier("credential-review")
+            }
+            if draft.reviewed {
+                Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
+            }
+            // At accessibility sizes the actions stack, so no button is cut short.
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            actions {
+                if current.help?.isEmpty == false || current.helpUrl != nil {
+                    Button { draft.helpOpen.toggle() } label: {
+                        HStack(spacing: 2) {
+                            Text("How to get a key")
+                            ConversationItemIcon(mark: .icon(.chevron), size: 14)
+                                .rotationEffect(.degrees(draft.helpOpen ? 90 : 0))
+                                .animation(PanelsTheme.Item.expand, value: draft.helpOpen)
+                        }
+                        .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
+                        .foregroundStyle(PanelsTheme.Item.quiet).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
+                }
+                if !stacked { Spacer(minLength: 0) }
+                Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
+                    .buttonStyle(ThreadKeyButtonStyle()).disabled(draft.busy)
+                    .accessibilityIdentifier("credential-decline")
+                if !draft.stale {
+                    Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
+                        keyWrite(draft) { await draft.submit(current, row: request, using: store.client) }
+                    }
+                    .buttonStyle(ThreadKeyButtonStyle(primary: true))
+                    .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))
+                    .accessibilityIdentifier("credential-save")
+                }
+            }
+        }
+        .padding(.leading, 24).padding(.trailing, 16).padding(.top, 8).padding(.bottom, 16)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+            guard let name = importTarget else { return }
+            importTarget = nil
+            choose(result, field: name, body: current, draft: draft)
+        }
+    }
+
+    private func threadField<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
+                .foregroundStyle(Color(hex: 0xd9d9d9)).accessibilityHidden(true)
+            content()
+        }
+    }
+
+    /// The key: hidden by default, with a show button at its end.
+    private func keyInput(_ prompt: String, text: Binding<String>, identifier: String, draft: CredentialRequestDraft) -> some View {
+        HStack(spacing: 4) {
+            Group {
+                // A one-time-code type keeps iOS from offering to save the key to Passwords.
+                if showsKey { TextField(prompt, text: text) } else { SecureField(prompt, text: text) }
+            }
+            .font(.system(.footnote, design: .monospaced))
+            .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.oneTimeCode)
+            .disabled(draft.busy)
+            .accessibilityIdentifier(identifier)
+            Button { showsKey.toggle() } label: {
+                ConversationItemIcon(mark: .icon(.eye)).foregroundStyle(PanelsTheme.Item.quiet).frame(width: 32, height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showsKey ? "Hide the key" : "Show the key")
+        }
+        .modifier(ThreadInput())
+    }
+}
+
+/// An input in the key card: the canvas colour, 36 points tall at the default size.
+private struct ThreadInput: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 12).padding(.trailing, 4)
+            .frame(minHeight: 44)
+            .background(Color(hex: 0x121212), in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+    }
+}
+
+/// The key card's two buttons: Decline on the control colour, Save key filled.
+private struct ThreadKeyButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote, weight: .medium)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 32)
+            .foregroundStyle(primary ? Color(hex: 0x141414) : Color(hex: 0xd9d9d9))
+            .background(primary ? Color(hex: 0xededed) : PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

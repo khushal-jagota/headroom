@@ -1,5 +1,6 @@
 /** The same independent delivery budgets as the Python navigation runtime. */
 export const DELIVERY = {
+  commitBatchMilliseconds: 32,
   pollMilliseconds: 1000,
   heartbeatMilliseconds: 15_000,
   sendTimeoutMilliseconds: 10_000,

@@ -25,7 +25,6 @@ import { coalesced_change_pings, type ChangePings } from './change_pings.ts';
 import {
   LIVE_BACKPRESSURE_CLOSE_CODE,
   LIVE_CLOSE_CODES,
-  LIVE_COMPRESSION_MIN_BYTES,
   LIVE_FIRST_FRAME_MS,
   LIVE_HEARTBEAT_MS,
   LIVE_MAX_BUFFERED_BYTES,
@@ -36,6 +35,7 @@ import {
   type LiveSink,
   type LiveSubscriptionHandle,
 } from './contracts.ts';
+import { live_requests } from './requests.ts';
 import type { LiveSubscriptions } from './registry.ts';
 
 export interface LiveSocketServices {
@@ -68,6 +68,7 @@ class LiveSession {
   readonly #sessions: Set<LiveSession>;
   readonly #subscriptions = new Map<string, Subscription>();
   readonly #opened_at = Date.now();
+  readonly #requests: ReturnType<typeof live_requests>;
   #client: ClientIdentity | null = null;
   #pings: ChangePings | undefined;
   #release: (() => void) | undefined;
@@ -88,11 +89,13 @@ class LiveSession {
     services: LiveSocketServices,
     counter: ClientLiveStreams,
     sessions: Set<LiveSession>,
+    requests: ReturnType<typeof live_requests>,
   ) {
     this.#socket = socket;
     this.#services = services;
     this.#counter = counter;
     this.#sessions = sessions;
+    this.#requests = requests;
     sessions.add(this);
     this.#first_frame = setTimeout(
       () => this.#close(LIVE_CLOSE_CODES.bad_first_frame, 'bad first frame'),
@@ -156,6 +159,17 @@ class LiveSession {
       // Unreadable text counts as a bad frame below.
     }
     if (this.#client === null) return this.#admit(frame);
+    if (
+      frame?.op === 'request' &&
+      this.#requests &&
+      Number.isSafeInteger(frame.id) &&
+      (this.#client.kind === 'browser' || this.#client.kind === 'desktop')
+    ) {
+      void this.#requests(this.#client, frame)
+        .then((result) => this.#send(null, 'response', JSON.stringify(result)))
+        .catch(() => this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'request failed'));
+      return;
+    }
     if (frame?.op === 'subscribe') return void this.#subscribe(frame);
     if (frame?.op === 'unsubscribe' && typeof frame.id === 'string')
       return this.#unsubscribe(frame.id);
@@ -179,7 +193,14 @@ class LiveSession {
     if (client_update_required(client))
       return this.#close(LIVE_CLOSE_CODES.update_needed, 'update needed');
     this.#release = this.#counter.open(client, LIVE_SOCKET_PATH);
-    this.#send(null, 'ready', JSON.stringify({ heartbeat_ms: LIVE_HEARTBEAT_MS }));
+    this.#send(
+      null,
+      'ready',
+      JSON.stringify({
+        heartbeat_ms: LIVE_HEARTBEAT_MS,
+        requests: !!this.#requests && (client.kind === 'browser' || client.kind === 'desktop'),
+      }),
+    );
     this.#pings = coalesced_change_pings(this.#services.changes, () => {
       this.#send(null, 'change');
       return true;
@@ -328,16 +349,12 @@ const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length
  * client. Raw upgrades skip the request hooks, so this runs the same login check itself.
  */
 export function install_live_socket(app: FastifyInstance, services: LiveSocketServices): void {
-  // Compression is offered, never forced: a client that does not ask gets plain frames. Each
-  // frame stands alone, so the server keeps no compression memory for each socket.
+  // Each direction can reuse its own compression history on this connection. The
+  // repeated keys, scope and status of a turn then cost only references to earlier frames.
   const server = new WebSocketServer({
     noServer: true,
     maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES,
-    perMessageDeflate: {
-      threshold: LIVE_COMPRESSION_MIN_BYTES,
-      serverNoContextTakeover: true,
-      clientNoContextTakeover: true,
-    },
+    perMessageDeflate: true,
   });
   const sessions = new Set<LiveSession>();
   const counter = new ClientLiveStreams();
@@ -375,7 +392,13 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
       return;
     }
     server.handleUpgrade(request, socket, head, (ws) => {
-      new LiveSession(ws, services, counter, sessions);
+      new LiveSession(
+        ws,
+        services,
+        counter,
+        sessions,
+        live_requests(app, request, !!services.config.trusted_ingress_provider),
+      );
     });
   };
   app.server.on('upgrade', upgrade);

@@ -39,6 +39,7 @@ export class VideoSendAdmission implements MessageAdmission {
   private readonly sent: SentPiece[];
   private readonly sender_message_id: string;
   private readonly recipient: Principal;
+  private readonly sender: Principal;
   private checked = new Map<string, CheckedVideoUpload>();
   private content_prepared = false;
   private inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
@@ -51,6 +52,7 @@ export class VideoSendAdmission implements MessageAdmission {
     sent: SentPiece[],
     sender_message_id: string,
     recipient: Principal,
+    sender: Principal,
     service?: VideoUploadService,
   ) {
     this.service = service ?? new VideoUploadService(database, db_path);
@@ -60,6 +62,7 @@ export class VideoSendAdmission implements MessageAdmission {
     this.sent = sent;
     this.sender_message_id = sender_message_id;
     this.recipient = recipient;
+    this.sender = sender;
   }
 
   async preflight(current_conversation_id: string | null): Promise<MessageDeliveryResult | null> {
@@ -75,6 +78,7 @@ export class VideoSendAdmission implements MessageAdmission {
           this.checked.set(
             upload.upload_id,
             this.service.preflight(
+              this.sender,
               upload.upload_id,
               { ...this.destination, expected_conversation_id: current_conversation_id },
               this.sender_message_id,
@@ -183,13 +187,12 @@ export function video_send_admission(
   sender_message_id: string | null,
   destination: UploadDestination,
   recipient: Principal,
-  principal: Principal,
+  sender: Principal,
 ): VideoSendAdmission | null {
   const videos = sent.filter(
     (piece) => piece.piece === 'video_upload' || piece.piece === 'attachment_upload',
   );
   if (!videos.length) return null;
-  if (principal.kind !== 'owner') throw new HttpError(403, 'only the owner can attach files');
   if (!sender_message_id) throw new HttpError(422, 'attachments require sender_message_id');
   return new VideoSendAdmission(
     database,
@@ -199,6 +202,7 @@ export function video_send_admission(
     sent,
     sender_message_id,
     recipient,
+    sender,
   );
 }
 

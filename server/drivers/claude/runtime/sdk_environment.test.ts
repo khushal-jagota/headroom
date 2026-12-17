@@ -44,7 +44,8 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
   }
   syncBuiltinESMExports();
   vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'sdk-py');
-  vi.stubEnv('SDK_INHERITED_TEST_VALUE', 'inherited');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'synthetic');
+  vi.stubEnv('CLAUDE_CONFIG_DIR', '/synthetic/profile');
   vi.stubEnv('CLAUDECODE', '1');
   vi.stubEnv('NODE_OPTIONS', '--sdk-environment-probe');
   vi.stubEnv('DEBUG', 'sdk-environment-probe');
@@ -55,11 +56,13 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
     const server_environment = { ...process.env };
     const { CLAUDE_AGENT_SDK_VERSION } = await import('./sdk.ts');
     const expected_environment: NodeJS.ProcessEnv = {
-      ...process.env,
+      CLAUDE_CONFIG_DIR: '/synthetic/profile',
       CLAUDE_CODE_ENTRYPOINT: 'panels',
       CLAUDE_AGENT_SDK_VERSION,
     };
-    delete expected_environment.CLAUDECODE;
+    for (const key of ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER']) {
+      if (process.env[key] !== undefined) expected_environment[key] = process.env[key];
+    }
     const { probe_claude_model_catalog } = await import('./model_catalog.ts');
     await expect(
       probe_claude_model_catalog('/synthetic/claude-metadata-probe', children),

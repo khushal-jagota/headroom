@@ -49,7 +49,7 @@ function draw(options: { expanded: boolean; settled?: boolean; status?: Partial<
   ];
   const reader = {
     id: "c", lens: options.lens ?? "focus", pages, coverage: 5, entryPhase: "ready",
-    status: { turn_key: "turn:e1", pending_permission: null, pending_user_input: null, ...options.status },
+    status: { rest: {}, turn_key: "turn:e1", pending_permission: null, pending_user_input: null, ...options.status },
     restorationAnchor: null, restorationAttempt: 0, discardedBodies: 0, openTools: new SvelteSet<string>(),
     isExpanded: (scope: ViewHistoryScope) => expanded.has(`${scope.kind}:${scope.key}`),
     expand: async () => {}, load: async () => {}, textBodyReady: () => {}, failTextRestoration: () => {},

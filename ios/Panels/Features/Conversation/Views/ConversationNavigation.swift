@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import PhotosUI
 
@@ -68,11 +69,13 @@ struct ConversationNavigation: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
-                    ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
-                                        active: !(conversationModels?.openPages.contains(owner) ?? false),
-                                        open: { textEntry.endEditingBeforeNavigation { open() } },
-                                        model: model, speech: speech, refreshError: refreshError, retry: retry)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
+                    AfterSidebarClose {
+                        ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
+                                            active: !(conversationModels?.openPages.contains(owner) ?? false),
+                                            open: { textEntry.endEditingBeforeNavigation { open() } },
+                                            model: model, speech: speech, refreshError: refreshError, retry: retry)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
+                    }
                 } else {
                     Color.clear.frame(height: surfaceHeight).accessibilityHidden(true)
                 }
@@ -116,20 +119,17 @@ struct ConversationScreen: View {
                                 model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                                ForEach(ConversationLens.allCases, id: \.self) { lens in
-                                    Text(lens.rawValue.capitalized).tag(lens)
-                                }
+                    // The lens is always in sight, as beside the desktop's message box: Focus
+                    // hides the agent's working replies, and the reader can see that it does.
+                    ToolbarItem(placement: .principal) {
+                        Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
+                            ForEach(ConversationLens.allCases, id: \.self) { lens in
+                                Text(lens.rawValue.capitalized).tag(lens)
                             }
-                            .onChange(of: model.lens) { _, _ in Haptics.selection() }
-                        } label: {
-                            Image(systemName: "ellipsis")
                         }
-                        .accessibilityLabel("Conversation actions")
-                        .accessibilityIdentifier("conversation-actions")
-                        .accessibilityValue(model.lens.rawValue.capitalized)
+                        .pickerStyle(.segmented).fixedSize()
+                        .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
+                        .accessibilityIdentifier("conversation-lens")
                     }
                 }
         }
@@ -202,7 +202,7 @@ private struct ConversationSurface: View {
                     currentConversationConfirmed = current == conversationID
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    model.reportReadFailure(error)
+                    model.reportReadFailure(error, transcript: false)
                 }
             }
             // The open tail below delivers the transcript and status. A conversation that
@@ -217,10 +217,20 @@ private struct ConversationSurface: View {
                 let generation = model.beginTail(resuming: after != nil)
                 defer { model.endTail(generation: generation) }
                 var applied = false, failed = false
+                // The first snapshot can be slow or lost on a poor link. Then one plain read
+                // fills the screen, so the chat never waits on the tail alone.
+                let fallback = Task { @MainActor in
+                    try await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled, model.tailAfterSequence == nil else { return }
+                    await model.refresh(using: store.client, transcript: isPage)
+                }
+                defer { fallback.cancel() }
                 do {
                     for try await frame in store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
                         let before = configurationFacts
-                        guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else { break }
+                        guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
+                            break
+                        }
                         // Held prompts, the read boundary and the running model change with a
                         // new owner message, a turn edge or a held prompt's arrival, and are
                         // read once per connection.
@@ -235,11 +245,11 @@ private struct ConversationSurface: View {
                 }
                 if Task.isCancelled { return }
                 // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection after 2 s. A stream the server ends cleanly before its first
-                // frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
+                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
+                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
                 // not cost it a request every 2 s.
                 misses = applied || failed ? 0 : misses + 1
-                let wait: Duration = applied ? .milliseconds(250) : failed ? .seconds(2) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
@@ -260,9 +270,14 @@ private struct ConversationSurface: View {
     private func readConfiguration() async {
         let api = store.client
         let id = model.conversationID, generation = model.readerGeneration
-        if let configuration = try? await api.conversationConfiguration(owner, id: id), !Task.isCancelled,
-           api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID {
+        do {
+            let configuration = try await api.conversationConfiguration(owner, id: id)
+            guard !Task.isCancelled, api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID else { return }
             model.applyConfiguration(configuration)
+        } catch {
+            // A configuration this build cannot read says so, as any other failed read does.
+            guard !Task.isCancelled, generation == model.readerGeneration, id == model.conversationID else { return }
+            model.reportReadFailure(error, transcript: false)
         }
     }
 
@@ -309,7 +324,7 @@ private struct ConversationSurface: View {
                             if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
@@ -358,7 +373,27 @@ private struct ConversationSurface: View {
                     }
                 }.disabled(changingQueue).padding(.horizontal, 12)
             }
-            ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
+            if !isPage, let request = model.status?.requests.first {
+                Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
+                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            } else if isPage, model.status?.requests.isEmpty == false, let id = model.conversationID {
+                if let problem = model.error ?? refreshError {
+                    Text(problem).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Web.error)
+                }
+                Button("Stop turn", role: .destructive) {
+                    Task {
+                        guard model.conversationID == id, model.status?.requests.isEmpty == false else { return }
+                        Haptics.play(.press)
+                        do {
+                            try await store.client.interruptConversation(id)
+                            await model.refresh(using: store.client, transcript: true)
+                        }
+                        catch { model.error = error.localizedDescription; Haptics.play(.error) }
+                    }
+                }.frame(minHeight: 44)
+            } else {
+                ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
+            }
         }
         .padding(.bottom, 1)
         .accessibilityElement(children: .contain)
@@ -375,142 +410,183 @@ private struct ConversationSurface: View {
                 let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
+                Haptics.play(.success)
                 await model.refresh(using: store.client, transcript: true)
                 let configuration = try await store.client.conversationConfiguration(owner, id: id)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription }
+                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
     }
 }
 
 struct ConversationThread: View {
-    @State private var refusedNote: (note: String, retryID: String?, failedID: String?, editableID: String?)?
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var readOnly = false
     var active = false
     @State private var appeared = false
     @State private var visibleRowIDs: Set<String> = []
+    @State private var choosingModel = false
+    private var requests: [ConversationStatus.RequestIdentity] {
+        readOnly ? [] : model.status?.requests ?? []
+    }
+
+    @ViewBuilder private func askCard(_ request: ConversationStatus.RequestIdentity) -> some View {
+        if let id = model.conversationID {
+            ConversationAskCard(request: request, id: id, owner: owner, model: model)
+                .id("\(store.baseURL)|\(id)|\(request.rowKey)|\(request.requestId)")
+        }
+    }
+
     private var activityUnknown: Bool {
         model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
     }
-    private var readBoundary: ConversationReadBoundary? {
-        model.visibleReadBoundary(rowIDs: visibleRowIDs, active: active && appeared && !store.contentCovered)
-    }
+    private var reading: Bool { active && appeared && !store.contentCovered }
+    private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var readingRow = ConversationReadingRow()
+    @State private var scrollPhase = ScrollPhase.idle
     private func note(_ row: ConversationRow) -> String? {
         guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
         guard let generic = body.answerSentence, let specific = body.answerSentence(machineName: name) else { return row.note }
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
-    /// The server refused this message. Like Messages: a red mark that offers Try Again.
-    private func refusedMark(note: String, retryID: String?, failedID: String?, editableID: String?) -> some View {
-        Button { refusedNote = (note, retryID, failedID, editableID) } label: {
-            Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .disabled(model.sending || model.preparingPhoto)
-        .accessibilityLabel("Not delivered")
-        .accessibilityHint(note)
-        .accessibilityIdentifier("conversation.refused")
+    /// Focus can show a task whose turn it hides: the turn's clock stands above that task.
+    private func workHead(_ turn: ConversationStatus.BackgroundWork) -> some View {
+        ConversationTurnClock(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
+                              settled: true, duration: nil, activityUnknown: activityUnknown)
+            .padding(.bottom, 16)
     }
+
     var body: some View {
+        let layout = model.threadLayout
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if model.status?.diagnosticsExpired == true {
-                        Text("Some diagnostic history expired.")
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20).accessibilityIdentifier("conversation-diagnostics-expired")
+                        ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
+                            .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
                     }
                     if model.older != nil {
-                        Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
-                            .disabled(model.loadingOlder).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 20)
-                    }
-                    ForEach(model.rows) { row in
-                        HStack {
-                            if row.own { Spacer(minLength: 28) }
-                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
-                                editableID: readOnly ? nil : row.editableID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
-                                .layoutPriority(1)
-                            if !row.own { Spacer(minLength: 0) }
-                        }
-                            .padding(.bottom, row.presentation == .workGroup && row.item?.entryCount == 1 && model.bodyErrors[row.item?.key ?? ""] == nil ? 0 : 20)
-                            .id(row.id)
-                            .onScrollVisibilityChange(threshold: 0.01) { visible in
-                                if visible { visibleRowIDs.insert(row.id) }
-                                else { visibleRowIDs.remove(row.id) }
+                        Button("Earlier messages") {
+                            Task {
+                                await model.loadOlder(using: store.client) {
+                                    guard appeared, scrollPhase == .idle, !scrollPolicy.shouldFollowContent,
+                                          !scrollPolicy.returningToLatest else { return }
+                                    chooseReadingRow()
+                                    if let id = readingRow.id, let place = readingRow.places[id] {
+                                        readingRow.page = .init(id: id, screen: place.onScreen)
+                                    }
+                                }
                             }
+                        }
+                            .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                            .disabled(model.loadingOlder).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
+                    }
+                    // Until the server's rows arrive, the chat says so. It never passes off the
+                    // phone's own unsent messages as the whole conversation.
+                    if model.items.isEmpty, model.transcriptLoading || model.transcriptReadFailed {
+                        ConversationStatusLineView(line: .init(mark: .icon(.info), words: model.transcriptReadFailed ? "Messages did not load. The app tries again." : "Loading messages"))
+                            .padding(.bottom, 16)
+                            .accessibilityIdentifier("conversation-transcript-loading")
+                    }
+                    // Focus can show a task without its turn. Put the clock above the first such row.
+                    let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
+                        layout.shown.first { $0.item?.turnKey == turn.key }?.id
+                    }
+                    ForEach(layout.shown) { row in
+                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
+                        threadRow(row, layout: layout)
+                    }
+                    // Status also names requests outside the retained transcript.
+                    ForEach(requests, id: \.rowKey) { request in
+                        if !layout.shown.contains(where: { $0.item?.key == request.rowKey }) {
+                            askCard(request).id(request.rowKey).padding(.top, 16)
+                        }
                     }
                     if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
-                        Text("Stopped before it finished")
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
+                        ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
+                            .padding(.top, 16).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if model.status?.activity == .background {
-                        ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
-                            HStack(spacing: 8) {
-                                if !activityUnknown { RingSpinner(size: .compact) }
-                                Text("Background task: " + task.taskDescription)
-                            }
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20)
-                            .accessibilityIdentifier("conversation-background-task")
-                        }
-                    }
+                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn).padding(.top, 16) }
                 }
-                }.padding(.horizontal, 20).padding(.bottom, 12)
+                }.padding(.horizontal, 20).padding(.bottom, 32)
+                .coordinateSpace(.named(ConversationReadingRow.space))
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
-            .confirmationDialog(refusedNote?.note ?? "", isPresented: Binding(get: { refusedNote != nil }, set: { if !$0 { refusedNote = nil } }), titleVisibility: .visible) {
-                if let id = refusedNote?.retryID {
-                    Button("Try Again") { Task { await model.retry(id, to: owner, using: store.client) } }
-                        .accessibilityIdentifier("conversation.retry")
+            .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
+            .safeAreaInset(edge: .bottom) {
+                if let request = requests.first(where: { pending in !visibleRowIDs.contains(pending.rowKey) && model.rows.contains(where: { $0.item?.key == pending.rowKey }) }) {
+                    Button(request.kind == "permission" ? "Show permission request" : "Show question") {
+                        readingRow.page = nil
+                        proxy.scrollTo(request.rowKey, anchor: .top)
+                    }
+                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
                 }
-                if let id = refusedNote?.editableID {
-                    Button("Edit") { model.editFailed(id) }
-                        .accessibilityIdentifier("conversation.edit-failed")
-                }
-                if let id = refusedNote?.failedID {
-                    Button("Remove", role: .destructive) { model.removeFailed(id) }
-                        .accessibilityIdentifier("conversation.remove-failed")
-                }
-                Button("Cancel", role: .cancel) { refusedNote = nil }
             }
             .onAppear { appeared = true }
-            .onDisappear { appeared = false; visibleRowIDs = []; model.setVisibleRows([]); model.credentialDrafts.clearSecrets() }
+            .onChange(of: model.olderPageRevision) { _, _ in
+                readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
+            }
+            .onDisappear {
+                appeared = false
+                readingRow.page = nil
+                visibleRowIDs = []
+                model.setVisibleRows([])
+                model.setThreadMoving(false)
+                model.credentialDrafts.clearSecrets()
+            }
+            .onChange(of: model.lens) { _, _ in
+                readingRow.page = nil
+                readingRow.held.release()
+                readingRow.places = readingRow.places.filter { id, _ in layout.shown.contains { $0.id == id } }
+                visibleRowIDs = visibleRowIDs.intersection(readingRow.places.keys)
+                updateVisibleRows()
+                model.setVisibleRows(visibleRowIDs)
+            }
+            .onChange(of: model.showDeferredLatest) { _, delayed in
+                if delayed && appeared && scrollPhase == .idle && scrollPolicy.shouldFollowContent {
+                    model.resumeWindowIfReady(followingLatest: true)
+                }
+            }
             .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
-            .onChange(of: model.conversationID) { _, _ in visibleRowIDs = [] }
-            .onChange(of: model.lens) { _, _ in visibleRowIDs = [] }
-            .task(id: readBoundary) {
-                await model.acknowledgeVisibleRows(visibleRowIDs, active: active && appeared && !store.contentCovered, using: store.client)
+            .onChange(of: model.conversationID) { _, _ in
+                visibleRowIDs = []
+                model.setThreadMoving(false)
+                // The page can switch to the owner's next conversation in place. That one
+                // opens at its newest line, with nothing of the last one's reading kept.
+                scrollPolicy = ConversationScrollPolicy()
+                readingRow = ConversationReadingRow()
+                position.scrollTo(edge: .bottom)
             }
+            .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
             .contentMargins(.top, 12, for: .scrollContent)
-            .task {
-                await model.prepareOpening(using: store.client)
-                guard !Task.isCancelled else { return }
-                scrollPolicy.open(atUnread: model.firstUnreadID != nil)
-                if let id = model.firstUnreadID { proxy.scrollTo(id, anchor: .top) }
-                else { position.scrollTo(edge: .bottom) }
-            }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(scrollPolicy.shouldFollowContent ? .bottom : .top, for: .sizeChanges)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition($position)
             .onScrollPhaseChange { old, phase, context in
+                scrollPhase = phase
+                if phase != .idle {
+                    readingRow.held.release()
+                    readingRow.page = nil
+                } else {
+                    updateVisibleRows()
+                    model.setVisibleRows(visibleRowIDs)
+                }
+                model.setThreadMoving(phase != .idle)
+                chooseReadingRow()
                 if phase == .tracking || phase == .interacting { scrollPolicy.beginGesture() }
                 if phase == .idle {
                     if scrollPolicy.returningToLatest {
@@ -523,11 +599,18 @@ struct ConversationThread: View {
             }
             .onScrollGeometryChange(for: CGSize.self) {
                 CGSize(width: $0.containerSize.height, height: $0.contentSize.height)
-            } action: { _, _ in
+            } action: { _, size in
+                readingRow.height = size.width
+                updateVisibleRows()
                 if scrollPolicy.shouldFollowContent { position.scrollTo(edge: .bottom) }
             }
-            .onScrollGeometryChange(for: Double.self) { distanceFromLatest($0) } action: { _, distance in
-                scrollPolicy.measure(distance: distance)
+            .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
+                readingRow.offset = new.offset
+                readingRow.held.measure(new.offset)
+                if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
+                updateVisibleRows()
+                if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
+                scrollPolicy.measure(distance: new.distanceFromLatest)
             }
             .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, _ in
                 if old != nil { scrollPolicy.receiveOutput() }
@@ -535,10 +618,11 @@ struct ConversationThread: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 ZStack {
-                    if scrollPolicy.showLatest || model.hasNewerHistory {
+                    if scrollPolicy.showLatest || model.hasNewerHistory || model.showDeferredLatest {
                         Button {
+                            readingRow.page = nil
                             Task {
-                                if model.hasNewerHistory { await model.returnToLatest(using: store.client) }
+                                if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
                             }
                             scrollPolicy.returnToLatest()
                             withAnimation(reduceMotion ? nil : PanelsTheme.Motion.entrance, completionCriteria: .removed) {
@@ -579,9 +663,87 @@ struct ConversationThread: View {
         .reviewArtifactLinks(dock: .conversation(owner))
     }
 
+    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
+        VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                if row.own { Spacer(minLength: 28) }
+                // A live permission request or question is answered here, in its card.
+                if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
+                    askCard(request)
+                } else {
+                    ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
+                                              answerNote: note(row), readOnly: readOnly, steps: layout.steps[row.id] ?? [],
+                                              chooseModel: readOnly ? nil : { choosingModel = true })
+                        .layoutPriority(1)
+                }
+                if !row.own { Spacer(minLength: 0) }
+            }
+            if row.own, let note = row.note { ownMessageNote(row, note: note) }
+        }
+            .padding(.top, layout.gapAbove[row.id] ?? 0)
+            .id(row.id)
+            .onGeometryChange(for: ConversationReadingRow.Place.self) {
+                let onScreen = $0.frame(in: .scrollView(axis: .vertical))
+                let gap = layout.textInset(for: row)
+                return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY + gap,
+                                                    onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY,
+                                                    gap: gap)
+            } action: { place in hold(row.id, place: place) }
+            .onDisappear {
+                readingRow.places[row.id] = nil
+                updateVisibleRows()
+            }
+    }
+
+    private func updateVisibleRows() {
+        if let visible = readingRow.visibleIDs(), visible != visibleRowIDs { visibleRowIDs = visible }
+    }
+
+    /// Keeps the row being read where it is on screen while the reader is still and a row
+    /// above it changes height or leaves the kept window. The scroll place moves by exactly
+    /// as much as that row moved in the content. While the list scrolls, its own height
+    /// guesses are its business: a correction then would fight the finger or the fling.
+    private func hold(_ id: String, place: ConversationReadingRow.Place) {
+        let previous = readingRow.places[id]
+        readingRow.places[id] = place
+        let visible = readingRow.isVisible(place)
+        if visible {
+            if !visibleRowIDs.contains(id) { visibleRowIDs.insert(id) }
+        } else if visibleRowIDs.contains(id), readingRow.height > 0,
+                  visibleRowIDs.count > 1 || readingRow.held.target == nil {
+            visibleRowIDs.remove(id)
+        }
+        // A page of unseen rows gives the lazy stack only an estimate. Make
+        // it lay out the named row, then restore the inset in that same pass.
+        if readingRow.page?.id == id {
+            if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
+            return
+        }
+        // A row the list drew again has no earlier place to compare.
+        guard readingRow.id == id, let previous else { return }
+        let moved = place.top - previous.top
+        guard abs(moved) > 0.5, scrollPhase == .idle,
+              !scrollPolicy.shouldFollowContent, !scrollPolicy.returningToLatest else { return }
+        position.scrollTo(y: readingRow.held.hold(moved: moved, measured: readingRow.offset))
+    }
+    /// The reader's row is the one at the top edge of the screen. It changes only when the
+    /// reader scrolls, so a layout change cannot hand the hold to a row it moved.
+    private func chooseReadingRow() {
+        let places = readingRow.places.filter { readingRow.isVisible($0.value) }
+        let id = places.first { $0.value.onScreen <= 0.5 && $0.value.bottomOnScreen > 0.5 }?.key
+            ?? places.filter { $0.value.onScreen > 0.5 }.min { $0.value.onScreen < $1.value.onScreen }?.key
+        readingRow.id = id
+    }
+
     private func distanceFromLatest(_ geometry: ScrollGeometry) -> Double {
         max(0, geometry.contentSize.height - geometry.visibleRect.maxY)
     }
+}
+
+private struct ThreadScroll: Equatable {
+    /// The scroll place as `ScrollPosition` counts it: from the top of the content, inside its insets.
+    let offset: Double
+    let distanceFromLatest: Double
 }
 
 /// A backend's mark in a 16-point frame: the bundled mark, the driver's PNG icon, or its
@@ -662,7 +824,7 @@ struct ConversationModelSheet: View {
                     // More than three agents would cut each other's names short in one row,
                     // so a crowded row shows marks only; each mark still carries its name.
                     let installed = backends.filter(\.installed)
-                    Picker("Agent", selection: $backend) {
+                    Picker("Agent", selection: Binding(get: { backend }, set: { backend = $0; Haptics.play(.selection) })) {
                         ForEach(installed) { entry in
                             HStack {
                                 ConversationBackendMark(backend: entry.id)
@@ -672,17 +834,17 @@ struct ConversationModelSheet: View {
                     }.pickerStyle(.segmented).disabled(model.conversationID != nil)
                 }
                 Section("Model") {
-                    Picker("Model", selection: $selection) {
+                    Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
                         ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
-                    Section("Reasoning") { Picker("Reasoning", selection: $effort) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
+                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { effort }, set: { effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
                 }
                 if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
                 Button {
                     model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
-                    Haptics.selection(); dismiss()
+                    Haptics.play(.success); dismiss()
                 } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selection.isEmpty)
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
@@ -715,6 +877,9 @@ struct ConversationDetailSmokeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [AppRoute] = []
+    // Every pushed route reads these, as under AppShell.
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             List {
@@ -723,6 +888,8 @@ struct ConversationDetailSmokeView: View {
                 NavigationLink("Chief fixture", value: AppRoute.chief)
             }.panelsScreen()
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "\(store.baseURL.absoluteString):\(scenePhase == .active)") {
             if scenePhase == .active { await store.run() }
         }
@@ -734,6 +901,8 @@ struct ConversationSmokeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var refreshError: String?
     @State private var path: [AppRoute] = []
+    @State private var savedReviewWork = ReviewSavedWork()
+    @State private var reviewSession = ReviewSession()
     var body: some View {
         RouteStack(path: $path) {
             ScrollView {
@@ -755,6 +924,8 @@ struct ConversationSmokeView: View {
                     }
                 }
         }
+        .environment(savedReviewWork)
+        .environment(reviewSession)
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await Outbox.shared.run(api: store.client) }
         }
@@ -798,5 +969,54 @@ struct ConversationCamera: UIViewControllerRepresentable {
             } else if let image = info[.originalImage] as? UIImage { completed(.photo(image)) }
             else { completed(nil) }
         }
+    }
+}
+
+extension ConversationThread {
+    /// What became of the person's message, under its bubble. One that did not go out says
+    /// "Not delivered · <reason>", offers Try again, and keeps the rest in "…".
+    @ViewBuilder func ownMessageNote(_ row: ConversationRow, note: String) -> some View {
+        let line = ConversationItemPresentation.undeliveredLine(note)
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            // The dot is part of the words, so it stays beside them when they wrap.
+            Group {
+                if line.failed {
+                    Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
+                } else { Text(line.words) }
+            }
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(line.words)
+            if line.failed, !readOnly {
+                if let id = row.retryID {
+                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                        .disabled(model.sending || model.preparingPhoto)
+                        .accessibilityIdentifier("conversation.retry")
+                }
+                Menu {
+                    if let id = row.editableID {
+                        Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
+                    }
+                    if ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                        Button("Choose another model") { choosingModel = true }
+                    }
+                    Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
+                    if let id = row.failedID {
+                        Button("Dismiss", role: .destructive) { model.removeFailed(id) }.accessibilityIdentifier("conversation.remove-failed")
+                    }
+                } label: {
+                    ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
+                        .frame(width: 32, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("More actions for this message")
+                .accessibilityIdentifier("conversation.message-menu")
+            }
+        }
+        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")
     }
 }

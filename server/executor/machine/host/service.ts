@@ -1,10 +1,15 @@
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
+import { SimulatorClones } from '../simulators/clones.ts';
+import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
 import { reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
+import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
+import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
+import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
 import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
@@ -155,7 +160,24 @@ export class MachineHostService {
     this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
+    let warming: { url: string; done: Promise<void> } | undefined;
+    const workspace_git = {
+      children: this.one_shot_children,
+      environment: adapters.environment,
+      pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
+    };
+    const simulators =
+      process.platform === 'darwin'
+        ? new SimulatorClones(
+            configuration.paths,
+            mac_simctl(this.child_processes),
+            identity.executor_incarnation,
+            (ticket_id, issuer) =>
+              this.client.workspace_states([ticket_id], this.controller.signal, issuer),
+          )
+        : undefined;
     this.runner = new MachineRunner({
+      simulators,
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
@@ -172,10 +194,7 @@ export class MachineHostService {
       live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
-      workspace_git: {
-        children: this.one_shot_children,
-        environment: adapters.environment,
-      },
+      workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
@@ -198,6 +217,25 @@ export class MachineHostService {
     });
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
+      warm_repository: async (url, signal) => {
+        if (warming || local_server_address(this.client.server_url) === null) return;
+        const seconds = url.startsWith('file:///')
+          ? MIRROR_WARMUP_SECONDS
+          : NETWORK_MIRROR_WARMUP_SECONDS;
+        const done = warm_mirror(url, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]),
+          git_execution: workspace_git,
+          mirror_root: join(configuration.paths.root, 'cache', 'git-mirrors'),
+        }).catch(() => {
+          // A missed hint never fails the machine. Ticket preparation always fetches for itself.
+        });
+        warming = { url, done };
+        try {
+          await done;
+        } finally {
+          warming = undefined;
+        }
+      },
       client: this.client,
       runner: this.runner,
       journal,
@@ -208,6 +246,7 @@ export class MachineHostService {
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
     this.gateway = new AgentGateway({
+      simulators,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
@@ -275,6 +314,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({
+      simulators,
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
       presence: this.presence,
@@ -449,6 +489,8 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        // Load the skill publisher before the first launch. Each start still installs its snapshot.
+        this.skills.start();
         this.lease.start();
       });
     })();

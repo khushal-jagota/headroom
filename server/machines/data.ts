@@ -2,6 +2,8 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { BackendInstanceId } from '../drivers/core/identity.ts';
+import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import type { TicketLocale } from '../tickets/contracts.ts';
 import { MACHINE_ICONS, MACHINE_COLORS, type Machine } from './contracts.ts';
 
@@ -31,9 +33,19 @@ export function ticket_locale(machine_id: string): TicketLocale {
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
+  backend: BackendInstanceId,
 ): { machine_id: string; locale: TicketLocale } {
   const selected = machine_id ?? HOME_MACHINE_ID;
-  read_machine(sql, selected);
+  const machine = read_machine(sql, selected);
+  if (!machine_can_run(machine_driver_kinds(sql, selected), backend))
+    throw new PlannerError(
+      'validation',
+      `${machine.name} must report support for ${backend} before you can create a Ticket.`,
+      {
+        machine_id: selected,
+        employee_backend: backend,
+      },
+    );
   return { machine_id: selected, locale: ticket_locale(selected) };
 }
 

@@ -807,7 +807,7 @@ def main() -> int:
                                 {
                                     "held_prompt_id": p["id"],
                                     "sender_message_id": p["id"],
-                                    "content": [{"piece": "text", "text": p["text"]}],
+                                    "text": p["text"],
                                 }
                                 for p in stub.pending
                                 if not p["delivered"]

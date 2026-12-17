@@ -1,6 +1,7 @@
 import { QueryObserver } from "@tanstack/svelte-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startChangeStream, stopChangeStream } from "../src/lib/changeStream";
+import { postOwnerSend } from "../src/lib/conversation/ownerSend";
 import { queryClient } from "../src/lib/queryClient";
 import { get } from "svelte/store";
 import { connectionStatus, subscribeLive } from "../src/lib/liveSocket";
@@ -111,16 +112,35 @@ describe("contentless change stream refresh", () => {
     mountedRead.mockClear();
     const socket = await startOpen();
     expect(socket.url).toBe("wss://panels.test/api/live");
+    socket.open();
+    socket.serve(null, "ready", { requests: true });
+    await vi.advanceTimersByTimeAsync(0);
+    mountedRead.mockClear();
     socket.change();
+    // An open socket can swallow a send. HTTP must use the same receipt and
+    // the answer must refresh the mounted list before the pending deadline.
+    const http = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ conversation_id: "c", fate: "started" }));
+    vi.stubGlobal("fetch", http);
+    const path = "/api/chief/conversation/send";
+    const send = postOwnerSend(path, {
+      conversation_id: "c", sender_label: "Owner", sender_message_id: "one", mode: "queue", content: [{ piece: "text", text: "Hello" }]
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const frame = socket.sent.at(-1);
+    expect(frame).toMatchObject({ op: "request", path });
+    expect(http).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
-    socket.change();
-    await vi.advanceTimersByTimeAsync(499);
-    expect(mountedRead).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(http.mock.calls[0][1].body).toBe(frame?.op === "request" && frame.body);
+    await send;
     expect(mountedRead).toHaveBeenCalledTimes(1);
-    // A later burst gets its own fixed window, rather than an immediate refetch.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mountedRead).toHaveBeenCalledTimes(1);
+    // A later burst gets its own fixed window.
     socket.change();
-    await vi.advanceTimersByTimeAsync(1_499);
+    await vi.advanceTimersByTimeAsync(100);
+    socket.change();
+    await vi.advanceTimersByTimeAsync(1_399);
     expect(mountedRead).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(mountedRead).toHaveBeenCalledTimes(2);

@@ -76,13 +76,13 @@ struct ArtifactFileRow: View {
     private func copyLink() {
         guard let target else { return }
         UIPasteboard.general.url = target.previewURL(baseURL: store.baseURL)
-        Haptics.success()
+        Haptics.play(.success)
     }
     private func share() async {
         guard let target, !downloading else { return }
         downloading = true
         defer { downloading = false }
         do { shareDocument = try await store.client.artifactDocument(target); sharing = true }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = error.localizedDescription; Haptics.play(.error) }
     }
 }

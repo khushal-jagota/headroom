@@ -4,9 +4,10 @@ import { in_focus } from './bodies.ts';
 import type { EventEffect } from '../projection_contracts.ts';
 export function event_effect(
   payload: ConversationEventPayload,
-  preceding: ConversationEventPayload | null = null,
+  /** Whether this tool call or background task starts a subagent (recognized_tool_calls.ts). */
+  subagent = false,
 ): EventEffect {
-  const visible = in_focus(payload);
+  const visible = in_focus(payload, subagent);
   const effect = (
     row_kind: EventEffect['row_kind'],
     focus_visible = visible,
@@ -34,18 +35,18 @@ export function event_effect(
     case 'agent_turn_started':
       return effect('agent_turn_started', true, { opens_turn: true });
     case 'background_task_started':
-      return effect(payload.kind, false);
+      return effect(payload.kind, visible, {
+        lookup_kind: 'background_task',
+        lookup_id: payload.task_id,
+      });
     case 'background_task_ended':
-      // The adjacent turn header already says this completion. Keep its source fact,
-      // but do not draw the same completion twice. Other task endings stay visible.
-      return effect(
-        preceding?.kind === 'agent_turn_started' &&
-          preceding.reason ===
-            `Background task "${payload.task_description}" ${payload.task_status}`
-          ? null
-          : payload.kind,
-        false,
-      );
+      // A task is one row: its ending settles the row its start drew. An ending whose
+      // start is not in the record draws its own row.
+      return effect(payload.kind, visible, {
+        lookup_kind: 'background_task',
+        lookup_id: payload.task_id,
+        settlement: true,
+      });
     case 'prompt':
       return effect('prompt', visible, {
         opens_turn: payload.mode !== 'steer',
@@ -64,16 +65,19 @@ export function event_effect(
     case 'agent_message':
     case 'message_to_owner':
       return effect('agent_message');
+    case 'message_to_agent':
+      return effect('message_to_agent');
     case 'explicit_reply_missing':
       return effect(null, false);
     case 'tool_call_started':
     case 'tool_call_finished':
-      return effect('tool_call', false, {
+      return effect('tool_call', visible, {
         lookup_kind: 'tool',
         lookup_id: payload.tool_call_id,
         settlement: payload.kind === 'tool_call_finished',
       });
     case 'answer_applied':
+    case 'dangerous_mode_released':
       return effect(null, true);
     case 'permission_asked':
       return effect('permission_ask', true, {
@@ -112,7 +116,7 @@ export function event_effect(
     case 'context_compacted':
       return effect('context_compacted', false);
     case 'safety_check_refused':
-      return effect('safety_check_refused', false);
+      return effect('safety_check_refused');
     case 'command_reply':
       return effect('command_reply');
     case 'system_notice':

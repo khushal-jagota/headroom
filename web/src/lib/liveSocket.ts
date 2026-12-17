@@ -1,6 +1,7 @@
 import { writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
-import type { LiveClientFrame, LiveEnvelope, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
+import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
+import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
 import { browserClientIdentity } from "./clientIdentity";
 import {
@@ -373,6 +374,7 @@ function receive(own: WebSocket, raw: unknown): void {
       const announced = (envelope.data as { heartbeat_ms?: unknown } | undefined)?.heartbeat_ms;
       if (typeof announced === "number" && announced > 0) heartbeatMs = announced;
       armSilence(own);
+      if ((envelope.data as { requests?: boolean } | undefined)?.requests) openLiveRequests(own);
       ready = true;
       wasReady = true;
       wakeRetryUntil = 0;
@@ -383,7 +385,8 @@ function receive(own: WebSocket, raw: unknown): void {
       setStatus("connected");
       if (handlers !== null) for (const listener of [...connectedListeners]) listener();
       handlers?.ready();
-    } else if (envelope.kind === "change") handlers?.change();
+    } else if (envelope.kind === "response") answerLiveRequest(envelope.data as LiveResponse);
+    else if (envelope.kind === "change") handlers?.change();
     return;
   }
   const subscription = subscriptions.get(envelope.sub);
@@ -436,6 +439,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
   own.onopen = own.onmessage = own.onclose = null;
   try { own.close(); } catch { /* already closed */ }
   socket = null;
+  closeLiveRequests();
   ready = false;
   if (silenceTimer !== null) window.clearTimeout(silenceTimer);
   silenceTimer = null;
@@ -464,6 +468,7 @@ function closeSocket(): void {
   own.onopen = own.onmessage = own.onclose = null;
   try { own.close(); } catch { /* already closed */ }
   socket = null;
+  closeLiveRequests();
   ready = false;
   if (silenceTimer !== null) window.clearTimeout(silenceTimer);
   silenceTimer = null;

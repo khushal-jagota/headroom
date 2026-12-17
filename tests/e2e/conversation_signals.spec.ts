@@ -7,6 +7,7 @@
  * a read must reveal the spinner while the same actual work continues.
  * Neither a component test nor an API-only test exercises that complete boundary.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Route } from '@playwright/test';
@@ -22,7 +23,6 @@ import {
   expect,
   openPage,
   openReviewPass,
-  startReviewNew,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -86,6 +86,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
   await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
@@ -290,6 +291,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     `Please answer this displayed message about ${noteLink}.`,
   );
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openReviewPass(context, server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -396,7 +398,22 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     message_id: submitted[0].sender_message_id,
   });
   expect(submitted[0].conversation_id).toBe(conversation);
+  expect(bound).toBe(2);
   expect(submitted[0].owner_read_through_sequence).toBe(bound);
+  // Acceptance can precede delivery. The steer records the prompt and the read mark together.
+  await page.waitForFunction(
+    async ({ conversation, identity }) => {
+      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
+      const response = await fetch(endpoint);
+      const value = await response.json();
+      const rows = Array.isArray(value) ? value : value.events;
+      return rows.some(
+        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
+      );
+    },
+    { conversation, identity: submitted[0].sender_message_id as string },
+    { timeout: WAIT_MS },
+  );
   let snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
@@ -414,19 +431,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
   await expect(badge).toHaveText('1');
-  await page.waitForFunction(
-    async ({ conversation, identity }) => {
-      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
-      const response = await fetch(endpoint);
-      const value = await response.json();
-      const rows = Array.isArray(value) ? value : value.events;
-      return rows.some(
-        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
-      );
-    },
-    { conversation, identity: submitted[0].sender_message_id as string },
-    { timeout: WAIT_MS },
-  );
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The reply was recorded once, as a steer into the running turn.
@@ -478,24 +482,23 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     'This message arrives after the displayed read boundary.',
   );
   await expect(badge).toHaveText('1');
-  await card.locator('[data-review-mark-read]').click();
-  await expect(page.locator('[data-review-item-type=message]')).toHaveCount(0);
-  await expect(page.locator('[data-review-ticket-card]')).toHaveCount(0);
-  // A reset leaves the old unread run addressable. Open must not follow the new pointer.
+  // Replace the conversation while its unread card is open. History still opens the exact thread.
   const replacement = 'review-replacement-proof';
+  await captureSuccess(page, 'review-before-replacement.png');
   await post(server, `/api/test/signals/${replacement}/start`);
   await bindConversation(server, 'ticket', identity, replacement);
-  await connectedMessage(server, conversation, sender, 'An unread message in the earlier conversation.');
-  await page.reload();
-  await startReviewNew(page);
-  const historical = page.locator('[data-review-item-type="message"]');
-  await expect(historical).toHaveAttribute('data-conversation-id', conversation);
-  // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.
-  await page.locator('[data-review-item-type="message"] [data-open-conversation], [data-stage-top-line] [data-open-conversation]').first().click();
+  await expect(page.locator('[data-review-final-count="0"]')).toBeVisible({ timeout: WAIT_MS });
+  await expect(badge).toHaveText('');
+  await expect(ticketCard).toHaveCount(0);
+  snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
+  expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
+  await captureSuccess(page, 'review-after-replacement.png');
+  await page.goto(`${server.base}/#/workspace/${identity}?conversation=${conversation}`);
   const pane = page.locator('[data-conversation-pane]');
   await expect(pane).toHaveAttribute('data-conversation-id', conversation);
   await expect(pane).toHaveAttribute('data-conversation-read-only', 'true');
   await expect(pane).toHaveAttribute('data-conversation-state', 'opened');
+  await captureSuccess(page, 'review-earlier-conversation.png');
 });
 
 // Before one activity value, a running turn with an open ask read "Working for X" in the dock
@@ -602,7 +605,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await openConversationLayer(page);
   const line = page.locator(
-    `a[data-conversation-row="ticket_created"][href="#/workspace/${created.id}"]`,
+    `[data-conversation-row="ticket_created"] a[href="#/workspace/${created.id}"]`,
   );
   await line.hover({ timeout: WAIT_MS });
   const card = page.locator('[data-rail-hover-panel][aria-hidden="false"]');

@@ -16,7 +16,7 @@ import { VOICE_TRANSCRIPTION_LIMIT_MS } from "../requestLimit/config";
 import { CONVERSATION_BASE } from "./wire";
 
 export type VoiceCaptureState =
-  | { phase: "idle" }
+  | { phase: "idle"; startError?: "denied" | "unavailable" }
   /** `levels` is how loud the microphone has been, newest last, each 0..1, while a meter is
    *  listening; absent where the browser cannot measure. */
   | { phase: "recording"; elapsedMs: number; levels?: readonly number[] }
@@ -319,8 +319,12 @@ export function createVoiceCapture(
     let opened: VoiceStreamLike;
     try {
       opened = await deps.getStream();
-    } catch {
-      return; // The microphone was refused; there is nothing to record.
+    } catch (error) {
+      if (state.phase === "idle") {
+        const denied = error instanceof DOMException && error.name === "NotAllowedError";
+        setState({ phase: "idle", startError: denied ? "denied" : "unavailable" });
+      }
+      return;
     }
     if (state.phase !== "idle") {
       for (const track of opened.getTracks()) track.stop();
@@ -329,12 +333,19 @@ export function createVoiceCapture(
     stream = opened;
     chunks = [];
     recordingCancelled = false;
-    recorder = deps.makeRecorder(opened);
-    recorder.ondataavailable = (event) => {
-      if (event.data) chunks.push(event.data);
-    };
-    recorder.onstop = () => onRecorderStopped();
-    recorder.start();
+    try {
+      recorder = deps.makeRecorder(opened);
+      recorder.ondataavailable = (event) => {
+        if (event.data) chunks.push(event.data);
+      };
+      recorder.onstop = () => onRecorderStopped();
+      recorder.start();
+    } catch {
+      stopTracks();
+      recorder = null;
+      setState({ phase: "idle", startError: "unavailable" });
+      return;
+    }
     startedAt = deps.now();
     meter = deps.openMeter(opened);
     levels = [];

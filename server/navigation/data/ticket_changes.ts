@@ -1,6 +1,6 @@
 /**
  * The `apply()` observer that marks what navigation must derive again after a Ticket change: the
- * Ticket, the totals of its parent before and after, and each conversation it gained or lost. The
+ * Ticket, any totals that its membership changed, and each conversation it gained or lost. The
  * Ticket mark also covers its blockers and its Worker setup, which its own record shows. The
  * navigation commit step derives the marks at commit.
  */
@@ -18,8 +18,11 @@ function parent_totals(image: TicketImage): string {
 export function observe_ticket_navigation(tx: TransactionSql, change: TicketChange): void {
   for (const { ticket_id, before, after } of change.tickets) {
     mark(tx, 'tickets', ticket_id);
-    for (const image of [before, after])
-      if (image !== null) mark(tx, '@totals', parent_totals(image));
+    if (before?.manager_id !== after?.manager_id) {
+      if (before) mark(tx, '@totals', parent_totals(before));
+      if (after) mark(tx, '@totals', parent_totals(after));
+    }
+    if (!before || !after) mark(tx, '@totals', 'workspace');
     const had = new Set(before?.linked_conversation_ids);
     const has = new Set(after?.linked_conversation_ids);
     for (const conversation_id of had)

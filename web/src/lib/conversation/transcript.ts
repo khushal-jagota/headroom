@@ -16,9 +16,8 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody } from './view/contracts';
+import type { CredentialRequestRowBody, ViewPrincipal } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
-import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -30,7 +29,17 @@ export type PermissionAskDeadReason = "turn_ended" | "no_ending_recorded";
 
 export type TranscriptRow =
   | { key: string; kind: "agent_turn_started"; sequence: number; createdAt: number; reason: string }
-  | { key: string; kind: "background_task_started"; sequence: number; createdAt: number; taskDescription: string }
+  | {
+      key: string;
+      kind: "background_task_started";
+      sequence: number;
+      createdAt: number;
+      taskDescription: string;
+      /** How the task ended, or null while it runs. */
+      taskStatus: string | null;
+      /** The task is a subagent (Codex runs one as a background task). */
+      launchesSubagent: boolean;
+    }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
   | {
@@ -41,6 +50,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
       mode: PromptDeliveryMode;
       /** The instant the person pressed send, in unix milliseconds by the sender's own
        *  clock — or the whole second the row was written in, for the messages whose
@@ -55,6 +67,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
     }
@@ -66,6 +81,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
     }
   | {
       key: string;
@@ -75,6 +93,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
     }
   | {
       key: string;
@@ -85,6 +106,16 @@ export type TranscriptRow =
       /** The record calls this one a message to the owner rather than ordinary output.
        *  It is the only kind of row that counts as a reply somebody is owed. */
       toOwner: boolean;
+    }
+  | {
+      key: string;
+      kind: "message_to_agent";
+      sequence: number;
+      createdAt: number;
+      content: readonly MessagePiece[];
+      recipient: ViewPrincipal;
+      /** Why Panels could not deliver it, or null when it was delivered or queued. */
+      deliveryFailure: string | null;
     }
   | {
       key: string;
@@ -107,6 +138,8 @@ export type TranscriptRow =
       cappedDetailSequence: number | null;
       status: "running" | "completed" | "failed";
       progress: string | null;
+      /** The call runs a subagent, which stands as its own row rather than a step. */
+      launchesSubagent?: boolean;
     }
   | {
       key: string;
@@ -121,6 +154,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
+      /** Dangerous mode gave the answer. No person chose it. */
+      answeredByDangerousMode?: boolean;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {
@@ -448,19 +483,6 @@ export function workedSentence(durationSeconds: number | null): string {
   return `Worked for ${formatDuration(durationSeconds)}`;
 }
 
-/** Background work the agent started that outlived its turn, named by its own description. */
-export function backgroundWorkSentence(taskDescriptions: readonly string[]): string {
-  return `Background work running: ${taskDescriptions.join(", ")}`;
-}
-
-/** The background tasks a conversation lists: only while its agent works in the background,
- *  never while a turn runs or activity is unknown. */
-export function backgroundTasksAfterTheTurn<T>(
-  status: { activity: ConversationActivity | null; background_tasks: readonly T[] } | null | undefined
-): readonly T[] {
-  return status?.activity === 'background' ? status.background_tasks : [];
-}
-
 /** How far past the second the counter's tick is aimed.
  *
  * A timer asked for exactly the boundary can fire a hair before it, read the second it
@@ -566,22 +588,3 @@ export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined
   };
 }
 
-/** What the ask card above the composer is saying right now, as the transcript needs to
- *  know it. Given by the live conversation; absent, the card is taken to say nothing. */
-export const ASK_CARD_CONTEXT = Symbol("conversation-ask-card");
-export type AskCardReading = {
-  /** Whether the card for this ask is showing that its availability on the machine is unknown. */
-  saysAvailabilityUnknown(kind: "permission" | "user_input", id: string): boolean;
-};
-
-/** A live ask nobody has answered yet is shown once, by its card above the composer, and
- *  the turn head already says it waits. Its transcript row is the record, drawn once the
- *  ask is answered, saved, failed or dead. While the machine's activity is unknown the row
- *  stays, because it says so, unless the card is already saying the same. */
-export function askShownByItsCard(
-  row: { state: string; answerFate?: string | null },
-  activityUncertain = false,
-  cardSaysAvailabilityUnknown = false
-): boolean {
-  return row.state === "live" && !row.answerFate && (!activityUncertain || cardSaysAvailabilityUnknown);
-}

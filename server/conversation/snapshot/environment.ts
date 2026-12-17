@@ -1,13 +1,12 @@
 /** Production machine I/O stays outside card and route policy. */
 import { BackendCommands } from './commands.ts';
 import { cli_search_folders } from './cli_locations.ts';
-import { copy_environment } from '../../core/environment.ts';
+import { driver_environment } from '../../drivers/core/environment.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import type { BackendCommandOptions } from './commands.ts';
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, delimiter } from 'node:path';
-import type { BackendProbeEnvironment, CommandOutcome } from './contracts.ts';
+import type { BackendProbeEnvironment, CommandOutcome, ProbeCommandOptions } from './contracts.ts';
 import { testModeFromEnvironment } from '../../core/config.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
@@ -157,15 +156,13 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
       return false;
     }
   }
-  async run(argv: readonly string[], options: BackendCommandOptions): Promise<CommandOutcome> {
+  async run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome> {
     require_production_io();
-    return this.commands.run(argv, {
-      ...options,
-      environment_overrides: {
-        ...copy_environment(this.environment),
-        ...options.environment_overrides,
-      },
-    });
+    return this.commands.run(
+      argv,
+      { timeout_seconds: options.timeout_seconds, signal: options.signal },
+      driver_environment(this.environment, options.home),
+    );
   }
   async latest_released_version(
     package_name: string,

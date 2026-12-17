@@ -1,4 +1,5 @@
 /** Scoped wire-3 delivery over the committed navigation projection. */
+import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
   CurrentAuthority,
@@ -70,6 +71,7 @@ export function difference(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
   rescope = false,
+  windowDeltas = false,
 ): Record<string, unknown> & { event: string } {
   const { event: _event, mode: _mode, content, ...common } = current;
   if (!rescope && current.content_version === previous.content_version)
@@ -85,7 +87,7 @@ export function difference(
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
-    ...(rescope ? changedWindows(previous, current) : { windows: content.windows }),
+    ...(rescope || windowDeltas ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
   };
 }
@@ -124,6 +126,7 @@ class ScopedStream {
   private readonly abort = new AbortController();
   private unwatch: () => void = () => {};
   private readonly sink: LiveSink;
+  private readonly windowDeltas: boolean;
   private readonly authority: NavigationAuthority;
   private readonly token: CurrentAuthority;
   private snapshot: () => CurrentViewSnapshot;
@@ -137,8 +140,10 @@ class ScopedStream {
     snapshot: () => CurrentViewSnapshot,
     forget: () => void,
     lifetime: HttpRequestScope,
+    windowDeltas: boolean,
   ) {
     this.sink = sink;
+    this.windowDeltas = windowDeltas;
     this.lifetime = lifetime;
     this.authority = authority;
     this.token = token;
@@ -237,7 +242,7 @@ class ScopedStream {
           this.close();
           return;
         }
-        await this.send(frame(difference(this.previous, current)));
+        await this.send(frame(difference(this.previous, current, false, this.windowDeltas)));
         this.previous = current;
         this.keys = new Set(current.content.records.map((row) => key(row.kind, row.id)));
       }
@@ -281,16 +286,24 @@ export class ScopedDelivery {
   private previous: Coverage | null = null;
   private readonly streams = new Set<ScopedStream>();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe?: () => void;
+  private pendingPoll?: ReturnType<typeof setTimeout>;
   private retention: ReturnType<typeof setInterval> | undefined;
   private readonly database: Database;
   constructor(database: Database, lifetime = new HttpRequestScope()) {
     this.database = database;
     this.lifetime = lifetime;
   }
-  start(): void {
+  start(changes?: AreaServices['changes']): void {
     if (this.timer) throw new Error('scoped navigation delivery already started');
     this.database.write(prune, { changeSignal: 'silent' });
     this.previous = this.database.read((sql) => coverage(sql));
+    // A burst of commits needs one journal read for all open sidebars.
+    // The periodic poll still covers silent writes and missed announcements.
+    this.unsubscribe = changes?.subscribe(() => {
+      if (!this.streams.size || this.pendingPoll) return;
+      this.pendingPoll = setTimeout(() => this.poll(), DELIVERY.commitBatchMilliseconds);
+    });
     this.timer = setInterval(() => this.poll(), DELIVERY.pollMilliseconds);
     this.retention = setInterval(() => {
       try {
@@ -301,6 +314,8 @@ export class ScopedDelivery {
     }, DELIVERY.retentionMilliseconds);
   }
   private poll(): void {
+    clearTimeout(this.pendingPoll);
+    this.pendingPoll = undefined;
     try {
       const value = this.database.read((sql) => notice(sql, this.previous));
       const changed = compact(this.previous) !== compact(value.coverage);
@@ -320,6 +335,7 @@ export class ScopedDelivery {
     token: CurrentAuthority,
     request: ViewRequest,
     snapshot: () => CurrentViewSnapshot,
+    windowDeltas = false,
   ): { close(): void; rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void } {
     let stream: ScopedStream | undefined;
     try {
@@ -335,6 +351,7 @@ export class ScopedDelivery {
           if (stream) this.streams.delete(stream);
         },
         this.lifetime,
+        windowDeltas,
       );
       if (!stream.ended) this.streams.add(stream);
     } catch (error) {
@@ -347,6 +364,10 @@ export class ScopedDelivery {
     };
   }
   close(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    clearTimeout(this.pendingPoll);
+    this.pendingPoll = undefined;
     clearInterval(this.timer);
     clearInterval(this.retention);
     this.timer = undefined;

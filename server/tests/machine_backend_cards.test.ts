@@ -1,5 +1,5 @@
 import type { Database } from '../core/database/contracts.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';

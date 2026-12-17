@@ -24,10 +24,13 @@ import { spawn_owned_process } from '../../../lifecycle/owned_processes.ts';
 import type { OwnedProcess } from '../../../lifecycle/owned_processes.ts';
 import { AcpClient } from '../../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../../acp/configuration.ts';
-import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
 import type { AntigravityCatalogRead } from './contracts.ts';
-import { antigravity_acp_launch, antigravity_requires_sign_in } from './flavor.ts';
+import {
+  antigravity_probe_environment,
+  antigravity_acp_launch,
+  antigravity_requires_sign_in,
+} from './flavor.ts';
 import type { AntigravityLaunchOptions } from './flavor.ts';
 import { remove_antigravity_session_files } from './session_files.ts';
 import { select_option, select_values } from './status_readers.ts';
@@ -80,11 +83,7 @@ export class AntigravityModelCatalog {
   private async run(executable: string, signal: AbortSignal): Promise<AntigravityCatalogRead> {
     const cwd = await mkdtemp(join(tmpdir(), 'panels-antigravity-catalog-'));
     const launch = antigravity_acp_launch({ ...this.launch_options, executable });
-    const environment = acp_child_environment(
-      launch.environment_overrides,
-      { role_materials: null },
-      launch.inherited_environment,
-    );
+    const environment = antigravity_probe_environment(launch);
     let owned: OwnedProcess | null = null;
     let client: AcpClient | null = null;
     let session_id: string | null = null;
@@ -93,7 +92,7 @@ export class AntigravityModelCatalog {
       await ensure_cli_compatible(antigravity_driver.driver_kind, executable, {
         children: this.one_shot_children,
         signal,
-        ...(this.launch_options.environment === undefined ? {} : { environment }),
+        environment,
       });
       owned = await spawn_owned_process(launch.argv, {
         child_processes: this.child_processes,

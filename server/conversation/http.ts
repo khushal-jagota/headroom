@@ -8,6 +8,7 @@ import {
   MessageText,
   MessageImage,
   MessageFile,
+  media_size_entries,
   media_size_from,
   type MediaSize,
   type MessageContent,
@@ -39,6 +40,9 @@ export type SentPiece =
       data: string;
       media_type: string;
       file_name: string | null;
+      /** The size the phone measured, so the message keeps the picture's box. */
+      width?: number;
+      height?: number;
     }
   | {
       piece: 'file';
@@ -257,6 +261,8 @@ export function parse_owner_send_body(
             data: value.data as string,
             media_type: value.media_type as string,
             file_name: (value.file_name as string | null) ?? null,
+            // A size out of range is only a lost display hint, so it does not refuse the picture.
+            ...media_size_entries(media_size_from(value)),
           });
         continue;
       }
@@ -420,6 +426,7 @@ export async function conversation_message_content(
             stored_file_id: kept.stored_file_id,
             media_type: value.media_type,
             file_name: piece.file_name,
+            media_size: media_size_from(piece),
           })
         : new MessageFile({
             stored_file_id: kept.stored_file_id,

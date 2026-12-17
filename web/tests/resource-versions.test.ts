@@ -50,6 +50,31 @@ describe('resource version reconciliation', () => {
     unsubscribes.forEach(stop => stop()); coordinator.stop();
   });
 
+  // Risk: a read that failed while the connection was down kept its error after the return,
+  // because the revision had not changed. Lost connection Ticket, fault 3.
+  it('reads a body again after its last read failed, even when the revision is unchanged', async () => {
+    const qc = client();
+    let reachable = true;
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://panels'); calls.push(url.pathname);
+      if (!reachable) throw new TypeError('Failed to fetch');
+      if (url.pathname === '/api/resource-versions') return response({ epoch: 'one', resources: [{ key: '/api/a', revision: '1' }] });
+      return response({ epoch: 'one', key: '/api/a', revision: '1', body: { value: '1' } });
+    }));
+    const observer = new QueryObserver(qc, resourceQuery(['a'], '/api/a', true));
+    const stop = observer.subscribe(() => {});
+    await observer.refetch();
+    reachable = false; await observer.refetch();
+    expect(observer.getCurrentResult().isError).toBe(true);
+    reachable = true; calls.length = 0;
+    const coordinator = createResourceCoordinator(qc);
+    await coordinator.refresh();
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(false));
+    expect(calls).toEqual(['/api/resource-versions', '/api/resource-body']);
+    stop(); coordinator.stop();
+  });
+
   it('leaves a recorded usage scan alone while legacy queries still follow changes', async () => {
     const qc = client(); const initial = deferred<Response>();
     let summaryReads = 0; let legacyReads = 0; let aborted = false;

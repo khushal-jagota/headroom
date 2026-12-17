@@ -1,7 +1,6 @@
 /** Owner update actions use the same truthful principal as the other areas. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
-import { requireOwner } from '../../core/authority/identity.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { list_client_versions } from '../../client_versions/data.ts';
 import { client_supported_now } from '../../client_versions/policy.ts';
@@ -59,7 +58,6 @@ function install_body(value: unknown): { app_sha: string } {
 export function create_update_routes(service: UpdateService): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.get('/updates', async (request) => {
-      requireOwner(services.identity(request));
       const result = service.status();
       const facts = {
         ...result,
@@ -89,20 +87,17 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
     };
     app.post('/updates/install', async (request) => {
       const value = install_body(request.body);
-      requireOwner(services.identity(request));
       return act(() => service.install(value.app_sha));
     });
     app.post<{ Params: { attempt_id: string } }>(
       '/updates/attempts/:attempt_id/retry',
       async (request) => {
-        requireOwner(services.identity(request));
         return act(() => service.retry(request.params.attempt_id));
       },
     );
     app.post<{ Params: { attempt_id: string; machine_id: string } }>(
       '/updates/attempts/:attempt_id/machines/:machine_id/retry',
       async (request) => {
-        requireOwner(services.identity(request));
         try {
           const result = service.retry_machine(
             request.params.machine_id,
@@ -118,7 +113,6 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
     app.post<{ Params: { attempt_id: string } }>(
       '/updates/attempts/:attempt_id/retry-mac',
       async (request) => {
-        requireOwner(services.identity(request));
         return act(() => service.retry_mac(request.params.attempt_id));
       },
     );

@@ -5,6 +5,7 @@
  * writers, or that a mounted Ticket pane reflects the canonical result.
  * Only the backend wire is scripted. No installed provider participates.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { randomUUID } from 'node:crypto';
 import {
   expectResponse,
@@ -86,6 +87,8 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     operation_id: submitted.postDataJSON().operation_id,
   }]);
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  // The answered row is "Question answered"; it opens onto the answers.
+  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -95,6 +98,8 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await openConversationLayer(page);
   await page.locator('[data-conversation-lens-choice="full"]').click();
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  // The answered row is "Question answered"; it opens onto the answers.
+  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -200,6 +205,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   expect(held.map((row: JsonObject) => row.text)).toEqual(['queued message 1', 'queued message 2']);
   const [discardId, promoteId] = held.map((row: JsonObject) => row.held_prompt_id);
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-held-stack] [data-conversation-held-row]');
   const queue = page.locator('[data-conversation-held-stack]');
   await expect(queue.locator('[data-conversation-held-row]')).toHaveCount(2);
@@ -426,8 +432,8 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'saved', { timeout: WAIT_MS });
   await expect(card.locator('input')).toHaveCount(0);
-  // The record is one system line: "<provider> API key · <name> · Saved".
-  await expect(card.locator('[data-credential-record]')).toHaveText(/ · Saved$/, { timeout: WAIT_MS });
+  // The record is one row: "API key saved" and the provider.
+  await expect(card.locator('[data-credential-record]')).toContainText('API key saved', { timeout: WAIT_MS });
   await captureSuccess(page, 'credential-request-connected-saved.png');
 });
 

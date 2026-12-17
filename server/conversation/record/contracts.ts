@@ -106,11 +106,6 @@ export class ConversationRecord implements ConversationRecordValues {
     });
   }
 }
-/**
- * `reserved`: the child now holds a slot. `held`: it held one already. `machine_full`: every
- * slot on its machine is taken. `not_permitted`: the Ticket rule refuses Panels' own work here.
- */
-export type NativeTimerSlotReservation = 'reserved' | 'held' | 'machine_full' | 'not_permitted';
 
 export interface StoredConversationEvent {
   readonly conversation_id: string;
@@ -382,6 +377,9 @@ export interface ConversationRecordStore {
     conversation_id: string,
     operation_id: string,
   ): StoredConversationEvent | null;
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null;
+  conversations_with_waiting_permission_asks(): readonly string[];
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   has_delivered_prompt(conversation_id: string): boolean;
@@ -485,11 +483,7 @@ export interface ConversationRecordStore {
   read_live_background_task_ids(): ReadonlyMap<string, readonly string[]>;
   conversation_ids_with_live_background_tasks(): ReadonlySet<string>;
   native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null;
-  reserve_native_timer_slot_in_transaction(
-    tx: TransactionSql,
-    conversation_id: string,
-    slots_per_machine: number,
-  ): NativeTimerSlotReservation;
+  reserve_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void;
   release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void;
   release_native_timer_slot(conversation_id: string): void;
   read_native_timer_slots(): ReadonlyMap<string, string | null>;

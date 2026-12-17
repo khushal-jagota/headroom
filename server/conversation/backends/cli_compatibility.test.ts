@@ -42,11 +42,15 @@ function child() {
   return process;
 }
 
-it('checks the selected executable with merged overrides and waits for close', async () => {
+it('checks the selected executable with only its selected profile and waits for close', async () => {
   const started = child();
   vi.mocked(spawn).mockReturnValue(started as never);
   const check = ensure_cli_compatible('claude', '/synthetic/selected-cli', {
-    environment: { SELECTED_HOME: '/synthetic/home' },
+    environment: {
+      CLAUDE_CONFIG_DIR: '/synthetic/home',
+      ANTHROPIC_API_KEY: 'synthetic',
+      CODEX_HOME: '/other',
+    },
     working_directory: '/synthetic/workspace',
   });
   let settled = false;
@@ -61,7 +65,7 @@ it('checks the selected executable with merged overrides and waits for close', a
   started.emit('close', 0);
   await check;
   expect(spawn).toHaveBeenCalledWith('/synthetic/selected-cli', ['--version'], {
-    env: { ...process.env, SELECTED_HOME: '/synthetic/home' },
+    env: { CLAUDE_CONFIG_DIR: '/synthetic/home' },
     cwd: '/synthetic/workspace',
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',

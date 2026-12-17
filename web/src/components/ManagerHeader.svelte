@@ -18,8 +18,9 @@
   {@render line()}
   <h1 class="manager-workspace-title" data-page-title>
     {@render title()}
-    <!-- The title shows the unread dot, never the working spinner: the status line says Working. -->
-    <ConversationSignalMark signal={signal && {...signal, working:false}} {conversationId} class="manager-workspace-title-mark" />
+    {#if signal?.message_for_owner}
+      <ConversationSignalMark {signal} {conversationId} class="manager-workspace-title-mark" />
+    {/if}
   </h1>
   {@render children?.()}
 </header>

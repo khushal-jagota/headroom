@@ -26,6 +26,10 @@ export class MachineSkillsPublisher {
     this.on_failure = on_failure;
     void this.actual.catch(() => {});
   }
+  /** Start the publisher without reading or installing any account files. */
+  start(): void {
+    if (!this.closed) this.ensure_worker();
+  }
   /** native_home is the configured provider target from the trusted adapter host, never a command field. */
   install_native_skill_snapshot(
     snapshot: CanonicalSkillSnapshot,

@@ -1,11 +1,11 @@
 import { fetchJson, PlannerFetchError, type FetchOptions } from "./api";
 import { SCREEN_REFRESH_WAIT_MS } from "./requestLimit/config";
-import { refreshScreen } from "./resourceVersions/refresh";
+import { reconcileResources } from "./changeStream";
 
 let ownWriteRefresh: Promise<void> = Promise.resolve();
 
 function startRefresh(): void {
-  ownWriteRefresh = refreshScreen().catch(() => undefined);
+  ownWriteRefresh = reconcileResources().catch(() => undefined);
 }
 
 // The browser's write door. The write ends when the server answers, so a busy mark

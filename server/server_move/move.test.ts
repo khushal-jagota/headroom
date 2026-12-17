@@ -19,7 +19,7 @@ import { HttpError } from '../core/http/errors.ts';
 import { open_executor_link } from '../core/http/executor_link.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { sha256_file } from '../environments/server_state/checksums.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';

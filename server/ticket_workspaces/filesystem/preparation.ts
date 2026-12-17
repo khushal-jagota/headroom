@@ -290,6 +290,19 @@ export async function prepare_workspace(
     if (await entry_stat(destination))
       throw new Error('Ticket worktree exists without preparation ownership evidence');
     if (repository_url !== null) {
+      // Only a first clone can overlap transport startup. Recheck ownership and the empty
+      // destination under the workspace lock before touching Git.
+      const { defer_clone, ...immediate } = options;
+      if (
+        defer_clone &&
+        repository?.published_revision == null &&
+        repository?.published_branch == null
+      ) {
+        defer_clone(async (signal) => {
+          await prepare_workspace(root, ticket_id, repository, { ...immediate, signal });
+        });
+        return destination;
+      }
       const branch =
         repository?.published_branch ??
         `ticket/${ticket_id}-workspace-${identity.workspace_id.slice(0, 12)}`;

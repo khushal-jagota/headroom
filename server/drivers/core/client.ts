@@ -11,6 +11,8 @@ export interface DriverIcon {
 export interface DriverClientDefinition {
   /** The one display name. */
   readonly label: string;
+  /** The machine supplies the label through its sole default model when configured. */
+  readonly machine_named?: boolean;
   readonly icon: DriverIcon;
   /** The usage colour. */
   readonly accent_color: string;

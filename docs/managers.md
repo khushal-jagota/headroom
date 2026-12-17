@@ -26,11 +26,11 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled.
 
-The owner can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
+The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
 
 ## What a Manager does
 
-A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It cannot move a Ticket to another Manager. Only the owner and Chief can.
+A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It can move a Ticket to a different machine or hand it to another Manager or the Chief. A handoff ends its authority over the Ticket.
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
 
@@ -51,7 +51,7 @@ The owner, Chief, Managers, and Workers talk through Send Message, which deliver
 Some events become **notices**, real prompts sent to the responsible Chief or Manager conversation:
 
 - a Ticket proposal parked for that Manager or for Chief, with the mover's name if the review changed hands;
-- a review that someone other than either holder moves away from that Manager or Chief;
+- a review that someone else moves away from that Manager or Chief;
 - a worker step erroring on an ordinary Manager's child Ticket;
 - a Ticket turn failing when an agent holds that Ticket's review;
 - a [measure source](measures.md) failing when that Manager or Chief is responsible for it;
@@ -79,7 +79,7 @@ The Workspace shows Chief first, then active Managers with their Tickets grouped
 
 The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
 
-The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and Needs your approval and Yours start open. The choice lasts for the visit. A group with no Tickets is hidden. Open groups load one page of rows at a time. Closed groups request their counts. Needs your approval also requests its rows when closed. Closed active groups keep unread rows from the parent's unread list. Backlogged and Done load their rows when opened.
+The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and Needs your approval and Paired start open. The choice lasts for the visit. A group with no Tickets is hidden. Open groups load one page of rows at a time. Closed groups request their counts. Needs your approval also requests its rows when closed. Closed active groups keep unread rows from the parent's unread list. Backlogged and Done load their rows when opened.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
@@ -90,7 +90,6 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 ## Decisions that shape it
 
 - **No private API.** A Manager's power is exactly what the authority rule gives it over its current children.
-- **Assignment is not re-assignable by the assignee.** Handing a Ticket away would let a Manager give away authority it holds, so only the owner and Chief move work.
 - **Notices are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
 - **Settlement hides. It does not stop.** Work in flight always finishes or fails on its own terms.
 

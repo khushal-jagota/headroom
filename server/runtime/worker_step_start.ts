@@ -1,3 +1,4 @@
+import type { Principal } from '../core/contracts.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
@@ -218,14 +219,6 @@ async function _admitted_start_ready_worker_step(
       const upload_checks: CheckedVideoUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
-        const prompt = database.read((sql) => {
-          const current_ticket = tickets_data.read_ticket(sql, ticket_id);
-          return compose_worker_step_prompt(current_ticket, {
-            worker_type_definition: claimed.workflow,
-            resume_reason: step_attempts.resume_reason(sql, attempt_id),
-            read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
-          });
-        });
         database.write((sql) => {
           ensure_workspace_activity(sql, ticket_id, options.now());
         });
@@ -240,23 +233,36 @@ async function _admitted_start_ready_worker_step(
               step_attempts.decision_notes(sql, attempt_id).map((note) => ({
                 decision_id: note.operation_id,
                 model_text: note.text,
-                command_json:
-                  sql.get<{ command_json: string }>(
-                    'SELECT command_json FROM api_operations WHERE operation_id=? AND ticket_id=?',
-                    [note.operation_id, ticket_id],
-                  )?.command_json ?? null,
+                decision: sql.get<{
+                  command_json: string;
+                  actor_kind: Principal['kind'];
+                  actor_id: string;
+                }>(
+                  'SELECT command_json,actor_kind,actor_id FROM api_operations WHERE operation_id=? AND ticket_id=?',
+                  [note.operation_id, ticket_id],
+                ),
               })),
             );
             inline_budget.remaining = inline_image_budget(
-              feedback.flatMap((row) => decision_attachments(row.command_json)),
+              feedback.flatMap((row) => decision_attachments(row.decision?.command_json ?? null)),
             ).remaining;
+            // Read the complete current Brief after any wait for conversation setup.
+            const prompt = database.read((sql) => {
+              const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+              return compose_worker_step_prompt(current_ticket, {
+                worker_type_definition: claimed.workflow,
+                resume_reason: step_attempts.resume_reason(sql, attempt_id),
+                read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
+              });
+            });
             const text = text_message_content(
               [...feedback.map((row) => row.model_text), prompt.model_text].join('\n\n'),
             );
             // Pictures and files that came with a decision go after the words, in the order sent.
             const attachments: MessagePiece[] = [];
             for (const row of feedback) {
-              const sent = decision_attachments(row.command_json);
+              if (!row.decision) continue;
+              const sent = decision_attachments(row.decision.command_json);
               if (sent.length === 0) continue;
               if (options.message_files === undefined)
                 throw new Error('decision attachments need the conversation file service');
@@ -267,6 +273,7 @@ async function _admitted_start_ready_worker_step(
                     options.upload_service,
                     ticket_id,
                     row.decision_id,
+                    { kind: row.decision.actor_kind, id: row.decision.actor_id },
                     sent,
                     upload_checks,
                     inline_budget,

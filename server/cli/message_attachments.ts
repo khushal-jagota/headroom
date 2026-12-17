@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import { is_record } from '../core/records.ts';
 import {
   MESSAGE_ATTACHMENT_PATH,

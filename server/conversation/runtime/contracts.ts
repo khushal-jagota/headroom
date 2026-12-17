@@ -62,6 +62,7 @@ export interface ReservedTurn {
   shutdown_fate: import('../contracts.ts').PromptDeliveryFate | null;
 }
 export interface DeliveryAttempt {
+  readonly continuity_failed?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
   readonly record_refusal: boolean;
@@ -104,6 +105,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
+  /** Whether the owner's Dangerous mode is on now. Absent means off. */
+  readonly dangerous_mode?: () => boolean;
   readonly emit_change?: () => void;
   readonly save_attempt?: SaveAttempt;
   readonly require_runtime_ownership?: () => void;
@@ -113,8 +116,6 @@ export interface ConversationCoreOptions {
   readonly monotonic_now?: () => number;
   readonly idle_child_stop_after_seconds?: number;
   readonly idle_child_sweep_interval_seconds?: number;
-  /** Live children that native timers keep past the idle stop, on each machine. */
-  readonly native_timer_slots_per_machine?: number;
   readonly delivery_model_refusal: (
     backend: BackendInstanceId,
     model: string,

@@ -1,3 +1,4 @@
+import { sender_event } from './sender.ts';
 import {
   record_cancellation,
   finish_cancellation,
@@ -54,7 +55,6 @@ import {
   conversation_event_payload_to_canonical_json,
 } from '../codec.ts';
 import { ConversationRecord, ConversationRecordMissing } from '../contracts.ts';
-import type { NativeTimerSlotReservation } from '../contracts.ts';
 import type {
   ConversationRecordValues,
   SessionUpdate,
@@ -392,13 +392,7 @@ export class ConversationStorePrimitives {
     sender_message_id: string,
   ): StoredConversationEvent | null {
     return this.database.read((sql) => {
-      const row = sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-          "WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? " +
-          "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','message_to_owner') " +
-          'ORDER BY sequence DESC LIMIT 1',
-        [conversation_id, sender_message_id],
-      );
+      const row = sender_event(sql, conversation_id, sender_message_id, 'DESC');
       return row === undefined ? null : stored_event(row);
     });
   }
@@ -416,6 +410,42 @@ export class ConversationStorePrimitives {
       );
       return row === undefined ? null : stored_event(row);
     });
+  }
+  /** Conversations with a permission ask that waits for an answer. */
+  conversations_with_waiting_permission_asks(): readonly string[] {
+    return this.database.read((sql) =>
+      sql
+        .all<{ conversation_id: string }>(
+          'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
+            "WHERE kind='request' AND operation='permission' AND status='pending' " +
+            'ORDER BY conversation_id',
+        )
+        .map((row) => row.conversation_id),
+    );
+  }
+  /** The recorded permission ask with this Panels ask ID, if any. */
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
+    return this.database.read((sql) => {
+      const row = sql.get<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
+          "WHERE conversation_id=? AND kind='permission_asked' " +
+          "AND json_extract(payload,'$.ask_id')=? ORDER BY sequence DESC LIMIT 1",
+        [conversation_id, ask_id],
+      );
+      return row === undefined ? null : stored_event(row);
+    });
+  }
+  /** Whether Dangerous mode already gave this ask back to people. */
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          'SELECT 1 FROM conversation_events ' +
+            "WHERE conversation_id=? AND kind='dangerous_mode_released' " +
+            "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
+          [conversation_id, ask_id],
+        ) !== undefined,
+    );
   }
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
     const ids = [...new Set(conversation_ids)];
@@ -1554,36 +1584,15 @@ export class ConversationStore
     return this.#participants.may_start_turn?.(tx, conversation_id, null, 'native_timer') ?? null;
   }
 
-  /**
-   * Keep this conversation's live child past the idle stop. One slot serves every timer in the
-   * child. The machine's slots are counted and taken in this one transaction.
-   */
-  reserve_native_timer_slot_in_transaction(
-    tx: TransactionSql,
-    conversation_id: string,
-    slots_per_machine: number,
-  ): NativeTimerSlotReservation {
-    if (
-      tx.get('SELECT 1 FROM conversation_native_timer_slots WHERE conversation_id=?', [
-        conversation_id,
-      ]) !== undefined
-    )
-      return 'held';
-    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return 'not_permitted';
-    const machine_id = tx.get<{ machine_id: string }>(
-      'SELECT machine_id FROM conversations WHERE conversation_id=?',
-      [conversation_id],
-    )!.machine_id;
-    const taken = tx.get<{ taken: number }>(
-      'SELECT COUNT(*) AS taken FROM conversation_native_timer_slots WHERE machine_id=?',
-      [machine_id],
-    )!.taken;
-    if (taken >= slots_per_machine) return 'machine_full';
+  /** One record keeps the child past the idle stop while any of its timers can fire. */
+  reserve_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
+    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return;
     tx.run(
-      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) VALUES (?,?,?)',
-      [conversation_id, machine_id, this.integer_now()],
+      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) ' +
+        'SELECT conversation_id,machine_id,? FROM conversations WHERE conversation_id=? ' +
+        'ON CONFLICT(conversation_id) DO NOTHING',
+      [this.integer_now(), conversation_id],
     );
-    return 'reserved';
   }
 
   release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {

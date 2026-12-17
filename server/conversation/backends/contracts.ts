@@ -57,6 +57,8 @@ export class BackendAdapterError extends Error {}
 export class BackendSpawnFailed extends BackendAdapterError {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
+/** Only a check that ran and rejected continuity raises this error. */
+export class SessionContinuityFailed extends SessionLoadFailed {}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
@@ -118,18 +120,23 @@ export class BackendPermissionAsk {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices the agent offered that Panels does not show, because the agent did not say
+   * what the tool will touch. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
   }
 }
 export class BackendUserInputRequest {
@@ -419,10 +426,16 @@ export type SteerFilePreparation =
   | { kind: 'unavailable' }
   | { kind: 'refused'; reason: string };
 
+export type CancellationResult = 'published' | 'unconfirmed' | 'publication_failed';
+export interface PendingCancellation {
+  readonly completion: Promise<CancellationResult>;
+}
 export interface BackendChild {
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
   readonly stop_outside_lock: boolean;
+  /** Same value only for the same workspace and session, when process exit ends all turn work. */
+  readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
   confirm_cli_compatible?(): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;
@@ -436,9 +449,20 @@ export interface BackendChild {
    * follow write_prompt's contract.
    */
   resume_prompt_admission?(turn: TurnToken): Promise<BackendPromptAccepted>;
+  /** Observe the original machine start if the home restarted before its reply. */
+  observe_session_load?(): Promise<void>;
+  /** Optional, read-only check on the execution machine. Reject if the original account,
+   * workspace, saved session or usable history cannot be verified. Declare
+   * requiresVerifiedResume so the home waits for the result before dispatch. */
+  check_resume?(start: ResolvedConversationStart, cursor: string): Promise<void>;
   start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: {
+      vendor_session_cursor: string | null;
+      /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
+      before_thread?: () => Promise<void>;
+      require_session_load?: boolean;
+    },
   ): Promise<void>;
   /** Resolves only after native acceptance, never merely mailbox placement.
    * Proven pre-send failures use PromptWriteRefused. Possible sends retain
@@ -472,7 +496,10 @@ export interface BackendChild {
       prepared_files_command_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
-  cancel_running_turn(cancellation?: ExecutorCancellation): Promise<void | boolean>;
+  cancel_running_turn(
+    cancellation?: ExecutorCancellation,
+  ): Promise<void | boolean | CancellationResult | PendingCancellation>;
+  observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -486,6 +513,8 @@ export interface BackendChild {
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {
+  /** The child can initialize its transport in a prepared Ticket home while Git runs. */
+  readonly can_overlap_checkout?: boolean;
   (options: {
     resolved_start: ResolvedConversationStart;
     event_sink: BackendEventSink;

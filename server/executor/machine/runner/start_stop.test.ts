@@ -99,6 +99,11 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              async check_resume(resolved, cursor) {
+                expect(resolved.workspace_folder).toBe(root);
+                expect(cursor).toBe('retained-session');
+                events.push('checked');
+              },
               async start(_resolved, options) {
                 expect(options.vendor_session_cursor).toBe('retained-session');
                 events.push(`start${attempt}`);
@@ -145,8 +150,10 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       expect(vi.mocked(pause).mock.calls.map((call) => call[0])).toEqual(
         mode === 'other' ? [] : [5000, 5000],
       );
-      expect(events.slice(0, 4)).toEqual(
-        mode === 'other' ? ['start1', 'stop1'] : ['start1', 'stop1', 'start2', 'stop2'],
+      expect(events.slice(0, 6)).toEqual(
+        mode === 'other'
+          ? ['checked', 'start1', 'stop1']
+          : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();
@@ -391,7 +398,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     expect(existsSync(join(paths.ticket_folders, 't_missing1', 'worktree'))).toBe(false);
 
     const ticket_id = 't_c1aned01';
-    const managed_start: StartRun = {
+    const start_for = (id: string): StartRun => ({
       ...missing_repo_start,
       workspace_repository: { repository_url: remote, default_branch: 'main' },
       resolved_start: {
@@ -399,15 +406,85 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
         role_materials: {
           role_text: '',
           identity_environment_variables: [
-            ['PLAN_TICKET_ID', ticket_id],
+            ['PLAN_TICKET_ID', id],
             ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
             ['PLAN_TICKET_PROJECT_ID', 'project_wren'],
           ],
         },
       },
+    });
+    const managed_start = start_for(ticket_id);
+    const worktree = join(paths.ticket_folders, ticket_id, 'worktree');
+    // Gap: a first clone can fail after transport initialization. Neither a thread nor
+    // a durable registration may escape, and a retry must get the latest branch.
+    const events: string[] = [];
+    const unexpected = async (): Promise<never> => {
+      throw new Error('Unexpected native call');
     };
-    const cloned = await localize_start(managed_start, reference, 'capability', root, options);
-    const worktree = join(paths.ticket_folders, 't_c1aned01', 'worktree');
+    const register = vi.fn(async () => {
+      expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('hello\n');
+      events.push('registered');
+    });
+    const owner = new MachineNativeChildren({
+      ...options,
+      register_workspace: register,
+      factory: () =>
+        Object.assign(
+          () => ({
+            stop_outside_lock: false,
+            withdraw_delivery: unexpected,
+            detach: unexpected,
+            write_prompt: unexpected,
+            steer: unexpected,
+            cancel_running_turn: unexpected,
+            answer_permission_ask: unexpected,
+            answer_user_input: unexpected,
+            async start(_resolved: unknown, launch: { before_thread?: () => Promise<void> }) {
+              events.push('transport');
+              await launch.before_thread?.();
+              events.push('thread');
+            },
+            async stop() {
+              events.push('stop');
+            },
+          }),
+          { can_overlap_checkout: true },
+        ),
+    });
+    const invoke = () => {
+      events.push('admitted');
+    };
+    if (process.platform === 'linux') {
+      await expect(
+        owner.start(
+          reference,
+          {
+            ...managed_start,
+            workspace_repository: { repository_url: remote, default_branch: 'missing' },
+          },
+          invoke,
+        ),
+      ).rejects.toThrow('Ticket worktree unavailable');
+      expect(register).not.toHaveBeenCalled();
+      expect(events.splice(0)).toEqual(['transport', 'stop']);
+      expect(existsSync(worktree)).toBe(false);
+      // A retirement during the home acknowledgement must still fence thread creation.
+      register.mockImplementationOnce(async () => {
+        events.push('retired');
+        owner.begin_retirement(reference);
+      });
+      const retired = start_for('t_c1aned02');
+      await expect(owner.start(reference, retired, invoke)).rejects.toThrow('retiring');
+      expect(events.splice(0)).toEqual(['transport', 'retired', 'stop']);
+    }
+    const child = await owner.start(reference, managed_start, invoke);
+    const cloned = child.localized_start;
+    expect(events).toEqual(
+      process.platform === 'linux'
+        ? ['transport', 'registered', 'admitted', 'thread']
+        : ['registered', 'admitted', 'transport', 'thread'],
+    );
+    await owner.stop_child(reference, () => {});
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);

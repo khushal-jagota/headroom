@@ -9,7 +9,6 @@ import { registerArea } from '../core/authority/register.ts';
 import { routes } from '../credentials/routes.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
-import { OWNER } from '../core/contracts.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import {
   create_credential_in_transaction,
@@ -81,7 +80,7 @@ test('Python-produced cipher vectors pin exact associated data and decrypt with 
 test('wrong keys and stale revisions leave ciphertext and metadata unchanged', () => {
   const database = fixture();
   const key = key_path();
-  const options = { principal: OWNER, now: 100, key_path: key };
+  const options = { now: 100, key_path: key };
   const metadata = database.write((tx) =>
     create_credential_in_transaction(
       tx,
@@ -135,7 +134,7 @@ test('wrong keys and stale revisions leave ciphertext and metadata unchanged', (
 test('a saved key loses the spaces and the Bearer prefix that a paste brings', () => {
   const database = fixture();
   const key = key_path();
-  const options = { principal: OWNER, now: 100, key_path: key };
+  const options = { now: 100, key_path: key };
   const stored = (name: string) =>
     database.read(
       (sql) =>
@@ -187,7 +186,7 @@ test('a saved key loses the spaces and the Bearer prefix that a paste brings', (
 
 // JSON comparison lists cannot send malformed raw UTF-8 or prove parser error privacy.
 // Fastify injection reuses the existing fixture; no browser or network host is needed.
-test('private HTTP parsing rejects malformed bytes without secret reflection and checks owner first', async () => {
+test('private HTTP parsing rejects malformed bytes without secret reflection for the owner and Chief', async () => {
   const database = fixture();
   const key = key_path();
   const config = loadConfig(join(dirname(key), 'absent.yaml'), {
@@ -246,13 +245,7 @@ test('private HTTP parsing rejects malformed bytes without secret reflection and
       },
       payload: 'not-json',
     });
-    expect(chief.json()).toEqual({
-      error: {
-        code: 'agent_forbidden',
-        message: 'only the owner can submit credential secrets',
-        detail: {},
-      },
-    });
+    expect(chief.json()).toEqual(malformed.json());
     const plaintext = await app.inject({
       method: 'POST',
       url: '/api/credentials',

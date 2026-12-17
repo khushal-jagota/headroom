@@ -109,7 +109,7 @@ Panels keeps \`logs/\` when it cleans up the rest of this home.
 
 ## Build output
 
-Put build output in \`build-cache/\` in this folder, for example xcodebuild -derivedDataPath build-cache/DerivedData. It lasts across sessions, and Panels does not send it to the home. Build output that the repo reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into TMPDIR. Never put build output in artifacts/. Panels sends everything in artifacts/ to the home server. Use TMPDIR only for files that you can lose.${zsh}
+Put build output in \`build-cache/\` in this folder, for example xcodebuild -derivedDataPath build-cache/DerivedData. The cache lasts across sessions until the Ticket ends. Panels clears it on the first safe cleanup pass and never sends it to the home. Build output that the repo reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into TMPDIR. Never put build output in artifacts/. Panels sends everything in artifacts/ to the home server. Use TMPDIR only for files that you can lose.${zsh}
 `;
 }
 

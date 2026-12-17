@@ -27,6 +27,8 @@ export const MAX_TOOL_DETAIL_CHARACTERS = 64 * 1024;
 export const FILE_MODIFIED_WINDOW_NS = 2_000_000_000;
 export const FILE_CHUNK_BYTES = 256 * 1024;
 export const TRANSFER_CHUNK_BYTES = 64 * 1024;
+// Keep a week of retries after the normal seven-day Ticket folder lifetime.
+export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
 export const CLI_READ_RETRY_SECONDS = 1;
@@ -46,6 +48,8 @@ export const LEASE_TIMEOUT_SECONDS = 10;
 export const LEASE_CONTINUITY_SECONDS = 25;
 export const MAX_LEASE_WAITING_CONVERSATIONS = 64;
 export const COMMAND_POLL_HOLD_SECONDS = 50;
+export const MIRROR_WARMUP_SECONDS = 60;
+export const NETWORK_MIRROR_WARMUP_SECONDS = 5;
 export const COMMAND_POLL_TIMEOUT_SECONDS = 60;
 export const MAX_MAILBOX_POLL_COMMANDS = 32;
 export const MAX_MAILBOX_POLL_BYTES = 4 * 1024 * 1024;

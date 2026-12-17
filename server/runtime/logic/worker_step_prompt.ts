@@ -3,17 +3,17 @@ import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
 import { proposal_reviewer } from '../../tickets/logic/rules/review.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import { render_workflow_guide } from '../../worker_types/guidance.ts';
-export const READ_YOUR_TICKET_COMMAND = 'panels ticket show brief';
+import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
+function first_read(ticket: Ticket): string {
+  return ticket.workflow.fields.some((field) => field.id === 'brief')
+    ? 'panels ticket show brief'
+    : 'panels ticket show workflow';
+}
 export const READ_SEND_BACK =
   'Read the current send-back reason with panels ticket show --send-back.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
-export const MEMORY_LOSS_NOTICE =
-  'Your context was compacted, so the conversation you were working from is gone. ' +
-  `Re-read your Ticket with ${READ_YOUR_TICKET_COMMAND}, re-load the panels-worker skill, ` +
-  `follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}`;
 export interface WorkerStepInput {
   name: string;
   text: string;
@@ -39,7 +39,7 @@ export function compose_worker_step_prompt(
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
   const ownership = stage_ownership_mode(ticket.stage, options);
-  const ownership_wire = ownership ?? 'terminal';
+  const owner_label = stage_owner_label(ownership);
   const waits_for_review =
     proposal_reviewer({
       stage: ticket.stage,
@@ -56,7 +56,7 @@ export function compose_worker_step_prompt(
           : 'The Consequences report settles below the ceiling. ') +
         'Preserve actual blockers and required human work. ' +
         'Do not repeat completed side effects. ' +
-        `Stage owner: ${ownership_wire}.`
+        `Stage owner: ${owner_label}.`
       : ownership === 'user'
         ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
           `open the collaborative discussion for the '${field}' field. ` +
@@ -67,16 +67,24 @@ export function compose_worker_step_prompt(
               ? 'Once the required human work is complete, the Consequences report waits for the ceiling holder to review it. '
               : 'Once the required human work is complete, the Consequences report settles below the ceiling. '
             : 'Once filed, the answer settles below the ceiling and waits for approval at or beyond it. ') +
-          `Stage owner: ${ownership_wire}.`
+          `Stage owner: ${owner_label}.`
         : `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
           `take the next step and propose the '${field}' field for approval. ` +
-          `Stage owner: ${ownership_wire}.`;
+          `Stage owner: ${owner_label}.`;
   if (options.resume_reason != null)
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
-  instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  const brief = ticket.field_values.brief;
+  // Never send a clipped Brief. Large fields stay available through the CLI.
+  const include_brief = brief && brief.length <= 16_384;
+  instruction += include_brief
+    ? ' Read the complete Brief below first. If you suspect later edits, read panels ticket show brief in full.'
+    : ` Read your Ticket first: ${first_read(ticket)}. Read the entire result in sections if needed.`;
+  if (ticket.workflow.specialist_skill)
+    instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
+  instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
@@ -98,6 +106,7 @@ export function compose_worker_step_prompt(
             },
           ]
         : []),
+      ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
     ],
   });
 }
@@ -107,7 +116,12 @@ function _render_worker_step_input(item: WorkerStepInput): string {
 
 export function worker_step_memory_loss_prompt(ticket: Ticket): string {
   return (
-    MEMORY_LOSS_NOTICE +
+    'Your context was compacted, so the conversation you were working from is gone. ' +
+    `Re-read your Ticket with ${first_read(ticket)}, read the full result and reload panels and panels-worker. ` +
+    (ticket.workflow.specialist_skill
+      ? `Reload ${ticket.workflow.specialist_skill} in full. `
+      : '') +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]' +

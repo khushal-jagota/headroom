@@ -136,6 +136,7 @@ export class BackendStateStore {
     result: BackendUsageResult,
     machine_id = HOME_MACHINE_ID,
     failed_at = new Date(),
+    account?: BackendUsageAccount,
   ): void {
     if (result.outcome === 'succeeded')
       throw new Error('a successful usage result is not a failure');
@@ -145,7 +146,19 @@ export class BackendStateStore {
         [machine_id, result.backend_key],
       );
       const kept = row?.usage_json ? JSON.parse(row.usage_json) : {};
-      const failure = { outcome: result.outcome, detail: result.detail, at: failed_at };
+      // An unavailable machine or a thrown refresh can supply no fresh card.
+      const account_label =
+        account === undefined
+          ? (read_card_account(tx, machine_id, result.backend_key)?.account_label ??
+            kept.account_label ??
+            null)
+          : account.account_label;
+      const failure = {
+        account_label,
+        outcome: result.outcome,
+        detail: result.detail,
+        at: failed_at,
+      };
       tx.run(
         'INSERT INTO machine_backend_state(machine_id,backend_key,usage_json) VALUES (?,?,?) ON CONFLICT(machine_id,backend_key) DO UPDATE SET usage_json=excluded.usage_json',
         [machine_id, result.backend_key, JSON.stringify({ ...kept, failure })],
@@ -158,7 +171,8 @@ export class BackendStateStore {
     machine_id = HOME_MACHINE_ID,
     account?: BackendUsageAccount,
   ): void {
-    if (result.outcome !== 'succeeded') this.keep_failed_usage(result, machine_id);
+    if (result.outcome !== 'succeeded')
+      this.keep_failed_usage(result, machine_id, undefined, account);
     else if (result.observed_at !== null) this.keep_successful_usage(result, machine_id, account);
   }
   read_failed_usage(
@@ -425,14 +439,19 @@ export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView
         'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
         [machine_id, backend_key],
       );
-      const failure = row?.usage_json ? JSON.parse(row.usage_json).failure : null;
+      const value = row?.usage_json ? JSON.parse(row.usage_json) : null;
+      const failure = value?.failure;
       if (
         !failure ||
         !['unavailable', 'unauthenticated', 'failed'].includes(failure.outcome) ||
         !Number.isFinite(Date.parse(failure.at))
       )
         return null;
+      // Older failures only have the account saved with the figures.
+      const label =
+        failure.account_label === undefined ? value.account_label : failure.account_label;
       return {
+        account_label: typeof label === 'string' ? label : null,
         outcome: failure.outcome,
         detail: typeof failure.detail === 'string' ? failure.detail : null,
         failed_at: new Date(failure.at),

@@ -9,7 +9,7 @@ import {
 import { event_effect } from './effects.ts';
 import { row_body } from './bodies.ts';
 
-it('records and restores a refusal as a full-only row', () => {
+it('records and restores a refusal as a Focus row', () => {
   const event = new CommandReplyReported({
     reply_text: encode_safety_refusal({
       tool_call_id: 'tool-1',
@@ -24,7 +24,7 @@ it('records and restores a refusal as a full-only row', () => {
   );
   expect(event_effect(restored)).toMatchObject({
     row_kind: 'safety_check_refused',
-    focus_visible: false,
+    focus_visible: true,
   });
   expect(row_body(restored, { created_at: 1 })).toEqual({
     kind: 'safety_check_refused',

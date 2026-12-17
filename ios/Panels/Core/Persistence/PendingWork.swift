@@ -64,6 +64,10 @@ struct AskAnswer: Codable, Sendable, Equatable {
         let answers: [String]
         /// What the person chose, as they read it.
         let labels: [String]
+        var attachments: [ConversationSend.Piece]?
+        var draftID: String?
+        var textVersion: Date?
+        var attachmentVersion: Date?
     }
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
@@ -77,7 +81,8 @@ struct AskAnswer: Codable, Sendable, Equatable {
     }
     let conversationID: String
     let request: Request
-    let questions: [Question]
+    var questions: [Question]
+    var hasAttachments: Bool { questions.contains { $0.attachments?.isEmpty == false } }
 
     /// The ordinary message that carries an answer the ask no longer waits for.
     var lateMessageText: String {

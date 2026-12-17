@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
   import type { WorkMoveOwner, WorkMoveOperation } from "../../../../server/work_moves/contracts";
   import { queries } from "../../lib/queryCatalogue";
@@ -243,8 +244,8 @@
       {#if !shown}
         <p class="note">{everything ? "Unfinished Tickets, active Managers and the Chief start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
         {#if !machines.isPending && !choices.length && !targetMachineId}<p class="note">No other machine is registered.</p>{/if}
-        {#if machines.error}<ErrorLine error={machines.error} />{/if}
-        {#if moves.error}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
+        {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
+        {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
       {:else if finished && !summary.ok}
         <div class="outcome">

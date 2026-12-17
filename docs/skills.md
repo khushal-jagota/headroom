@@ -9,7 +9,7 @@ A skill is the standing instruction for a kind of agent: the shared Worker skill
 - **The seed.** The skill tree packaged with the code fills a database that has no skills yet. Nothing reads it after that.
 - **Skill history.** The editor keeps saved versions in the database. Worker steps do not record skill versions.
 - **Supporting files.** A skill folder can hold other files beside `SKILL.md`. They live only on disk: no row holds them, the skills backup copies them, and republication leaves them alone.
-- **The editor and the command.** One editor in Settings opens every role's skill. `panels skill list`, `show`, `edit`, `apply`, `delete`, and `write-file` reach the same owner-only writer.
+- **The editor and the command.** Settings and `panels skill` use the same [server permissions](authority.md).
 
 ```
  editor or panels skill ──► skill row ─┬─► published copy ◄──── workspace links here
@@ -19,7 +19,13 @@ A skill is the standing instruction for a kind of agent: the shared Worker skill
 
 ## How it works
 
-The owner and the Chief stand above skills, so both may edit them. `panels skill delete` removes a skill's row and its whole folder, and refuses a role skill and any skill that a Worker type uses. Tickets use their saved guide after their specialist skill is deleted. Machine code removes the links of a deleted skill from agent homes when it next starts a Ticket. `panels skill write-file` writes a supporting file inside a skill folder, and never the skill's own `SKILL.md`. A Worker or a Manager that wants a skill changed hands the exact text to the owner or the Chief. A reviewed batch applies in one transaction. Specialist guidance changes through its structured preset editor.
+The server allows only the owner and the Chief to change skills. The owner can edit directly. Workers and Managers can send the exact proposal to the owner or the Chief.
+
+Before any skill change, the Chief must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the Chief must ask again. The server does not check chat approval.
+
+This rule also covers batches, deletions, supporting files and changes to specialist skills through [Worker presets](worker-types.md). `panels skill apply` saves a batch in one transaction. `panels skill write-file` writes a supporting file inside a skill folder and cannot replace `SKILL.md`.
+
+`panels skill delete` removes a skill's row and its whole folder, and refuses a role skill and any skill that a Worker type uses. Tickets use their saved guide after their specialist skill is deleted. Machine code removes the links of a deleted skill from agent homes when it next starts a Ticket.
 
 Every Worker follows its own Ticket's workflow guide, which it receives at kickoff. A specialist skill is the current guide of its preset, for reading and editing. It does not reach a Ticket made earlier. See [Worker types](worker-types.md). A saved skill reaches an agent the next time it loads the skill. A turn already running keeps what it read. Saving a skill sends no prompt, so the conversation notebook does not change.
 
@@ -29,7 +35,6 @@ Every Worker follows its own Ticket's workflow guide, which it receives at kicko
 
 - Shared role rows and structured preset guidance are their respective sources. Specialist skills are generated output. Editing the packaged tree changes the next fresh install.
 - One copy for every backend, so the same kind of agent gets the same words on Codex, Claude and Antigravity.
-- Agents that need a skill changed hand the text up. Only the owner and the Chief write skills.
 
 ## Code
 
@@ -38,4 +43,4 @@ Every Worker follows its own Ticket's workflow guide, which it receives at kicko
 - `server/skills/seeds/`: the seed, read by `server/skills/data.ts`.
 - `web/src/components/settings/SettingsSkillSections.svelte`: the editor, on the Settings Agents pages.
 
-_Last verified: 2026-11-23._
+_Last verified: 2026-12-13._

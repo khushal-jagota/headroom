@@ -294,7 +294,10 @@ export async function run(spec: Spec): Promise<unknown> {
           selected = await freeze_selection(() => backlog());
         else
           selected = await freeze_selection(() =>
-            reset_ticket_conversation(core, database, 't_worker', { now: 2 }),
+            reset_ticket_conversation(core, database, 't_worker', {
+              now: 2,
+              principal: { kind: 'owner', id: 'owner' },
+            }),
           );
         await sweep();
         now += 5 * 60;

@@ -2,8 +2,10 @@
  *
  * ResourceState owns the three states every screen has. The rule it must keep is
  * that a screen holding data never loses it: a failed read is a line above the
- * data, not a replacement for the screen. A screen with nothing to show still
- * gives itself over to the error or reserves space during the initial wait.
+ * data, not a replacement for the screen. A read that got no answer is the
+ * connection's trouble, which the connection sign shows, so data stays without
+ * a line. A screen with nothing to show still gives itself over to the error or
+ * reserves space during the initial wait.
  */
 
 import { createRawSnippet } from "svelte";
@@ -16,7 +18,9 @@ const children = createRawSnippet(() => ({
   render: () => `<div data-the-data="1">the data</div>`
 }));
 
-const failure = { code: "network", message: "network error" };
+const failure = { code: "http_500", message: "The server failed." };
+const noAnswer = { code: "network", message: "network error" };
+const noAnswerInTime = { code: "timeout", message: "The server did not answer in time." };
 
 function body(props: Record<string, unknown>): string {
   return render(ResourceState, {
@@ -29,15 +33,29 @@ describe("ResourceState", () => {
     const markup = body({ error: failure, hasData: true });
 
     expect(markup).toContain("data-the-data");
-    expect(markup).toContain("network error");
+    expect(markup).toContain("The server failed.");
     expect(markup.indexOf("error-line")).toBeLessThan(markup.indexOf("data-the-data"));
+
+    // A read that got no answer, or none in time, keeps the data without a line.
+    for (const error of [noAnswer, noAnswerInTime]) {
+      const quiet = body({ error, hasData: true });
+      expect(quiet).toContain("data-the-data");
+      expect(quiet).not.toContain("error-line");
+    }
   });
 
   it("shows the error alone when there is nothing to show yet", () => {
     const markup = body({ error: failure, hasData: false });
 
-    expect(markup).toContain("network error");
+    expect(markup).toContain("The server failed.");
     expect(markup).not.toContain("data-the-data");
+
+    // A read that got no answer, or none in time, says that the page waits for Panels.
+    for (const error of [noAnswer, noAnswerInTime]) {
+      const waiting = body({ error, hasData: false });
+      expect(waiting).toContain("Can't load this until Panels is back.");
+      expect(waiting).not.toContain(error.message);
+    }
   });
 
   it("keeps stale data through a refresh without a skeleton or loading announcement", () => {

@@ -591,9 +591,13 @@
     pin = null;
     return move(thread, () => {
       const message = heldSentElement(thread) ?? sent;
-      reservedSpacePixels = threadGeometry(thread, reservedSpaceElement).answerRoomPixels(message);
-      flushSync();
-      return resolveTarget(thread, { kind: 'sent', message });
+      const { room, top } = threadGeometry(thread, reservedSpaceElement).sentPlacement(message);
+      // The browser clamps the scroll to the space already in the DOM.
+      if (reservedSpacePixels !== room) {
+        reservedSpacePixels = room;
+        flushSync();
+      }
+      return top;
     }, { startOffset });
   }
 
@@ -1368,8 +1372,7 @@
     });
     const observer = new ResizeObserver(() => {
       navigationPending = false;
-      // A layout change no motion frame made (the composer, the dock's own height, the Latest
-      // shelf) lands here before paint.
+      // The composer can resize between the slide's frame and paint.
       if (!canMeasure()) { dirty = true; return; }
       place(thread);
       requestReconciliation();
@@ -1505,21 +1508,27 @@
   .chat-thread {
     margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
     padding-inline: var(--cv-s2);
-    /* A thread that a dock has just started to open is only a few lines high, and the whole
-       fade would hide the words in it. The fade grows from nothing at 60px to whole at 160px. */
-    --c2-top-fade: transparent 0, rgb(0 0 0 / 0.35) min(16px, 16% - 9.6px), #000 min(40px, 40% - 24px);
-    --c2-bottom-fade: #000 calc(100% - 16px), transparent 100%;
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-top-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-top-fade));
   }
-  .chat-thread[data-at-top="true"] { -webkit-mask-image: none; mask-image: none; }
-  .chat-thread[data-more-below="true"] {
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-top-fade), var(--c2-bottom-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-top-fade), var(--c2-bottom-fade));
+  /* Fade just the edges over the canvas. A full-thread mask recomposites the
+     whole transcript on every frame of a 12px spinner. */
+  .chat-thread-shell::before, .chat-thread-shell::after {
+    position: absolute;
+    inset-inline: calc(-1 * var(--cv-s2));
+    z-index: 1;
+    pointer-events: none;
   }
-  .chat-thread[data-at-top="true"][data-more-below="true"] {
-    -webkit-mask-image: linear-gradient(to bottom, var(--c2-bottom-fade));
-            mask-image: linear-gradient(to bottom, var(--c2-bottom-fade));
+  .chat-thread-shell:has(> .chat-thread[data-at-top="false"])::before {
+    content: "";
+    top: 0;
+    /* An opening dock has no fade at 60px and the whole fade at 160px. */
+    height: clamp(0px, 40% - 24px, 40px);
+    background: linear-gradient(to bottom, var(--cv-canvas), color-mix(in srgb, var(--cv-canvas) 65%, transparent) 40%, transparent);
+  }
+  .chat-thread-shell:has(> .chat-thread[data-more-below="true"])::after {
+    content: "";
+    bottom: 0;
+    height: 16px;
+    background: linear-gradient(to top, var(--cv-canvas), transparent);
   }
   /* An empty conversation takes the whole view, so its one line stands in the middle. */
   .chat-thread-content:has(> :global([data-conversation-empty])) { flex: 1 0 auto; justify-content: center; }

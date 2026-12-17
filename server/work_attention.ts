@@ -31,8 +31,7 @@ function attention_for(
     });
   return result;
 }
-type WorkAttention = TicketPresentation & { awaiting_reply: boolean; awaiting_answer: boolean };
-function empty_attention(): Omit<WorkAttention, 'group' | 'needs'> {
+function empty_attention(): Omit<TicketPresentation, 'group' | 'needs'> {
   return {
     awaiting_reply: false,
     awaiting_answer: false,
@@ -59,10 +58,18 @@ export async function add_work_attention(
   tickets: Record<string, unknown>[] = [],
   managers: Record<string, unknown>[] = [],
 ): Promise<void> {
+  database.read((sql) => apply_work_attention(sql, tickets, managers));
+}
+/** `add_work_attention` inside a read that is already open. */
+export function apply_work_attention(
+  sql: ReadSql,
+  tickets: Record<string, unknown>[] = [],
+  managers: Record<string, unknown>[] = [],
+): void {
   const manager_ids = new Set(managers.map((row) => String(row.id)));
   const requested = new Set(tickets.map((row) => String(row.id)));
   const ticket_ids = new Set(requested);
-  const { records, children, links, conversations } = database.read((sql) => {
+  const { records, children, links, conversations } = (() => {
     const children = new Map<string, string[]>([...manager_ids].map((id) => [id, []]));
     const links = new Map<string, string>();
     if (manager_ids.size) {
@@ -87,13 +94,14 @@ export async function add_work_attention(
     const records = new Map<string, Record<string, unknown>>();
     if (ticket_ids.size) {
       const ids = [...ticket_ids].sort();
-      for (const row of sql.all<{ id: string; value: string }>(
-        "SELECT id,value FROM navigation_records WHERE kind='ticket' AND id IN (" +
+      for (const row of sql.all<{ id: string; value: string; parent_settled: number | null }>(
+        'SELECT n.id,n.value,m.settled AS parent_settled FROM navigation_records n ' +
+          "LEFT JOIN managers m ON m.id=json_extract(n.value,'$.manager_id') WHERE n.kind='ticket' AND n.id IN (" +
           ids.map(() => '?').join(',') +
           ')',
         ids,
       ))
-        records.set(row.id, JSON.parse(row.value) as Record<string, unknown>);
+        records.set(row.id, { ...JSON.parse(row.value), parent_settled: row.parent_settled });
     }
     const conversation_ids = new Set(links.values());
     // A requested row still shows its conversation's signal. A child counted only for its
@@ -112,34 +120,21 @@ export async function add_work_attention(
         pendingCredentialConversations(sql, conversation_ids),
       ),
     };
-  });
-  const attention = new Map<string, WorkAttention>();
+  })();
+  const attention = new Map<string, TicketPresentation>();
   for (const [id, stored] of records) {
     const c = conversations.get(String(stored.conversation_id));
-    const waiting = !settled(stored);
-    attention.set(id, {
-      ...ticket_presentation(stored, c ?? null),
-      awaiting_reply: waiting && !!c?.signal.message_for_owner,
-      awaiting_answer: waiting && !!c?.awaiting_answer,
-    });
+    attention.set(id, ticket_presentation(stored, c ?? null, !!stored.parent_settled));
   }
   for (const row of tickets) {
     const id = String(row.id);
     const stored = records.get(id);
     const c = conversations.get(String(stored?.conversation_id));
-    Object.assign(
-      row,
-      attention.get(id) ?? {
-        ...ticket_presentation(row, null),
-        awaiting_reply: false,
-        awaiting_answer: false,
-      },
-      {
-        conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
-        conversation_activity: c?.activity ?? 'idle',
-        worker_setup: stored?.worker_setup ?? null,
-      },
-    );
+    Object.assign(row, attention.get(id) ?? ticket_presentation(row, null), {
+      conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
+      conversation_activity: c?.activity ?? 'idle',
+      worker_setup: stored?.worker_setup ?? null,
+    });
     if (!('ceiling_holder' in row)) row.ceiling_holder = stored?.ceiling_holder ?? null;
     if (!('blocked' in row)) row.blocked = !!stored?.blocked;
   }

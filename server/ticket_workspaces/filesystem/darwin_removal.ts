@@ -42,10 +42,13 @@ export async function remove_darwin_workspace(
       check_identity(parent, ancestors?.get(cursor));
     }
     check_identity(parent, parent_identity);
+    const device = fstatSync(parent).dev;
     async function remove_entry(parent: number, name: string, expected?: Identity): Promise<void> {
       await setImmediate(undefined, { signal });
       signal?.throwIfAborted();
       const entry = stat_darwin_entry(parent, name);
+      if (entry.dev !== device)
+        throw new Error('Workspace removal cannot cross a filesystem boundary');
       if ((entry.mode & constants.S_IFMT) !== constants.S_IFDIR) {
         if (expected) throw new Error('Workspace directory changed before removal');
         // All non-directory types, including sockets, FIFOs and symlinks, use

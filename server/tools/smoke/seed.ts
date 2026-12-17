@@ -41,14 +41,24 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
   title,
   project_id,
   ceiling: 'needs_consequences',
+  brief: 'Check the navigation entry for ' + title,
   workflow: {
     label: 'Navigation fixture',
     guidance: '',
     fields: [
+      { id: 'brief', label: 'Brief' },
       ...(with_input ? [{ id: 'input', label: 'Input' }] : []),
       { id: 'consequences', label: 'Consequences' },
     ],
     stages: [
+      {
+        id: 'needs_brief',
+        label: 'Brief',
+        gating_field: 'brief',
+        is_terminal: false,
+        ownership_mode: 'worker',
+        instructions: '',
+      },
       ...(with_input
         ? [
             {

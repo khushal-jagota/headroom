@@ -17,6 +17,8 @@ export function postOwnerSend(path: string, body: OwnerSendBody): Promise<Delive
   return mutateJson<DeliveredMessage>(path, {
     method: "POST",
     body,
+    transport: body.conversation_id !== null && body.sender_message_id && body.content.every(piece => piece.piece === "text")
+      ? "identified-send" : "http",
     limitMs: sendRequestLimitMs(body.content)
   });
 }

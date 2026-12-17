@@ -462,6 +462,7 @@ export type BackendUpdateAdvisory = {
 };
 
 export type BackendSnapshot = {
+  machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
   executable_path: string | null;

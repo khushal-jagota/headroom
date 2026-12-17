@@ -42,19 +42,6 @@ export function parse(
         stderr += text;
       },
     });
-    // Only the Chief publishes previews. Workers and Managers are refused before help or any handler.
-    const role = role_of(environment);
-    if (command.path.join(' ') === 'preview' && (role === 'worker' || role === 'manager'))
-      command.hook('preSubcommand', (_parent, child) => {
-        throw new CliFailure(
-          human_error(
-            child as CliCommand,
-            'Workers and Managers do not publish previews. Send the port to the Chief to publish it.',
-            1,
-            { recovery: null },
-          ),
-        );
-      });
     if (command.commands.length) {
       for (const child of command.commands) configure(child as CliCommand);
       return;

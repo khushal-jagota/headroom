@@ -32,6 +32,15 @@ YAML
   PLAN_WORKSPACE_ROOT="$R/workspace" PLAN_TICKET_SCRATCH_ROOT="$R/scratch" PLAN_TICKET_SCRATCH_DATABASE="$R/data/planner.db" \
   PLAN_CREDENTIAL_KEY_PATH="$R/data/credential-secrets/key" \
   "$@" \
-  /bin/bash -c 'echo $$$$ > "$0/launcher.pid"; date +%s.%N > "$0/launch.time"; exec "$0/app/bin/panels-launcher" serve >>"$0/serve.log" 2>&1 </dev/null' "$R"
+  /bin/bash -c '
+    entrypoint=$${REHEARSAL_HOME_ENTRYPOINT:-panels-launcher}
+    case "$$entrypoint" in
+      panels|panels-launcher) ;;
+      *) exit 2 ;;
+    esac
+    echo $$$$ > "$0/launcher.pid"
+    date +%s.%N > "$0/launch.time"
+    exec "$0/app/bin/$$entrypoint" serve >>"$0/serve.log" 2>&1 </dev/null
+  ' "$R"
 sleep 1
 echo "launcher pid $(cat "$R/launcher.pid") unit $UNIT"

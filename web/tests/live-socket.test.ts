@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientFetch } from "../src/lib/clientIdentity";
 import { get } from "svelte/store";
 import { LIVE_CLOSE_CODES } from "../../server/live_updates/contracts";
 import { connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
@@ -68,7 +69,7 @@ describe("live socket", () => {
     subscribeLive({ kind: "conversation_events", conversationId: "c1", params: { after: "7" } }, early);
     socket.open();
     expect(socket.sent).toEqual([expect.objectContaining({ op: "hello", client: expect.objectContaining({ kind: "browser" }) })]);
-    socket.serve(null, "ready", { heartbeat_ms: 15_000 });
+    socket.serve(null, "ready", { heartbeat_ms: 15_000, requests: true });
     expect(handler.ready).toHaveBeenCalledTimes(1);
     expect(socket.subscribes()).toEqual([
       { op: "subscribe", id: expect.any(String), kind: "conversation_events", conversation_id: "c1", params: { after: "7" } },
@@ -81,6 +82,19 @@ describe("live socket", () => {
     expect(early.frame).toHaveBeenCalledWith("conversation-event", { sequence: 8 });
     expect(other.frame).not.toHaveBeenCalled();
     expect(handler.change).toHaveBeenCalledTimes(1);
+    // Two tickets share one summary slot. B can finish before A's 304.
+    const read = (ticket: string) => clientFetch(`/api/artifact-catalog/ticket/${ticket}?limit=1`).then(response => response.text());
+    const lastId = () => (socket.sent.at(-1) as { id: number }).id;
+    const first = read("a");
+    socket.serve(null, "response", { id: lastId(), status: 200, body: "a.md", digest: "a" });
+    expect(await first).toBe("a.md");
+    const a = read("a"), idA = lastId();
+    expect(socket.sent.at(-1)).toMatchObject({ known: "a" });
+    const b = read("b");
+    expect(socket.sent.at(-1)).not.toHaveProperty("known");
+    socket.serve(null, "response", { id: lastId(), status: 200, body: "b.md", digest: "b" });
+    socket.serve(null, "response", { id: idA, status: 304, body: "" });
+    expect(await Promise.all([a, b])).toEqual(["a.md", "b.md"]);
     stopOther();
     stopOther();
     expect(socket.sent.filter((frame) => frame.op === "unsubscribe")).toHaveLength(1);
@@ -106,13 +120,18 @@ describe("live socket", () => {
   // one reopen timer and go out on the next socket, and must not open a socket of its own.
   it("tells every subscriber of a drop, and sends a subscription made at once on the next socket", async () => {
     const { handler, socket } = await open();
-    socket.ready();
+    socket.open();
+    socket.serve(null, "ready", { requests: true });
+    const path = "/api/chief/conversation/send";
+    const write = clientFetch(path, { method: "POST", body: "{}" });
+    expect(socket.sent.at(-1)).toMatchObject({ op: "request", path });
     const two = subscriber();
     const again = subscriber();
     const one = { frame: vi.fn(), lost: vi.fn(() => { subscribeLive({ kind: "navigation" }, again); }) };
     subscribeLive({ kind: "navigation" }, one);
     subscribeLive({ kind: "navigation" }, two);
     socket.drop(4002);
+    await expect(write).rejects.toThrow("Live connection closed");
     expect(one.lost).toHaveBeenCalledWith("dropped");
     expect(two.lost).toHaveBeenCalledWith("dropped");
     expect(FakeWebSocket.all).toHaveLength(1);
@@ -123,6 +142,7 @@ describe("live socket", () => {
     expect(next).not.toBe(socket);
     next.ready();
     expect(next.subscribes()).toHaveLength(1);
+    expect(next.sent.some(frame => frame.op === "request")).toBe(false);
     expect(handler.ready).toHaveBeenCalledTimes(2);
   });
 

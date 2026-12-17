@@ -3,6 +3,17 @@ import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { AgentIdentity } from './contracts.ts';
 
+/** Display name in a decision or a recap request. */
+export function actor_name(sql: ReadSql, principal: Principal): string {
+  if (principal.kind === 'owner') return 'User';
+  if (principal.kind === 'chief') return 'Chief';
+  if (principal.kind === 'manager') {
+    const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
+    return row ? `Manager ${row.title}` : 'Manager';
+  }
+  return 'Worker';
+}
+
 /** Saved role materials never establish authority. */
 export function canonical_principal(sql: ReadSql, conversation_id: string): Principal | null {
   const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [

@@ -5,6 +5,7 @@ import type { ResourceProvider, ResourceSnapshot } from '../../resource_versions
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_machine } from '../../machines/data.ts';
+import { machine_can_run } from '../../executor/machine_drivers.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import {
@@ -48,8 +49,9 @@ export class BackendPickerResources implements ResourceProvider {
         ? (url.searchParams.get('machine_id') ?? HOME_MACHINE_ID)
         : read_ticket(sql, ticket_id).machine_id;
     read_machine(sql, machine_id);
-    const present =
-      judge_presence(read_presence(sql, machine_id), Date.now()).presence === 'present';
+    const presence = read_presence(sql, machine_id);
+    const present = judge_presence(presence, Date.now()).presence === 'present';
+    const advertised = new Set(presence?.lease?.driver_kinds ?? []);
     const state = backend_card_state(sql, this.runtime.backend_state?.usage_refresh.view() ?? null);
     const sources: string[] = [];
     const backends = this.runtime.backend_ids.map((backend_key) => {
@@ -64,7 +66,14 @@ export class BackendPickerResources implements ResourceProvider {
           ? this.runtime.backend_snapshots.retained(backend_key)
           : null;
       sources.push(capability_source(sql, machine_id, backend_key));
-      const saved = snapshot ?? empty_machine_snapshot(backend_key);
+      const driver = this.runtime.driver_of(backend_key);
+      const saved =
+        driver?.client.machine_named && !machine_can_run(advertised, backend_key)
+          ? {
+              ...empty_machine_snapshot(backend_key),
+              diagnoses: [driver.manifest.status_recipe.missing_binary_diagnosis],
+            }
+          : (snapshot ?? empty_machine_snapshot(backend_key));
       const capabilities = sql.get<{ capabilities_json: string | null }>(
         'SELECT capabilities_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
         [machine_id, backend_key],
@@ -82,12 +91,7 @@ export class BackendPickerResources implements ResourceProvider {
         this.runtime.machine_backends !== undefined && !present
           ? { ...saved, diagnoses: [...saved.diagnoses, MACHINE_AWAY_DIAGNOSIS] }
           : saved;
-      return snapshot_json(
-        answer,
-        state,
-        { driver: this.runtime.driver_of(backend_key), ...facts },
-        machine_id,
-      );
+      return snapshot_json(answer, state, { driver, ...facts }, machine_id);
     });
     const body = { backends };
     const revision = createHash('sha256')

@@ -1,6 +1,7 @@
 import { onDestroy, tick, untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
+import { isPanelsUnreachable, NOT_SENT_UNREACHABLE, reachPanels } from '../connectionSign';
 import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
@@ -195,7 +196,10 @@ export class ReviewReplyComposer {
       });
       if (!this.ready) void this.#restore(scope.signal);
       if (get(connectionStatus) === 'connected') void this.reconcile();
-      this.#unsubscribe = onConnected(() => { void this.reconcile(); });
+      this.#unsubscribe = onConnected(() => {
+        if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
+        void this.reconcile();
+      });
     }
     return () => {
       entry.mounts -= 1;
@@ -317,10 +321,9 @@ export class ReviewReplyComposer {
         this.#options.destination()
       ]);
       if (signal.aborted) return;
-      if (destination.status === 'fulfilled') {
-        this.uploadDestination = { ...this.#options.owner, expected_conversation_id: destination.value };
-        this.attachmentReady = true;
-      } else this.error = destination.reason;
+      // A destination that cannot be found now is found again at reconnect and at Send, which
+      // say so if it fails. An early failure tells the person nothing they can act on.
+      if (destination.status === 'fulfilled') this.#updateUploadDestination(destination.value);
       if (attachments.status === 'fulfilled') {
         this.#restoreAttachments(attachments.value);
         this.#setUploads(restoredPendingUploads(attachments.value, this.uploadDestination, openAttachmentDraft(this.draftKey)));
@@ -395,6 +398,7 @@ export class ReviewReplyComposer {
   /** Ask home what became of replies that have no settled answer. */
   async reconcile(): Promise<void> {
     if (!this.ready) return;
+    if (!this.attachmentReady) void Promise.resolve().then(() => this.#options.destination()).then(id => this.#updateUploadDestination(id), () => {});
     await this.#ledger.check();
   }
 
@@ -406,6 +410,19 @@ export class ReviewReplyComposer {
   async send(through?: number): Promise<void> {
     if (!this.ready || !this.hasDraft) return;
     this.error = null;
+    if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
+    // In the first seconds of a drop the reply waits, and goes if the connection is back in time.
+    // Once the page shows the drop, it stays in the box with a note.
+    this.#saving += 1;
+    let reached = true;
+    try { await reachPanels(NOT_SENT_UNREACHABLE); }
+    catch (problem) {
+      if (!isPanelsUnreachable(problem)) throw problem;
+      reached = false;
+      this.returnedNote = problem.message;
+    } finally { this.#saving -= 1; }
+    // Review can close while the reply waits.
+    if (!reached) { this.#disposeIfIdle(); return; }
     // Chief can start a new conversation after Review opened, so ask where the reply goes now.
     // The box is locked while it asks, and keeps the draft if it cannot find out.
     try {

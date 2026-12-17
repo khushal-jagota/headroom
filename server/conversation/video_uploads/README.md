@@ -18,7 +18,9 @@ Tests inject only the boundary that their case needs to control.
 Storage uses the supplied database path's bare parent, without
 resolving a DB-file symlink: `<supplied-parent>/files/video-uploads`.
 
-The public intake methods are `reserve(request)`, `status(upload_id)`,
+Each reservation records its uploader. The server checks that identity and the destination before it accepts an upload reference. A decision retry uses the actor from the original decision.
+
+The public intake methods are `reserve(uploader, request)`, `status(upload_id)`,
 `cancel(upload_id)`, `transfer(upload_id, chunks)`, and `recover_and_cleanup()`.
 Transfer accepts an async iterable of byte arrays. Each incoming array is divided
 into the configured chunks. A fresh transfer requires `reserved`, starts at zero,

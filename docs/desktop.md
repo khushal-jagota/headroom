@@ -31,7 +31,7 @@ The native probe and notification stream send the same installation identity. `d
 
 A WebSocket cannot pass through the `panels://` relay, so a live socket does not use the forward. The page opens its own socket to the server, as the browser does. For this the bridge has one call, `liveConnection`. It returns the server address and the installation identity together, and the identity is the same value that the forward sends as `X-Panels-Client`. The page sends that identity in the socket's first frame. The main process holds no socket and relays no frames. The call returns null before the first server address is stored. The server accepts the `panels://app` origin on a socket as it does on a write. The screens set no content security policy, so no connection rule needs the server address.
 
-The server names the digest of its installed screens and serves that exact copy. The app checks the digest and every file before use. It also prefetches the admitted waiting release, but activates it only after the server runs that release and the installed bridge meets its requirement. The window reloads without an app restart. The app scheme uses `cache-control: no-store` so Chromium cannot mix files from different copies.
+The server names the digest of its installed screens and serves that exact copy. The app checks the digest and every file before use. It also prefetches the admitted waiting release, but activates it only after the server runs that release and the installed bridge meets its requirement. The window reloads without an app restart. A check every 15 seconds reads the server's metadata once. It reads again only after a download, and once more to confirm before it replaces the active copy. The app scheme uses `cache-control: no-store` so Chromium cannot mix files from different copies.
 
 The app keeps the current and previous copies, plus the bundled baseline. A failed start or a crash returns to the previous copy or baseline. The native menu can retry a rejected copy through the same verification and bridge gate. The baseline also supports first setup without a network connection. Old copies are removed after they are no longer needed. An older server gets a shell-owned “This server needs an update” page. Its update press uses the server API.
 
@@ -61,6 +61,8 @@ A saved copy from another build of the screens is not used, because response sha
 
 The app uses the iPhone app’s blue bust on black, with macOS margins, rounded corners, and shadow. The signed bundle supplies the icon and the Panels name to macOS, including the Dock, Finder, About panel, and notifications. The signed, notarized DMG offers the standard drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
+The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
+
 The app has the standard Mac menus. The window opens where it was last left, at the same size. Closing the window does not quit the app; a click on its Dock icon brings the window back.
 
 The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌃⌘S; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
@@ -77,9 +79,13 @@ A link pop-up names what the link opens. It says where the link opens when it le
 
 The Mac app checks the desktop release feed in the background. It checks again while a verified ZIP waits. It checks the ZIP checksum, the bundle version, and the same signing requirement as the running app. A newer ZIP replaces the waiting ZIP after those checks pass. The app gives macOS the exact verified ZIP only when it is ready to install.
 
-Update in the sidebar and the bundled server update screen checks the Mac release feed as soon as the offer opens. One confirmation covers the available updates. The native process keeps the run through screen reloads and follows the server's recorded attempt and its selected machines. When those updates finish, the app installs the verified Mac build if one is available. If the Mac check fails, the server and machines can still finish. Try again retries the Mac part and keeps the completed updates.
+Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
 
-The app checks for Mac releases at startup and every six hours when it has no offer. Check for Updates in the Mac menu opens the same offer as the sidebar at any time. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
+Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
+
+One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check failed, the server and machines can still finish. After confirmation, Try again retries only the Mac part.
+
+The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 
 The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and updater metadata on GitHub Releases. Manual runs produce private proof builds. See the [private update proof](../ops/desktop/private-update-proof.md).
 
@@ -97,4 +103,4 @@ Artifact HTML runs at the screens' own origin, so a script in an artifact can re
 
 `desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/stage/` with `web/src/lib/stage/` for the Stage frame the window shows. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
 
-_Last verified: 2026-12-05._
+_Last verified: 2026-12-14._

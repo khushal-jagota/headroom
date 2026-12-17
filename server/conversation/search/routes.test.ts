@@ -170,7 +170,6 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect((await f.search({ authorization: 'Bearer invalid' })).json().error.code).toBe(
       'agent_forbidden',
     );
-    expect((await f.search({})).json().error.code).toBe('agent_forbidden');
     expect((await f.search(f.manager, { since: '2026-02-31' })).json().error.code).toBe(
       'validation',
     );
@@ -211,10 +210,16 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect(references(workerMessages)).toEqual(['ticket-new:2']);
 
     const chief = (await f.search(f.chief, options)).json<SearchResults>();
+    expect(references((await f.search({}, options)).json<SearchResults>())).toEqual(
+      references(chief),
+    );
     expect(references(chief)).toEqual([
       'ticket-other:1',
       'ticket-old:1',
       'ticket-new:1',
+      'manager-other:1',
+      'manager-old:1',
+      'manager-new:1',
       'chief-old:1',
     ]);
     f.database.write((tx) => tx.run("UPDATE tickets SET manager_id='b' WHERE id='t'"));

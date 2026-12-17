@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownReadError } from "../../lib/connectionSign";
   import { tick } from "svelte";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
@@ -126,7 +127,7 @@
         {/each}
       </SettingsSection>
     </div>
-  {:else if machines.isError}
+  {:else if machines.isError && shownReadError(machines.error, machines.data !== undefined)}
     <div class="machine-load-error"><ErrorLine error={machines.error} /><Button onclick={() => machines.refetch()}>Retry</Button></div>
   {:else}
     <SettingsSection first>

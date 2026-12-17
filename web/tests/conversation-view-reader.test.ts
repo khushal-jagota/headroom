@@ -41,19 +41,32 @@ async function start(initial = snapshot()) {
   return reader;
 }
 
-// A reader made at the bottom (a switch from Focus to Full, say) used to skip entry, so it
+// A reader made at the bottom (a switch from Full to Focus, say) used to skip entry, so it
 // was drawn before it was placed. It must enter hidden like a first open, and following the
 // bottom asks for no restoration history.
 it('keeps a reader made at the bottom hidden until its snapshot is placed, without a history read', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-  const reader = new ConversationViewReader('c', 'full', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
+  const reader = new ConversationViewReader('c', 'focus', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
   readers.push(reader);
   expect(reader.entryPhase).toBe('loading');
-  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', viewSnapshot('c', 'full', rows)); await ready;
+  // A message between ordinary turns leaves a sequence gap. It must not cost a Full page.
+  const initial = snapshot();
+  const turn = (sequence: number) => ({
+    kind: 'turn' as const, key: 'turn:e' + sequence, order: { sequence, slot: 1 },
+    changed_through_sequence: sequence + 1, settled: true, stopped: false,
+    started_at_unix_milliseconds: 1000, ending: 'completed' as const, duration_seconds: 1,
+    tool_call_count: 0, folded_message_count: 0, latest_message_key: null, is_latest: sequence === 4,
+  });
+  initial.page.items = [turn(1), { ...initial.page.items[0], order: { sequence: 3, slot: 0 } }, turn(4)];
+  initial.coverage.through_sequence = 5;
+  initial.status.rest.latest_turn = turn(4);
+  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   expect(reader.entryPhase).toBe('placing');
   reader.finishEntry();
   expect(reader.entryPhase).toBe('complete');
+  Source.all.at(-1)!.drop();
+  Source.all.at(-1)!.send('snapshot', initial);
   await vi.advanceTimersByTimeAsync(1000);
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -214,14 +227,17 @@ it('publishes unknown runtime status when an established stream fails', async ()
 // own trouble, and it must subscribe again at once from where it got to, with no timer.
 it('subscribes again at once after a drop, from its coverage, without trouble', async () => {
   const reader = await start();
-  reader.status = { ...reader.status!, turn_running: true };
+  const { status, ...rows } = viewChanges(snapshot(), 1);
+  Source.all.at(-1)!.send('changes', { ...rows, status_delta: { turn_running: true, turn_key: 'active' } });
+  expect(reader.status).toEqual({ ...status, turn_running: true, turn_key: 'active' });
   Source.all.at(-1)!.drop();
   expect(reader.trouble).toBe(false);
   expect(reader.status?.authority).toBe('unknown');
   expect(Source.all).toHaveLength(2);
   expect(new URL(Source.all[1].url, 'https://panels.test').searchParams.get('after')).toBe('1');
-  Source.all[1].send('snapshot', snapshot());
-  expect(reader.status?.authority).toBe('current');
+  // A resume starts from the server's full status, not the pre-drop turn.
+  Source.all[1].send('changes', viewChanges(snapshot(), 1));
+  expect(reader.status).toEqual(status);
   // A drop before the first snapshot keeps the first connect waiting for the next socket.
   const fresh = new ConversationViewReader('c', 'focus', true); readers.push(fresh);
   const connected = fresh.connect();

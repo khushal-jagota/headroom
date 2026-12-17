@@ -40,11 +40,11 @@ function fixture() {
 }
 
 describe("voice capture refusal and abandonment", () => {
-  it("leaves a refused microphone idle and permits a deliberate retry", async () => {
+  it("reports denied microphone access and clears the error on a deliberate retry", async () => {
     const f = fixture();
-    f.getStream.mockRejectedValueOnce(new Error("Permission denied"));
+    f.getStream.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
     await f.capture.startRecording();
-    expect(f.capture.state()).toEqual({ phase: "idle" });
+    expect(f.capture.state()).toEqual({ phase: "idle", startError: "denied" });
     expect(f.uploads).toEqual([]);
     expect(f.transcript).not.toHaveBeenCalled();
     await f.capture.startRecording();

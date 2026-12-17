@@ -91,6 +91,7 @@ struct PageChecklist: View {
                         await session.updateBlock(block.id, revision: revision) { old in
                             old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("deadline", date.map(PageJSON.string) ?? .null) : $0 }))
                         }
+                        if session.saveError == nil { Haptics.play(.success) }
                     }.font(.system(size: 12)).disabled(preview || session.busy)
                 }
                 if current {
@@ -107,10 +108,13 @@ struct PageChecklist: View {
     }
     private func tick(_ item: PageJSON, done: Bool) {
         guard !preview, !session.busy else { return }
+        Haptics.play(.selection)
         optimistic[item.id] = done; if done { held.insert(item.id) }
         Task {
             await session.updateBlock(block.id) { old in old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("state", .string(done ? "done" : "open")) : $0 })) }
+            // A failed write plays its error where the page shows it (PageSaveFailure).
             guard session.saveError == nil else { optimistic[item.id] = nil; held.remove(item.id); return }
+            if done, items.allSatisfy({ optimistic[$0.id] ?? ($0["state"].text == "done") }) { Haptics.play(.success) }
             // PageChecklist.svelte holds a ticked item for 720 ms once its write is accepted.
             if done, !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.PageKit.checkedHold)) }
             guard !Task.isCancelled else { return }

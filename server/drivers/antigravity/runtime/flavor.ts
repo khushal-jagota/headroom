@@ -7,7 +7,11 @@ import { worker_process_root_environment } from '../../../worker_supervision/con
 import type { AcpFlavor, AcpLaunch } from '../../acp/flavor.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
-import { ANTIGRAVITY_SKIP_PERMISSIONS, PROMPT_INACTIVITY_TIMEOUT_MS } from './configuration.ts';
+import {
+  AGENT_TURN_QUIET_END_MS,
+  ANTIGRAVITY_SKIP_PERMISSIONS,
+  PROMPT_INACTIVITY_TIMEOUT_MS,
+} from './configuration.ts';
 import { watch_antigravity_prompt_outcome } from './turn_outcome.ts';
 import {
   antigravity_background_task_description,
@@ -46,6 +50,13 @@ export function antigravity_acp_launch(options: AntigravityLaunchOptions): AcpLa
     ...(options.environment === undefined ? {} : { inherited_environment: options.environment }),
   };
 }
+export function antigravity_probe_environment(launch: AcpLaunch) {
+  return acp_child_environment(
+    launch.environment_overrides,
+    { role_materials: null },
+    launch.inherited_environment,
+  );
+}
 export function antigravity_requires_sign_in(error: unknown): string | null {
   return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
     ? ANTIGRAVITY_SIGN_IN_REQUIRED
@@ -65,15 +76,7 @@ export function create_antigravity_flavor(
       // As Codex and Claude do before each launch. The card's read normally left a verdict.
       await ensure_cli_compatible(antigravity_driver.driver_kind, options.executable, {
         children: one_shot_children,
-        ...(options.environment === undefined
-          ? {}
-          : {
-              environment: acp_child_environment(
-                launch.environment_overrides,
-                { role_materials: null },
-                options.environment,
-              ),
-            }),
+        environment: antigravity_probe_environment(launch),
       });
       return start.access === ConversationAccess.full && ANTIGRAVITY_SKIP_PERMISSIONS
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
@@ -81,6 +84,7 @@ export function create_antigravity_flavor(
     },
     requires_sign_in: antigravity_requires_sign_in,
     prompt_inactivity_timeout_ms: PROMPT_INACTIVITY_TIMEOUT_MS,
+    agent_turn_quiet_end_ms: AGENT_TURN_QUIET_END_MS,
     watch_prompt_outcome: (session_id) =>
       watch_antigravity_prompt_outcome(options.home, session_id),
   };

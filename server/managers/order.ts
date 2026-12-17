@@ -1,7 +1,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { requireOwnerOrChief } from '../core/authority/identity.ts';
+import { requireAbove } from '../core/authority/service.ts';
 import { move_manager } from './logic/order.ts';
 import { current_manager_id } from './id_replacements.ts';
 import type { ManagerOrderEntry, ManagerOrderPlacement } from './contracts.ts';
@@ -20,7 +20,7 @@ export function order_manager(
   placement: ManagerOrderPlacement,
   context: RequestContext,
 ) {
-  requireOwnerOrChief(context);
+  requireAbove(tx, context.principal, { kind: 'manager', id });
   if ((placement.before === undefined) === (placement.after === undefined))
     throw new PlannerError('validation', 'Choose exactly one of before or after');
   const anchor = current_manager_id(tx, (placement.before ?? placement.after)!);

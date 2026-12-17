@@ -26,7 +26,6 @@ import { readable_tool_call_detail } from './tool_detail.ts';
 import { MessageFileMissing } from './record/message_files.ts';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner, requireOwnerOrChief } from '../core/authority/identity.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
@@ -63,7 +62,7 @@ import {
 } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
-import type { ConversationViewRuntime } from './views/routes.ts';
+import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
 import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
@@ -370,7 +369,6 @@ export function createRecordedConversationRoutes(
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/cancellations',
       (request) => {
-        requireOwnerOrChief(services.identity(request));
         const { conversation_id } = request.params;
         require_conversation(runtime, conversation_id);
         const { limit, offset } = integer_queries(request.query, ['limit', 'offset']);
@@ -389,7 +387,6 @@ export function createRecordedConversationRoutes(
         const fields = body_fields(request.body);
         const through = fields.integer('through_sequence');
         fields.finish();
-        requireOwner(services.identity(request));
         if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
         const record = await runtime.writes.run(() =>
           runtime.record.store.advance_owner_read_through_sequence(
@@ -425,7 +422,6 @@ export function createConversationRoutes(
       Params: { message_id: string };
       Querystring: { owner_kind?: string; owner_id?: string };
     }>('/owner-sends/:message_id', async (request) => {
-      requireOwner(services.identity(request));
       const { owner_kind, owner_id } = request.query;
       const { message_id } = request.params;
       if (
@@ -475,7 +471,8 @@ export function createConversationRoutes(
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/events',
       async (request) => {
-        const { after, before, limit } = integer_queries(request.query, [
+        const { after, before, limit, message_rows } = integer_queries(request.query, [
+          'message_rows',
           'after',
           'before',
           'limit',
@@ -509,6 +506,9 @@ export function createConversationRoutes(
         }
         return {
           events: events.map((event) => public_event(event, record.backend_key)),
+          ...(message_rows === 1
+            ? { message_rows: history_message_rows(runtime.record, id, events) }
+            : {}),
           has_more,
           diagnostics_expired: runtime.record.store.diagnostics_expired(id),
         };
@@ -681,7 +681,6 @@ export function createConversationRoutes(
         const operation_id = answer_operation_id(fields);
         fields.extras(['ask_id', 'option_id', 'operation_id']);
         fields.finish();
-        requireOwner(services.identity(request));
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         return {
           fate: await answer_error(() =>
@@ -737,7 +736,6 @@ export function createConversationRoutes(
         const operation_id = answer_operation_id(fields);
         fields.extras(['request_id', 'answers', 'operation_id']);
         fields.finish();
-        requireOwner(services.identity(request));
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         const attached = await answer_error(() =>
           keep_answer_attachments(
@@ -747,6 +745,7 @@ export function createConversationRoutes(
             operation_id,
             answers,
             uploads,
+            services.identity(request).principal,
             new VideoUploadService(services.database, services.config.db_path),
           ),
         );
@@ -770,7 +769,6 @@ export function createConversationRoutes(
     app.get<{ Params: { conversation_id: string; operation_id: string } }>(
       '/conversations/:conversation_id/answer-receipts/:operation_id',
       async (request) => {
-        requireOwner(services.identity(request));
         require_conversation(runtime, request.params.conversation_id);
         const fate = runtime.core.answer_receipt(
           request.params.conversation_id,

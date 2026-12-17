@@ -2,12 +2,14 @@
   import MessagePieces from './MessagePieces.svelte';
   import MessageActions from './MessageActions.svelte';
   import TranscriptStatusRow from './TranscriptStatusRow.svelte';
-  import SystemLine from './SystemLine.svelte';
-  import BackendWords from './BackendWords.svelte';
-  import DetailsChevron from './DetailsChevron.svelte';
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
+  import ConversationItem from './items/ConversationItem.svelte';
+  import AgentMessageItem from './items/AgentMessageItem.svelte';
+  import MessageWords from './items/MessageWords.svelte';
+  import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
+  import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
-  import { promptLabelFor, promptOutcomeStatus, messageNotDelivered, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { promptLabelFor, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { editableWords, homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from '../../lib/conversation/heldPrompts';
@@ -26,7 +28,13 @@
     onSendAgain?: (id: string) => Promise<void> | void;
   } = $props();
   let busy = $state(false);
-  const label = $derived(promptLabelFor(row?.senderLabel ?? local?.senderLabel ?? '', ownSenderLabel));
+  const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
+  // The record names the person as the sender when it was them: that is their bubble, under any label.
+  const label = $derived(row?.sender?.kind === 'owner' ? null : promptLabelFor(senderLabel, ownSenderLabel));
+  // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
+  // ("Message received · from <name>"). Each is one item that opens to the message.
+  const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
+  let panelsMessageOpen = $state(false);
   const content = $derived(row?.content ?? local?.content ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
@@ -57,7 +65,7 @@
   const drawnLocally = (index: number) => drawsLocalMedia && localMedia[index] !== null && localMedia[index] !== undefined;
   const uploadLines = $derived((upload?.files ?? []).filter((file, index) => !drawnLocally(index) || file.failed));
   const pendingNames = $derived((!row && !held && !upload ? local?.attachmentNames ?? [] : []).filter((_name, index) => !drawnLocally(index)));
-  /** v6: a system note's words as one plain line of text (Markdown marks dropped). */
+  /** A message from Panels as one plain line of text (Markdown marks dropped), for its preview. */
   const systemText = $derived(content.flatMap(piece => piece.piece === 'text' ? [piece.text] : []).join(' ')
     .replace(/`([^`]*)`/g, '$1').replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/\s+/g, ' ').trim());
   // A message turned away for a reason sending it again can get past offers Resend, on the
@@ -95,7 +103,7 @@
     // A send the server took says nothing: arriving is the normal case.
     if (local && (local.fate.kind === "delivered" || row?.kind === "prompt") && label === null) return null;
     if (row || !local) return null;
-    // The machine was away: not delivered, said inside the bubble (B5), the server's words behind Details.
+    // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
     const note = sentMessageNote(local);
     if (note === null) return null;
@@ -149,12 +157,37 @@
     }
   }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
-  // B5: the person's message that was not delivered says so inside its own bubble.
+  // The person's message that was not delivered says so on one line under its bubble:
+  // "Not delivered · <reason>", its one primary action, and the rest in "…".
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
-  let detailsOpen = $state(false);
+  /** A message from another agent that did not reach this one says so on its own item. */
+  const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' ? null
+    : row.kind === 'prompt_refused' ? "Not delivered" : row.kind === 'prompt_uncertain' ? "Not confirmed" : "Discarded");
   let root = $state<HTMLElement | null>(null);
-  const uid = $props.id();
-  const detailsId = `c2-undelivered-details-${uid}`;
+  const uploadFailed = $derived(!!upload?.failed && !!actions);
+  /** The one action the line offers at rest: sending the message again, however it was sent. */
+  const primary = $derived.by((): { attributes: Record<`data-${string}`, string | undefined>; title: string; run: () => Promise<void> } | null => {
+    if (offersResend && !resent && !edited) return { attributes: { 'data-conversation-resend-refused': row?.key }, title: resendFailed ? "It did not go out. Try again." : "Send this message again", run: resendRefused };
+    if (uploadFailed) return { attributes: { 'data-conversation-upload-retry': '' }, title: "Send this message again", run: () => recoverUpload('retry') };
+    if (!upload && localFailed && !edited && !localUpload && onSendAgain) return { attributes: { 'data-conversation-held-send-again': local?.messageId }, title: "Send this message again", run: resend };
+    return null;
+  });
+  async function copyError(): Promise<void> {
+    if (!undelivered) return;
+    try { await navigator.clipboard.writeText(undelivered.detail ?? undelivered.title); } catch { /* Nothing to fall back to. */ }
+  }
+  /** The rest, in the "…" menu: Edit, Choose another model, Copy error, then Dismiss. */
+  const menuActions = $derived.by((): MessageMenuAction[] => {
+    if (!undelivered) return [];
+    const list: MessageMenuAction[] = [];
+    if (uploadFailed) list.push({ label: "Edit", disabled: busy, onSelect: () => recoverUpload('edit'), attributes: { 'data-conversation-upload-edit': '' } });
+    else if (!upload && offersEdit) list.push({ label: "Edit", disabled: busy, onSelect: edit, attributes: { 'data-conversation-edit-unsent': '' } });
+    if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
+    list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
+    if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
+    else if (localFailed && (machineOffline || edited)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
+    return list;
+  });
 </script>
 <!-- Passed only when there is an action: an empty actions slot keeps its gap, and the
      caption would end short of the bubble's edge. -->
@@ -168,30 +201,20 @@
   {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try Again</button>{/if}
   {#if heldActions.includes('stop_drawing')}<button type="button" data-conversation-held-stop-drawing={local?.messageId} title="Stop showing this message" disabled={busy} onclick={()=>void stop()}>Dismiss</button>{/if}
 {/snippet}
-{#snippet undeliveredFooter()}
+{#snippet undeliveredLine()}
   {#if undelivered}
     <div class="c2-undelivered" role="alert" data-conversation-message-status="error">
-      <p class="c2-undelivered-reason" data-conversation-status-next>{messageNotDelivered(undelivered.brief ?? undelivered.title)}</p>
-      {#if (offersResend && !resent) || localFailed || offersEdit || undelivered.action === 'choose-model' || undelivered.detail}
-        <div class="c2-undelivered-actions">
-          {#if offersResend && !resent && !edited}<button type="button" class="c2-undelivered-resend" data-conversation-resend-refused={row?.key} title={resendFailed ? "It did not go out. Try again." : "Send this message again"} disabled={busy} onclick={()=>void resendRefused()}>{busy ? "Sending…" : "Try Again"}</button>{/if}
-          {#if upload?.failed && actions}
-            <button type="button" data-conversation-upload-retry disabled={busy} onclick={() => void recoverUpload('retry')}>Try Again</button>
-            <button type="button" data-conversation-upload-edit disabled={busy} onclick={() => void recoverUpload('edit')}>Edit</button>
-            {#if actions.removeUpload}<button type="button" data-conversation-upload-remove disabled={busy} onclick={() => void recoverUpload('remove')}>Remove</button>{/if}
-          {/if}
-          {#if !upload && localFailed && !edited && !localUpload && onSendAgain}<button type="button" class="c2-undelivered-resend" data-conversation-held-send-again={local?.messageId} title="Send this message again" disabled={busy} onclick={()=>void resend()}>{busy ? "Sending…" : "Try Again"}</button>{/if}
-          {#if !upload && offersEdit}<button type="button" data-conversation-edit-unsent disabled={busy} onclick={() => void edit()}>Edit</button>{/if}
-          {#if undelivered.action === 'choose-model'}<button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button>{/if}
-          {#if undelivered.detail}<button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>Details<DetailsChevron open={detailsOpen}/></button>{/if}
-          {#if localFailed && (machineOffline || edited)}<button type="button" data-conversation-held-stop-drawing={local?.messageId} title="Stop showing this message" disabled={busy} onclick={()=>void stop()}>Dismiss</button>{/if}
-        </div>
+      <span class="c2-undelivered-dot" aria-hidden="true"></span>
+      <span class="c2-undelivered-reason" data-conversation-status-next title={undelivered.detail ?? undefined}>Not delivered<span aria-hidden="true">{" · "}</span>{statusReason(undelivered)}</span>
+      {#if primary}
+        <button type="button" class="c2-undelivered-act" {...primary.attributes} title={primary.title} disabled={busy} onclick={() => void primary.run()}>{busy ? "Sending…" : "Try again"}</button>
       {/if}
-      {#if editFailed}<p role="status">An attachment could not be restored.</p>{/if}
-      {#if undelivered.detail}<BackendWords id={detailsId} detail={undelivered.detail} open={detailsOpen}/>{/if}
+      <MessageMenu actions={menuActions} disabled={busy} />
     </div>
+    {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
+{#snippet panelsMessageWords()}<MessageWords {content} {conversationId} />{/snippet}
 {#snippet bubbleFooter()}
   {#each uploadLines as file}
     <div class="c2-outgoing-attachment">
@@ -205,27 +228,28 @@
     </div>
   {/each}
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
-  {@render undeliveredFooter()}
 {/snippet}
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
-  {#if label !== null}
-    <!-- Someone other than the person wrote this (Panels, another agent): one system line,
-         "From Panels · " and the words, at most two lines, on the thread's left edge (B3). -->
-    <SystemLine data-conversation-system-note="" title={systemText}>
-      <span class="c2-system-words"><span data-conversation-prompt-label>From {label}</span><span aria-hidden="true">{" · "}</span>{systemText}</span>
-    </SystemLine>
+  {#if fromPanels}
+    <ConversationItem icon="panels" label="Panels system" preview={systemText} open={panelsMessageOpen}
+      onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} details={panelsMessageWords} data-conversation-message-from="panels"/>
+  {:else if label !== null}
+    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
+      failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>
   {:else}
-    <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble failed={undelivered !== null} footer={undelivered || uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
+    <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
   <div class="message-status-window" use:conversationHeight><div class="message-status">
-    {#if status && undelivered === null}
+    {#if undelivered}
+      {@render undeliveredLine()}
+    {:else if status && agentOutcome === null}
       <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
     {/if}
   </div></div>
-  <MessageActions {content} createdAt={row?.createdAt ?? null}/>
+  {#if label === null}<MessageActions {content} createdAt={row?.createdAt ?? null}/>{/if}
 </article>
 <style>
   article { position: relative; }
@@ -245,7 +269,8 @@
     font-family: var(--cv-font);
   }
   .chat-u { align-self: flex-end; align-items: flex-end; max-width: 80%; }
-  .chat-system { align-self: stretch; align-items: flex-start; }
+  /* A message from Panels or another agent is an item: it spans the thread like every row. */
+  .chat-system { align-self: stretch; align-items: stretch; }
   .attaches-files { min-inline-size: min(100%, 320px); }
   .chat-u :global(.c2-piece-image-slot), .chat-u :global(.conversation-file-card) { margin-block: 0; }
   /* One group with one right edge, the bubble's. A picture's slot can be wider than the
@@ -253,47 +278,41 @@
   .chat-u :global(.c2-piece-image-slot) { display: flex; justify-content: flex-end; max-width: 100%; }
   .chat-u :global(.conversation-file-card--media) { align-self: flex-end; }
 
-  .c2-system-words {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-
-  /* Keep the failure sentence and its actions beneath the message. */
+  /* Not delivered: one status line under the bubble, the primary action, the rest in "…". */
   .c2-undelivered {
-    margin-block-start: 10px;
-    padding-block-start: 10px;
-    border-block-start: 1px solid rgb(255 143 133 / 30%);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cv-s2);
+    margin-block-start: var(--cv-s2);
+    color: var(--cv-system-ink);
     font-family: var(--cv-font);
     font-size: var(--cv-type-meta);
+    font-weight: var(--cv-weight-body);
     line-height: var(--cv-leading-meta);
-    text-align: start;
   }
-  .c2-undelivered-reason { margin: 0; color: var(--cv-failure-ink); }
-  /* The backend's words open inside the bubble's current width and never widen it: they
-     add nothing to the bubble's own width, and a long word breaks. */
-  .c2-undelivered :global(.c2-backend-words) { contain: inline-size; }
-  .c2-undelivered :global(.c2-backend-words-text) { overflow-wrap: anywhere; }
-  .c2-undelivered-actions { display: flex; flex-wrap: wrap; gap: var(--cv-s4); margin-block-start: var(--cv-s3); }
-  .c2-undelivered-actions button {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    /* A 24 px target on a 20 px line: the extra 2 px above and below take no space. */
-    padding: 2px 0;
-    margin-block: -2px;
+  .c2-undelivered-dot { flex: none; width: 6px; height: 6px; margin-right: -2px; border-radius: 50%; background: var(--cv-failure-ink); }
+  .c2-undelivered-reason { min-width: 0; overflow-wrap: anywhere; }
+  .c2-undelivered-act {
+    flex: none;
+    height: 24px;
+    padding: 0 var(--cv-s2);
     border: 0;
+    border-radius: var(--cv-r-md);
     background: none;
     color: var(--cv-system-action-ink);
     font: inherit;
+    font-weight: var(--cv-weight-label);
     cursor: pointer;
+    transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-undelivered-actions button:hover:not(:disabled) { color: var(--cv-hover-ink); }
-  .c2-undelivered-actions button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; border-radius: var(--cv-r-sm); }
-  .c2-undelivered-actions button:disabled { color: var(--cv-system-ink); cursor: default; }
-  .c2-undelivered-actions .c2-undelivered-resend { color: #ffffff; font-weight: var(--cv-weight-label); }
+  .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); }
+  .c2-undelivered-act:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
+  .c2-undelivered-act:disabled { color: var(--cv-system-ink); cursor: default; }
+  .c2-undelivered-note { margin: var(--cv-s1) 0 0; color: var(--cv-system-ink); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); text-align: end; }
+  @media (prefers-reduced-motion: reduce) {
+    .c2-undelivered-act { transition: none; }
+  }
 
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }

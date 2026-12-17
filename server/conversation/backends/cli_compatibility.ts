@@ -1,4 +1,5 @@
 /** The selected executable must supply the native features that Panels consumes. */
+import { driver_environment } from '../../drivers/core/environment.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { realpath, stat } from 'node:fs/promises';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
@@ -10,7 +11,9 @@ const VERSION_TIMEOUT_SECONDS = 10;
 function requirement(kind: string) {
   const driver = BUILT_IN_MANIFESTS.find((candidate) => candidate.driver_kind === kind);
   const floor = driver?.manifest.cli_floor;
-  return driver === undefined || floor === undefined ? null : { name: driver.client.label, floor };
+  return driver === undefined || floor === undefined
+    ? null
+    : { name: driver.client.label, floor, home: driver.manifest.home };
 }
 function required(kind: string) {
   const found = requirement(kind);
@@ -185,13 +188,14 @@ export async function ensure_cli_compatible(
   backend: string,
   executable: string,
   options: {
-    environment?: Readonly<Record<string, string>>;
+    environment?: Readonly<NodeJS.ProcessEnv>;
     working_directory?: string;
     children?: OwnedOneShotChildren;
     signal?: AbortSignal;
   } = {},
 ): Promise<void> {
-  if (requirement(backend) === null) return;
+  const requirement_for_cli = requirement(backend);
+  if (!requirement_for_cli) return;
   options.signal?.throwIfAborted();
   const key = await executable_key(backend, executable);
   const known = key === null ? undefined : verdicts.get(key);
@@ -210,10 +214,7 @@ export async function ensure_cli_compatible(
       let child;
       try {
         child = children.spawn(executable, ['--version'], {
-          env:
-            options.environment === undefined
-              ? process.env
-              : { ...process.env, ...options.environment },
+          env: driver_environment(options.environment ?? process.env, requirement_for_cli.home),
           cwd: options.working_directory,
           stdio: ['ignore', 'pipe', 'pipe'],
         });

@@ -1,4 +1,5 @@
 /** Native starts and stops retain custody independently of command/result retries. */
+import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -33,6 +34,7 @@ interface Entry {
   retiring: boolean;
   stopped: boolean;
   started: boolean;
+  checkout?: AbortController;
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
@@ -81,6 +83,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       supplied = Buffer.from(capability ?? '');
     if (
       !child ||
+      entry!.checkout ||
       entry!.retiring ||
       capability === null ||
       supplied.length !== expected.length ||
@@ -205,6 +208,18 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           `Canonical skill bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+      // Join a speculative fetch outside the machine-wide lock. Other workspaces stay available.
+      const repository_url = input.workspace_repository?.repository_url;
+      if (ticket_id && repository_url) {
+        const pending = this.options.workspace_git.pending_mirror?.(repository_url);
+        if (pending) await pending;
+      }
+      const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
+      const overlap =
+        ticket_id &&
+        repository_url &&
+        input.vendor_session_cursor == null &&
+        process.platform === 'linux';
       const prepared = await this.options.workspace_lock.run(async () => {
         this.assert_start(entry);
         if (ticket_id !== null && this.options.worker_cleanup.uncertain(ticket_id))
@@ -216,6 +231,13 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           generation,
           {
             ...this.options,
+            ...(overlap
+              ? {
+                  defer_clone: (finish) => {
+                    pending.clone = finish;
+                  },
+                }
+              : {}),
             on_failure: (error) => this.record_failure(error),
           },
         );
@@ -228,18 +250,27 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const workspace = managed
           ? workspace_identity(ticket_folder(this.options.paths.ticket_folders, ticket_id))
           : null;
-        return { localized_start, workspace };
-      });
-      if (prepared.workspace !== null) {
-        try {
-          await this.options.register_workspace(entry.reference, prepared.workspace);
-        } catch (error) {
-          throw new BackendSpawnFailed(
-            `Workspace registration failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
+        const factory = this.options.factory(localized_start);
+        if (pending.clone && !factory.can_overlap_checkout) {
+          await this.finish_checkout(entry, pending.clone);
+          delete pending.clone;
         }
-      }
-      report_setup('starting_worker');
+        return { localized_start, workspace, factory };
+      });
+      const register = async () => {
+        this.assert_start(entry);
+        if (prepared.workspace !== null) {
+          try {
+            await this.options.register_workspace(entry.reference, prepared.workspace);
+          } catch (error) {
+            throw new BackendSpawnFailed(
+              `Workspace registration failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+        report_setup('starting_worker');
+      };
+      if (!pending.clone) await register();
       const child = await this.options.workspace_lock.run(() => {
         this.assert_start(entry);
         if (
@@ -251,7 +282,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         )
           throw new BackendSpawnFailed('Ticket workspace changed before native start');
         const localized_start = prepared.localized_start;
-        const native = this.options.factory(localized_start)({
+        const native = prepared.factory({
           resolved_start: localized_start,
           event_sink: this.options.event_sink(entry.reference),
           message_files: this.options.message_files,
@@ -272,21 +303,58 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           model: localized_start.model,
           reasoning_effort: localized_start.reasoning_effort,
         };
+        if (pending.clone) entry.checkout = new AbortController();
         entry.child = child;
         return child;
       });
       await child.lock.run(async () => {
         this.assert_start(entry);
-        invoking();
-        await child.native.start(child.localized_start, {
-          vendor_session_cursor: input.vendor_session_cursor ?? null,
-        });
+        const clone = pending.clone;
+        const cursor = input.vendor_session_cursor ?? null;
+        if (!clone) {
+          invoking();
+          await start_session(child.native, child.localized_start, {
+            vendor_session_cursor: cursor,
+          });
+        } else {
+          const root = ticket_folder(this.options.paths.ticket_folders, ticket_id!);
+          const verify = () => {
+            this.assert_start(entry);
+            if (!same_workspace(workspace_identity(root, { create: false }), prepared.workspace!))
+              throw new BackendSpawnFailed('Ticket workspace changed during native start');
+          };
+          const checkout = this.options.workspace_lock.run(async () => {
+            verify();
+            await this.finish_checkout(entry, clone);
+            verify();
+          });
+          // The transport can fail before it reaches the gate. Retain the checkout until
+          // both operations settle, with no child capability or model thread before admission.
+          void checkout.catch(() => {});
+          try {
+            await child.native.start(child.localized_start, {
+              vendor_session_cursor: cursor,
+              before_thread: async () => {
+                await checkout;
+                await register();
+                verify();
+                invoking();
+                delete entry.checkout;
+              },
+            });
+            if (entry.checkout) throw new BackendSpawnFailed('Backend skipped workspace admission');
+          } finally {
+            entry.checkout?.abort();
+            await checkout.catch(() => {});
+          }
+        }
         entry.started = true;
       });
       return child;
     } catch (error) {
       if (entry.child !== null) {
         entry.retiring = true;
+        entry.checkout?.abort();
         try {
           await this.stop_locked(entry);
         } catch (cleanup) {
@@ -299,14 +367,30 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       throw error;
     }
   }
+  private async finish_checkout(
+    entry: Entry,
+    clone: (signal: AbortSignal) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await clone(entry.checkout?.signal ?? new AbortController().signal);
+    } catch (error) {
+      this.assert_start(entry);
+      if (error instanceof ServerLifecycleError) throw error;
+      throw new BackendSpawnFailed(
+        `Ticket worktree unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   private assert_start(entry: Entry): void {
     if (this.closed) throw new MachineChildAdmissionRefused('executor is quiescing');
-    if (entry.retiring) throw new MachineChildAdmissionRefused('source child identity is retiring');
+    if (entry.retiring || entry.checkout?.signal.aborted)
+      throw new MachineChildAdmissionRefused('source child identity is retiring');
   }
   begin_retirement(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);
     if (entry && same_reference(entry.reference, reference)) {
       entry.retiring = true;
+      entry.checkout?.abort();
       entry.child?.pending_agent_turn?.cancelled.abort();
     }
   }
@@ -314,6 +398,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     const entry = this.entries.get(reference.child_id);
     if (!entry || !same_reference(entry.reference, reference)) return Promise.resolve();
     entry.retiring = true;
+    entry.checkout?.abort();
     if (entry.stop) {
       const stopped = entry.stop;
       return Promise.resolve().then(() => {
@@ -343,6 +428,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
   stop_native(reference: ChildReference): Promise<void> {
     const entry = this.entries.get(reference.child_id);
     if (!entry || !same_reference(entry.reference, reference)) return Promise.resolve();
+    entry.checkout?.abort();
     return this.stop_process(entry).catch((error: unknown) => {
       if (error instanceof ServerLifecycleError) throw error;
       throw Object.assign(new ServerLifecycleError('Mac native cleanup failed.'), { cause: error });
@@ -409,6 +495,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     const entries = [...this.entries.values()];
     for (const entry of entries) {
       entry.retiring = true;
+      entry.checkout?.abort();
       entry.child?.pending_agent_turn?.cancelled.abort();
     }
     // Every call retries retained native/publisher close capabilities, even while

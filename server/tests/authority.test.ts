@@ -1,3 +1,5 @@
+import { CHIEF, OWNER } from '../core/contracts.ts';
+import { isAbove, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import {
   authenticate_launch_token,
@@ -26,8 +28,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     path = join(dir, 'db.sqlite');
   const setup = new BetterSqlite3(path);
   setup.exec(
-    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_kind TEXT,manager_id TEXT,conversation_id TEXT,field_values TEXT,pending_proposal TEXT,ceiling_holder TEXT DEFAULT '{"id":"owner","kind":"owner"}' NOT NULL,proposal_id INTEGER DEFAULT 0 NOT NULL,stage TEXT,workflow_json TEXT,updated_at INTEGER,integrity_error_reason TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'); INSERT INTO managers VALUES ('other'); INSERT INTO tickets(id,manager_kind,manager_id,conversation_id) VALUES ('t','manager','m','c_worker'); INSERT INTO agents VALUES ('chief_of_staff','c_chief'),('manager_m','c_manager'),('manager_other','c_other');`,
+    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_kind TEXT,manager_id TEXT,conversation_id TEXT,field_values TEXT,pending_proposal TEXT,ceiling_holder TEXT DEFAULT '{"id":"owner","kind":"owner"}' NOT NULL,ceiling TEXT,proposal_id INTEGER DEFAULT 0 NOT NULL,stage TEXT,workflow_json TEXT,updated_at INTEGER,integrity_error_reason TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'); INSERT INTO managers VALUES ('other'); INSERT INTO tickets(id,manager_kind,manager_id,conversation_id) VALUES ('t','manager','m','c_worker'); INSERT INTO agents VALUES ('chief_of_staff','c_chief'),('manager_m','c_manager'),('manager_other','c_other');`,
   );
+  setup.exec('CREATE TABLE handoff_notices(recipient TEXT PRIMARY KEY)');
   setup.close();
   const db = createDatabase(path),
     app = Fastify();
@@ -38,13 +41,44 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  const admitted = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
   registerArea(
     app,
     {
       prefix: '/api',
       routes: async (scope, services) => {
-        scope.patch('/tickets/:ticket_id', async (request) => ({
-          principal: services.identity(request).principal,
+        scope.patch<{ Body: { manager?: { id: string } } }>(
+          '/tickets/:ticket_id',
+          async (request) => {
+            const principal = services.identity(request).principal;
+            const next = request.body?.manager?.id;
+            if (next) {
+              // The first transaction hands off the Ticket. Both follow-up writes belong
+              // to this request, even though its caller no longer supervises the Ticket.
+              services.database.write((tx) =>
+                tx.run("UPDATE tickets SET manager_id=? WHERE id='t'", [next]),
+              );
+              for (const recipient of [principal.id, next]) {
+                await Promise.resolve();
+                services.database.write((tx) =>
+                  tx.run('INSERT INTO handoff_notices VALUES (?)', [recipient]),
+                );
+              }
+            }
+            return { principal };
+          },
+        );
+        // Stop between the HTTP check and the write. A completed handoff must win.
+        scope.post('/tickets/:ticket_id/backlog', async () => {
+          admitted.resolve();
+          await resume.promise;
+          return services.database.write((tx) =>
+            tx.run("UPDATE tickets SET updated_at=9 WHERE id='t'"),
+          );
+        });
+        scope.post('/conversation/conversations/:conversation_id/interrupt', async () => ({
+          ok: true,
         }));
         scope.post('/projects', async () => ({ ok: true }));
         scope.post('/review-skips', async () => ({ ok: true }));
@@ -63,6 +97,29 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const workerHeaders = launch_headers(db, 'c_worker');
   const otherHeaders = launch_headers(db, 'c_other');
   try {
+    // Every operation resolves to one of these targets. Neither caller can speak for a Worker.
+    const targets: Record<Target['kind'], Target> = {
+      ticket: { kind: 'ticket', id: 't' },
+      manager: { kind: 'manager', id: 'm' },
+      chief: { kind: 'chief', id: 'chief' },
+      panels: { kind: 'panels', id: 'panels' },
+      work: { kind: 'work', owner: { kind: 'ticket', id: 't' } },
+      author: { kind: 'author', author: { kind: 'ticket', id: 't' } },
+    };
+    for (const caller of [CHIEF, OWNER])
+      for (const target of Object.values(targets))
+        expect(db.read((sql) => isAbove(sql, caller, target))).toBe(target.kind !== 'author');
+    // A Ticket ID and its saved conversation must resolve to the same current supervisor.
+    for (const headers of [chiefHeaders, managerHeaders, otherHeaders, workerHeaders]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/conversation/conversations/c_worker/interrupt',
+        headers,
+      });
+      expect(response.statusCode).toBe(
+        headers === otherHeaders || headers === workerHeaders ? 400 : 200,
+      );
+    }
     const owner = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
@@ -130,6 +187,31 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         })
       ).statusCode,
     ).toBe(400);
+    const delayed = app
+      .inject({
+        method: 'POST',
+        url: '/api/tickets/t/backlog',
+        headers: managerHeaders,
+        payload: {},
+      })
+      .then((response) => response.json());
+    await admitted.promise;
+    const handoff = await app.inject({
+      method: 'PATCH',
+      url: '/api/tickets/t',
+      headers: managerHeaders,
+      payload: { manager: { kind: 'manager', id: 'other' } },
+    });
+    resume.resolve();
+    expect(handoff.statusCode, handoff.body).toBe(200);
+    expect(
+      db.read((sql) => sql.all('SELECT recipient FROM handoff_notices ORDER BY recipient')),
+    ).toEqual([{ recipient: 'm' }, { recipient: 'other' }]);
+    expect((await delayed).error.code).toBe('agent_forbidden');
+    expect(db.read((sql) => sql.get("SELECT updated_at FROM tickets WHERE id='t'"))).toEqual({
+      updated_at: null,
+    });
+    db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
     // Distinct credential risk: hashes persist, rotation revokes, and current associations govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(
@@ -300,7 +382,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(owner_malformed.statusCode).toBe(422);
     expect(owner_malformed.json().detail[0].type).toBe('json_invalid');
-    // Review skips are the owner's own: an agent cannot skip cards for them.
+    // A Worker has no control over Panels settings or the owner's inbox.
     for (const url of ['/api/projects', '/api/review-skips'])
       expect(
         (

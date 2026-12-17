@@ -90,9 +90,11 @@ extension AppStore {
     func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || finished }
 
     func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
-        Haptics.light()
+        Haptics.play(.press); Haptics.prepare(.success)
+        let shown = decision.error
         Task {
-            if await decision.markRead() { Haptics.success(); finish(onResolve: onResolve) } else { ReviewStyle.error() }
+            if await decision.markRead() { Haptics.play(.success); finish(onResolve: onResolve) }
+            else { Haptics.playError(shown: shown, now: decision.error) }
         }
     }
     func send(_ decision: ReviewMessageDecision, destinationIsCurrent: @escaping () -> Bool,
@@ -106,7 +108,7 @@ extension AppStore {
     /// its geometry until then.
     func finishReply(through: Int, onResolve: (Int?, (() -> Void)?) -> Void, clearDraft: @escaping () -> Void) {
         guard !finished else { return }
-        Haptics.success()
+        Haptics.play(.success)
         finish(onResolve: onResolve, replyThrough: through, afterExit: clearDraft)
     }
     func finish(onResolve: (Int?, (() -> Void)?) -> Void, replyThrough: Int? = nil, afterExit: (() -> Void)? = nil) {
@@ -156,17 +158,20 @@ struct ReviewMessageDock: View {
             }
         }
         .onChange(of: live.addressCurrent, initial: true) { _, current in decision.updateAddressCurrent(current) }
-        .onChange(of: decision.attempt?.state) { _, state in
-            guard isActive else { return }
-            if state == .failed { ReviewStyle.error() }
+        // A reply the server refuses after it was sent; a refused reply that loads with the
+        // card stays silent.
+        .onChange(of: decision.attempt?.state) { old, state in
+            guard isActive, old != nil, old != .failed, state == .failed else { return }
+            Haptics.play(.error)
         }
+        .onChange(of: decision.sendError) { _, error in if isActive, error != nil { Haptics.play(.error) } }
         .onChange(of: decision.acceptedReplyThrough) { _, through in
             if isActive, let through { actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() } }
         }
     }
 
     private var skipButton: some View {
-        Button("Skip") { Haptics.selection(); onSkip() }
+        Button("Skip") { Haptics.play(.tap); onSkip() }
             .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.skip")
             .disabled(actions.locks(decision))
     }

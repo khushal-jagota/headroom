@@ -97,7 +97,6 @@ async function openTab(
   };
 }
 
-const UNSENT = 'panels:review-skips-unsent:server-1';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('unsent review skip buffer', () => {
@@ -141,10 +140,10 @@ describe('unsent review skip buffer', () => {
     const tab = await openTab(storage);
     tab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
     expect(tab.pendingIds('server-1')).toEqual(['x']);
-    expect(storage.has(UNSENT)).toBe(true);
+    expect(storage.size).toBeGreaterThan(0);
     await settle();
     expect(tab.sent.map((entries) => entries.map((entry) => entry.id))).toEqual([['x']]);
-    expect(storage.has(UNSENT)).toBe(false);
+    expect(storage.size).toBe(0);
     expect(tab.pendingIds('server-1')).toEqual([]);
     // Distinct risk: between the server's answer and the next queue read, the card counted as new.
     // The accepted skip stays in the mask until a queue read shows it.
@@ -173,14 +172,14 @@ describe('unsent review skip buffer', () => {
       tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ messages: { c: 4 } }) });
       tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ asks: { c: 9 } }) });
       await vi.advanceTimersByTimeAsync(0);
-      expect(storage.has(UNSENT)).toBe(true);
+      expect(storage.size).toBeGreaterThan(0);
       expect(tab.pendingIds('server-1').sort()).toEqual(['c', 'x']);
       online = true;
       await vi.advanceTimersByTimeAsync(2_000);
       expect(tab.sent.at(-1)!.find((entry) => entry.id === 'c')!.marks).toEqual(
         emptyMarks({ messages: { c: 4 }, asks: { c: 9 } }),
       );
-      expect(storage.has(UNSENT)).toBe(false);
+      expect(storage.size).toBe(0);
       expect(tab.pendingIds('server-1')).toEqual([]);
     } finally {
       vi.useRealTimers();
@@ -193,26 +192,42 @@ describe('unsent review skip buffer', () => {
     });
     refused.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
     await settle();
-    expect(storage.has(UNSENT)).toBe(false);
+    expect(storage.size).toBe(0);
     expect(refused.pendingIds('server-1')).toEqual([]);
   });
 
-  it('shares unsent skips across tabs, isolates servers, survives blocked storage, and cleans abandoned servers', async () => {
-    const storage = new Map<string, string>();
-    const a = await openTab(storage, { send: () => new Promise(() => {}) });
-    a.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
-    const b = await openTab(storage, { send: () => new Promise(() => {}) });
-    expect(b.pendingIds('server-1')).toEqual(['x']);
-    expect(b.pendingIds('server-2')).toEqual([]);
-    b.store.skip('server-1', { kind: 'ticket', id: 'y', marks: emptyMarks() });
-    a.hear(UNSENT, storage.get(UNSENT)!);
-    expect(a.pendingIds('server-1')).toEqual(['x', 'y']);
+  it('keeps offline skips across tabs and reloads, isolated by server', async () => {
+    const offline = { send: () => new Promise<never>(() => {}) };
+    const x = { kind: 'ticket', id: 'x', marks: emptyMarks({ messages: { cx: 5 } }) } as const;
+    const y = { kind: 'ticket', id: 'y', marks: emptyMarks({ messages: { cy: 8 } }) } as const;
+    for (const bothOpen of [false, true]) {
+      const storage = new Map<string, string>();
+      const a = await openTab(storage, offline);
+      expect(a.pendingIds('server-1')).toEqual([]);
+      if (!bothOpen) a.store.skip('server-1', x);
+      const b = await openTab(storage, offline);
+      // Without a storage event, an already open tab still sees the initial empty list.
+      expect(b.pendingIds('server-1')).toEqual(bothOpen ? [] : ['x']);
+      if (bothOpen) a.store.skip('server-1', x);
+      b.store.skip('server-1', y);
 
-    const blockedTab = await openTab(new Map(), {
-      blocked: true,
-      send: () => new Promise(() => {}),
-    });
-    blockedTab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
+      if (!bothOpen) {
+        for (const [key, value] of storage) a.hear(key, value);
+        expect(a.pendingIds('server-1')).toEqual(['x', 'y']);
+      }
+
+      const reloaded = await openTab(storage);
+      expect(reloaded.pendingIds('server-2')).toEqual([]);
+      reloaded.store.flush('server-1');
+      await settle();
+      expect(reloaded.sent.flat()).toMatchObject([x, y]);
+      expect(reloaded.pendingIds('server-1')).toEqual([]);
+      expect(reloaded.store.mask('server-1')).toMatchObject({ [skipKey(x)]: x, [skipKey(y)]: y });
+      expect(storage.size).toBe(0);
+    }
+
+    const blockedTab = await openTab(new Map(), { ...offline, blocked: true });
+    blockedTab.store.skip('server-1', x);
     expect(blockedTab.pendingIds('server-1')).toEqual(['x']);
 
     const old = Date.now() - 60 * 24 * 60 * 60 * 1000;
@@ -230,6 +245,21 @@ describe('unsent review skip buffer', () => {
     expect(cleaner.pendingIds('server-1')).toEqual([]);
     expect(cleanupStorage.has('panels:review-skips-unsent:server-old')).toBe(false);
     expect(cleanupStorage.has('panels:review-skips-unsent:server-live')).toBe(true);
+    // An older send must not clear a skip that another tab advanced before the answer.
+    // Start with a skip saved by the previous version, then reload after the upgrade.
+    expect(cleaner.pendingIds('server-live')).toEqual(['r']);
+    const sender = await openTab(cleanupStorage);
+    const later = await openTab(cleanupStorage, offline);
+    sender.store.flush('server-live');
+    const updated = { ...x, id: 'r' };
+    later.store.skip('server-live', updated);
+    await settle();
+    const retry = await openTab(cleanupStorage);
+    retry.store.flush('server-live');
+    expect(sender.sent.flat().map((entry) => entry.id)).toEqual(['r']);
+    expect(retry.sent.flat()).toMatchObject([updated]);
+    await settle();
+    expect(cleanupStorage.size).toBe(0);
   });
 });
 
@@ -259,7 +289,6 @@ describe('projectWebReviewQueue', () => {
     const unavailable: ReviewQueueResponse = {
       available: false,
       installation_id: null,
-      running_worker_count: null,
       entries: [],
       counts: null,
     };
@@ -278,7 +307,6 @@ describe('projectWebReviewQueue', () => {
     const response: Extract<ReviewQueueResponse, { available: true }> = {
       available: true,
       installation_id: 'server-1',
-      running_worker_count: 2,
       entries: [
         {
           kind: 'ticket',
@@ -352,55 +380,60 @@ describe('projectWebReviewQueue', () => {
     const initial = projectWebReviewQueue(response, emptyMasks());
     expect(initial.available).toBe(true);
     expect(initial.summary).toEqual({ new: 1, skipped: 1 });
-    expect(initial.runningWorkerCount).toBe(2);
     expect(initial.cards.map((card) => [card.key, card.skipped])).toEqual([
       ['ticket:t1', false],
       ['message:c2', true],
     ]);
 
     // An unsent local skip marks the exact server-stamped entry skipped before the server accepts it.
-    const withPendingSkip = projectWebReviewQueue(
-      response,
-      emptyMasks({
-        pendingSkips: {
-          [skipKey({ kind: 'ticket', id: 't1' })]: skipEntry('t1', 1, ticketMark),
-        },
-      }),
-    );
+    const wholeSkip = skipEntry('t1', 1, ticketMark);
+    const pendingWhole = emptyMasks({ pendingSkips: { [skipKey(wholeSkip)]: wholeSkip } });
+    const withPendingSkip = projectWebReviewQueue(response, pendingWhole);
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
     // An accepted skip is still needed while the queue shows t1 new with the same marks, and not
     // once the server marks it skipped or it left Review.
-    const accepted = skipEntry('t1', 1, ticketMark);
-    expect(skipShownByQueue(response, accepted)).toBe(false);
-    const caughtUp = { ...response, entries: [{ ...response.entries[0], skipped: true }, response.entries[1]] };
-    expect(skipShownByQueue(caughtUp as typeof response, accepted)).toBe(true);
-    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, accepted)).toBe(true);
-
-    // If a newer message arrives on t1 while the older skip is unsent, t1 is new again.
-    const newerResponse: ReviewQueueResponse = {
-      ...response,
-      entries: [
-        {
-          ...response.entries[0] as Extract<ReviewQueueResponse['entries'][number], { kind: 'ticket' }>,
-          skip_mark: emptyMarks({
-            proposal: { identity: proposalIdentity, order: [100, 1] },
-            messages: { c1: 6 },
-          }),
-        },
-        response.entries[1],
-      ],
+    expect(skipShownByQueue(response, wholeSkip)).toBe(false);
+    const ticket = response.entries[0];
+    if (ticket.kind !== 'ticket' || !ticket.proposal) throw new Error('Expected a proposal');
+    const message = ticket.messages[0];
+    const skippedMessage = { ...message, skipped: true };
+    const caughtUp = {
+      ...ticket,
+      skipped: true,
+      proposal: { ...ticket.proposal, skipped: true },
+      messages: [skippedMessage],
     };
-    const withNewer = projectWebReviewQueue(
-      newerResponse,
-      emptyMasks({
-        pendingSkips: {
-          [skipKey({ kind: 'ticket', id: 't1' })]: skipEntry('t1', 1, ticketMark),
-        },
-      }),
-    );
-    expect(withNewer.cards[0].skipped).toBe(false);
-    expect(withNewer.summary).toEqual({ new: 1, skipped: 1 });
+    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip)).toBe(true);
+
+    // A new proposal brings back a skipped message. Deciding it leaves that message unread.
+    const mixed = { ...ticket, messages: [skippedMessage] };
+    const beforeRefresh = { ...response, entries: [mixed] };
+    const decidedProposals = { [proposalIdentity]: true };
+    expect(projectWebReviewQueue(beforeRefresh, emptyMasks()).summary).toEqual({ new: 1, skipped: 0 });
+    const decided = projectWebReviewQueue(beforeRefresh, emptyMasks({ decidedProposals }));
+    expect(decided.summary).toEqual({ new: 0, skipped: 1 });
+    expect(decided.cards[0]).toMatchObject({
+      key: 'ticket:t1', skipped: true, item: { proposal: null, messages: [{ latest_sequence: 5 }] },
+    });
+    const refreshed = { ...mixed, proposal: null, skipped: true, skip_mark: message.skip_mark };
+    expect(projectWebReviewQueue({ ...response, entries: [refreshed] }, emptyMasks()).summary)
+      .toEqual(decided.summary);
+
+    // The local skip covers the message alone, even while the server still shows both parts new.
+    const messageSkip = skipEntry('t1', 1, message.skip_mark);
+    const pending = emptyMasks({ decidedProposals, pendingSkips: { [skipKey(messageSkip)]: messageSkip } });
+    expect(skipShownByQueue(response, messageSkip)).toBe(false);
+    expect(skipShownByQueue(beforeRefresh, messageSkip)).toBe(true);
+    expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
+
+    // Advance the actual message and its skip mark together.
+    const newerMessage = { ...message, latest_sequence: 6, skip_mark: emptyMarks({ messages: { c1: 6 } }) };
+    const newer = { ...ticket, messages: [newerMessage], skip_mark: { ...ticketMark, messages: { c1: 6 } } };
+    const newerQueue = { ...response, entries: [newer] };
+    expect(projectWebReviewQueue(newerQueue, pendingWhole).summary).toEqual({ new: 1, skipped: 0 });
+    expect(projectWebReviewQueue(newerQueue, pending).summary).toEqual({ new: 1, skipped: 0 });
 
     // Local masks remove only the handled parts (and drop the whole card when all parts are handled).
     const locallyHandled = projectWebReviewQueue(

@@ -137,10 +137,17 @@ async function invoke(
         composed_content_delivered: result.composed_content_delivered,
       };
     }
-    case 'cancel_running_turn':
+    case 'cancel_running_turn': {
       invoking();
-      await child.native.cancel_running_turn();
-      return {};
+      const stop = await child.native.cancel_running_turn();
+      const result = typeof stop === 'object' ? await stop.completion : stop;
+      if (result === 'unconfirmed' && child.native.process_session_identity)
+        return {
+          cancellation: result,
+          process_session_identity: child.native.process_session_identity,
+        };
+      return typeof result === 'string' ? { cancellation: result } : {};
+    }
     case 'answer_permission_ask':
       check_answer(dependencies, child, args.answer);
       invoking();
@@ -204,8 +211,13 @@ export async function dispatch_command(
   if (command.arguments.kind === 'start') {
     if (dependencies.state.admission_stopped)
       throw new MachineChildAdmissionRefused('executor is quiescing');
-    await dependencies.native_children.start(command.child, command.arguments, invoking);
-    result = {};
+    const child = await dependencies.native_children.start(
+      command.child,
+      command.arguments,
+      invoking,
+    );
+    const identity = child.native.process_session_identity;
+    result = identity ? { process_session_identity: identity } : {};
   } else {
     const child = dependencies.native_children.get(command.child.child_id);
     if (child === null) {
@@ -254,5 +266,6 @@ export async function dispatch_command(
       }
     }
   }
+  if (result.cancellation === 'unconfirmed') return outcome(command, 'uncertain', result);
   return outcome(command, result.kind === 'steer_uncertain' ? 'uncertain' : 'succeeded', result);
 }

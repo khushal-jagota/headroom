@@ -70,7 +70,9 @@ Explicit refresh and confirmed writes reconcile affected reads immediately.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Domain deadlines cover
-calendar changes without a database write.
+calendar changes without a database write. A read starts as soon as its key is
+demanded. Reads do not wait in a queue, so a page that opens never waits behind the
+reads of a page that was left.
 
 Headlines, holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
@@ -96,7 +98,9 @@ intervals during updates and on background entry. Checkpoint encoding runs off t
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
-Older paging remains available; Latest returns to the current edge after trimming.
+Earlier messages keeps the top reply’s text in place even when a divider appears
+above it. A trim waits until the thread rests. The phone then requests one current
+page. If the two pages no longer overlap, Latest returns to the current edge.
 Collapsed conversations request status without transcript content; their preview
 follows those compact facts while preserving the latest unsent local message.
 
@@ -109,14 +113,14 @@ snapshot) is a pure unit that each stream applies to its own snapshot.
 The server bounds a view to 256 rows and 60 per window. Mounted screens share
 that budget the way the web owner shares it. Orchestrator and Chief pages acquire shared
 resource handles for their pages, recaps, and detail documents. The Sidebar's
-Settled group keeps its paged list read, and reads only while expanded; its count
+Settled card keeps its paged list read, and reads only while open; its count
 comes from the view.
 
-The full conversation acknowledges remote rows only after they enter its visible
-scroll area. Polls, stream progress, the dock, hidden screens and inactive scenes
-earn no read credit. A deferred message earns credit only after its body is loaded
-and visible. The read point for that row's exact conversation and sequence moves
-on screen at once, and the outbox carries it to the server. Read positions never
+Opening the full conversation marks it read, as on the desktop: while it is in
+front, it reads through its newest row from a current server copy, and rows that
+arrive while it stays open are read too. Saved display, the dock, hidden screens
+and inactive scenes earn no read credit. The read point for that conversation and
+sequence moves on screen at once, and the outbox carries it to the server. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
@@ -171,11 +175,13 @@ Review adds Skip to that row and keeps dictation; its Open ticket
 sits in Review's top bar. An empty Return note focuses the field. Approval captures the displayed note
 for that exact server and proposal. Notes retain the existing durable draft keys.
 Approve opens a standard grouped Form sheet. Approved until lists only the stages
-after the waiting one, and Then reviews is a segmented control. Done is listed
+after the waiting one. Then reviews uses the same checkmark rows. Done is listed
 when the Worker type's ceiling range includes it, as on the web. When the next
 stage is Done, Approve takes one tap. The approver
 in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
-Review and the Ticket page (`DecisionSheets.swift`). Approval shows progress during
+Review and the Ticket page (`DecisionSheets.swift`). Both offer User and the
+Ticket’s direct Manager or Chief. The card still names the current reviewer
+even if that reviewer no longer qualifies. Approval shows progress during
 the local save and the Outbox handles delivery. The Reviewer sheet waits for the
 existing PATCH route. Both sheets show failures inline.
 It never enters the Outbox and has no operation receipt. The approval limit of a
@@ -280,7 +286,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ConversationOperationTests/testOperationsAgainstLocalStub` | Open a conversation, read, reply, and paste and send one image. |
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
-| `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try Again resends a refused message once. |
+| `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
 | `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
 
 Discover the native tests before a release run. Discovery must find all five
@@ -378,13 +384,16 @@ Review supports approval and send-back through its API adapter; see
 `Review.md` for its behavior and focused verification. Live-server simulator
 verification remains read-only; mutation verification uses a mocked transport.
 
-Haptic helpers offer light, success, error and selection. By the owner’s
-2026-10-22 override, a destination change gives selection feedback and shell push/back changes
-give a light impact. Disclosures and read retries
-are silent; pull refresh and menus retain system feedback. Selection also
-acknowledges a changed control value.
-Page menu actions acknowledge the result only. Copy and
-local Settings saves acknowledge completion. Background updates never buzz.
+Haptics follow one scale, defined in `Core/Theme/Haptics.swift` and played only
+through `Haptics.play`. Each name is a moment: `selection` (a value changes in a set),
+`tap` (light: push and back by the owner's 2026-10-22 rule, Skip, cancel), `press`
+(medium: a commit that waits, a recording, a long-press menu), `snap` (rigid: a swipe
+or drag crosses its threshold), and `success`, `warning` and `error` for the outcome of
+something the owner started. One moment plays one haptic. An error plays only beside its
+reason, and background updates, reads and read retries never buzz. Disclosures, menus and
+sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
+feedback. The generators are prepared ahead of drags and writes, follow the system
+haptics setting, and recording sessions allow haptics so that record start and stop play.
 Native pushes retain system motion; shared disclosures use the same bounce-free
 spring, with instant changes under Reduce Motion.
 
@@ -401,7 +410,7 @@ Pull-to-refresh and the toolbar refresh button ask every available machine at on
 for fresh allowances and reread local CLI records, just like Usage on the web. An
 unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
-Refresh gives haptic feedback.
+The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names
@@ -454,23 +463,50 @@ mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
 continues at the finger's speed and stops without a bounce. The button, a tap and
-a choice use the 0.22 s open and 0.15 s close curves. The panel stays on screen
-until it has slid away, and a finger can catch it on the way. With Reduce Motion,
-drags still follow the finger; other moves fade in 0.15 s.
+a choice use the 0.22 s open and 0.15 s close curves. Each motion starts its clock on
+its first drawn frame, so a late frame plays the whole motion and does not skip to its
+end. The panel stays on screen until it has slid away, and a finger can catch it on the
+way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15 s.
+
+A choice that opens another page closes in a different way (`SidebarCardClose`). The
+offset engine draws on the main thread, and a new page holds the main thread while it
+builds. So the choice takes a picture of the panel, commits its slide to Core Animation
+at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
+turn and fades with the slide. Core Animation keeps both moving while the page builds. The
+page switch runs on the first frame after that turn is committed. While the picture slides,
+the shade takes touches, so a quick second tap does not reach the page underneath. The
+shade fades its colour, not its alpha, because a view takes touches by its final values.
+Under the closing panel the new page builds only its frame: bar, title and recap. Its
+Tickets, sections, artifacts row and chat dock mount when the close ends
+(`AfterSidebarClose`), with their saved content. A choice of the page already on
+screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
 with its project eyebrow, its page headline's status tag ("Off track", "At risk"
-or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Settled is a
-collapsed group with its count; each row has Reopen, which uses the existing Manager
-endpoint. At the bottom, Review with its badge sits on the left and the Settings gear
-on the right. Cards carry no ticket rows or machine marks. Tickets stay
-reachable from the Chief and Manager pages and from Review.
+or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Cards carry no
+ticket rows or machine marks. Tickets stay reachable from the Chief and Manager pages and from Review.
+
+The bottom matches the desktop's. There is no line: the list fades into the bottom row while
+more of it is below. The row has two cards. The Review card reads "341 to review", or "All
+clear", with its icon. At large text sizes the words drop and the count and icon stay. The
+other card holds Settled, Usage and Settings as icons with 44 pt targets. Each icon opens one
+card above the row. Only one is open at a time, the same icon closes it, and it closes with the
+Sidebar. A tall card stops at about half the Sidebar and scrolls. Settled lists the settled
+Managers; each row has Reopen, which uses the existing Manager endpoint, and stays visible
+because a phone has no hover. Usage shows each account's limits with one refresh, read only
+while the card is open. Settings lists the iPhone's Settings places in the desktop's groups:
+Panels (Notifications), Agents (Config, Scheduled) and System (Usage, Updates, Diagnostics).
+A place opens its page. The Usage icon draws the desktop's thin bars, which no system symbol has. The Sidebar
+opens on a Settings page with this card open and the place on screen marked. The store holds
+the Settings tab, so a place can open Settings at its tab.
 
 The Manager list is always in the navigation view scope through a permanent demand,
-so opening the Sidebar does not change the stream. Expanding Settled adds its window
+so opening the Sidebar does not change the stream. Opening the Settled card adds its window
 while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
 Each Chief or Manager page carries at most one headline: a chart or checklist block on
 that page, whose status the server computes. The whole card opens the holder's page.
+A card or a Settled row shows its pressed look while the finger is down, as a normal
+button does. A long press on it opens Copy for its title and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
@@ -529,8 +565,10 @@ catalogs and viewers keep their existing presentation.
 
 One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
-size: the artifact page and page prose read at the system body size, and Review cards,
-Ticket fields and conversation rows keep the compact size. Code and tables scroll
+size: the artifact page reads at the system body size. Manager and Chief page prose reads
+at 15 points in the recap's tone, with its headings one point larger, so it sits under
+the page's head as it does on the web. Review cards, Ticket fields and conversation rows
+keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
 so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
@@ -549,8 +587,8 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 Chief, Orchestrator and Ticket share a latest-message line and a composer. Tapping
 the line pushes the full conversation onto the current destination's page path
-(`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus
-and Full are in ⋯. The docked composer exists only while its page is the top page, so
+(`AppRoute.conversation`), with the native back button and a Focus | Full switch in the
+bar, always in sight, as beside the desktop's message box. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and
@@ -585,9 +623,10 @@ microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
-share one visual identity and position. Only a refusal shows: a red mark that
-offers Try Again in place. Suppressed delivery says why the message was not
-delivered. A message the server holds, such as attachments or a model change
+share one visual identity and position. Only a refusal shows: a "Not delivered"
+line with its reason under the message, Try again, and a "…" menu with Edit, Choose
+another model when the model was the reason, Copy error and Dismiss. Suppressed
+delivery says why the message was not delivered. A message the server holds, such as attachments or a model change
 waiting for the turn to end, appears above the composer with the server's reason,
 Steer in and removal, including after relaunch. Receipts settle delivery even when
 the corresponding row falls outside the loaded window.
@@ -615,13 +654,22 @@ is read once per connection and again when the owner's latest message or the
 turn's running state changes. A gap or reset reopens the tail for a fresh
 snapshot. Full subscribes
 to live output and reads its versioned text body. Streaming and recorded replies
-share a visual identity. Focus follows the server's reply-only contract. Earlier
-pages and deferred bodies load on demand. Turn heads preserve elapsed and settled
-work. Focus can disclose folded earlier messages without revealing tool activity.
-Full reads the turn and tool-run scopes, preserves narration and system history,
-and opens native tool disclosures for details. Short 28-point separators are two
-points thick between adjacent agent messages. Each continuing background task has
-its own description and ring after the turn ends. Conversation prose, code,
+share a visual identity. The server selects the same Focus rows for iPhone and web.
+Focus includes messages between agents in both directions, blocked safety checks,
+background tasks and subagents. Each task keeps one row through completion.
+Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
+settled work. Earlier messages in Focus exclude steps and work notes.
+Full reads the turn and tool-run scopes and preserves narration and system history.
+Every item that is not a message is one 32-point row, drawn as the web draws it: a
+16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
+item is quiet, and a failure says so in red. An item with more to show opens in place onto
+a card, with a copy button. A run of tool calls says what it did in one sentence, such as
+"Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
+asks, safety checks, commands, model changes and messages between agents are their own
+items. A request that still waits for the owner shows its answer card in place of its
+item. The words and icons are ported from the web's code, so both apps say the same thing.
+Spacing follows the web: 32 points between turns, 16 between blocks, none between work
+items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
 use 20 points, status uses 15 points, and attribution stays compact at 13 points. Review card styles are unchanged.
 
@@ -633,13 +681,20 @@ the native request factory. Thumbnails decode off the main actor, and an outgoin
 local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
-A credential request is a card in the thread, the first answer the phone gives inside Chat
-(questions and permission asks stay in Review), and the same card in Review. A pending card asks for the key name and the
+Chat and Review share the same answer cards. The conversation dock opens the current
+request in the thread. A permission card shows the requested access and the agent’s
+choices. Each question that allows a written answer has its own composer for text
+and files. [Review](Review.md) describes how the phone saves and sends answers.
+
+A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
-is one quiet line with the result's delivery; Retry of a refused delivery stays on the web.
+is one item, such as "API key saved", with the result's delivery. If the agent refused
+delivery, Retry delivery sends the outcome again without the key. An uncertain result asks
+the owner to check the conversation. In the thread, a pending request is a "Needs a key"
+item that opens onto the form.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
@@ -647,8 +702,9 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening finds the first unread owner
-message, loading earlier pages if necessary, or returns to the latest line.
+Opening shows the latest line. While the owner reads, the thread holds the row at
+the top of the screen when rows above it change height. Picture and video boxes
+take their final size before the picture loads, from the size the sender gave.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.
@@ -674,8 +730,8 @@ effort the card does not offer. `--no-steer` makes the conversation say its back
 join a running turn, so a message queues.
 The detail-page scenario reuses that host and the existing Ticket/Orchestrator
 fixtures to check native push, edge swipe and Back, retained drafts and restored
-page scroll positions. It also checks that the back button and ⋯ menu are in the
-bar, no title shows, and Focus/Full works through ⋯. Ticket and Orchestrator run with both light and dark system appearances;
+page scroll positions. It also checks that the back button and the Focus | Full switch are
+in the bar, no title shows, and the switch changes the lens. Ticket and Orchestrator run with both light and dark system appearances;
 Panels retains its existing dark palette. The runner restores the previous system
 appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server
@@ -772,8 +828,7 @@ content height, as do orchestrator headers.
 
 The app includes main release `7379896f`, merged from the iOS branch's common
 ancestor `ff1a4e5b`. Review and ticket approval keep their existing request shapes;
-reviewer pickers offer only the owner, current parent orchestrator and Chief,
-matching the server's stricter authority checks. Send-back, artifacts, native push
+reviewer choices follow the server's authority checks. Send-back, artifacts, native push
 registration and the payload-free change stream retain their existing contracts.
 The server now derives notification attention from current external requests and
 suppresses obsolete internal review notices; iOS continues to read those facts.
@@ -818,10 +873,10 @@ recognition, keyboard transitions, or live-server behavior.
 
 Detail pages use the native navigation bar. The system back button and left-edge
 swipe work, including cancelling partway through; ordinary horizontal content drags
-keep their own behavior. Yours marks stage
+keep their own behavior. Paired marks stage
 ownership, separately from a conversation waiting for an answer. Its current field
 is shown for reading rather than as a required answer form. Worker
-rows give Yours the same attention emphasis as desktop.
+rows give Paired the same attention emphasis as desktop.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits
@@ -835,7 +890,7 @@ top padding.
 
 All app loading indicators use the same ring: a two-point stroke, a 30%-opacity
 track, and a solid quarter-circle arc, turning once every 900 ms at constant
-speed. Working marks and compact controls are 14 points; small controls are 16;
+speed. Conversation items are 12 points; working marks and compact controls are 14; small controls are 16;
 other loading states and pull-to-refresh are 20. The colours come from the theme:
 accent by default, faint for conversation activity, and ink on filled actions.
 Reduce Motion keeps the ring and arc still. Unread dots still take precedence
@@ -932,8 +987,11 @@ changing the stored row order. Grids stack on the phone.
 
 Charts have two sizes. Main charts use the web's small presentation. Supporting
 charts and extra checklists fold in place; each chart remembers its range and
-open state while the app runs. A line follows a finger and clears inspection on
-release. Bars and rings retain the selected reading. Missing readings stay
+open state while the app runs. A folding chart stays in place while it closes,
+inside the card. A line follows a finger and clears inspection on release. A
+bar column is read by press and hold, with a haptic; a slide moves across
+columns, and release clears it. Its popup fits its content and leaves out parts
+at 0. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes

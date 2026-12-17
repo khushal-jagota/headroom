@@ -12,6 +12,7 @@
  * target comes from a thread that is still small, and the message rides down with the pane
  * and then jumps up. Only real layout and the real dock animation show this.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
@@ -47,6 +48,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   const width = 390;
   const answerAfterMs = 600;
   const context = await newContext({ viewport: { width, height: 800 } });
+  await keepHttpRequests(context);
   const id = `send-motion-${width}`;
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
@@ -395,6 +397,7 @@ test('Latest goes down to the newest line in one move, draining the answer room'
  */
 test('a message taller than the thread settles once at its top (390 px)', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 390, height: 844 } });
+  await keepHttpRequests(context);
   const id = 'send-motion-tall';
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Tall send' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);

@@ -1,5 +1,6 @@
 // A stale locale in either Ticket detail or navigation can prevent clients from recognizing
 // an external machine. Check both read paths against the same seed database.
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test } from 'vitest';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { derive } from '../navigation/data/derivation.ts';
@@ -12,6 +13,7 @@ test('Ticket detail and navigation expose the stored machine locale', () => {
   database.write((tx) =>
     tx.run("INSERT INTO navigation_meta VALUES(1,'locale',?,'locale-epoch',0)", [SCHEMA_VERSION]),
   );
+  database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID, 0));
   const external = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const home = create(database, {});
   expect(

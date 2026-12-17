@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { shownReadError } from "../../lib/connectionSign";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
   import ResourceState from "../ResourceState.svelte";
@@ -22,6 +23,7 @@
      from that workflow. */
   let { detail }: { detail: string | null } = $props();
 
+  const queryClient = useQueryClient();
   const workers = createQuery(() => queries.workers());
   const manifests = createQuery(() => ({ ...queries.supportedWorkerTypeManifests(), enabled: detail === null }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: detail === null }));
@@ -47,16 +49,25 @@
   // Each Worker type's page opens with its generated skill hidden.
   $effect.pre(() => { void detail; skillOpen = false; });
 
-  function saveLaunchDefaults(workerType: string, next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    return mutateJson<WorkerManagementSettings>(`/api/workers/${encodeURIComponent(workerType)}/launch-defaults`, { method: "PUT", body: next })
-      .then((saved) => saved.launch_defaults);
+  async function saveLaunchDefaults(
+    workerType: string,
+    next: EmployeeConfigurationSnapshot,
+    original: EmployeeConfigurationSnapshot
+  ): Promise<EmployeeConfigurationSnapshot> {
+    const saved = await mutateJson<WorkerManagementSettings>(
+      `/api/workers/${encodeURIComponent(workerType)}/launch-defaults`,
+      { method: "PUT", body: { ...next, edited_from: original } }
+    );
+    // An earlier refresh can still carry the previous model after this save.
+    await queryClient.cancelQueries({ queryKey: queries.worker(workerType).queryKey, exact: true });
+    return saved.launch_defaults;
   }
 </script>
 
 <SettingsPage title={name} parent={detail === null ? undefined : { label: "Workers", href: settingsHref("workers") }}>
   {#if detail === null}
     <ResourceState shape="rows" error={workers.error} loading={workers.isFetching} hasData={Boolean(workers.data)} loadingText="Loading Workers…">
-      {#if manifests.error}<ErrorLine error={manifests.error} />{/if}
+      {#if shownReadError(manifests.error, manifests.data !== undefined)}<ErrorLine error={manifests.error} />{/if}
       {#if workers.data}
         <SettingsSection first>
           {#each sortedWorkers as item (item.worker_type)}
@@ -85,7 +96,7 @@
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
           <SettingsSection first>
             <SettingsModelRow description="New Tickets of this type start with it." rowId={`workers:${settings.worker_type}:model`}
-              value={settings.launch_defaults} onSave={(next) => saveLaunchDefaults(settings.worker_type, next)} />
+              value={settings.launch_defaults} onSave={(next, original) => saveLaunchDefaults(settings.worker_type, next, original)} />
           </SettingsSection>
           <SettingsWorkflowSection workerType={settings.worker_type} {name} />
           <SettingsSection>

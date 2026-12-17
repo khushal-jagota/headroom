@@ -1,7 +1,8 @@
+import { supervisor } from '../core/authority/service.ts';
 /** Canonical responsibility transfer; source execution stays separate. */
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
-import type { TransactionSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { write_source_failure_notice } from '../needs/data.ts';
 const failure_messages: Record<string, string> = {
   runtime_failure: 'The source script failed.',
@@ -67,10 +68,14 @@ export function notify_episode(
     ...(JSON.parse(run.required_outputs) as { required_date: string }[]).slice(0, 5),
     ...(JSON.parse(run.dataset_outputs) as { required_date: string }[]).slice(0, 5),
   ].map((v) => v.required_date);
-  const summary = `Measure source ${JSON.stringify(String(source.name))} in ${project?.name ?? source.project_id} / ${source.account} failed. ${message} Last successful collection timestamp: ${success?.finished_at ?? 'none'}. Suggested collection dates: ${[...new Set(dates)].join(', ')}. Inspect source ${source.id} and run ${run.id}. Repair the source script with measure-source submit-script, then request-run to collect. Credential replacement requires owner API submission. If you cannot repair it, message the user through the existing conversation route. Only a successful collection restores source health.`;
+  const summary = `Measure source ${JSON.stringify(String(source.name))} in ${project?.name ?? source.project_id} / ${source.account} failed. ${message} Last successful collection timestamp: ${success?.finished_at ?? 'none'}. Suggested collection dates: ${[...new Set(dates)].join(', ')}. Inspect source ${source.id} and run ${run.id}. Repair the source script with measure-source submit-script, then request-run to collect. Ask the owner or Chief to replace a credential. If you cannot repair it, message the user through the existing conversation route. Only a successful collection restores source health.`;
   let target: Principal = { kind: 'chief', id: 'chief' };
   if (source.responsible_kind === 'manager')
     target = { kind: 'manager', id: String(source.responsible_manager_id) };
+  if (source.responsible_kind === 'ticket') {
+    const manager = supervisor(sql, String(source.responsible_ticket_id));
+    if (manager) target = { kind: 'manager', id: manager };
+  }
   write_source_failure_notice(sql, {
     source_id: String(source.id),
     episode: episode.episode,
@@ -79,6 +84,22 @@ export function notify_episode(
     summary,
     now,
   });
+}
+export function require_sources_handed_off(sql: ReadSql, id: string) {
+  if (sql.get('SELECT 1 FROM measure_sources WHERE responsible_ticket_id=? LIMIT 1', [id]))
+    throw new PlannerError(
+      'validation',
+      'Transfer or delete the Ticket’s measure sources before deleting the Ticket.',
+    );
+}
+
+export function responsibility(sql: TransactionSql, p: Principal): void {
+  if (!['chief', 'manager', 'ticket'].includes(p.kind) || (p.kind === 'chief' && p.id !== 'chief'))
+    throw new PlannerError('validation', 'a source needs a Chief, Manager or Ticket');
+  if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
+    throw new PlannerError('validation', 'responsible Manager does not exist');
+  if (p.kind === 'ticket' && !sql.get('SELECT 1 FROM tickets WHERE id=?', [p.id]))
+    throw new PlannerError('validation', 'responsible Ticket does not exist');
 }
 export function set_responsible(
   sql: TransactionSql,
@@ -91,22 +112,22 @@ export function set_responsible(
   if (!source) throw new PlannerError('not_found', 'measure source does not exist');
   if (source.responsibility_revision !== expected_revision)
     throw new PlannerError('stale_claim', 'source responsibility changed');
-  if (
-    !['chief', 'manager'].includes(responsible.kind) ||
-    (responsible.kind === 'chief' && responsible.id !== 'chief')
-  )
-    throw new PlannerError('validation', 'a source needs Chief or Manager responsibility');
-  if (
-    responsible.kind === 'manager' &&
-    !sql.get('SELECT 1 FROM managers WHERE id=?', [responsible.id])
-  )
-    throw new PlannerError('validation', 'responsible Manager does not exist');
-  const current_id = source.responsible_kind === 'chief' ? 'chief' : source.responsible_manager_id;
+  responsibility(sql, responsible);
+  const current_id =
+    source.responsible_kind === 'chief'
+      ? 'chief'
+      : (source.responsible_manager_id ?? source.responsible_ticket_id);
   if (source.responsible_kind === responsible.kind && current_id === responsible.id) return;
   sql.run(
-    `UPDATE measure_sources SET responsible_kind=?,responsible_manager_id=?,
+    `UPDATE measure_sources SET responsible_kind=?,responsible_manager_id=?,responsible_ticket_id=?,
  responsibility_revision=responsibility_revision+1,updated_at=? WHERE id=?`,
-    [responsible.kind, responsible.kind === 'manager' ? responsible.id : null, now, id],
+    [
+      responsible.kind,
+      responsible.kind === 'manager' ? responsible.id : null,
+      responsible.kind === 'ticket' ? responsible.id : null,
+      now,
+      id,
+    ],
   );
   notify_episode(
     sql,

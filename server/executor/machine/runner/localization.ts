@@ -11,6 +11,7 @@ import { inspect } from 'node:util';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
+import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../../../ticket_workspaces/filesystem.ts';
 import {
   ARTIFACTS_DIRECTORY,
@@ -121,6 +122,7 @@ async function mapped_workspace(
     throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
+type LocalizationOptions = MachineNativeChildrenOptions & Pick<WorkspaceOptions, 'defer_clone'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -132,7 +134,7 @@ async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -150,6 +152,7 @@ async function localize_ticket_folder(
         repository = { repository_url: null, default_branch: null };
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
+        ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -216,7 +219,7 @@ async function child_folder(
   input: StartRun,
   owner: MachineChildOwner,
   identity: ReadonlyMap<string, string>,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<LocalizedFolder> {
   const role_text = '';
   switch (owner.kind) {
@@ -244,13 +247,16 @@ export async function localize_start(
   reference: ChildReference,
   capability: string,
   generation: string,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<ResolvedConversationStart> {
   const resolved = input.resolved_start;
   const identity = new Map(resolved.role_materials?.identity_environment_variables ?? []);
   const folder = await child_folder(input, child_owner(resolved), identity, options);
   for (const name of removed_environment) identity.delete(name);
+  let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
+    role_text +=
+      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.';
     identity.set(
       'XCODE_XCCONFIG_FILE',
       await prepare_xcode_compilation_cache(
@@ -274,7 +280,7 @@ export async function localize_start(
     workspace_folder: folder.workspace_folder,
     workspace_path_policy: WorkspacePathPolicy.absolute,
     role_materials: new ConversationRoleMaterials({
-      role_text: (resolved.role_materials?.role_text ?? '') + folder.role_text,
+      role_text,
       identity_environment_variables: [...identity],
     }),
   });

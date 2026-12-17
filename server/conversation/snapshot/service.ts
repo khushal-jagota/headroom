@@ -79,6 +79,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
           if (executable !== null) {
             const outcome = await environment.run([executable, '--version'], {
               timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+              home: source.home,
             });
             version = parse_version(outcome.standard_output + outcome.standard_error);
           }
@@ -209,6 +210,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         return { outcome: 'failed', detail: advisory.detail, output_tail: '' };
       const result = await this.options.environment.run(advisory.update_command, {
         timeout_seconds: UPDATE_COMMAND_TIMEOUT_SECONDS,
+        home: this.source(backend_key).home,
         signal: options.signal,
       });
       const output_tail = [

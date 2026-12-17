@@ -77,11 +77,15 @@ test('managed Mac starts deliver a shared cache through the backend without shar
             const environment = new Map(start.role_materials!.identity_environment_variables);
             const configuration = environment.get('XCODE_XCCONFIG_FILE');
             if (mode.startsWith('mac-')) {
+              expect(start.role_materials?.role_text).toContain('panels simulator clone');
               expect(configuration).toBe(
                 join(paths.ticket_folders, mode, 'xcode-compilation-cache.xcconfig'),
               );
               configurations.push(configuration!);
-            } else expect(configuration).toBeUndefined();
+            } else {
+              expect(start.role_materials?.role_text).not.toContain('panels simulator clone');
+              expect(configuration).toBeUndefined();
+            }
             return () => ({
               stop_outside_lock: false,
               withdraw_delivery: unexpected,

@@ -6,7 +6,7 @@ Linux x86_64 and Apple Silicon can each host the full Panels home or join anothe
 
 Several machines can pull work from one home. Each Ticket names its destination. Each other conversation, such as the Chief or a Manager, records its machine when it starts, and a new conversation keeps the machine of the one it replaces. At install that machine is the server's machine. Every conversation runs through the machine code of its machine, and the server's own machine is no exception: its machine code holds the home identity, so the work that points at the home is its work. A machine receives only work for its destination. If that machine is away, its work waits. There is no fallback destination and no direct path.
 
-Apple Silicon and Linux x86_64 machine code use the same pull link and Worker supervisor. The first-install command sets up the server and separate machine code at one revision. It connects the first machine automatically through the local executor link, with the home identity. The join command adds another machine through its own credential. Enrollment screens remain outside this system.
+On both platforms, machine code uses the same pull link and Worker supervisor. It starts without the web app or its source files. The first-install command sets up the server and separate machine code at one revision. It connects the first machine automatically through the local executor link, with the home identity. The join command adds another machine through its own credential. Enrollment screens remain outside this system.
 
 The TypeScript Mac executor gives each new Worker its own launchd job. A saved job label identifies that launch through stop, crash cleanup, and executor recovery. A restart waits for the old job to disappear. After job removal, a best-effort sweep stops same-user tools that retain that job's environment marker. Tools can clear the marker, so the sweep logs this limit and never blocks restart. Historical records still use exact process birth evidence until their old launches retire. Linux retains its cgroup custody.
 
@@ -34,6 +34,8 @@ Each machine saves the server address, its durable identity, and the highest mov
 A moved server opens only an address responder, and every machine follows its new address. [Moving the server](#moving-the-server) describes the move.
 
 The extra machine opens every request. A lost connection does not lose ownership or decide whether work ran. Catalogs, update progress, files, and workspace access follow the authenticated destination too. Display names, icons, and colors do not grant authority.
+
+Machine code asks for gzip on its large JSON reads: the command poll, agent reads, and cleanup state reads. Its size limits count the decoded bytes. Every other request, including files and updates, asks for the exact bytes, which file checks need.
 
 An extra machine normally reaches the home at its trusted HTTPS origin, and the Tailscale login proves the request came through that ingress. Machine code can also run on the home's own machine and account. Then its home address is the local executor link: a socket file at `executor-link/server.sock` in the server's data folder, in a folder only that account can open. The link takes the place of the Tailscale login. It serves executor routes and the server identity check only, and it never grants owner authority. Machine code on the link keeps it while the server is active, and follows a new address only after a move. If the socket path is too long for the system, the server runs without the link and logs that. The machine credential still says which machine is asking. Before each connection, machine code checks that the folder and socket belong to its own account, so it knows the other side is the home (`server/core/http/executor_link.ts`, `server/executor/machine/transport/sessions.ts`).
 
@@ -63,11 +65,11 @@ Each machine has its own automatic-start capacity and pacing. These limits cover
 
 Presence comes from leases, judged by the home clock. A silent machine becomes away. Its running Tickets pause in the home's view, while the machine retains output for later delivery. Work never moves to another destination because a lease expires.
 
-A lease reads pending work and the current cleanup evidence. The slower workspace maintenance pass refreshes retained history. Startup and explicit Worker actions still refresh their cleanup evidence directly.
+A lease reads pending work and the current cleanup evidence. After a lease, machine code asks the home for the state of its Ticket folders. It asks at most once a minute while the list of folders stays the same, and at once when the list changes. Before cleanup acts, it reads fresh states. A folder that holds only `logs` is not listed, because cleanup keeps it whatever its state. With no folder listed, it makes no read. The slower workspace maintenance pass refreshes retained history. Startup and explicit Worker actions still refresh their cleanup evidence directly.
 
 On each machine, background and start-time cleanup refreshes run in order. A start checks its Ticket after any older refresh has finished, so an older scan cannot replace its newer evidence. Native child starts and mailbox polling remain independent of that reconciliation.
 
-Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
+Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. It retires the old process’s open work and checks the interrupted turn’s saved answer IDs for replies the agent can miss. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
 
 ## Commands and output
 
@@ -109,7 +111,7 @@ which preserves their journals and outboxes.
 
 Machine code also owns provider sign-in, allowance reads, and application previews. Backend cards and actions select one machine. Provider credentials stay on that machine. Preview traffic reaches the reader through the server's existing HTTPS address and a restricted connection that machine code opens. HTTP streams and WebSockets use that connection. Native process checks stay with the application. See [Previews](previews.md) and [Usage](usage.md).
 
-After a server move, the owner can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
+After a server move, the owner or Chief can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
 
 A machine that supports preparation for attachment steers advertises it in its lease. Home asks that machine to verify the files before it sends the steer to the exact active turn. The file transfer uses the existing authenticated input route and runs outside the native command queue. Older machines keep the ordinary held path for attachments.
 
@@ -127,7 +129,7 @@ Each executor uses the shared Worker supervisor. It records exact process owners
 
 ## Moving the server
 
-The owner can move the server to another attached machine: Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Panels checks the address before the switch.
+The owner and Chief can move the server to another attached machine. The owner uses Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Panels checks the address before the switch.
 
 ```
  Old server                               New machine (its machine code)
@@ -162,7 +164,7 @@ A machine update replaces the startup service, supervisor, and runtime together.
 
 Releases ship the TypeScript Mac executor with its own Node runtime. Its first installation on a Mac is a separate owner action, by the [installation runbook](../ops/mac-executor/typescript-installation.md).
 
-Each executor reads the same driver list as the home. Each driver supplies its launch, model list, home folder and skills folder for that machine. The executor is the only program that puts skill links in those skills folders. It makes a missing skills folder, but the provider home must exist. A start or model list request for a backend the machine has no driver for is refused with that reason. It never falls back to another backend.
+The executor and home share a driver list. Each driver defines how to launch, list models and find the provider home and skills folder. The executor starts its skill publisher before accepting work. Only the publisher installs the requested links at launch. It can create the skills folder inside an existing provider home. A start or model list request for a backend the machine has no driver for is refused with that reason. It never falls back to another backend.
 
 The home and executor use protocol 27. The home also accepts the protocol one version below and one above, which is what an adjacent release can speak. Each side ignores message fields it does not know. A turn ending may say whether its child can take another prompt; a Mac that leaves this out means the child is reusable. The backend key on the wire can be any driver slug. Each lease lists the driver kinds its machine runs. A machine that lists none runs no backend. The home refuses a remote start for a backend its machine does not run before anything reaches the mailbox, and asks a returning machine for model lists only for the backends it runs. An executor further away receives refusal with its update offer. Before the original credential handover, its existing authority still permits its recovery update. After handover, updates require its credential too. See the [Mac installation runbook](../ops/mac-executor/typescript-installation.md) or [Linux installation runbook](../ops/linux-executor/installation.md).
 

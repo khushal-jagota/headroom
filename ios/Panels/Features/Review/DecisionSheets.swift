@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CeilingChoice: Identifiable, Hashable { let id: String; let label: String }
 
-/// "Approved until" as a checkmark list and "Then reviews" as a segmented control.
+/// The approval stage and its reviewer each use a checkmark list.
 struct ApprovalSections: View {
     let ticket: TicketDetail
     let choices: [CeilingChoice]
@@ -12,14 +12,18 @@ struct ApprovalSections: View {
     var body: some View {
         Section("Approved until") {
             ForEach(choices) { choice in
-                CheckRow(label: choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.selection() }
+                CheckRow(label: choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.play(.selection) }
                     .accessibilityIdentifier("decision.stage.\(choice.id)")
             }
         }
         Section(ceiling == "done" ? "Ceiling holder" : "Then reviews") {
-            Picker("Reviewer", selection: $holder) {
-                ForEach(ticket.holders, id: \.self) { Text(ticket.holderLabel($0)).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("decision.holder")
+            ForEach(ticket.holders, id: \.self) { principal in
+                CheckRow(label: ticket.holderLabel(principal), selected: principal == holder) {
+                    holder = principal
+                    Haptics.play(.selection)
+                }
+                .accessibilityIdentifier("decision.holder.\(principal.kind)")
+            }
         }
     }
 }
@@ -62,6 +66,9 @@ struct DecisionReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section("Who reviews this stage") {
+                if !ticket.holders.contains(ticket.ceilingHolder) {
+                    LabeledContent("Current reviewer", value: ticket.holderLabel(ticket.ceilingHolder))
+                }
                 ForEach(ticket.holders, id: \.self) { principal in
                     CheckRow(label: ticket.holderLabel(principal), selected: principal == ticket.ceilingHolder,
                              busy: action.busy && chosen == principal) { choose(principal) }

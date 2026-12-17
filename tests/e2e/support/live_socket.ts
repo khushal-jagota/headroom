@@ -41,3 +41,16 @@ export async function refuseLiveSubscriptions(
     });
   });
 }
+
+/** These cases deliberately intercept or delay HTTP. Use the same negotiation
+ * as a server which offers live feeds but no request transport. */
+export async function keepHttpRequests(context: BrowserContext): Promise<void> {
+  await context.routeWebSocket(/\/api\/live$/, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => {
+      const frame = JSON.parse(String(message));
+      if (frame.kind === 'ready') frame.data.requests = false;
+      socket.send(JSON.stringify(frame));
+    });
+  });
+}

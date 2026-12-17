@@ -152,6 +152,11 @@ jobs:
           grep -q '^Authority=Developer ID Application: ' "$RUNNER_TEMP/codesign.txt"
           grep -q 'flags=.*runtime' "$RUNNER_TEMP/codesign.txt"
           grep -q '^Identifier=com.khushaljagota.panels.desktop$' "$RUNNER_TEMP/codesign.txt"
+          for bundle in "$app" "$app/Contents/Frameworks/Panels Helper.app"; do
+            echo "Checking microphone access in $bundle"
+            codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist")" = true
+          done
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
           grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl.txt"

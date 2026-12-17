@@ -3,9 +3,10 @@ import SwiftUI
 /// The web spinner: a faint ring and one solid quarter-turn arc.
 struct RingSpinner: View {
     enum Size {
-        case compact, small, regular
+        case item, compact, small, regular
         var diameter: CGFloat {
             switch self {
+            case .item: PanelsTheme.Item.ring
             case .compact: PanelsTheme.Spinner.compact
             case .small: PanelsTheme.Spinner.small
             case .regular: PanelsTheme.Spinner.regular
@@ -16,17 +17,20 @@ struct RingSpinner: View {
     private let label: String?
     let size: Size
     let color: Color
+    /// A ring that is drawn but does not turn, such as for activity the phone cannot confirm.
+    let still: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ label: String? = nil, size: Size = .regular, color: Color = PanelsTheme.accent) {
+    init(_ label: String? = nil, size: Size = .regular, color: Color = PanelsTheme.accent, still: Bool = false) {
         self.label = label
         self.size = size
         self.color = color
+        self.still = still
     }
 
     var body: some View {
         VStack(spacing: PanelsTheme.Space.sm) {
-            RingSpinnerRepresentable(color: color, reduceMotion: reduceMotion)
+            RingSpinnerRepresentable(color: color, reduceMotion: reduceMotion || still)
                 .frame(width: size.diameter, height: size.diameter)
             if let label { Text(label).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
         }

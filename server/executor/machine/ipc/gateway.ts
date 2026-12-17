@@ -191,6 +191,23 @@ export class AgentGateway {
       const incoming = decode_value(request.payload, 'IpcWritePayload');
       const submission = safe_component(request.request_id);
       if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
+      if (incoming.operation === 'simulator.clone') {
+        const { simulators, runner } = this.options;
+        const ticket = child_ticket_id(child.owner);
+        const workspace = child.workspace;
+        if (!simulators || !ticket || !workspace)
+          throw permission('Only a Mac Ticket Worker can clone a simulator.');
+        // Keep the child busy through registration, even if the CLI disconnects.
+        const result = await runner.source_work(child.reference, async () => {
+          try {
+            return { udid: await simulators.create(ticket, workspace, incoming.arguments.source) };
+          } catch (error) {
+            return new ExecutorValidationError(failure_detail(error));
+          }
+        });
+        if (result instanceof Error) throw result;
+        return { request_id: request.request_id, result, error: null };
+      }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
         if (

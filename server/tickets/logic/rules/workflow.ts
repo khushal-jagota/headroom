@@ -3,9 +3,13 @@
  * the creation inputs sit outside the core and call it; they know no stage rules of their own.
  */
 import { PlannerError } from '../../../core/contracts.ts';
-import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
+import {
+  BRIEF_FIELD_ID,
+  NEEDS_BRIEF_STAGE_ID,
+  type WorkflowDefinition,
+} from '../../../worker_types/contracts.ts';
 
-export function validate_workflow(definition: WorkflowDefinition): void {
+export function validate_workflow(definition: WorkflowDefinition, source: 'new' | 'saved'): void {
   const worker_type = definition.label;
   const fail = (message: string, detail: Record<string, unknown> = {}): never => {
     throw new PlannerError('validation', message, detail);
@@ -29,15 +33,14 @@ export function validate_workflow(definition: WorkflowDefinition): void {
   }
   const first = definition.stages[0],
     last = definition.stages.at(-1)!;
-  const briefStages = definition.stages.flatMap((s, i) => (s.id === 'needs_brief' ? [i] : []));
-  const briefFields = definition.fields.flatMap((f, i) => (f.id === 'brief' ? [i] : []));
+  // Older records can omit Brief altogether. A partial or misplaced pair is still invalid.
   if (
-    (briefStages.length && (briefStages.length !== 1 || briefStages[0] !== 0)) ||
-    (briefFields.length && (briefFields.length !== 1 || briefFields[0] !== 0)) ||
-    !!briefStages.length !== !!briefFields.length ||
-    (briefStages.length && first.gating_field !== 'brief')
+    (source === 'new' || seenStages.has(NEEDS_BRIEF_STAGE_ID) || seenFields.has(BRIEF_FIELD_ID)) &&
+    (first.id !== NEEDS_BRIEF_STAGE_ID ||
+      first.gating_field !== BRIEF_FIELD_ID ||
+      definition.fields[0].id !== BRIEF_FIELD_ID)
   )
-    fail('brief stage and field must be paired first', { worker_type });
+    fail('The Brief stage (needs_brief) and its field (brief) must come first.', { worker_type });
   const terminals = definition.stages.filter((s) => s.is_terminal === true);
   if (terminals.length !== 1 || terminals[0] !== last)
     fail('linear order must have exactly one terminal', {
@@ -84,8 +87,7 @@ export function validate_workflow(definition: WorkflowDefinition): void {
   for (const field of definition.fields)
     if (!counts.get(field.id))
       fail('declared field is never gated', { worker_type, field: field.id });
-}
-export function validate_completion_stage(definition: WorkflowDefinition): void {
+  if (source === 'saved') return;
   const completion = definition.stages.find((stage) => stage.gating_field === 'consequences');
   if (
     completion &&

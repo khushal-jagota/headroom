@@ -33,9 +33,10 @@ import { text_message_content } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 import { AcpBackendChild } from './child.ts';
-import { AcpClient, AcpLauncher } from './client.ts';
+import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { session_models } from '../hermes_agent/runtime.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
@@ -74,9 +75,11 @@ function scripted(
   answer: (method: string, params: unknown) => Answer,
   options: {
     hold_prompt_write?: Promise<void>;
+    publication?: () => Promise<void>;
     start_agent_turn?: BackendEventSink['start_agent_turn'];
   } = {},
 ) {
+  let callbacks!: AcpHandlers;
   let input!: ReadableStreamDefaultController<AnyMessage>;
   const writes: AnyMessage[] = [];
   const events: BackendEventValue[] = [];
@@ -88,6 +91,7 @@ function scripted(
     ...flavor_hooks,
   };
   vi.spyOn(AcpLauncher.prototype, 'start').mockImplementation(async (_spawn, _start, handlers) => {
+    callbacks = handlers!;
     return new AcpClient(
       {
         readable: new ReadableStream<AnyMessage>({
@@ -135,7 +139,10 @@ function scripted(
         async report(_turn, event) {
           tokens.push(_turn);
           events.push(event);
-          if (event instanceof TurnEnded) ended.resolve(event);
+          if (event instanceof TurnEnded) {
+            ended.resolve(event);
+            await options.publication?.();
+          }
         },
       },
       message_files: {} as ConversationMessageFiles,
@@ -145,6 +152,9 @@ function scripted(
     writes.filter((message) => 'method' in message && message.method === method);
   return {
     child,
+    get callbacks() {
+      return callbacks;
+    },
     resolved,
     writes,
     events,
@@ -165,15 +175,21 @@ function scripted(
       });
     },
     /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
-    ask(tool_call_id: string) {
+    ask(tool_call_id: string, paths: string[] = [tool_call_id]) {
       input.enqueue({
         jsonrpc: '2.0',
         id: `ask-${tool_call_id}`,
         method: 'session/request_permission',
         params: {
           sessionId: SESSION,
-          toolCall: { toolCallId: tool_call_id, title: `Edit ${tool_call_id}` },
+          toolCall: {
+            toolCallId: tool_call_id,
+            title: 'Edit file',
+            kind: 'edit',
+            locations: paths.map((path) => ({ path })),
+          },
           options: [
+            { optionId: 'plan_bypass', name: 'Continue', kind: 'allow_once' },
             { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
             { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
           ],
@@ -191,9 +207,10 @@ function scripted(
     prompt(
       text = 'hello',
       selection_change: { model: string; reasoning_effort: string | null } | null = null,
+      turn_number = 1,
     ) {
       const content = text_message_content(text);
-      return child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
+      return child.write_prompt({ conversation_id: 'scripted', turn_number }, content, {
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
@@ -219,8 +236,10 @@ const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
 
 // A moved Manager home must send the retained session and the relocated path in one request.
-test('a relocated workspace loads its existing ACP session', async () => {
-  const peer = scripted({}, ordinary);
+test('a relocated session keeps agent defaults and requests rebind if the agent exits while idle', async () => {
+  const peer = scripted({ use_agent_defaults: true }, (method) =>
+    method === 'session/load' ? { result: {} } : ordinary(method),
+  );
   const start = new ResolvedConversationStart({
     ...peer.resolved,
     workspace_folder: '/private/files/managers/m_manager',
@@ -231,23 +250,19 @@ test('a relocated workspace loads its existing ACP session', async () => {
       { params: { sessionId: SESSION, cwd: start.workspace_folder } },
     ]);
     expect(peer.requests('session/new')).toEqual([]);
+    await peer.prompt();
+    expect(peer.requests('session/set_config_option')).toEqual([]);
+    peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await peer.ended;
+    peer.end();
+    await tick();
+    const refused = await peer.prompt('next', null, 2).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(NeedsRebind);
+    expect((refused as NeedsRebind).failed_child_recovery).toBe(true);
+    expect(peer.requests('session/prompt')).toHaveLength(1);
   } finally {
     await peer.child.stop();
   }
-});
-
-// Risk: an agent that ended while idle fails the next prompt instead of being replaced. The core
-// rebinds only on NeedsRebind with failed_child_recovery (as Codex and Claude raise it).
-test('a child whose agent ended while idle asks the core for a fresh child', async () => {
-  const peer = scripted({}, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  peer.end();
-  await tick();
-  const refused = await peer.prompt().catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(NeedsRebind);
-  expect((refused as NeedsRebind).failed_child_recovery).toBe(true);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
 });
 
 // Risk: the wire fails for a reason other than the agent dying while the prompt's write is in the
@@ -301,77 +316,70 @@ test('start sets the model, then the effort the new model offers', async () => {
   await peer.child.stop();
 });
 
-// Risk: the agent takes the new model and refuses its effort. The prompt is refused while the
-// child stays on the new model and the record still shows the old one.
-test('a model taken before its effort was refused is put back before the prompt is refused', async () => {
+// A refused effort must restore the model or retire the child with the original error.
+test('a refused effort rolls back the model or requires a fresh child', async () => {
   const options = (model: string) => [
     MODEL_OPTION(model, ['plain', 'deep']),
     EFFORT_OPTION('medium', ['medium']),
   ];
-  const peer = scripted({}, (method, params) => {
-    if (method === 'session/new')
-      return { result: { sessionId: SESSION, configOptions: options('plain') } };
-    if (method !== 'session/set_config_option') return ordinary(method);
-    const { configId, value } = params as { configId: string; value: string };
-    return configId === 'thought_level'
-      ? { error: { code: -32602, message: `${value} is not offered` } }
-      : { result: { configOptions: options(value) } };
-  });
-  // The session already reports `plain`, so the start sets nothing.
-  await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
-    vendor_session_cursor: null,
-  });
-  const refused = await peer
-    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
-    .catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(PromptWriteRefused);
-  expect(
-    peer.requests('session/set_config_option').map((message) => {
-      const { configId, value } = (message as { params: { configId: string; value: string } })
-        .params;
-      return [configId, value];
-    }),
-  ).toEqual([
-    ['model', 'deep'],
-    ['thought_level', 'xhigh'],
-    ['model', 'plain'],
-  ]);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
+  for (const can_restore of [true, false]) {
+    const peer = scripted({}, (method, params) => {
+      if (method === 'session/new')
+        return { result: { sessionId: SESSION, configOptions: options('plain') } };
+      if (method !== 'session/set_config_option') return ordinary(method);
+      const { configId, value } = params as { configId: string; value: string };
+      if (configId === 'thought_level')
+        return { error: { code: -32602, message: `${value} is not offered` } };
+      return value === 'deep' || can_restore
+        ? { result: { configOptions: options(value) } }
+        : { error: { code: -32602, message: 'the model cannot change now' } };
+    });
+    await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
+      vendor_session_cursor: null,
+    });
+    const refused = await peer
+      .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(PromptWriteRefused);
+    expect((refused as Error).message).toBe('xhigh is not offered');
+    expect(peer.requests('session/set_config_option')).toMatchObject([
+      { params: { configId: 'model', value: 'deep' } },
+      { params: { configId: 'thought_level', value: 'xhigh' } },
+      { params: { configId: 'model', value: 'plain' } },
+    ]);
+    if (!can_restore) {
+      const next = await peer.prompt().catch((error: unknown) => error);
+      expect(next).toBeInstanceOf(NeedsRebind);
+      expect((next as NeedsRebind).failed_child_recovery).toBe(true);
+    }
+    expect(peer.requests('session/prompt')).toHaveLength(0);
+    await peer.child.stop();
+  }
 });
 
-// Risk: the model cannot be put back either. A rebind would start a fresh agent on the refused
-// selection, whose start then fails as a lost session and hides the agent's refusal.
-test('a refused effort whose model cannot be put back refuses with the agent’s text and retires the child', async () => {
-  const options = (model: string) => [
-    MODEL_OPTION(model, ['plain', 'deep']),
-    EFFORT_OPTION('medium', ['medium']),
-  ];
-  const peer = scripted({}, (method, params) => {
-    if (method === 'session/new')
-      return { result: { sessionId: SESSION, configOptions: options('plain') } };
-    if (method !== 'session/set_config_option') return ordinary(method);
-    const { configId, value } = params as { configId: string; value: string };
-    if (configId === 'thought_level')
-      return { error: { code: -32602, message: `${value} is not offered` } };
-    return value === 'deep'
-      ? { result: { configOptions: options(value) } }
-      : { error: { code: -32602, message: 'the model cannot change now' } };
+// An empty load is a valid ACP reply even when the requested Hermes session is gone.
+test('Hermes requires exact session provenance before it can select a model', async () => {
+  const loaded = (id: string) => ({
+    _meta: { hermes: { sessionProvenance: { acpSessionId: SESSION, currentHermesSessionId: id } } },
+    models: { currentModelId: 'plain', availableModels: [{ modelId: 'family', name: 'Family' }] },
   });
-  await peer.child.start(new ResolvedConversationStart({ ...peer.resolved, model: 'plain' }), {
-    vendor_session_cursor: null,
-  });
-  const refused = await peer
-    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
-    .catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(PromptWriteRefused);
-  expect((refused as Error).message).toBe('xhigh is not offered');
-  // The child no longer matches its record, so the next prompt goes to a fresh child.
-  const next = await peer.prompt().catch((error: unknown) => error);
-  expect(next).toBeInstanceOf(NeedsRebind);
-  expect((next as NeedsRebind).failed_child_recovery).toBe(true);
-  expect(peer.requests('session/prompt')).toHaveLength(0);
-  await peer.child.stop();
+  for (const id of [null, 'other', SESSION]) {
+    const peer = scripted({ session_models }, (method) =>
+      method === 'session/load' ? { result: id === null ? {} : loaded(id) } : ordinary(method),
+    );
+    const start = peer.child.start(peer.resolved, { vendor_session_cursor: SESSION });
+    if (id === SESSION) {
+      await start;
+      expect(peer.requests('session/set_model')).toMatchObject([
+        { params: { sessionId: SESSION, modelId: 'family' } },
+      ]);
+    } else {
+      await expect(start).rejects.toThrow('could not confirm the requested session');
+      expect(peer.requests('session/set_model')).toEqual([]);
+    }
+    expect(peer.requests('session/new')).toEqual([]);
+    await peer.child.stop();
+  }
 });
 
 // Hook requires_sign_in. Risk: a signed-out agent reads as a lost session (retried forever) or
@@ -453,55 +461,6 @@ test('a silent agent fails its turn and its child; an allowed tool call holds th
   await peer.child.stop();
 });
 
-// Risk: a turn the core ended without its reply (a cancel the agent never answered) keeps its
-// silence clock, which then fails the next turn on the same child and breaks its wire.
-test('a turn ended without its reply cannot fail the next turn on the same child', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const peer = scripted({ prompt_inactivity_timeout_ms: 1000 }, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  await peer.prompt('hangs');
-  peer.update({ sessionUpdate: 'tool_call', toolCallId: 'hung', title: 'Run', status: 'pending' });
-  await vi.advanceTimersByTimeAsync(500);
-  await peer.prompt('next');
-  // The abandoned turn's tool call will never be finished by the agent.
-  expect(peer.events.filter((event) => event instanceof ToolCallFinished)).toMatchObject([
-    { tool_call_id: 'hung', tool_call_status: 'failed' },
-  ]);
-  // The first turn's limit has passed, the second's has not.
-  await vi.advanceTimersByTimeAsync(700);
-  expect(turn_ended(peer)).toBe(false);
-  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-  const ended = await peer.ended;
-  expect([ended.ending, ended.child_disposition]).toEqual(['completed', 'reusable']);
-  expect(peer.requests('$/cancel_request')).toHaveLength(0);
-  await peer.child.stop();
-});
-
-// Risk: a tool call the agent leaves open at end_turn (agy 1.5.10's ask_question stays pending)
-// shows as running forever, because Panels never ends a tool call by itself.
-test('a tool call still open when its turn ends is finished before the turn ends', async () => {
-  const peer = scripted({}, ordinary);
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  await peer.prompt();
-  peer.update({
-    sessionUpdate: 'tool_call',
-    toolCallId: 'ask',
-    title: 'Run ask_question',
-    kind: 'other',
-    status: 'in_progress',
-  });
-  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', status: 'pending' });
-  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-  await peer.ended;
-  const finished = peer.events.findIndex((event) => event instanceof ToolCallFinished);
-  expect(peer.events[finished]).toMatchObject({
-    tool_call_id: 'ask',
-    tool_call_status: 'completed',
-  });
-  expect(finished).toBe(peer.events.findIndex((event) => event instanceof TurnEnded) - 1);
-  await peer.child.stop();
-});
-
 // Risks: a tool call that arrives already finished after its ask was allowed stays open, holding
 // the silence clock and finishing a second time at turn end; a refused ask holds the clock for a
 // tool that never runs and finishes a tool call that was never shown.
@@ -510,8 +469,17 @@ test('a tool call is open only while the agent runs it', async () => {
   const peer = scripted({ prompt_inactivity_timeout_ms: 1000 }, ordinary);
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
   await peer.prompt();
-  peer.ask('allowed');
+  peer.ask('allowed', ['/work/notes.txt']);
   await tick();
+  expect(peer.events.find((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
+    detail: 'Access: edit\nFile: /work/notes.txt',
+    options: [
+      { option_id: 'plan_bypass', option_kind: 'allow_plan_bypass' },
+      { option_id: 'allow', option_kind: 'allow_once' },
+      { option_id: 'deny', option_kind: 'reject_once' },
+    ],
+  });
+  expect(await peer.child.answer_permission_ask('allowed:1', 'invented')).toBe('refused');
   expect(await peer.child.answer_permission_ask('allowed:1', 'allow')).toBe('applied');
   peer.update({
     sessionUpdate: 'tool_call',
@@ -519,8 +487,18 @@ test('a tool call is open only while the agent runs it', async () => {
     title: 'Edit allowed',
     status: 'completed',
   });
-  peer.ask('denied');
+  peer.ask('denied', []);
   await tick();
+  expect(peer.events.findLast((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
+    detail: expect.stringContaining('did not specify a target'),
+    options: [{ option_id: 'deny' }],
+    // Hidden from people. The home lets only Dangerous mode choose one.
+    withheld_options: [
+      { option_id: 'plan_bypass', option_kind: 'allow_plan_bypass' },
+      { option_id: 'allow', option_kind: 'allow_once' },
+    ],
+  });
+  expect(await peer.child.answer_permission_ask('denied:2', 'invented')).toBe('refused');
   expect(await peer.child.answer_permission_ask('denied:2', 'deny')).toBe('applied');
   // Nothing is open, so one limit of silence ends the turn.
   await vi.advanceTimersByTimeAsync(1000);
@@ -586,10 +564,10 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   await peer.child.stop();
 });
 
-// Risk: an agy timer neither kept its child nor met the Ticket rule, or its end started a turn.
-// Shapes from a recorded agy 1.5.30 run: the schedule call stays in progress while the schedule
-// lives, a fire is plain activity, and the call completes when the schedule is killed.
-test('an open schedule call keeps a timer, idle activity asks as a timer, and its end frees it', async () => {
+// Risk: an agy timer neither kept its child nor met the Ticket rule, its end started a turn, or
+// its fires joined one open turn until silence retired the child (agy sends no run end). Shapes from recorded agy 1.5.30 runs: the schedule call stays in progress
+// while the schedule lives, a fire is plain activity, and the call completes when the schedule ends.
+test('an open schedule call keeps a timer, each quiet fire is its own turn, and its end frees it', async () => {
   let number = 1;
   const start_agent_turn = vi.fn(
     async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) => ({
@@ -597,52 +575,67 @@ test('an open schedule call keeps a timer, idle activity asks as a timer, and it
       turn_number: ++number,
     }),
   );
-  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
-    start_agent_turn,
-  });
+  const quiet = 40;
+  const peer = scripted(
+    { schedules_native_timer: antigravity_schedules_native_timer, agent_turn_quiet_end_ms: quiet },
+    ordinary,
+    { start_agent_turn },
+  );
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
   const timers = () =>
     peer.events
       .filter((event) => event instanceof NativeTimersReported)
       .map((event) => event.timers_can_fire);
+  const endings = () =>
+    peer.events
+      .filter((event) => event instanceof TurnEnded)
+      .map((event) => `${event.ending}/${event.child_disposition}`);
   const schedule = {
     toolCallId: 'schedule',
     title: 'Run schedule',
     kind: 'other' as const,
     rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
   };
-  // A sub-agent launch also has a Prompt. It is no timer.
-  peer.update({
-    sessionUpdate: 'tool_call',
+  // A sub-agent launch also has a Prompt. It is no timer, and while it runs the turn stays open.
+  const subagent = {
     toolCallId: 'subagent',
     title: 'Run subagent',
-    status: 'in_progress',
     rawInput: { Prompt: 'Look around', Role: 'Probe', TypeName: 'self' },
-  });
+  };
+  peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...subagent });
   peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...schedule });
   await vi.waitFor(() => expect(timers()).toEqual([true]));
   expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
-  await peer.child.cancel_running_turn();
-  await peer.ended;
+  await new Promise((resolve) => setTimeout(resolve, quiet * 3));
+  expect(endings()).toEqual([]);
+  // The open schedule call does not hold a quiet turn.
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...subagent });
+  await vi.waitFor(() => expect(endings()).toEqual(['completed/reusable']));
 
-  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'FIRED' } });
-  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(2));
-  expect(start_agent_turn.mock.calls[1]?.[2]).toEqual({ native_timer: true });
-  await vi.waitFor(() => expect(timers()).toEqual([true, true]));
-  const turns = peer.events.filter((event) => event instanceof TurnEnded).length;
-  await peer.child.cancel_running_turn();
-  await vi.waitFor(() =>
-    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(turns + 1),
-  );
+  for (const fire of [1, 2]) {
+    peer.update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `FIRED ${fire}` },
+    });
+    await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(fire + 1));
+    expect(start_agent_turn.mock.calls[fire]?.[2]).toEqual({ native_timer: true });
+    await vi.waitFor(() => expect(endings()).toHaveLength(fire + 1));
+  }
+  expect(endings()).toEqual(Array(3).fill('completed/reusable'));
+  expect(
+    peer.events
+      .filter((event) => event instanceof AgentMessageCompleted)
+      .map((event) => JSON.stringify(event.content)),
+  ).toEqual([expect.stringContaining('FIRED 1'), expect.stringContaining('FIRED 2')]);
+  expect(timers()).toEqual([true, true, true]);
 
   // The schedule ends outside any turn. That frees the slot and starts no turn.
   // agy can send that end twice.
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
-  await vi.waitFor(() => expect(timers()).toEqual([true, true, false]));
+  await vi.waitFor(() => expect(timers()).toEqual([true, true, true, false]));
   await tick();
-  expect(start_agent_turn).toHaveBeenCalledTimes(2);
-  expect(timers()).toEqual([true, true, false]);
+  expect(start_agent_turn).toHaveBeenCalledTimes(3);
   await peer.child.stop();
 });
 
@@ -751,4 +744,111 @@ test('only unfinished async tools become background tasks and late completion ne
   expect(start_agent_turn).not.toHaveBeenCalled();
   expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
   await peer.child.stop();
+});
+
+// Session updates have no turn ID. No new prompt can safely reuse an unanswered connection.
+test('an unanswered Stop retires the wire before the next write', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const start_agent_turn = vi.fn(async () => null);
+  const peer = scripted({}, ordinary, { start_agent_turn });
+  try {
+    await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+    await peer.prompt('first');
+    peer.update({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'Old', status: 'pending' });
+    await tick();
+    const stop = peer.child.cancel_running_turn();
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await stop).toBe('unconfirmed');
+    await expect(peer.prompt('second', null, 2)).rejects.toBeInstanceOf(NeedsRebind);
+    // Frames already read before close can reach the callbacks after retirement.
+    const count = peer.events.length;
+    await peer.callbacks.session_update!({
+      sessionId: SESSION,
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OLD' } },
+    });
+    await peer.callbacks.session_update!({
+      sessionId: SESSION,
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'old', status: 'completed' },
+    });
+    const late = await peer.callbacks.request_permission!(
+      { sessionId: SESSION, toolCall: { toolCallId: 'old' }, options: [] },
+      'old',
+    );
+    expect(await late.answer).toEqual({ outcome: { outcome: 'cancelled' } });
+    expect(peer.events).toHaveLength(count);
+    expect(peer.requests('session/prompt')).toHaveLength(1);
+    expect(peer.events.filter((event) => event instanceof ToolCallFinished)).toMatchObject([
+      { tool_call_id: 'old', tool_call_status: 'failed' },
+    ]);
+    expect(peer.tokens.some((token) => token?.turn_number === 2)).toBe(false);
+    expect(start_agent_turn).not.toHaveBeenCalled();
+  } finally {
+    await peer.child.stop();
+  }
+});
+
+// The response gate orders incoming frames, but cannot delay an outgoing prompt.
+test('a delayed report releases one write and a failed report blocks further writes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const publication = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  const reporting = Promise.withResolvers<void>();
+  const peer = scripted({}, ordinary, {
+    publication: vi
+      .fn()
+      .mockReturnValueOnce(publication.promise)
+      .mockImplementationOnce(() => {
+        reporting.resolve();
+        return failed.promise;
+      }),
+  });
+  try {
+    await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+    await peer.prompt();
+    const stop = peer.child.cancel_running_turn();
+    await vi.advanceTimersByTimeAsync(14999);
+    peer.reply('session/prompt', { result: { stopReason: 'cancelled' } });
+    await peer.ended;
+    await vi.advanceTimersByTimeAsync(2);
+    const result = await stop;
+    if (typeof result !== 'object') throw new Error('Expected pending publication');
+    const next = peer.prompt('next', null, 2);
+    await tick();
+    expect(peer.requests('session/prompt')).toHaveLength(1);
+    publication.resolve();
+    expect(await result.completion).toBe('published');
+    await next;
+    expect(peer.requests('session/prompt')).toHaveLength(2);
+    expect(peer.requests('session/cancel')).toHaveLength(1);
+    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
+
+    // A pending ask_question must finish before the second report, even if publication fails.
+    peer.update({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'ask',
+      title: 'Run ask_question',
+      kind: 'other',
+      status: 'in_progress',
+    });
+    peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', status: 'pending' });
+    peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await reporting.promise;
+    expect(peer.events.at(-1)).toBeInstanceOf(TurnEnded);
+    const finished = peer.events.findIndex((event) => event instanceof ToolCallFinished);
+    expect(peer.events[finished]).toMatchObject({
+      tool_call_id: 'ask',
+      tool_call_status: 'completed',
+    });
+    expect(finished).toBe(peer.events.length - 2);
+    const secondStop = peer.child.cancel_running_turn();
+    failed.reject(new Error('report failed'));
+    expect(await secondStop).toBe('publication_failed');
+    await expect(peer.prompt('third', null, 3)).rejects.toThrow('previous turn report failed');
+    expect(peer.requests('session/cancel')).toHaveLength(1);
+    expect(peer.requests('session/prompt')).toHaveLength(2);
+  } finally {
+    publication.resolve();
+    failed.resolve();
+    await peer.child.stop();
+  }
 });

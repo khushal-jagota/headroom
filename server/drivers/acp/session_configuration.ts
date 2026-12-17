@@ -12,6 +12,7 @@ import {
   SessionLoadFailed,
 } from '../../conversation/backends/contracts.ts';
 import { error_text } from '../../conversation/backends/failure_summary.ts';
+import type { AcpFlavor } from './flavor.ts';
 import type { AcpClient } from './client.ts';
 import { CONTROL_REQUEST_TIMEOUT_SECONDS } from './configuration.ts';
 
@@ -39,12 +40,18 @@ export class AcpSessionConfiguration {
   private wire_failure: { why: string; cause: unknown } | null = null;
   private options: readonly SessionConfigOption[] = [];
   readonly client: AcpClient;
-  private readonly label: string;
-  constructor(client: AcpClient, label: string) {
+  private readonly flavor: Pick<AcpFlavor, 'label' | 'session_models'>;
+  private model_ids?: readonly string[];
+  constructor(client: AcpClient, flavor: Pick<AcpFlavor, 'label' | 'session_models'>) {
     this.client = client;
-    this.label = label;
+    this.flavor = flavor;
   }
   bind(session_id: string, response: Pick<NewSessionResponse, 'configOptions'>): void {
+    if (this.flavor.session_models) {
+      const models = this.flavor.session_models(response, session_id);
+      this.model_ids = models.ids;
+      this.model = models.current;
+    }
     this.session_id = session_id;
     this.adopt(response.configOptions ?? []);
   }
@@ -103,7 +110,7 @@ export class AcpSessionConfiguration {
     let timed_out = false;
     const timer = setTimeout(() => {
       timed_out = true;
-      controller.abort(new Error(`the ${this.label} configuration request timed out`));
+      controller.abort(new Error(`the ${this.flavor.label} configuration request timed out`));
     }, CONTROL_REQUEST_TIMEOUT_SECONDS * 1000);
     try {
       return await this.client.request<T>(method, params, { signal: controller.signal });
@@ -113,7 +120,7 @@ export class AcpSessionConfiguration {
       // this child before another prompt.
       if (timed_out)
         throw new NeedsRebind(
-          `the ${this.label} configuration request timed out before its result was known`,
+          `the ${this.flavor.label} configuration request timed out before its result was known`,
           { cause: error },
         );
       if (!(error instanceof RequestError)) this.break_wire(error);
@@ -164,6 +171,18 @@ export class AcpSessionConfiguration {
   }
   private async apply_model(model: string): Promise<void> {
     if (model === this.model) return;
+    if (this.model_ids) {
+      if (!this.model_ids.includes(model))
+        throw new ConfigurationNotApplied(
+          `${this.flavor.label} does not offer ${model} in this session.`,
+        );
+      await this.configuration_request('session/set_model', {
+        sessionId: this.config_session(),
+        modelId: model,
+      });
+      this.model = model;
+      return;
+    }
     const option = this.option('model');
     if (!option)
       throw new ConfigurationNotApplied(

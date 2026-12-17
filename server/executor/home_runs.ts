@@ -350,6 +350,9 @@ export class MachineRuns {
         (await this.mailbox.put_child_command(command, { signal: this.cancellation.signal })),
     );
   }
+  start_command(child: ChildReference) {
+    return this.mailbox.start_command(child);
+  }
   wait_prompt_result(
     command: WireValue<'ChildCommand'>,
     options: { signal: AbortSignal },
@@ -591,6 +594,7 @@ export class MachineRuns {
     if (
       child.operation !== 'cancel_running_turn' ||
       outcome.disposition === 'succeeded' ||
+      outcome.result.cancellation === 'unconfirmed' ||
       outcome.result.reason === CommandSettlementReason.executor_process_replaced ||
       outcome.result.reason === CommandSettlementReason.cancel_turn_no_longer_active
     )

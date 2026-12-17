@@ -49,6 +49,10 @@ import SwiftData
             container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]), configurations: [ModelConfiguration(url: location)])
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
         } catch { container = nil; startupError = error; saveError = "Couldn’t open saved work: \(error.localizedDescription)" }
+        if let container {
+            do { try OutgoingStore.backfillAskIDs(in: container) }
+            catch { outgoingFailed(error) }
+        }
         // Cleanup is optional and must never make an already-open store unavailable.
         if url == nil, let container {
             let directory = Self.directory

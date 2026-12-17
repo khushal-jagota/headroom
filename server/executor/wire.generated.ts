@@ -87,6 +87,7 @@ export type BackendPermissionAsk = {
   detail: string | null;
   options: PermissionAskOption[];
   title: string;
+  withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
   backend_key: string;
@@ -313,6 +314,7 @@ export type LeaseRequest = {
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
+  simulator_public_key?: string;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
@@ -402,7 +404,7 @@ export type MailboxCommand = {
   preview_request?: PreviewRequest | null;
   work_move_request?: WorkMoveSourceRequest | null;
 };
-export type MailboxPollReply = { commands: MailboxCommand[] };
+export type MailboxPollReply = { commands: MailboxCommand[]; warm_repository?: string };
 export type MessageContent = MessagePiece[];
 export type MessageFile = {
   byte_count: number;
@@ -465,6 +467,7 @@ export type ResolvedConversationStart = {
   access: ConversationAccess;
   backend_key: ConversationBackendKey;
   conversation_id: string;
+  dangerous_mode?: boolean;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
@@ -588,8 +591,12 @@ export type WorkspaceRetirementRequest = {
   workspace: WorkspaceIdentity;
 };
 export type WorkspaceState = { deleted: boolean; ended_at: number | null; ticket_id: string };
-export type WorkspaceStatesReply = { at_vps_ms: number; states: WorkspaceState[] };
-export type WorkspaceStatesRequest = { ticket_ids: string[] };
+export type WorkspaceStatesReply = {
+  at_vps_ms: number;
+  simulator_public_key?: string;
+  states: WorkspaceState[];
+};
+export type WorkspaceStatesRequest = { simulator_issuer?: string; ticket_ids: string[] };
 export type WritePrompt = {
   automatic_compaction?: boolean;
   content: MessageContent;

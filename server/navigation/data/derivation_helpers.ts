@@ -2,9 +2,11 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { is_complete_attention } from '../../conversation/publication/attention_shape.ts';
 import type {
   LifecycleSummary,
+  PendingAsk,
   CurrentAttentionKnowledge,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
+import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
 export type Row = Record<string, any>;
@@ -139,31 +141,37 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   };
 }
 
-/**
- * The ask a conversation waits on, in the conversation route's shape, so a Review card can
- * answer it from the window alone. An open question or permission ask of the running turn
- * comes first, since the turn is stopped on it. Otherwise it is the oldest pending key
- * request, which outlives its turn. Null when the ask is larger than the record carries.
- */
-export function pendingAsk(sql: ReadSql, id: string): Row | null {
-  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
-  return ask && Buffer.byteLength(JSON.stringify(ask)) > PENDING_ASK_MAXIMUM_BYTES ? null : ask;
+interface WaitingAsk {
+  identity: string;
+  created_at: number;
+  body: PendingAsk | null;
 }
 
-/** The key request that `pendingCredentialConversations` counts, with the body its card draws. */
-function pendingCredentialAsk(sql: ReadSql, id: string): Row | null {
+/** The open turn takes priority over an older key request. Only the body has a size limit. */
+export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
+    ask.body = null;
+  return ask;
+}
+
+function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
   if (
     sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
     undefined
   )
     return null;
-  const row = sql.get<{ body: string }>(
-    "SELECT body FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
+  const row = sql.get<{ body: string; created_at: number }>(
+    "SELECT body,created_at FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
     [id],
   );
-  return row
-    ? { kind: 'credential_request', request: decode_snapshot(JSON.parse(row.body)) }
-    : null;
+  if (!row) return null;
+  const request = decode_snapshot(JSON.parse(row.body));
+  return {
+    identity: digest([id, 'credential_request', request.request_id]),
+    created_at: row.created_at,
+    body: { kind: 'credential_request', request },
+  };
 }
 
 /**
@@ -171,9 +179,9 @@ function pendingCredentialAsk(sql: ReadSql, id: string): Row | null {
  * its turn has not ended and it was not answered. A key request also awaits an answer and
  * outlives its turn, so the waiting attention alone does not say that this ask still waits.
  */
-function openTurnAsk(sql: ReadSql, id: string): Row | null {
-  const event = sql.get<{ sequence: number; kind: string; payload: string }>(
-    "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
+function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const event = sql.get<{ sequence: number; kind: string; payload: string; created_at: number }>(
+    "SELECT sequence,kind,payload,created_at FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
     [id],
   );
   if (!event) return null;
@@ -189,7 +197,7 @@ function openTurnAsk(sql: ReadSql, id: string): Row | null {
     [id, event.sequence, answered, identity, value],
   );
   if (closed) return null;
-  const ask =
+  const ask: PendingAsk =
     event.kind === 'permission_asked'
       ? {
           kind: 'permission',
@@ -217,5 +225,9 @@ function openTurnAsk(sql: ReadSql, id: string): Row | null {
             allow_other: question.allow_other,
           })),
         };
-  return ask;
+  return {
+    identity: digest([id, event.kind, event.sequence]),
+    created_at: event.created_at,
+    body: ask,
+  };
 }
