@@ -558,6 +558,11 @@ struct ConversationThread: View {
                 updateVisibleRows()
                 model.setVisibleRows(visibleRowIDs)
             }
+            .onChange(of: model.showDeferredLatest) { _, delayed in
+                if delayed && appeared && scrollPhase == .idle && scrollPolicy.shouldFollowContent {
+                    model.resumeWindowIfReady(followingLatest: true)
+                }
+            }
             .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
             .onChange(of: model.conversationID) { _, _ in
                 visibleRowIDs = []

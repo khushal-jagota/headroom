@@ -176,11 +176,13 @@ import UniformTypeIdentifiers
         scopeRevision += 1
     }
     @ObservationIgnored private var threadMoving = false
+    @ObservationIgnored private var reopenAtLatest = false
     private var deferredReadSequence = 0
     var waitingForTrim: Bool { windowState == .waitingForRest || windowState == .needsSnapshot }
 
     func setThreadMoving(_ moving: Bool) {
         threadMoving = moving
+        if moving { reopenAtLatest = false }
         resumeWindowIfReady()
     }
 
@@ -188,8 +190,14 @@ import UniformTypeIdentifiers
         rows.contains { visibleRows.contains($0.key) || visibleRows.contains($0.id) }
     }
 
-    private func resumeWindowIfReady() {
-        guard !threadMoving, windowState == .waitingForRest, hasVisibleItem(in: items) else { return }
+    // During fast bottom following the last layout can end without any
+    // matching frames. Reopen at the newest page only if still following.
+    // A gesture or a new measurement before it arrives restores the hold.
+    func resumeWindowIfReady(followingLatest: Bool = false) {
+        guard !threadMoving, windowState == .waitingForRest else { return }
+        let measured = hasVisibleItem(in: items)
+        guard measured || (followingLatest && !hasNewerHistory) else { return }
+        reopenAtLatest = !measured
         windowState = .needsSnapshot
         // The transport saw the later frames, but the transcript did not. Reopen
         // without a resume cursor, once, through the existing subscription task.
@@ -1274,7 +1282,8 @@ import UniformTypeIdentifiers
         if tailHadSnapshot == false, tailCoverage != nil { return }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
-            let sameWindow = !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
+            let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
+            let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
             // Replace the current window; retain explicitly loaded history before it.
             let previous = sameWindow ? items : []
             let keys = Set(snapshot.page.items.map(\.key))
@@ -1311,8 +1320,8 @@ import UniformTypeIdentifiers
             windowState = .current
             displayByteSizes.merge(sizes) { _, new in new }
             pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
-            if replaceHistoryOnSnapshot { visibleRows = [] }
-            if replaceHistoryOnSnapshot || loadedConversationID != id || loadedLens != requestedLens { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
+            if !sameWindow { visibleRows = [] }
+            if !sameWindow { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
             settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
             for incoming in snapshot.page.items {
                 if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
