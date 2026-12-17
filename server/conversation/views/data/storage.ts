@@ -37,7 +37,7 @@ import { event_has_rest_text } from '../logic/rest.ts';
 import { row_body } from '../logic/bodies.ts';
 import {
   countToolRun,
-  type ToolRunCall,
+  type ToolRunSample,
 } from '../../../../web/src/lib/conversation/toolRunKind.ts';
 import { sequence_expired } from '../omissions.ts';
 
@@ -305,9 +305,56 @@ function read_call_summary(
   conversation_id: string,
   group: GroupRecord,
   options: { stopped?: boolean; backend_key: BackendInstanceId },
+  omit_last = false,
 ) {
-  const calls: ToolRunCall[] = [];
-  for (const row of group.entries) {
+  const calls: ToolRunSample[] = [];
+  for (const [index, row] of group.entries.entries()) {
+    if (row.skipped_calls && index) {
+      // Only a failed command needs its output. Count identical inputs together
+      // and leave classification and the order of the glyphs to the shared rule.
+      const samples = sql.all<{
+        sequence: number;
+        title: string | null;
+        tool_kind: string;
+        input_object: number;
+        result_sequence: number | null;
+        outcome: string | null;
+        total: number;
+      }>(
+        `
+        SELECT min(sequence) AS sequence, CASE WHEN input_object THEN title END AS title,
+          tool_kind,input_object,result_sequence,outcome,count(*) AS total
+        FROM conversation_fact_items WHERE conversation_id=? AND sequence>? AND sequence<?
+        GROUP BY tool_kind,input_object,CASE WHEN input_object THEN title END,
+          CASE WHEN outcome='failed' THEN sequence END ORDER BY min(sequence)`,
+        [conversation_id, group.entries[index - 1].sequence, row.sequence],
+      );
+      for (const sample of samples) {
+        if (sample.outcome === 'failed') {
+          const failed = {
+            ...row,
+            sequence: sample.sequence,
+            tool_status: 'failed' as const,
+            payload: _payload(sql, conversation_id, sample.sequence),
+            settlement_sequence: sample.result_sequence,
+          };
+          add(failed);
+        } else
+          calls.push({
+            title: sample.title ?? sample.tool_kind,
+            toolKind: sample.tool_kind,
+            startedDetail: null,
+            detail: null,
+            cappedDetailSequence: null,
+            status: 'completed',
+            inputObject: !!sample.input_object,
+            count: sample.total,
+          });
+      }
+    }
+    if (!omit_last || index < group.entries.length - 1) add(row);
+  }
+  function add(row: RowRecord) {
     // Successful calls need no output to classify the run. Failures need
     // the detail to distinguish an empty search from a fault.
     if (row.payload.kind === 'tool_call_started' && row.tool_status === 'completed') {
@@ -319,7 +366,7 @@ function read_call_summary(
         cappedDetailSequence: null,
         status: 'completed',
       });
-      continue;
+      return;
     }
     const value = _body(sql, conversation_id, row, options);
     if (value.kind === 'tool_call') {
@@ -353,8 +400,9 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
     group.prefix = read_call_summary(
       view.sql,
       view.id,
-      { ...group, entries: current.entries.slice(0, -1) },
+      current,
       { backend_key: view.backend },
+      true,
     );
   }
   const keep = new Set([

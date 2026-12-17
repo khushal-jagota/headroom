@@ -21,3 +21,7 @@ export const DEPLOY_RECOVERY_FIRST_RETRY_SECONDS = 1;
 export const DEPLOY_RECOVERY_MAX_RETRY_SECONDS = 60;
 
 export const CANCELLED_TURN_ENDING_TIMEOUT_SECONDS = 15;
+
+// Yield the writer between batches. A single oversized event still makes progress.
+export const FACT_REBUILD_EVENTS = 128;
+export const FACT_REBUILD_BYTES = 512 * 1024;

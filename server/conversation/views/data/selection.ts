@@ -16,14 +16,10 @@ import {
   type Candidate,
 } from '../logic/layout.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
-import { TIMELINE_TURN_BATCH } from '../configuration.ts';
+import { fact_progress } from '../../record/data/facts.ts';
+import { read_items, read_calls, type Fact } from './items.ts';
+import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 
-interface Fact {
-  sequence: number;
-  kind: ConversationEventKind;
-  created_at: number;
-  payload: string;
-}
 type Position = { sequence: number };
 const calls = "kind IN ('tool_call_started','tool_call_finished')";
 
@@ -47,6 +43,7 @@ export class Selection {
   readonly id: string;
   readonly backend: BackendInstanceId;
   readonly latest: number;
+  private readonly saved: boolean;
   private head?: Segment;
   private prior?: OpenTurn;
   constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
@@ -60,6 +57,7 @@ export class Selection {
     if (!record) throw new Error('Conversation is absent');
     this.backend = record.backend_key;
     this.latest = record.latest_sequence;
+    this.saved = fact_progress(sql, id)?.through_sequence === this.latest;
     if (newest?.last === this.latest) this.head = newest;
   }
   private edge(sequence: number, older: boolean, count: number) {
@@ -136,6 +134,7 @@ export class Selection {
         }
       }
       if (!effect.lookup_kind) continue;
+      if (this.saved && !prior && effect.lookup_kind === 'tool') continue;
       const key = effect.lookup_kind + ':' + effect.lookup_id;
       if (effect.settlement) {
         const source = open.get(key);
@@ -181,7 +180,21 @@ export class Selection {
       }
     return layout(first, last, events, prior);
   }
-  private sources(first: number, last: number) {
+  private sources(first: number, last: number, raw = false, target?: number, after?: number) {
+    if (this.saved && !raw) {
+      const rule = built_in_driver_of(this.backend)?.recorded_subagent_launches;
+      return this.decode_sources(
+        read_items(
+          this.sql,
+          this.id,
+          first,
+          last,
+          rule?.kind === 'completed_tool' ? rule.titles : [],
+          target,
+          after,
+        ),
+      );
+    }
     const facts = this.sql.all<Fact>(
       `SELECT sequence,created_at,kind,
         CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload
@@ -189,7 +202,10 @@ export class Selection {
       WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND kind NOT IN ('plan_updated','dangerous_mode_released','explicit_reply_missing') ORDER BY sequence`,
       [this.id, first, last],
     );
-    return facts.map((row): Source => {
+    return this.decode_sources(facts);
+  }
+  private decode_sources(facts: Fact[]) {
+    return facts.map((row, index): Source => {
       const payload = decode(row.kind, row.payload);
       const subagent =
         (payload.kind === 'tool_call_started' || payload.kind === 'background_task_started') &&
@@ -201,25 +217,38 @@ export class Selection {
         subagent,
         sends_message: payload.kind === 'tool_call_started' && sends_panels_message(payload),
         effect: event_effect(payload, subagent),
-        settlement_sequence: null,
-        tool_status: null,
-        changed_sequence: row.sequence,
+        settlement_sequence: row.result_sequence ?? null,
+        tool_status: row.outcome ?? null,
+        changed_sequence: row.result_sequence ?? row.sequence,
+        skipped_calls: index && row.ordinal ? row.ordinal - facts[index - 1].ordinal! - 1 : 0,
         removed: false,
       };
     });
   }
-  private batch(sequence: number, older: boolean, count: number): Segment[] {
+  private batch(
+    sequence: number,
+    older: boolean,
+    count: number,
+    target?: number,
+    after?: number,
+  ): Segment[] {
     const first = this.edge(sequence, true, older ? count : 1) + 1;
     const last = this.edge(sequence, false, older ? 1 : count);
     // Status, the initial page and its reverse cursor can all touch the
     // newest turn. Only reuse a complete turn, never a live continuation.
-    const head = !this.prior && last === this.latest ? this.head : undefined;
+    const head =
+      !this.prior &&
+      last === this.latest &&
+      after === undefined &&
+      (!target || this.head?.rows.has(target))
+        ? this.head
+        : undefined;
     if (head && first === head.first) return [head];
     const end = head ? head.first - 1 : last;
     let start = first,
       events: Source[] = [];
     const segments: Segment[] = [];
-    for (const row of this.sources(first, end)) {
+    for (const row of this.sources(first, end, false, target, after)) {
       events.push(row);
       if (row.payload.kind === 'turn_ended') {
         segments.push(this.resolve(events, start, row.sequence));
@@ -234,7 +263,7 @@ export class Selection {
   }
   at(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.latest) return;
-    return this.batch(sequence, true, 1)[0];
+    return this.batch(sequence, true, 1, sequence)[0];
   }
   // If a whole batch is silent, seek to the next possible Focus row. This
   // is a superset: layout still decides about retries, send commands, and
@@ -284,9 +313,14 @@ export class Selection {
     // A forward seek always visits the open turn, even without a visible prompt.
     return next;
   }
-  *segments(sequence: number, older = true, lens?: ConversationViewLens): Generator<Segment> {
+  *segments(
+    sequence: number,
+    older = true,
+    lens?: ConversationViewLens,
+    after?: number,
+  ): Generator<Segment> {
     while (sequence > 0 && sequence <= this.latest) {
-      const records = this.batch(sequence, older, TIMELINE_TURN_BATCH);
+      const records = this.batch(sequence, older, TIMELINE_TURN_BATCH, undefined, after);
       if (older) records.reverse();
       yield* records;
       const edge = records.at(-1)!;
@@ -306,7 +340,7 @@ export class Selection {
   // A retry, paired send, late settlement or turn boundary can change
   // earlier rows. In those cases use the ordinary complete turn read.
   private extend(prior: OpenTurn) {
-    const events = this.sources(prior.last + 1, this.latest);
+    const events = this.sources(prior.last + 1, this.latest, true);
     let tool =
       prior.tool?.settlement_sequence === null &&
       (!prior.tool.work_group_key || prior.group?.key === prior.tool.work_group_key)
@@ -373,6 +407,45 @@ export class Selection {
           ? [selected]
           : [];
     for (const s of segments) {
+      if (scope.kind === 'work_group' && s.compact) {
+        const group = s.groups.get(scope.key!);
+        if (!group) return;
+        // The layout already has the edges and all exceptional calls. Fill
+        // only the missing part of the requested page, never the entire run.
+        const items = [...group.entries];
+        if (older) items.reverse();
+        for (const [index, row] of items.entries()) {
+          if (!cursor || (older ? row.sequence < sequence : row.sequence > sequence)) {
+            yield [s, call_candidate(row)];
+          }
+          const next = items[index + 1];
+          if (!next || !(older ? row : next).skipped_calls) continue;
+          const lo = Math.max(
+            (older ? next : row).sequence + 1,
+            older ? 0 : sequence + (cursor ? 1 : 0),
+          );
+          const hi = Math.min(
+            (older ? row : next).sequence - 1,
+            older ? sequence - (cursor ? 1 : 0) : this.latest,
+          );
+          if (hi < lo) continue;
+          const rows = this.decode_sources(
+            read_calls(this.sql, this.id, lo, hi, older, HISTORY_PAGE_ITEMS + 1),
+          );
+          for (const call of rows) {
+            s.rows.set(call.sequence, {
+              ...call,
+              row_kind: 'tool_call',
+              turn_key: row.turn_key,
+              work_group_key: row.work_group_key,
+              turn_ending_sequence: row.turn_ending_sequence,
+              changed_sequence: Math.max(s.repair, call.changed_sequence),
+            });
+            yield [s, call_candidate(call)];
+          }
+        }
+        return;
+      }
       const items = s.candidates;
       for (let i = 0; i < items.length; i++) {
         const c = items[older ? items.length - 1 - i : i];
@@ -390,9 +463,11 @@ export class Selection {
     const visited = new Set<number>();
     if (after >= this.latest) return;
     const current =
-      this.head && after >= this.head.first - 1 ? [this.head] : this.segments(after + 1, false);
+      this.head && after >= this.head.first - 1 && !this.head.compact
+        ? [this.head]
+        : this.segments(after + 1, false, undefined, after);
     for (const s of current) {
-      yield s;
+      yield s.compact && s.repair > after ? this.batch(s.first, true, 1, undefined, 0)[0] : s;
       if (s.first <= 1) continue;
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
@@ -420,12 +495,24 @@ export class Selection {
       }
       for (const seq of prior) {
         if (!seq || seq >= s.first || seq > after) continue;
-        const old = this.at(seq);
+        const old = this.batch(seq, true, 1, seq, after)[0];
         if (old && old.last <= after && !visited.has(old.first)) {
           visited.add(old.first);
-          yield old;
+          yield old.compact && old.repair > after ? this.batch(seq, true, 1, undefined, 0)[0] : old;
         }
       }
     }
   }
+}
+
+function call_candidate(call: Source): Candidate {
+  return {
+    kind: 'row',
+    changes_focus: true,
+    key: 'e' + call.sequence,
+    sequence: call.sequence,
+    slot: 1,
+    changed_sequence: call.changed_sequence,
+    removed: false,
+  };
 }

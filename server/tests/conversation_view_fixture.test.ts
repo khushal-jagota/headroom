@@ -1,3 +1,6 @@
+import { build_facts_batch } from '../conversation/record/data/rebuild_facts.ts';
+import { HISTORY_PAGE_ITEMS } from '../conversation/views/configuration.ts';
+import type { ViewHistoryScope } from '../conversation/views/contracts.ts';
 import { conversation_view_changes } from '../conversation/views/routes.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { createHash } from 'node:crypto';
@@ -35,7 +38,7 @@ const oracle = JSON.parse(
   readFileSync(resolve(root, 'server/conversation/views/fixture_oracle.json'), 'utf8'),
 ) as Oracle;
 // The same ten event histories must still produce the original wire pages.
-test('the existing conversation fixtures match both lens pages', () => {
+test('raw and saved conversation histories match both lens pages, paging and late results', () => {
   expect(createHash('sha256').update(source).digest('hex')).toBe(oracle.source_sha256);
   expect(fixtures.map((value) => value.name)).toEqual(oracle.fixtures.map((value) => value.name));
   for (let index = 0; index < fixtures.length; index++) {
@@ -67,17 +70,117 @@ test('the existing conversation fixtures match both lens pages', () => {
         'fixture',
       ]);
     });
-    database.read((sql) => {
-      for (const lens of ['focus', 'full'] as const) {
-        expect(
+    const pages = () =>
+      database.read((sql) =>
+        (['focus', 'full'] as const).map((lens) =>
           read_page(sql, 'fixture', lens, { stopped: fixture.stopped }),
-          `${fixture.name}: ${lens}`,
-        ).toEqual(expected.pages[lens]);
-      }
-    });
+        ),
+      );
+    const raw = pages();
+    expect(raw, fixture.name).toEqual([expected.pages.focus, expected.pages.full]);
+    database.write((tx) => build_facts_batch(tx, 'fixture'));
+    expect(pages(), fixture.name).toEqual(raw);
   }
+  compare_history();
 });
 
+// Crossing the backfill watermark must not change any cursor, result or live frame.
+function compare_history() {
+  const database = database_fixture();
+  const id = 'orchard';
+  let n = 0;
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at) VALUES(?,'codex','garden','full',0,1)",
+      [id],
+    );
+    const add = (kind: string, payload: unknown) =>
+      tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,?)', [
+        id,
+        ++n,
+        kind,
+        JSON.stringify(payload),
+        n,
+      ]);
+    add('agent_turn_started', { reason: 'Harvest' });
+    for (let i = 0; i < 2 * HISTORY_PAGE_ITEMS + 3; i++) {
+      const tool_call_id = 'tree' + i;
+      add('tool_call_started', {
+        tool_call_id,
+        title: 'Bash',
+        tool_kind: 'execute',
+        detail: '{"command":"ls"}',
+      });
+      if (i !== 10)
+        add('tool_call_finished', {
+          tool_call_id,
+          tool_call_status: i === 25 ? 'failed' : 'completed',
+          detail: 'result',
+        });
+    }
+    for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
+    add('turn_ended', { ending: 'completed' });
+    add('tool_call_finished', {
+      tool_call_id: 'tree10',
+      tool_call_status: 'failed',
+      detail: 'late',
+    });
+    tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [n, id]);
+  });
+  const pages = () =>
+    database.read((sql) =>
+      (['focus', 'full'] as const).map((lens) => {
+        const scopes: ViewHistoryScope[] = [
+          { kind: 'timeline', key: null },
+          { kind: 'turn', key: 'turn:e1' },
+          { kind: 'work_group', key: 'work:e2' },
+        ];
+        const pages = scopes.map((scope) => {
+          const newest = read_page(sql, id, lens, { scope });
+          const result = [newest];
+          while (result.at(-1)!.older)
+            result.push(read_page(sql, id, lens, { scope, cursor: result.at(-1)!.older }));
+          if (scope.kind !== 'turn') expect(result.length).toBeGreaterThan(1);
+          if (result.length > 1)
+            expect(
+              read_page(sql, id, lens, { scope, cursor: result[1].newer, direction: 'newer' }),
+            ).toEqual(newest);
+          return result;
+        });
+        const changes = conversation_view_changes(
+          sql,
+          id,
+          lens,
+          n - 1,
+          scopes.map((scope) => ({
+            scope,
+            first: { sequence: 1, slot: 0 },
+            last: { sequence: n, slot: 1 },
+          })),
+          { stopped_without_ending: false } as Parameters<typeof conversation_view_changes>[5],
+        );
+        expect(changes?.upserts).toContainEqual(
+          expect.objectContaining({
+            key: 'e22',
+            body: expect.objectContaining({ value: expect.objectContaining({ detail: 'late' }) }),
+          }),
+        );
+        return { pages, changes };
+      }),
+    );
+  const raw = pages();
+  expect(database.write((tx) => build_facts_batch(tx, id))).toBe(true);
+  expect(pages()).toEqual(raw);
+  while (database.write((tx) => build_facts_batch(tx, id))) {
+    /* resume */
+  }
+  expect(pages()).toEqual(raw);
+  database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
+  while (database.write((tx) => build_facts_batch(tx, id))) {
+    /* replace stale facts */
+  }
+  expect(pages()).toEqual(raw);
+}
 // A late task end and a retry affect older pages outside the turn batch.
 // Reuse the same database to compare the live frame with a fresh read.
 test('a later turn can change a task and remove a refusal outside the page', () => {
