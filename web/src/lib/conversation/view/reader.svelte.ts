@@ -42,7 +42,6 @@ export class ConversationViewReader {
     // undefined: no current newest evidence; null: an authoritative empty timeline.
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
     trouble = $state(false);
-    preparingHistory = $state(false);
     loading = $state(false);
     restoring = $state(false);
     restorationFailed = $state(false);
@@ -460,15 +459,11 @@ export class ConversationViewReader {
         }
     }
     private async open(): Promise<void> {
-        // A preparing archive keeps the original connect pending until history can be read.
-        let canRetryReadySnapshot = true;
         while (!this.disposed && this.requests.size === 0) {
-            const result = await this.openStream(canRetryReadySnapshot);
-            if (result === undefined) return;
-            if (result === 'snapshot-ready') canRetryReadySnapshot = false;
+            if (await this.openStream() !== 'dropped') return;
         }
     }
-    private openStream(canRetryReadySnapshot: boolean): Promise<'preparing' | 'snapshot-ready' | 'dropped' | void> {
+    private openStream(): Promise<'dropped' | void> {
         this.releaseSource();
         this.source = null;
         if (this.retry !== null) {
@@ -482,7 +477,7 @@ export class ConversationViewReader {
             query.after = String(this.coverage);
             query.ranges = JSON.stringify(this.pages.filter(p => p.items.length).map(p => ({ scope: p.scope, first: p.items[0]!.order, last: p.items.at(-1)!.order })));
         }
-        return new Promise<'preparing' | 'snapshot-ready' | 'dropped' | void>((resolve, reject) => {
+        return new Promise<'dropped' | void>((resolve, reject) => {
             let settled = false;
             // The live socket delivers parsed frames. A listener is the old stream's event handler.
             // Only a full status from this subscription can seed its deltas.
@@ -498,12 +493,12 @@ export class ConversationViewReader {
             };
             this.source = source;
             const active = () => !this.disposed && generation === this.generation;
-            const ready = () => { this.preparingHistory = false; this.loading = false; this.tailTrouble = false; this.updateTrouble(); this.changed(); if (!settled) {
+            const ready = () => { this.loading = false; this.tailTrouble = false; this.updateTrouble(); this.changed(); if (!settled) {
                 settled = true;
                 resolve();
             } };
             const fail = (error: unknown) => { if (!active())
-                return; source.close(); this.source = null; this.preparingHistory = false; this.loading = false; this.tailTrouble = true; this.updateTrouble();
+                return; source.close(); this.source = null; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
                 if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                 this.changed();
@@ -655,8 +650,7 @@ export class ConversationViewReader {
                 }
                 this.rereadHistory(); fail(new Error('Conversation view reset'));
             });
-            const probe = new AbortController();
-            onLost = async (loss) => {
+            onLost = (loss) => {
                 if (!active() || this.source !== source) return;
                 source.close();
                 this.source = null;
@@ -672,32 +666,9 @@ export class ConversationViewReader {
                     else void this.connect().catch(() => undefined);
                     return;
                 }
-                if (!settled) {
-                    // The server refuses a tail while it upgrades a stored view, and says so in the refusal.
-                    if (typeof loss === 'object' && loss.status === 409 && loss.detail === 'Conversation view is upgrading') {
-                        this.preparingHistory = true;
-                        this.tailTrouble = false;
-                        this.updateTrouble();
-                        this.changed();
-                        this.retry = setTimeout(() => { this.retry = null; settled = true; resolve('preparing'); }, LIVE_FEED_RETRY_MS);
-                        return;
-                    }
-                    try {
-                        const response = await clientFetch(this.url('', { transcript: 'false' }), { signal: probe.signal });
-                        await response.body?.cancel();
-                        // Promotion can finish between the refused tail and this snapshot.
-                        if (response.ok && canRetryReadySnapshot && active()) {
-                            settled = true;
-                            resolve('snapshot-ready');
-                            return;
-                        }
-                    } catch {
-                        // A failed status read takes the ordinary disconnect path.
-                    }
-                }
                 fail(new Error('Conversation disconnected'));
             };
-            const abort = () => { probe.abort(); source.close(); if (!settled) {
+            const abort = () => { source.close(); if (!settled) {
                 settled = true;
                 resolve();
             } };

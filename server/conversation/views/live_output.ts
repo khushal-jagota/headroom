@@ -24,6 +24,7 @@ import type {
   ViewLiveOutput,
 } from './contracts.ts';
 import { BODY_CHUNK_BYTES, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
+import type { Segment } from './logic/layout.ts';
 import { ViewBodyChanged } from './data/storage.ts';
 interface LiveConversation {
   turn_key: string | null;
@@ -116,6 +117,9 @@ export interface OpenLiveContent {
   close(): void;
 }
 export class ConversationViewLiveOutput {
+  // One handoff from the most recent dock to its transcript. Drop it on
+  // the first write. The reader also checks the committed sequence.
+  dock?: { id: string; turn: Segment };
   readonly runtime_epoch = randomUUID().replaceAll('-', '');
   #directory: string | undefined;
   #temporary = false;
@@ -232,6 +236,7 @@ export class ConversationViewLiveOutput {
     sequence: number,
     payload: event.ConversationEventPayload,
   ): void {
+    if (this.dock?.id === conversation_id) this.dock = undefined;
     const state = this.#conversations.get(conversation_id);
     if (state !== undefined) {
       if (
@@ -445,6 +450,7 @@ export class ConversationViewLiveOutput {
     }
   }
   close(): void {
+    this.dock = undefined;
     this.close_subscriptions();
     for (const id of [...this.#conversations.keys()]) {
       this.#reset_turn(id, null);

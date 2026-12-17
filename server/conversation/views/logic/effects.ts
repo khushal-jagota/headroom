@@ -19,8 +19,6 @@ export function event_effect(
     lookup_id: null,
     settlement: false,
     opens_turn: false,
-    closes_turn: false,
-    changes_plan: false,
     sender_message_id: null,
     reconciles_sequence: null,
     ...values,
@@ -108,7 +106,7 @@ export function event_effect(
         settlement: true,
       });
     case 'plan_updated':
-      return effect(null, false, { changes_plan: true });
+      return effect(null, false);
     case 'model_changed':
       return effect('model_changed', false);
     case 'token_usage':
@@ -124,6 +122,6 @@ export function event_effect(
     case 'ticket_created':
       return effect('ticket_created', true);
     case 'turn_ended':
-      return effect('turn_ended', visible, { closes_turn: true });
+      return effect('turn_ended', visible);
   }
 }

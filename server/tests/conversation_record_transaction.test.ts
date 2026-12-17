@@ -1,3 +1,4 @@
+import { read_page } from '../conversation/views/data/storage.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { expect, test } from 'vitest';
@@ -81,7 +82,7 @@ test('delivered prompt existence searches only the requested conversation across
 });
 
 // The output fixture cannot prove that a failed participant rolls back source rows,
-// sequence allocation, lifecycle, receipts, and projection before a safe retry.
+// sequence allocation, lifecycle and receipts before a safe retry.
 test('a rejected participant rolls the whole append back and retry commits once', () => {
   const database = fixture();
   let reject = true;
@@ -93,8 +94,8 @@ test('a rejected participant rolls the whole append back and retry commits once'
         tx.get<{ total: number }>('SELECT COUNT(*) AS total FROM conversation_events')?.total,
       ).toBe(1);
       expect(
-        tx.get<{ through_sequence: number }>('SELECT through_sequence FROM conversation_view_state')
-          ?.through_sequence,
+        tx.get<{ latest_sequence: number }>('SELECT latest_sequence FROM conversations')
+          ?.latest_sequence,
       ).toBe(1);
       expect(candidate.facts).toHaveLength(1);
       tx.run('INSERT INTO conversation_background_tasks VALUES (?,?,?)', [
@@ -124,9 +125,6 @@ test('a rejected participant rolls the whole append back and retry commits once'
     events: sql.all('SELECT * FROM conversation_events ORDER BY conversation_id,sequence'),
     facts: sql.all(
       'SELECT * FROM conversation_lifecycle_facts ORDER BY conversation_id,kind,identity',
-    ),
-    views: ['state', 'rows', 'turns', 'groups', 'lookups'].map((name) =>
-      sql.all(`SELECT * FROM conversation_view_${name} ORDER BY rowid`),
     ),
     tasks: sql.all('SELECT * FROM conversation_background_tasks ORDER BY conversation_id,task_id'),
   });
@@ -168,14 +166,10 @@ test('a rejected participant rolls the whole append back and retry commits once'
   expect(store.read_events_after('atomic', 0)).toEqual(committed);
   expect(store.read_conversation('atomic')?.latest_sequence).toBe(1);
   expect(store.lifecycle_facts('atomic')).toEqual(options.lifecycle);
-  expect(
-    database.read(
-      (sql) =>
-        sql.get<{ through_sequence: number }>(
-          'SELECT through_sequence FROM conversation_view_state',
-        )?.through_sequence,
-    ),
-  ).toBe(1);
+  expect(database.read((sql) => read_page(sql, 'atomic', 'full').items[0])).toMatchObject({
+    kind: 'row',
+    key: 'e1',
+  });
   expect(store.read_live_background_task_ids().get('atomic')).toEqual(['receipt', 'participant']);
 });
 
@@ -279,13 +273,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   expect(store.read_conversation(id)?.latest_sequence).toBe(0);
   expect(store.read_events_after(id, 0)).toEqual([]);
   expect(store.lifecycle_facts(id)).toEqual([]);
-  expect(
-    database.read((sql) =>
-      ['state', 'rows', 'turns', 'groups', 'lookups'].map((name) =>
-        sql.all(`SELECT * FROM conversation_view_${name} WHERE conversation_id=?`, [id]),
-      ),
-    ),
-  ).toEqual([[], [], [], [], []]);
+  expect(database.read((sql) => read_page(sql, id, 'full').items)).toEqual([]);
   expect(attempt()).toEqual(first);
   expect(takes).toBe(1);
   expect(observed).toEqual([]);

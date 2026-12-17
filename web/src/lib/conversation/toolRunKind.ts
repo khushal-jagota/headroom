@@ -186,9 +186,9 @@ export type ToolRunCounts = {
   failedCount: number;
 };
 
-export function countToolRun(calls: readonly ToolRunCall[]): ToolRunCounts {
-  const counted = new Map<ToolGlyphKind, number>();
-  let failedCount = 0;
+export function countToolRun(calls: readonly ToolRunCall[], prefix?: ToolRunCounts): ToolRunCounts {
+  const counted = new Map<ToolGlyphKind, number>(prefix?.kinds.map(({ kind, count }) => [kind, count]));
+  let failedCount = prefix?.failedCount ?? 0;
   for (const call of calls) {
     const kind = toolGlyphKind(namedTool(call));
     counted.set(kind, (counted.get(kind) ?? 0) + 1);
