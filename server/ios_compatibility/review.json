@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "e0a274c01d94a6fbd474ac2df009e300f2c5aadb940f715a0f7a69cd59ff860f",
-  "evidence": "Private fresh databases on f468558174117c3ae3b917c95adec6259dcf06ea and f48762875ad72027d42d8882712ff99cf915f0d2 admitted iPhone build identities 21 through 28 for Review, workspace reads, approvals, sends, live snapshots and reconnect. Build 20 received HTTP 426 and socket 4001 without mutation. Build 27 also transferred a video and read Chief, Manager and Ticket conversations. Sender metadata is additive. Build 27 treats the removed Review worker count as optional and hides the line. The new app uses navigation instead. The private homes lacked an Apple push gateway and a registered device. Physical devices, signed build 28 and Apple delivery remain untested. Keep floor 21 and home level 1."
+  "contract_sha256": "711df0a5366523e12c20a926e6c1157ff317254aa8400664bef2a6d28affb84f",
+  "evidence": "Private fresh databases on f468558174117c3ae3b917c95adec6259dcf06ea and 5821f0cc7a5ace6820ffbfc64d3786adc83289c1 admitted iPhone build identities 21 through 28 for Review, workspace reads, approvals, sends, live snapshots and reconnect. Build 20 received HTTP 426 and socket 4001 without mutation. All 61 candidate probe results matched the prior review after the executor import, Review count and iPhone scroll fixes. Build 27 treats the removed Review worker count as optional. Sender metadata is additive. Authenticated push registration and report tests passed separately. The private homes lacked an Apple gateway and device registration. Physical phones, a signed replacement build and Apple delivery remain untested. Keep floor 21 and home level 1."
 }
