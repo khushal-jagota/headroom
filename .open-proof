@@ -1,0 +1,87 @@
+import { test,expect } from './support/fixtures.ts'
+import {createTicketConversation,post} from './support/conversation.ts'
+import {startServer,stopServer} from '../../.baseline/tests/e2e/support/server.ts'
+import {execFileSync} from 'node:child_process'
+import {writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+test('browser reading probe',async({signalServer,browser})=>{
+ test.setTimeout(520000)
+ const dir=process.env.BROWSER_EVIDENCE_DIR!
+ const staging=await startServer({host:'test_host'})
+ const all=[]
+ try{
+ for(const [id,n] of [['short',18],['long',10000]] as const){
+ const targets=[]
+ for(const [name,server] of [['staging',staging],['candidate',signalServer]] as const){
+ const ticket=await createTicketConversation(server,{conversationId:id,title:'Garden report'})
+ await post(server,'/api/test/signals/'+id+'/finish')
+ execFileSync(process.execPath,['.seed.mjs',server.dbPath,id,String(n),name],{cwd:name==='staging'?staging.environment.PLAN_APP_ROOT||join(process.cwd(),'../..','.baseline'):join(process.cwd(),'../..'),env:server.environment,stdio:'inherit'})
+ targets.push({name,server,ticket})
+ }
+ for(let r=0;r<17;r++)for(const target of r%2?[...targets].reverse():targets){
+ const {server,ticket,name}=target
+ const context=await browser.newContext({viewport:{width:1280,height:800}})
+ const page=await context.newPage()
+ await page.addInitScript(id=>{
+  localStorage.setItem('panels.conversation.lens.'+id,'focus')
+  const w=window as any
+  const Native=window.WebSocket
+  window.WebSocket=class extends Native{
+    constructor(...args:any[]){super(...args as [string]);this.addEventListener('message',e=>{
+      const frame=JSON.parse(String(e.data)),p=frame.data?.page
+      if(w.began&&p?.conversation_id===id&&p.items.length&&!w.first){w.first=performance.now()-w.began;w.keys=p.items.map((x:any)=>x.key)}
+      if(frame.kind==='changes'&&frame.data?.conversation_id===id&&JSON.stringify(frame.data.upserts)?.includes('Live garden report'))w.live=frame.data.coverage.through_sequence
+    })}
+  }
+ },id)
+ try{
+ await page.goto(server.base+'/#/workspace/'+ticket)
+ await page.locator('[data-conversation-rest-bar]').waitFor({timeout:15000})
+ await page.waitForFunction(()=>((window as any).__plannerDebug?.sseReconciliations??0)>=1)
+ await page.evaluate(async()=>{await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))})
+ const result=await page.evaluate(n=>new Promise((resolve,reject)=>{
+  const w=window as any;w.began=performance.now()
+  document.querySelector<HTMLElement>('[data-conversation-expand]')!.click()
+  function frame(){
+    const t=document.querySelector<HTMLElement>('[data-conversation-thread]')
+    if(t&&t.clientHeight>0&&getComputedStyle(t).visibility==='visible'&&t.textContent?.includes('Checked work '+(n-1))&&t.scrollHeight-t.clientHeight-t.scrollTop<=2){
+     resolve({first:w.first,open:performance.now()-w.began,items:w.keys?.length});return}
+    if(performance.now()-w.began>10000){reject(new Error('no settled transcript '+w.first+' '+t?.textContent?.slice(-250)));return}
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+ }),n)
+ console.log('OPEN_PROBE',JSON.stringify({name,id,r,...result}))
+ all.push({name,id,r,...result})
+ writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
+ expect(result.first).toBeGreaterThan(0)
+ if(r===16&&id==='long'){
+ await page.screenshot({path:join(dir,name+'-open.png')})
+ const t=page.locator('[data-conversation-thread]')
+ const response=page.waitForResponse(r=>r.url().includes('/view/pages')&&r.status()===200,{timeout:12000})
+ await t.hover();await page.mouse.wheel(0,-100000)
+ const older=await (await response).json()
+ const keys=await page.evaluate(()=>(window as any).keys)
+ expect(older.items.length).toBeGreaterThan(0)
+ expect(older.items.every(i=>!keys.includes(i.key))).toBeTruthy()
+ const olderKey=older.items.findLast(i=>i.kind==='row'&&i.row_kind==='agent_message').key
+ await page.locator('[data-conversation-view-key="'+olderKey+'"]').waitFor({state:'attached'})
+ await page.screenshot({path:join(dir,name+'-older.png')})
+ await page.mouse.wheel(0,200000)
+ await page.waitForFunction(()=>{const t=document.querySelector('[data-conversation-thread]')!;return t.scrollHeight-t.scrollTop-t.clientHeight<3})
+ await post(server,'/api/tickets/'+ticket+'/conversation/send',{sender_label:'Owner',mode:'queue',content:[{piece:'text',text:'Check the garden again'}]})
+ await post(server,'/api/test/signals/'+id+'/message',{kind:'ticket',id:ticket,label:'Garden report',text:'Live garden report'})
+ await page.waitForFunction(()=>!!(window as any).live)
+ await page.locator('[data-conversation-thread]').getByText('Live garden report',{exact:false}).first().waitFor()
+ const info={older:older.items.length,olderKey,live:await page.evaluate(()=>(window as any).live)}
+ writeFileSync(join(dir,name+'-live.json'),JSON.stringify(info))
+ console.log('PROBE_LIVE',info)
+ await page.screenshot({path:join(dir,name+'-live.png')})
+ await post(server,'/api/test/signals/'+id+'/finish')
+ }
+ }finally{await page.screenshot({path:join(dir,name+'-last.png')}).catch(()=>{});await context.close()}
+ }
+ }
+ }finally{await stopServer(staging)}
+})

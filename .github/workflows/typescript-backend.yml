@@ -45,6 +45,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9e4385acb33a65c9ab5ade40ac7c0b34f7975902
+          path: .baseline
+          persist-credentials: false
       - name: Set up and run isolated browser gates
         env:
           BROWSER_BACKEND: ${{ matrix.backend }}
@@ -85,6 +90,17 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
+          (
+            cd ../..
+            cp -r server/node_modules .baseline/server/
+            cp -r agent_backends/node_modules .baseline/agent_backends/
+            cp -r web/dist web/node_modules .baseline/web/
+            cp .seed.mjs .baseline/
+            cp .open-proof tests/e2e/measurement.spec.ts
+            cd tests/e2e
+            node_modules/.bin/playwright test measurement.spec.ts --workers=1
+            rm measurement.spec.ts
+          )
           node_modules/.bin/playwright test
           BROWSER
       - name: Preserve browser evidence
