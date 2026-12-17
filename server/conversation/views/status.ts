@@ -130,8 +130,10 @@ function background_work(
     AND json_extract(payload,'$.task_id') IN (SELECT value FROM json_each(?)) ORDER BY sequence DESC LIMIT 1`,
     [conversation_id, JSON.stringify(ids)],
   );
-  const turn = start && new Selection(sql, conversation_id).at(start.sequence)?.turn;
-  if (!turn) return;
+  if (!start) return;
+  const segment = new Selection(sql, conversation_id).at(start.sequence);
+  const turn = segment?.turn;
+  if (!turn || segment.rows.get(start.sequence)?.turn_key !== turn.key) return;
   return {
     key: turn.key,
     started_at_unix_milliseconds: turn.started_at_milliseconds,
@@ -156,24 +158,29 @@ export function read_status(
 ): ConversationViewStatus {
   const { running, permission_ids = [], input_ids = [] } = options;
   const view = new Selection(sql, conversation_id);
-  const newest = view.at(view.latest);
-  const turn_key = newest?.turn && !newest.turn.ending_sequence ? newest.turn.key : null;
-  const stopped = running === false && turn_key !== null;
-  let head: Segment | undefined, happened: RowRecord | undefined, boundary: RowRecord | undefined;
-  for (let segment = newest; segment; segment = view.at(segment.first - 1)) {
+  let newest: Segment | undefined,
+    head: Segment | undefined,
+    full: RowRecord | undefined,
+    focus: RowRecord | undefined,
+    boundary: RowRecord | undefined;
+  for (const segment of view.recent(lens)) {
+    newest ??= segment;
     if (!head && segment.turn && (lens === 'full' || segment.turn.focus_head)) head = segment;
     for (const row of [...segment.rows.values()].reverse()) {
       if (!boundary && ['prompt', 'agent_turn_started', 'turn_ended'].includes(row.row_kind))
         boundary = row;
-      if (
-        !happened &&
-        (lens === 'full' || row.effect.focus_visible) &&
-        event_has_rest_text(row.payload)
-      )
-        happened = row;
+      if ((!full || !focus) && event_has_rest_text(row.payload)) {
+        full ??= row;
+        if (row.effect.focus_visible) focus ??= row;
+      }
     }
-    if (head && boundary && happened) break;
+    // A tool preview can survive because it is the latest event in either
+    // lens. Once we pass its turn, an earlier event cannot be that tool.
+    if (head && boundary && (lens === 'full' ? full : focus)) break;
   }
+  const happened = lens === 'full' ? full : focus;
+  const turn_key = newest?.turn && !newest.turn.ending_sequence ? newest.turn.key : null;
+  const stopped = running === false && turn_key !== null;
   const latest_turn = head?.turn ? read_turn(head.turn, lens, head.turn.key, { stopped }) : null;
   let latest_happened: ViewRestEvent | null = happened
     ? rest_event(sql, conversation_id, happened)
@@ -195,7 +202,7 @@ export function read_status(
     const tool = [...head.rows.values()].findLast(
       (r) => r.turn_key === head.turn?.key && r.row_kind === 'tool_call',
     );
-    if (tool && (tool === happened || tool.turn_key === turn_key)) {
+    if (tool && (tool === full || tool === focus || tool.turn_key === turn_key)) {
       const found = rest_event(sql, conversation_id, tool);
       latest_tool = found?.kind === 'tool_call' ? found : null;
     }

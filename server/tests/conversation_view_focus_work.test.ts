@@ -82,6 +82,12 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
 // Focus keeps tool activity visible: its turn head counts the calls and opening that turn
 // reaches them, while the Focus timeline itself stays free of tool rows.
 test('Focus reaches a settled turn’s tool calls through its head', () => {
+  // A final tool without a reply remains available to the Focus preview through Full.
+  projected([...events.slice(0, 5), events[6]]).read((sql) => {
+    expect(
+      read_status(sql, 'c', 'focus', live, { running: false }).rest.latest_tool?.tool_call_id,
+    ).toBe('t2');
+  });
   projected().read((sql) => {
     const timeline = read_page(sql, 'c', 'focus');
     const turn = timeline.items.find((item) => item.kind === 'turn');
@@ -442,6 +448,21 @@ test('Focus times overlapping background tasks through cancellation on their own
     projected(rows).read(
       (sql) => read_status(sql, 'c', 'focus', live, { running: false }).rest.background_work,
     );
+  // A reused ID belongs to the nearest start, not both rows.
+  projected([...first, ['background_task_started', build], cancelled]).read((sql) => {
+    const tasks = read_page(sql, 'c', 'full').items.filter(
+      (i) => i.kind === 'row' && i.row_kind === 'background_task_started',
+    );
+    expect(tasks).toMatchObject([
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: 'cancelled' } } },
+    ]);
+  });
+  // A task that preceded the prompt belongs to no turn.
+  expect(
+    timing([['background_task_started', build], first[0], first[3], cancelled]),
+  ).toBeUndefined();
   // Losing the task without an end row must not invent a finish time.
   expect(timing(first)).toBeUndefined();
   first.push(['background_task_ended', { ...check, task_status: 'completed' }]);

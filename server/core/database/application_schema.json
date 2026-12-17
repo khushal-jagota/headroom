@@ -137,6 +137,7 @@
     "CREATE UNIQUE INDEX attention_gate_intervals_open ON attention_gate_intervals(ticket_id) WHERE closed_at IS NULL",
     "CREATE INDEX automatic_start_bindings_turn ON automatic_start_bindings(conversation_id,turn_number)",
     "CREATE INDEX conversation_ask_latest ON conversation_events(conversation_id,sequence) WHERE kind IN ('permission_asked','user_input_requested')",
+    "CREATE INDEX conversation_event_boundary ON conversation_events(conversation_id,kind,sequence,\n      json_extract(payload,'$.sender.kind'),json_extract(payload,'$.sender_label'),json_extract(payload,'$.ending'))\n      WHERE kind IN ('prompt','turn_ended')",
     "CREATE INDEX conversation_event_call ON conversation_events(conversation_id,kind,json_extract(payload,'$.tool_call_id'),sequence)\n      WHERE kind IN ('tool_call_started','tool_call_finished')",
     "CREATE INDEX conversation_event_kind ON conversation_events(conversation_id,kind,sequence)",
     "CREATE INDEX conversation_event_resend ON conversation_events(conversation_id,json_extract(payload,'$.reconciles_sequence'),sequence)\n      WHERE kind='prompt' AND json_extract(payload,'$.reconciles_sequence') IS NOT NULL",

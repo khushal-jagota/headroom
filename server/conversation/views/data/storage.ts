@@ -158,7 +158,11 @@ export function _body(
     );
     dead = ending !== undefined ? 'turn_ended' : options.stopped ? 'no_ending_recorded' : null;
   }
-  const source = row.payload;
+  // The range query omits result text. A finish without a start draws its own body.
+  const source =
+    row.payload.kind === 'tool_call_finished'
+      ? _payload(sql, conversation_id, row.sequence)
+      : row.payload;
   const value = row_body(source, {
     created_at: row.created_at,
     settlement,
@@ -296,6 +300,19 @@ function read_call_summary(
 ): ViewWorkGroupCallSummary {
   const calls: ToolRunCall[] = [];
   for (const row of group.entries) {
+    // Successful calls need no output to classify the run. Failures need
+    // the detail to distinguish an empty search from a fault.
+    if (row.payload.kind === 'tool_call_started' && row.tool_status === 'completed') {
+      calls.push({
+        title: row.payload.title,
+        toolKind: row.payload.tool_kind,
+        detail: null,
+        startedDetail: row.payload.detail,
+        cappedDetailSequence: null,
+        status: 'completed',
+      });
+      continue;
+    }
     const value = _body(sql, conversation_id, row, options);
     if (value.kind === 'tool_call') {
       calls.push({
@@ -354,7 +371,7 @@ export function read_page(
   }
   const descending = (options.direction ?? 'older') === 'older';
   const view = new Selection(sql, conversation_id);
-  const latest = view.latestTurn(lens)?.key ?? null;
+  let latest: string | null | undefined;
   const items: ConversationViewItem[] = [];
   let body_bytes = 0,
     more = false;
@@ -363,7 +380,9 @@ export function read_page(
       more = true;
       break;
     }
-    const [item, count] = render_item(view, segment, candidate, lens, latest, stopped);
+    if (candidate.kind === 'turn' && latest === undefined)
+      latest = descending && !cursor ? candidate.key : (view.latestTurn(lens)?.key ?? null);
+    const [item, count] = render_item(view, segment, candidate, lens, latest ?? null, stopped);
     if (items.length && body_bytes + count > HISTORY_PAGE_BODY_BYTES) {
       more = true;
       break;

@@ -11,6 +11,9 @@ export const conversation_events_step: SchemaStepBody = {
     );
     tx.run(`CREATE INDEX conversation_event_call ON conversation_events(conversation_id,kind,json_extract(payload,'$.tool_call_id'),sequence)
       WHERE kind IN ('tool_call_started','tool_call_finished')`);
+    tx.run(`CREATE INDEX conversation_event_boundary ON conversation_events(conversation_id,kind,sequence,
+      json_extract(payload,'$.sender.kind'),json_extract(payload,'$.sender_label'),json_extract(payload,'$.ending'))
+      WHERE kind IN ('prompt','turn_ended')`);
     tx.run(`CREATE INDEX conversation_event_resend ON conversation_events(conversation_id,json_extract(payload,'$.reconciles_sequence'),sequence)
       WHERE kind='prompt' AND json_extract(payload,'$.reconciles_sequence') IS NOT NULL`);
   },

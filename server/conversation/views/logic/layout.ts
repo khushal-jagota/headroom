@@ -1,4 +1,4 @@
-/** A turn boundary closes every run, even when the turn had no opening prompt. */
+/** Turn boundaries enclose the rows that can share a heading or a run of calls. */
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
 import { sent_at_milliseconds } from './bodies.ts';
@@ -12,6 +12,7 @@ export interface Source {
   subagent: boolean;
   sends_message: boolean;
   settlement_sequence: number | null;
+  tool_status: 'completed' | 'failed' | null;
   changed_sequence: number;
   removed: boolean;
 }
@@ -47,6 +48,7 @@ export interface GroupRecord {
 }
 export interface Candidate {
   kind: 'row' | 'turn' | 'work_group';
+  changes_focus: boolean;
   key: string;
   sequence: number;
   slot: number;
@@ -185,6 +187,7 @@ export function layout(first: number, last: number, events: Source[]): Segment {
     }
     candidates.push({
       kind: 'row',
+      changes_focus: effect.focus_visible || row_kind === 'tool_call',
       key: `e${sequence}`,
       sequence,
       slot: row_kind === 'tool_call' ? 1 : 0,
@@ -195,6 +198,7 @@ export function layout(first: number, last: number, events: Source[]): Segment {
   if (turn)
     candidates.push({
       kind: 'turn',
+      changes_focus: true,
       key: turn.key,
       sequence: turn.source_sequence,
       slot: 1,
@@ -204,6 +208,7 @@ export function layout(first: number, last: number, events: Source[]): Segment {
   for (const g of groups.values())
     candidates.push({
       kind: 'work_group',
+      changes_focus: true,
       key: g.key,
       sequence: g.source_sequence,
       slot: 0,

@@ -100,11 +100,11 @@ test('a later turn can change a task and remove a refusal outside the page', () 
     add(2, 'prompt_delivery_uncertain', {
       mode: 'queue',
       content: [{ piece: 'text', text: 'Send' }],
-      sender_label: 'owner',
+      sender_label: 'Panels',
       failure_detail: 'lost',
     });
     for (let i = 3; i <= 203; i++)
-      add(i, 'turn_ended', { ending: 'interrupted', error_summary: null });
+      add(i, 'turn_ended', { ending: i === 3 ? 'failed' : 'completed', error_summary: null });
     add(204, 'background_task_ended', {
       task_id: 'plant',
       task_description: 'Plant',
@@ -118,6 +118,13 @@ test('a later turn can change a task and remove a refusal outside the page', () 
     });
   });
   database.read((sql) => {
+    // A long stretch of silent turns must not cut off the last failure in Focus.
+    expect(read_page(sql, id, 'focus').items.map((item) => item.key)).toEqual([
+      'e1',
+      'e3',
+      'e205',
+      'turn:e205',
+    ]);
     const recent = read_page(sql, id, 'full');
     const middle = read_page(sql, id, 'full', { cursor: recent.older });
     const first = read_page(sql, id, 'full', { cursor: middle.older });
@@ -127,6 +134,11 @@ test('a later turn can change a task and remove a refusal outside the page', () 
       stopped_without_ending: false,
     } as Parameters<typeof conversation_view_changes>[5]);
     expect(changes?.removed_keys).toContain('e2');
+    // Focus never showed the failed system prompt. Its removal cannot invalidate the timeline.
+    const focus = conversation_view_changes(sql, id, 'focus', 203, [], {
+      stopped_without_ending: false,
+    } as Parameters<typeof conversation_view_changes>[5]);
+    expect(focus?.invalidated_scopes).toEqual([]);
     expect(changes?.upserts).toContainEqual(first.items[0]);
     expect(first.items[0]).toMatchObject({ body: { value: { task_status: 'completed' } } });
   });

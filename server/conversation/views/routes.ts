@@ -345,7 +345,6 @@ export function conversation_view_changes(
   ) => a.sequence < b.sequence || (a.sequence === b.sequence && a.slot <= b.slot);
   for (const segment of view.affected(after)) {
     for (const changed of segment.candidates) {
-      const row = segment.rows.get(changed.sequence);
       if (
         changed.changed_sequence <= after &&
         !(
@@ -355,14 +354,7 @@ export function conversation_view_changes(
         )
       )
         continue;
-      if (
-        lens === 'focus' &&
-        changed.kind === 'row' &&
-        row &&
-        !row.effect.focus_visible &&
-        row.row_kind !== 'tool_call'
-      )
-        continue;
+      if (lens === 'focus' && !changed.changes_focus) continue;
       if (++count > SUBSCRIBER_CHANGE_LIMIT) return null;
       if (changed.removed) {
         removed.push(changed.key);
