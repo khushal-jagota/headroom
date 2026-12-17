@@ -1,12 +1,10 @@
 /** Physical workspace custody shares the native-start lock and exact-stop publication owner. */
-import { retired_ticket_folders } from '../../../files/logic/ticket_folder.ts';
 import { join } from 'node:path';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import {
   cleanup_local_workspaces,
-  retire_workspace,
-  workspace_identity,
+  read_workspace_identity,
 } from '../../../ticket_workspaces/filesystem.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineCommandWork } from './command_contracts.ts';
@@ -67,11 +65,24 @@ export class MachineWorkspaceCleanup {
     );
   }
 
+  private local_hold(ticket_id: string): string | null {
+    if (this.dependencies.cleanup_refused(ticket_id)) return 'Worker cleanup is uncertain';
+    if (
+      this.dependencies.native_children
+        .retained_children()
+        .some((child) => child_ticket_id(child.owner) === ticket_id && this.busy(child))
+    )
+      return 'Worker is busy';
+    return null;
+  }
+
   private async prepare_cleanup(
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
-  ): Promise<boolean> {
-    if (this.dependencies.cleanup_refused(state.ticket_id)) return false;
+    inspect: () => Promise<string | null>,
+  ): Promise<string | null> {
+    const hold = this.local_hold(state.ticket_id);
+    if (hold) return hold;
     const children = this.dependencies.native_children
       .retained_children()
       .filter(
@@ -79,10 +90,11 @@ export class MachineWorkspaceCleanup {
           child_ticket_id(child.owner) === state.ticket_id &&
           same_workspace(child.workspace, workspace),
       );
-    if (children.some((child) => this.busy(child))) return false;
-    if (!(await this.dependencies.retire_workspace(state, workspace))) return false;
-    if (children.some((child) => this.busy(child))) return false;
+    if (children.length && !(await this.dependencies.retire_workspace(state, workspace)))
+      return 'home refused workspace cleanup';
     for (const child of children) {
+      const hold = this.local_hold(state.ticket_id);
+      if (hold) return hold;
       const result = await this.dependencies.stop_and_publish({
         command_id: 'workspace_stop_' + child.reference.child_id,
         child: child.reference,
@@ -90,9 +102,15 @@ export class MachineWorkspaceCleanup {
         turn: null,
         arguments: { kind: 'stop' },
       });
-      if (result.disposition !== 'succeeded') return false;
+      if (result.disposition !== 'succeeded') return 'Worker stop failed';
     }
-    return children.length === 0 || this.dependencies.retire_workspace(state, workspace);
+    const problem = await inspect();
+    if (problem) return problem;
+    if (!(await this.dependencies.retire_workspace(state, workspace)))
+      return children.length
+        ? 'home refused workspace cleanup after Worker stop'
+        : 'home refused workspace cleanup';
+    return null;
   }
 
   async cleanup(states: readonly WorkspaceState[], now: number): Promise<void> {
@@ -120,28 +138,20 @@ export class MachineWorkspaceCleanup {
         ),
         guard_in_place: (ticket_id, change) =>
           workspace_lock.run(async () => {
-            if (this.dependencies.cleanup_refused(ticket_id)) return false;
-            if (
-              native_children
-                .retained_children()
-                .some((child) => child_ticket_id(child.owner) === ticket_id && this.busy(child))
-            )
-              return false;
+            if (this.local_hold(ticket_id)) return false;
             await change();
             return true;
           }),
-        retire: (path, state, workspace, checkout_only) =>
+        guard_retirement: (path, state, workspace, detach, inspect) =>
           workspace_lock.run(async () => {
-            if (!same_workspace(workspace_identity(path), workspace))
-              return { reason: 'workspace ownership changed' };
-            if (!(await this.prepare_cleanup(state, workspace)))
-              return { reason: 'workspace cleanup check refused' };
-            return retire_workspace(path, state, {
-              git_execution: workspace_git,
-              identity: workspace,
-              retired_root: retired_ticket_folders(paths.ticket_folders),
-              checkout_only,
-            });
+            if (!same_workspace(read_workspace_identity(path), workspace))
+              return 'workspace ownership changed';
+            const hold =
+              (await this.prepare_cleanup(state, workspace, inspect)) ??
+              this.local_hold(state.ticket_id);
+            if (hold) return hold;
+            detach();
+            return null;
           }),
       },
     );

@@ -98,13 +98,26 @@ export async function git(
     input,
   );
 }
-export function read_workspace_identity(ticket_root: string): WorkspaceIdentity {
+export function read_workspace_identity(
+  ticket_root: string,
+  expected_ticket?: string,
+): WorkspaceIdentity {
   if (stat_sync(ticket_root)?.isSymbolicLink() || stat_sync(dirname(ticket_root))?.isSymbolicLink())
     throw new Error('Ticket workspace must not be a symlink');
   const marker = join(ticket_root, OWNERSHIP_FILE);
   if (stat_sync(marker)?.isSymbolicLink())
     throw new Error('Ticket ownership must not be a symlink');
+  if (!stat_sync(marker)?.isFile()) throw new Error('Workspace marker is not a file');
   const value = JSON.parse(readFileSync(marker, 'utf8')) as WorkspaceMarker;
+  if (expected_ticket !== undefined) {
+    const machine = workspace_machine_marker(ticket_root);
+    if (
+      value.ticket_id !== expected_ticket ||
+      !stat_sync(machine)?.isFile() ||
+      uuid(readFileSync(machine, 'utf8').trim()) !== uuid(value.machine_id)
+    )
+      throw new Error('Ticket or machine ownership changed');
+  }
   return { machine_id: uuid(value.machine_id), workspace_id: uuid(value.workspace_id) };
 }
 export function workspace_identity(

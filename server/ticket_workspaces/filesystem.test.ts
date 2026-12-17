@@ -28,7 +28,7 @@ import {
   close_native_descriptor,
   stat_darwin_entry,
 } from '../executor/machine/platform.ts';
-import { join, dirname, resolve, sep } from 'node:path';
+import { basename, join, dirname, resolve, sep } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import {
   retry_retired_workspaces,
@@ -45,9 +45,10 @@ import { flock } from '../core/locks/flock.ts';
 import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
 import { git, ticket_match } from './filesystem/shared.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
-import type { WorkspaceOptions } from './contracts.ts';
+import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
 
 const swap = vi.hoisted(() => ({
+  mounted: undefined as ((name: string) => boolean) | undefined,
   before_open: undefined as ((path: string) => void) | undefined,
   before_native_open: undefined as ((name: string) => void) | undefined,
 }));
@@ -55,6 +56,11 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../executor/machine/platform.ts')>();
   return {
     ...actual,
+    stat_darwin_entry: (parent: number, name: string) => {
+      const entry = actual.stat_darwin_entry(parent, name);
+      if (swap.mounted?.(name)) entry.dev++;
+      return entry;
+    },
     open_relative: (...args: Parameters<typeof actual.open_relative>) => {
       swap.before_native_open?.(args[1]);
       return actual.open_relative(...args);
@@ -65,6 +71,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...actual,
+    lstat: async (...args: Parameters<typeof actual.lstat>) => {
+      const entry = await actual.lstat(...args);
+      const path = String(args[0]);
+      if (entry && path.startsWith('/proc/self/fd/') && swap.mounted?.(basename(path))) entry.dev++;
+      return entry;
+    },
     open: async (...args: Parameters<typeof actual.open>) => {
       swap.before_open?.(String(args[0]));
       return actual.open(...args);
@@ -198,6 +210,108 @@ test('identity rejects replacement during retirement and preparation resumes the
   ).toEqual({ reason: 'physical workspace identity changed' });
   expect(read_workspace_identity(admit(path))).toEqual(replacement);
 });
+
+// A retry after a restart must be bound to the detached cache, even if the
+// workspace marker survives. Existing workspace tests only swap the entire Ticket.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  'cache cleanup rejects links and swaps, stops at a mount and retries only the partially removed cache',
+  async () => {
+    const path = folder(),
+      cache = join(path, 'build-cache');
+    const identity = workspace_identity(path);
+    const shared = join(root, 'shared');
+    mkdirSync(shared);
+    writeFileSync(join(shared, 'sentinel'), 'shared');
+    // On the default Mac volume the alternate spelling is the same directory entry.
+    const spelling = process.platform === 'darwin' ? join(path, 'Build-Cache') : cache;
+    symlinkSync(shared, spelling, 'dir');
+    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(lstatSync(cache).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(shared, 'sentinel'), 'utf8')).toBe('shared');
+    rmSync(spelling);
+    mkdirSync(spelling);
+    const pass = (
+      guard_retirement: NonNullable<WorkspaceCleanupOptions['guard_retirement']>,
+      signal?: AbortSignal,
+    ) =>
+      cleanup_local_workspaces(dirname(path), states, 1, { ...options, guard_retirement, signal });
+    // Live and backlogged Tickets have no end time. A reopen after the batch
+    // read, uncertain activity and a timeout can all veto a stale Done result.
+    await cleanup_local_workspaces(
+      dirname(path),
+      new Map([[ticket, { ticket_id: ticket, ended_at: null, deleted: false }]]),
+      1,
+      options,
+    );
+    await cleanup_local_workspaces(dirname(path), states, 1, {
+      ...options,
+      active_ticket_ids: new Set([ticket]),
+    });
+    await pass(() => 'reopened');
+    await pass(() => {
+      throw new Error('timeout');
+    });
+    expect(existsSync(cache)).toBe(true);
+    const outcome = () =>
+      JSON.parse(readFileSync(join(root, 'files', 'ticket-workspaces-cleanup.json'), 'utf8'))
+        .folders[0].build_cache;
+    expect(outcome()).toContain('timeout');
+    const cancel = new AbortController();
+    await pass((_path, _state, _identity, detach) => {
+      cancel.abort();
+      detach();
+      return null;
+    }, cancel.signal);
+    expect(existsSync(cache)).toBe(true);
+    await pass((_path, _state, _identity, detach) => {
+      renameSync(cache, join(root, 'first'));
+      mkdirSync(cache);
+      detach();
+      return null;
+    });
+    expect(outcome()).toContain('Build cache changed');
+    expect(existsSync(cache)).toBe(true);
+    // Simulate st_dev at the descriptor-relative lookup. No mount privileges
+    // are needed. Whichever child comes second must survive with its contents.
+    for (const name of ['volume-a', 'volume-b']) {
+      mkdirSync(join(cache, name));
+      writeFileSync(join(cache, name, 'sentinel'), 'mounted');
+    }
+    let first: string | undefined;
+    swap.mounted = (name) => {
+      if (!name.startsWith('volume-')) return false;
+      first ??= name;
+      return name !== first;
+    };
+    try {
+      await cleanup_local_workspaces(dirname(path), states, 1, options);
+    } finally {
+      swap.mounted = undefined;
+    }
+    expect(existsSync(cache)).toBe(false);
+    expect(outcome()).toContain('filesystem boundary');
+    const retired = join(root, 'files', '.ticket-retired');
+    const target = join(
+      retired,
+      readdirSync(retired).find((name) => !name.endsWith('.json'))!,
+    );
+    const mounted = first === 'volume-a' ? 'volume-b' : 'volume-a';
+    expect(readdirSync(target)).toEqual([mounted]);
+    expect(readFileSync(join(target, mounted, 'sentinel'), 'utf8')).toBe('mounted');
+    mkdirSync(spelling);
+    writeFileSync(join(spelling, 'new'), 'new build');
+    renameSync(target, join(root, 'detached'));
+    mkdirSync(target);
+    expect((await retry_retired_workspaces(retired, options)).removed).toEqual([]);
+    expect(existsSync(target)).toBe(true);
+    renameSync(target, join(root, 'replacement'));
+    renameSync(join(root, 'detached'), target);
+    expect((await retry_retired_workspaces(retired, options)).removed).toEqual([target]);
+    expect(readFileSync(join(cache, 'new'), 'utf8')).toBe('new build');
+    expect(read_workspace_identity(path)).toEqual(identity);
+  },
+);
 
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'inventory precedes detach and scratch deletion uses only the recorded snapshot',
@@ -377,12 +491,45 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     const marker = read_workspace_identity(path);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
     const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
-    const retired = await cleanup_local_workspaces(dirname(path), states, 1, options);
+    const cache = join(path, 'build-cache');
+    mkdirSync(cache);
+    const guard = vi.fn((_path, _state, _identity, detach) => {
+      detach();
+      return null;
+    });
+    const retired = await cleanup_local_workspaces(dirname(path), states, 1, {
+      ...options,
+      guard_retirement: guard,
+    });
+    expect(guard).toHaveBeenCalledTimes(1);
     expect(retired.removed).toContain(checkout);
+    expect(existsSync(cache)).toBe(false);
     expect(existsSync(checkout)).toBe(false);
     expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('review evidence');
     expect(read_workspace_identity(path).workspace_id).not.toBe(marker.workspace_id);
     expect(readFileSync(join(project, 'tracked.txt'), 'utf8')).toBe('published');
+    // An earlier pass can already have removed the checkout before the cache rule shipped.
+    mkdirSync(cache);
+    symlinkSync(project, join(cache, 'shared'), 'dir');
+    const without_checkout = await cleanup_local_workspaces(dirname(path), states, 2, options);
+    expect(without_checkout.removed).toEqual([cache]);
+    expect(existsSync(cache)).toBe(false);
+    expect(readFileSync(join(project, 'tracked.txt'), 'utf8')).toBe('published');
+    expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('review evidence');
+    // A repository is shared if a worktree outside the cache depends on it.
+    await command(root, ['clone', remote, cache]);
+    const linked = join(root, 'external');
+    const held = await cleanup_local_workspaces(dirname(path), states, 3, {
+      ...options,
+      // The repository gains a dependent worktree after the initial scan.
+      async before_remove() {
+        await command(cache, ['worktree', 'add', '--detach', linked]);
+        return null;
+      },
+    });
+    expect(held.skipped.some(({ reason }) => reason.includes('external worktree'))).toBe(true);
+    expect(await command(linked, ['show', 'HEAD:tracked.txt'])).toBe('published');
+    await command(cache, ['worktree', 'remove', linked]);
     const expired = await cleanup_local_workspaces(
       dirname(path),
       states,
@@ -485,8 +632,11 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     await command(root, ['clone', project, join(checkout, '.ticket-replay', 'project')]);
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const cache = join(path, 'build-cache');
+    mkdirSync(cache);
     const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
-    expect(kept.removed).toEqual([]);
+    expect(kept.removed).toEqual([cache]);
+    expect(existsSync(cache)).toBe(false);
     expect(kept.skipped).toEqual([
       { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
     ]);
@@ -820,7 +970,7 @@ test.skipIf(process.platform !== 'linux')(
 );
 
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'the seven-day removal keeps logs in the Ticket folder, even after an interrupted detach',
+  'retry after an interrupted seven-day removal keeps logs and prunes the recorded scratch',
   async () => {
     const path = folder();
     workspace_identity(admit(path));
@@ -830,14 +980,18 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     const target = await prepare_workspace_retirement(
       path,
       { ticket_id: ticket, ended_at: 0, deleted: false },
-      options,
+      { ...options, snapshot_ticket_scratch: () => [`${ticket}-saved`] },
     );
     if ('reason' in target) throw new Error(target.reason);
     renameSync(path, target.path);
-    expect(await retry_retired_workspaces(dirname(target.path), options)).toEqual({
-      removed: [target.path],
-      skipped: [],
-    });
+    const prune = vi.fn(() => true);
+    expect(
+      await retry_retired_workspaces(dirname(target.path), {
+        ...options,
+        prune_ticket_scratch: prune,
+      }),
+    ).toEqual({ removed: [target.path], skipped: [] });
+    expect(prune).toHaveBeenCalledWith(ticket, [`${ticket}-saved`]);
     expect(existsSync(target.path)).toBe(false);
     expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe(
       '- 17 Nov. The build failed.\n',
@@ -933,31 +1087,6 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect(reason).toBe('Workspace directory changed before removal');
     expect(readFileSync(join(path, 'replacement.txt'), 'utf8')).toBe('replacement');
     expect(readFileSync(join(root, 'original-root', 'original.txt'), 'utf8')).toBe('original');
-  },
-);
-
-test.skipIf(process.platform !== 'darwin')(
-  'native Mac retirement retry removes the recorded workspace and scratch snapshot',
-  async () => {
-    const path = folder();
-    workspace_identity(admit(path));
-    writeFileSync(join(path, 'artifact.txt'), 'saved');
-    const target = await prepare_workspace_retirement(
-      path,
-      { ticket_id: ticket, ended_at: 0, deleted: false },
-      { ...options, snapshot_ticket_scratch: () => [`${ticket}-saved`] },
-    );
-    if ('reason' in target) throw new Error(target.reason);
-    renameSync(path, target.path);
-    const prune = vi.fn(() => true);
-    expect(
-      await retry_retired_workspaces(dirname(target.path), {
-        ...options,
-        prune_ticket_scratch: prune,
-      }),
-    ).toEqual({ removed: [target.path], skipped: [] });
-    expect(prune).toHaveBeenCalledWith(ticket, [`${ticket}-saved`]);
-    expect(existsSync(target.path)).toBe(false);
   },
 );
 

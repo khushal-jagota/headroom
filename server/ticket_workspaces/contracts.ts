@@ -65,12 +65,13 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
    * whether the change ran.
    */
   guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
-  retire?: (
+  guard_retirement?: (
     path: string,
     state: WorkspaceState,
     identity: WorkspaceIdentity,
-    checkout_only: boolean,
-  ) => MaybePromise<RetirementTarget>;
+    detach: () => void,
+    inspect: () => Promise<string | null>,
+  ) => MaybePromise<string | null>;
 }
 export interface RetirementOptions extends WorkspaceOptions {
   checkout_only?: boolean;
@@ -88,8 +89,14 @@ export interface WorkspaceMarker extends WorkspaceIdentity {
   preparing?: boolean;
   initial_commit?: string | null;
 }
+export interface DirectoryIdentity {
+  readonly dev: number;
+  readonly ino: number;
+}
 export interface RetirementRecord extends WorkspaceState, WorkspaceIdentity {
   checkout_only?: boolean;
+  /** A detached build cache has no checkout, scratch, or logs to recover. */
+  build_cache?: DirectoryIdentity;
   source: string;
   target: string;
   scratch_names: readonly string[];
