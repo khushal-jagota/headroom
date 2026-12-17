@@ -29,6 +29,6 @@ export function retired_ticket_folders(tickets_root: string): string {
   return join(dirname(tickets_root), '.ticket-retired');
 }
 /** The machine that owns a Tickets root, recorded beside it. */
-export function workspace_machine_marker(ticket_folder_path: string): string {
-  return join(dirname(dirname(ticket_folder_path)), '.workspace-machine-id');
+export function workspace_machine_marker(tickets_root: string): string {
+  return join(dirname(tickets_root), '.workspace-machine-id');
 }

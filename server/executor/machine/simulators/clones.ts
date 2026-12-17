@@ -152,10 +152,10 @@ export class SimulatorClones {
   }
 
   private current(receipt: SignedClone): boolean {
-    const { ticket_id, machine_id, udid } = receipt.record;
+    const { machine_id, udid } = receipt.record;
     return (
       this.read_record(udid + '.json')?.signature === receipt.signature &&
-      read_workspace_machine(ticket_folder(this.tickets, ticket_id)) === machine_id
+      read_workspace_machine(this.tickets) === machine_id
     );
   }
 
@@ -167,25 +167,30 @@ export class SimulatorClones {
       workspace: WorkspaceIdentity,
       act: SimulatorCleanup,
     ) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<{ ticket_id: string; udid: string }[]> {
+    const expired: { ticket_id: string; udid: string }[] = [];
     for (const receipt of await this.records()) {
       const { ticket_id, udid, machine_id, workspace_id, issuer } = receipt.record;
       const state = states.get(ticket_id);
       if (!state || (!state.deleted && state.ended_at === null)) continue;
       try {
+        // Expiry only archives a local record. It needs neither the old issuer
+        // nor the root marker, and never authorizes a device operation.
+        const path = join(this.root, udid + '.json');
+        const since = Math.max(state.ended_at ?? 0, receipt.record.created_at);
+        if (now - since >= SIMULATOR_RETRY_SECONDS) {
+          if (this.read_record(udid + '.json')?.signature !== receipt.signature) continue;
+          await rename(path, path + '.expired');
+          expired.push({ ticket_id, udid });
+          console.warn(
+            `Simulator record expired for ${ticket_id}, device ${udid}. Manual review required.`,
+          );
+          continue;
+        }
         const home = await this.lookup(ticket_id, issuer);
         if (home.simulator_public_key !== receipt.public_key || !this.current(receipt)) continue;
         await guard(state, { machine_id, workspace_id }, async (idle) => {
           if (!idle() || !this.current(receipt)) return;
-          const path = join(this.root, udid + '.json');
-          const since = Math.max(state.ended_at ?? 0, receipt.record.created_at);
-          if (now - since >= SIMULATOR_RETRY_SECONDS) {
-            await rename(path, path + '.expired');
-            console.warn(
-              `Simulator cleanup expired for ${ticket_id}, device ${udid}. Manual review required.`,
-            );
-            return;
-          }
           // A device can boot during home approval. Inspect it only after that decision.
           const action = simulator_action(await inventory(this.simctl), udid);
           if (action === 'wait' || !idle() || !this.current(receipt)) return;
@@ -196,5 +201,6 @@ export class SimulatorClones {
         console.warn('Simulator cleanup deferred', udid, error);
       }
     }
+    return expired;
   }
 }

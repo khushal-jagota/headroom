@@ -509,7 +509,13 @@ async function cleanup_pass(
   const write_report = () =>
     write_json(
       options.report_path ?? join(dirname(tickets_root), 'ticket-workspaces-cleanup.json'),
-      { at: now, folders: manifest },
+      {
+        at: now,
+        folders: manifest,
+        ...(options.expired_simulator_records?.length
+          ? { expired_simulator_records: options.expired_simulator_records }
+          : {}),
+      },
     );
   await write_report();
   if (options.apply === false) return result;

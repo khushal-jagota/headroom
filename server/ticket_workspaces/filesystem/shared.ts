@@ -98,8 +98,8 @@ export async function git(
     input,
   );
 }
-export function read_workspace_machine(ticket_root: string): string {
-  const marker = workspace_machine_marker(ticket_root);
+export function read_workspace_machine(tickets_root: string): string {
+  const marker = workspace_machine_marker(tickets_root);
   if (!stat_sync(marker)?.isFile()) throw new Error('Missing workspace machine identity');
   return uuid(readFileSync(marker, 'utf8').trim());
 }
@@ -117,7 +117,7 @@ export function read_workspace_identity(
   if (expected_ticket !== undefined) {
     if (
       value.ticket_id !== expected_ticket ||
-      read_workspace_machine(ticket_root) !== uuid(value.machine_id)
+      read_workspace_machine(dirname(ticket_root)) !== uuid(value.machine_id)
     )
       throw new Error('Ticket or machine ownership changed');
   }
@@ -138,7 +138,7 @@ export function workspace_identity(
       attached = lstatSync(ticket_root);
     if (opened.dev !== attached.dev || opened.ino !== attached.ino)
       throw new Error('Ticket workspace changed before ownership inspection');
-    const machine_path = workspace_machine_marker(ticket_root);
+    const machine_path = workspace_machine_marker(dirname(ticket_root));
     const machine = openSync(
       machine_path,
       constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -38,13 +38,14 @@ async function fixture() {
     actions.push(args);
     return '';
   });
+  const lookup = vi.fn(async (_ticket: string, id: string) => ({
+    simulator_public_key: keys.get(id),
+    at_vps_ms: 100_000,
+    states: [],
+  }));
   const start = () => {
     const issuer = randomUUID();
-    const store = new SimulatorClones(paths, simctl, issuer, async (_, id) => ({
-      simulator_public_key: keys.get(id),
-      at_vps_ms: 100_000,
-      states: [],
-    }));
+    const store = new SimulatorClones(paths, simctl, issuer, lookup);
     keys.set(issuer, store.public_key);
     return store;
   };
@@ -82,6 +83,7 @@ async function fixture() {
     devices,
     actions,
     keys,
+    lookup,
     simctl,
     store,
     approve,
@@ -120,7 +122,7 @@ setup('creation signs only a new UDID from simctl in the assigned workspace', as
 });
 
 setup(
-  'a planted source, foreign signer or replaced machine cannot grant ownership',
+  'after folder removal only the verified clone on its original machine can retire',
   async ({ mac }) => {
     const { paths, folder, source, clone, devices, create, actions, keys, approve, pass } = mac;
     await create();
@@ -139,13 +141,14 @@ setup(
     keys.set(original.record.issuer, 'foreign');
     await pass();
     keys.set(original.record.issuer, original.public_key);
-    const marker = workspace_machine_marker(folder);
+    const marker = workspace_machine_marker(paths.ticket_folders);
     const saved = await readFile(marker);
     await writeFile(marker, randomUUID());
     await pass();
     expect(approve).not.toHaveBeenCalled();
     expect(actions).toEqual([]);
     await writeFile(marker, saved);
+    await expect(access(folder)).rejects.toMatchObject({ code: 'ENOENT' });
     await pass();
     expect(actions).toEqual([['delete', clone.udid]]);
   },
@@ -225,12 +228,25 @@ setup(
     expect(await store.ticket_ids()).toEqual([ticket_id]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
+      // Loss of the issuer key must not keep an expired record alive.
+      const savedKeys = new Map(mac.keys);
+      mac.keys.clear();
+      mac.lookup.mockClear();
       await pass(deleted, 100 + SIMULATOR_RETRY_SECONDS);
+      expect(mac.lookup).not.toHaveBeenCalled();
+      const report = JSON.parse(
+        await readFile(join(mac.paths.root, 'ticket-workspaces-cleanup.json'), 'utf8'),
+      );
+      expect(report.expired_simulator_records).toEqual([{ ticket_id, udid: unavailable.udid }]);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(unavailable.udid));
       const path = join(mac.paths.root, 'simulator-clones', unavailable.udid + '.json');
       await rename(path + '.expired', path);
+      // Replaying the file with a missing machine marker must still expire it.
+      for (const [id, key] of savedKeys) mac.keys.set(id, key);
+      await rm(workspace_machine_marker(mac.paths.ticket_folders));
       unavailable.isAvailable = true;
       await pass(deleted, 101 + SIMULATOR_RETRY_SECONDS);
+      expect(mac.lookup).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }

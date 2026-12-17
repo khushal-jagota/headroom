@@ -117,12 +117,23 @@ export class MachineWorkspaceCleanup {
     const { paths, workspace_home, workspace_lock, workspace_git, native_children } =
       this.dependencies;
     const by_ticket = new Map(states.map((state) => [state.ticket_id, state]));
+    // Acquire and release the start lock for one verified clone at a time.
+    const expired_simulator_records = await this.dependencies.simulators?.cleanup(
+      by_ticket,
+      now,
+      (state, workspace, act) =>
+        workspace_lock.run(async () => {
+          if (await this.prepare_cleanup(state, workspace, async () => null)) return;
+          await act(() => !this.local_hold(state.ticket_id));
+        }),
+    );
     const result = await cleanup_local_workspaces(paths.ticket_folders, by_ticket, now, {
       git_execution: workspace_git,
       mirror_root: join(paths.root, 'cache', 'git-mirrors'),
       npm_dependency_cache_root: npm_dependency_cache_root(paths.root),
       // The server's own Ticket folder can be shared with the server, which writes its own report.
       report_path: join(paths.root, 'ticket-workspaces-cleanup.json'),
+      expired_simulator_records,
       extra_roots: [join(workspace_home, 'panels-session-evidence')],
       active_ticket_ids: new Set(
         native_children
@@ -152,12 +163,5 @@ export class MachineWorkspaceCleanup {
         }),
     });
     this.reporter.report(result.skipped);
-    // Acquire and release the start lock for one verified clone at a time.
-    await this.dependencies.simulators?.cleanup(by_ticket, now, (state, workspace, act) =>
-      workspace_lock.run(async () => {
-        if (await this.prepare_cleanup(state, workspace, async () => null)) return;
-        await act(() => !this.local_hold(state.ticket_id));
-      }),
-    );
   }
 }
