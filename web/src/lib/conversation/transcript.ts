@@ -516,12 +516,6 @@ export function millisecondsUntilNextSecond(
   return 1_000 - pastTheSecond + LIVE_COUNTER_TICK_MARGIN_MILLISECONDS;
 }
 
-/** What a settled turn's fold holds in Focus: only what the turn said on the way to its
- *  answer. Focus never counts or opens tool calls; that work belongs to Full. */
-export function earlierMessagesSentence(messageCount: number): string {
-  return messageCount <= 0 ? "" : `${messageCount} earlier message${messageCount === 1 ? "" : "s"}`;
-}
-
 /** What the seam where the backend cut the thread says. */
 export const CONTEXT_COMPACTED_SENTENCE = "Context compacted";
 

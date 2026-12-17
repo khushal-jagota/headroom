@@ -72,36 +72,30 @@ describe("Focus is focus: no tool activity at all", () => {
     }
   });
 
-  it("draws no running command either, only the turn's Working line at its top", () => {
-    const html = draw({ expanded: false, settled: false, running: true });
-    expect(html).toContain("data-conversation-alive-word");
-    expect(html).not.toContain("git status");
-  });
-
-  it("keeps the Working head on a running turn held by an ask: the server counts it working", () => {
-    const html = draw({
-      expanded: false, settled: false,
-      status: { pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
-    });
-    expect(html).not.toContain("Waiting for your approval");
-    expect(html).toContain("data-conversation-alive-word");
-    expect(html).toContain("data-conversation-live-mark");
-    expect(html).not.toContain("tool call");
+  // Risk: the running clock comes back into the thread beside the dock row's clock.
+  it("draws no clock in the thread while the turn runs, its background work or an ask included", () => {
+    const states: Partial<ConversationViewStatus>[] = [
+      {},
+      { pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
+    ];
+    for (const lens of ["focus", "full"] as const) {
+      for (const status of states) {
+        const html = draw({ expanded: false, settled: false, running: true, lens, status });
+        expect(html).not.toContain("data-conversation-turn");
+        expect(html).not.toContain("Working");
+      }
+      const held = draw({ expanded: false, lens, status: { activity: "background", rest: { background_work: { key: "turn:e1" } } } as Partial<ConversationViewStatus> });
+      expect(held).not.toContain("data-conversation-turn");
+    }
   });
 });
 
-describe("a turn's head in Full", () => {
-  it("heads the running turn at its top with the Working line, over its work", () => {
-    const html = draw({ expanded: false, lens: "full", settled: false, running: true });
-    expect(html.indexOf("data-conversation-alive-word")).toBeGreaterThan(-1);
-    expect(html.indexOf("data-conversation-alive-word")).toBeLessThan(html.indexOf("data-conversation-work-group"));
-    expect(html).toContain("data-conversation-work-group");
-  });
-
-  it("heads the settled turn again with its meta line, over its work", () => {
+describe("a finished turn's line in Full", () => {
+  // Risk: "Worked for" goes back over the turn's work instead of ending the turn.
+  it("ends the turn, after its work", () => {
     const html = draw({ expanded: false, lens: "full" });
-    expect(html).toContain("data-conversation-turn-settled-head");
-    expect(html.indexOf("data-conversation-turn-label")).toBeLessThan(html.indexOf("data-conversation-work-group"));
+    expect(html).toContain("Worked for 7m");
+    expect(html.indexOf("data-conversation-turn-label")).toBeGreaterThan(html.indexOf("data-conversation-work-group"));
   });
 });
 

@@ -3,6 +3,7 @@ import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
+import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
 import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
@@ -72,16 +73,16 @@ describe("a turn's status line", () => {
   afterEach(() => vi.useRealTimers());
   it("a running turn with no update for 30 s still turns; a turn that is no longer running draws no spinner", () => {
     vi.useFakeTimers();
-    const props = { settled: false, startedAtUnixMilliseconds: Date.now() };
-    const first = render(TurnAnchor, { props }).body;
+    const props = { onToggle: () => {}, opened: true, status: { kind: "working", clock: "2m 14s" } as const };
+    const first = render(ConversationDockRow, { props }).body;
     vi.advanceTimersByTime(30_000);
-    const quiet = render(TurnAnchor, { props }).body;
+    const quiet = render(ConversationDockRow, { props }).body;
     for (const html of [first, quiet]) {
       expect(html).toContain("is-turning");
       expect(html).not.toContain("data-conversation-alive-fresh");
     }
-    expect(render(TurnAnchor, { props: { ...props, activityUncertain: true } }).body).not.toContain("is-turning");
-    expect(render(TurnAnchor, { props: { settled: true, durationSeconds: 30 } }).body).not.toContain("is-turning");
+    expect(render(ConversationDockRow, { props: { ...props, status: { kind: "offline", clock: null } } }).body).not.toContain("is-turning");
+    expect(render(TurnAnchor, { props: { durationSeconds: 30 } }).body).not.toContain("is-turning");
   });
 });
 

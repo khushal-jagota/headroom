@@ -164,15 +164,8 @@
       </ViewItem>
     {:else if item !== null}
     {#if item.kind === "turn"}
-      <TurnAnchor {activityUncertain} {destinationName}
-        settled={item.settled}
-        stopped={item.stopped}
-        startedAtUnixMilliseconds={item.startedAtUnixMilliseconds}
-        durationSeconds={item.durationSeconds}
-        toolCallCount={item.toolCallCount}
-        foldedMessageCount={item.foldedMessageCount}
-        expanded={lens === "full" || expandedTurns[item.turnKey] === true}
-      />
+      <!-- Only a finished turn has a line in the thread; the dock's row says a running one. -->
+      {#if item.settled && !item.stopped}<TurnAnchor durationSeconds={item.durationSeconds} />{/if}
     {:else if item.kind === "work_group"}
       <!-- Focus shows no tool calls at all; Full keeps each run behind its own summary. -->
       <WorkGroup {activityUncertain}
