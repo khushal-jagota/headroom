@@ -1,4 +1,4 @@
-/** Small source-reference mutations used by the incremental projection writer. */
+/** How one event contributes to a conversation read. */
 import type { ViewRowKind } from './contracts.ts';
 export type LookupKind =
   | 'tool'
@@ -14,8 +14,6 @@ export interface EventEffect {
   lookup_id: string | null;
   settlement: boolean;
   opens_turn: boolean;
-  closes_turn: boolean;
-  changes_plan: boolean;
   sender_message_id: string | null;
   reconciles_sequence: number | null;
 }

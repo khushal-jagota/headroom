@@ -375,6 +375,40 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.draft, "Existing draft")
     }
 
+    // The gaps follow the server's turn, as on the web: a message from another agent, a refused
+    // one that names no sender, and a line outside every turn stay with the turn's rows. The
+    // agent's text still arriving stands 32 under a message and 16 under a row.
+    func testThreadGapsFollowTheServersTurn() throws {
+        func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
+        func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
+            let turnKey = turn.map { #""\#($0)""# } ?? "null"
+            return #"{"kind":"row","key":"\#(key)","turn_key":\#(turnKey),"order":{"sequence":\#(sequence),"slot":0},"body":{"kind":"inline","value":\#(value)}}"#
+        }
+        let sent = #"{"kind":"message_to_agent","recipient":{"kind":"ticket","id":"t_sync"},"content":\#(text("Where are you?"))}"#
+        let items = [
+            row("e1", 1, nil, #"{"kind":"prompt","sender_label":"owner","sender":{"kind":"owner","id":"owner"},"content":\#(text("Ask both"))}"#),
+            #"{"kind":"turn","key":"turn:e1","order":{"sequence":1,"slot":1},"settled":true,"stopped":false,"duration_seconds":16,"tool_call_count":0,"folded_message_count":0}"#,
+            row("e2", 2, "turn:e1", sent),
+            row("e3", 3, "turn:e1", #"{"kind":"prompt","sender_label":"Release notes draft","sender":{"kind":"ticket","id":"t_notes"},"content":\#(text("In review."))}"#),
+            row("e4", 4, "turn:e1", #"{"kind":"prompt_refused","sender_label":"Release notes draft","reason":"backend_rejected_prompt","content":\#(text("Still in review."))}"#),
+            row("e5", 5, nil, #"{"kind":"system_notice","notice_text":"Claude could not save conversation history."}"#),
+            row("e6", 6, "turn:e1", sent),
+            row("e7", 7, "turn:e1", #"{"kind":"agent_message","to_owner":true,"content":\#(text("Both are moving."))}"#),
+        ]
+        let model = ConversationModel()
+        model.lens = .full
+        model.items = try APIClient.decoder().decode([ConversationItem].self, from: Data("[\(items.joined(separator: ","))]".utf8))
+        let layout = model.threadLayout
+        XCTAssertEqual(layout.shown.map { "\($0.id):\(Int(layout.gapAbove[$0.id] ?? -1))" },
+                       ["e1:0", "turn:e1:32", "e2:8", "e3:0", "e4:0", "e5:0", "e6:0", "e7:16"])
+
+        let live = ConversationRow(id: "live:v1", text: "Arriving", own: false, note: nil)
+        let underMessage = ConversationThreadLayout(rows: model.rows + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underMessage.gapAbove[live.id], 32)
+        let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underRow.gapAbove[live.id], 16)
+    }
+
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(Self.page.utf8))
         XCTAssertEqual(page.items.first?.body?.value?.text, "Hello")

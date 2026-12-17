@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import PaneWithQueryClient from "./fixtures/PaneWithQueryClient.svelte";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
-import { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
 const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => "accepted" as const };
 const ask = { askId: "a-1", title: "Upload build 41", detail: null, options: [{ option_id: "allow", label: "Allow once", option_kind: "allow_once" as const }] };
@@ -64,19 +63,6 @@ describe("a pending key request", () => {
 });
 
 describe("the header", () => {
-  it("shows archive preparation until the reader recovers", () => {
-    const reader = new ConversationViewReader("c-1", "focus", true);
-    const pane = () => render(PaneWithQueryClient, {
-      props: { ...base, conversationState: "opened", readOnly: true, reader }
-    }).body;
-    reader.preparingHistory = true;
-    expect(pane()).toContain("Preparing conversation history");
-    expect(pane()).not.toContain("The conversation did not load");
-    reader.preparingHistory = false;
-    expect(pane()).not.toContain("Preparing conversation history");
-    reader.close();
-  });
-
   it("says the dock's state while the Worker is set up: no setup step, Machine offline when the Mac is away", () => {
     const workerSetup = { step: "preparing_workspace" as const, began_at: 1, machine_id: "mac" };
     const setting = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", workerSetup } }).body.replace(/<!--[^]*?-->/g, "");

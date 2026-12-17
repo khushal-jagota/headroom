@@ -19,8 +19,6 @@ export function event_effect(
     lookup_id: null,
     settlement: false,
     opens_turn: false,
-    closes_turn: false,
-    changes_plan: false,
     sender_message_id: null,
     reconciles_sequence: null,
     ...values,
@@ -40,10 +38,7 @@ export function event_effect(
       // start is not in the record draws its own row.
       return effect(payload.kind, visible, {
         lookup_kind: 'background_task',
-        lookup_id:
-          payload.run_id === undefined
-            ? payload.task_id
-            : JSON.stringify([payload.task_id, payload.run_id]),
+        lookup_id: JSON.stringify([payload.task_id, payload.run_id ?? null]),
         settlement: payload.kind === 'background_task_ended',
       });
     case 'prompt':
@@ -107,7 +102,7 @@ export function event_effect(
         settlement: true,
       });
     case 'plan_updated':
-      return effect(null, false, { changes_plan: true });
+      return effect(null, false);
     case 'model_changed':
       return effect('model_changed', false);
     case 'token_usage':
@@ -123,6 +118,6 @@ export function event_effect(
     case 'ticket_created':
       return effect('ticket_created', true);
     case 'turn_ended':
-      return effect('turn_ended', visible, { closes_turn: true });
+      return effect('turn_ended', visible);
   }
 }

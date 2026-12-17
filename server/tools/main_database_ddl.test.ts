@@ -29,10 +29,6 @@ const DDL_EXCEPTIONS: readonly { readonly path: string; readonly reason: string 
     path: 'server/environments/release/admission_probe.ts',
     reason: 'The admission probe, an in-memory database proving SQLite loads.',
   },
-  {
-    path: 'server/conversation/views/data/rebuild.ts',
-    reason: "Private rebuild tables in the connection's temp schema, never in main.",
-  },
 ];
 
 /** A literal that starts a statement, such as `CREATE ${kind}INDEX`, or holds one anywhere. */

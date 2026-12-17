@@ -67,6 +67,53 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { simulator_public_key: null },
     };
   },
+  ts_20261225_conversation_events(tx) {
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
+      VALUES('orchard','codex','garden','full',3,2,1)`);
+    // Homes before ts_0013 acquired an empty receipt table during the upgrade.
+    const has_receipts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='owner_send_receipts'");
+    if (has_receipts)
+      tx.run(
+        "INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES('owner','owner','water','digest','orchard','{}')",
+      );
+    const payload = JSON.stringify({ tool_call_id: 'water', title: 'Water', tool_kind: 'execute' });
+    tx.run("INSERT INTO conversation_events VALUES('orchard',3,'tool_call_started',?,5)", [
+      payload,
+    ]);
+    tx.run("INSERT INTO conversation_expired_ranges VALUES('orchard',1,2,3,4,2)");
+    tx.run(
+      "INSERT INTO conversation_view_state(conversation_id,projection_version) VALUES('orchard',5)",
+    );
+    return {
+      read: (sql) => ({
+        receipt: sql.get(
+          "SELECT message_id,body_digest,response FROM owner_send_receipts WHERE conversation_id='orchard'",
+        ),
+        views: sql.all("SELECT name FROM sqlite_schema WHERE name GLOB 'conversation_view_*'"),
+        event: sql.get(
+          "SELECT sequence,kind,payload,conversation_events.created_at,latest_sequence,owner_read_through_sequence FROM conversation_events JOIN conversations USING(conversation_id) WHERE conversation_id='orchard'",
+        ),
+        expired: sql.get(
+          "SELECT first_sequence,last_sequence FROM conversation_expired_ranges WHERE conversation_id='orchard'",
+        ),
+      }),
+      expected: {
+        receipt: has_receipts
+          ? { message_id: 'water', body_digest: 'digest', response: '{}' }
+          : undefined,
+        views: [],
+        event: {
+          sequence: 3,
+          kind: 'tool_call_started',
+          payload,
+          created_at: 5,
+          latest_sequence: 3,
+          owner_read_through_sequence: 2,
+        },
+        expired: { first_sequence: 1, last_sequence: 2 },
+      },
+    };
+  },
 };
 
 function pending(revision: string) {

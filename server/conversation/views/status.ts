@@ -14,16 +14,12 @@ import type {
   ViewRestEvent,
   ViewRestTool,
 } from './contracts.ts';
-import { excerpt } from './logic/rest.ts';
+import { diagnostics_expired } from './omissions.ts';
+import { Selection } from './data/selection.ts';
+import type { RowRecord, Segment } from './logic/layout.ts';
+import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
-import {
-  _body,
-  _body_reference,
-  _payload,
-  _row_record,
-  encode_wire,
-  read_turn,
-} from './data/storage.ts';
+import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
 /** The status reader consumes runtime output through this narrow synchronous seam. */
 export interface ViewStatusLiveOutput {
   readonly runtime_epoch: string;
@@ -33,18 +29,13 @@ export interface ViewStatusLiveOutput {
   latest_tool_id(conversation_id: string): string | null;
   progress(conversation_id: string): ViewBodyReference | null;
 }
-export function project_rest_event(
-  sql: ReadSql,
-  conversation_id: string,
-  sequence: number,
-): ViewRestEvent | null {
-  const row = _row_record(sql, conversation_id, sequence);
+function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): ViewRestEvent | null {
   const body = _body(sql, conversation_id, row);
   if (body.kind === 'agent_turn_started') {
     return { kind: body.kind, sender_label: null, excerpt: excerpt(body.reason) };
   }
   if (body.kind === 'prompt' || body.kind === 'agent_message') {
-    const source = _payload(sql, conversation_id, sequence);
+    const source = row.payload;
     if (
       source.kind !== 'prompt' &&
       source.kind !== 'agent_message' &&
@@ -96,49 +87,19 @@ export function project_rest_event(
   }
   return null;
 }
-function rest_event(sql: ReadSql, conversation_id: string, sequence: number): ViewRestEvent | null {
-  const row = sql.get<{
-    rest_summary: string | null;
-  }>('SELECT rest_summary FROM conversation_view_rows WHERE conversation_id=? AND sequence=?', [
-    conversation_id,
-    sequence,
-  ]);
-  if (!row?.rest_summary) {
-    return null;
-  }
-  const summary = JSON.parse(row.rest_summary) as Record<string, unknown>;
-  delete summary._owner_message_preview;
-  return Object.keys(summary).length ? (summary as unknown as ViewRestEvent) : null;
-}
 function request_identity(
-  sql: ReadSql,
-  conversation_id: string,
+  segment: Segment | undefined,
   kind: 'permission' | 'user_input',
-  allowed_ids: readonly string[],
+  allowed: readonly string[],
 ): ViewRequestIdentity | null {
-  let best: {
-    sequence: number;
-    identity: string;
-  } | null = null;
-  for (const identity of allowed_ids) {
-    const row = sql.get<{
-      source_sequence: number;
-    }>(
-      'SELECT source_sequence FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind=? AND lookup_id=?',
-      [conversation_id, kind, identity],
-    );
-    if (row !== undefined && (best === null || row.source_sequence > best.sequence)) {
-      best = { sequence: row.source_sequence, identity };
-    }
+  if (!segment || !allowed.length || segment.turn?.ending_sequence) return null;
+  let result: ViewRequestIdentity | null = null;
+  for (const row of segment.rows.values()) {
+    const id = row.effect.lookup_id;
+    if (row.effect.lookup_kind === kind && id && allowed.includes(id) && !row.settlement_sequence)
+      result = { kind, request_id: id, row_key: `e${row.sequence}`, source_sequence: row.sequence };
   }
-  return best === null
-    ? null
-    : {
-        kind,
-        request_id: best.identity,
-        row_key: `e${best.sequence}`,
-        source_sequence: best.sequence,
-      };
+  return result;
 }
 // Follow the task ID back to its own turn. A later prompt can arrive before it ends.
 // A finish can settle the start row without a separate display row. Read the recorded
@@ -164,19 +125,17 @@ function background_work(
     ids.push(last.task_id);
     end = last.created_at;
   }
-  const turn = sql.get<{ turn_key: string; started_at_milliseconds: number; focus_head: number }>(
-    `SELECT t.turn_key,t.started_at_milliseconds,t.focus_head
-     FROM conversation_view_rows r
-     JOIN conversation_events e USING (conversation_id,sequence)
-     JOIN conversation_view_turns t ON t.conversation_id=r.conversation_id AND t.turn_key=r.turn_key
-     WHERE r.conversation_id=? AND r.row_kind='background_task_started'
-       AND json_extract(e.payload,'$.task_id') IN (SELECT value FROM json_each(?))
-     ORDER BY r.sequence DESC LIMIT 1`,
+  const start = sql.get<{ sequence: number }>(
+    `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='background_task_started'
+    AND json_extract(payload,'$.task_id') IN (SELECT value FROM json_each(?)) ORDER BY sequence DESC LIMIT 1`,
     [conversation_id, JSON.stringify(ids)],
   );
-  if (!turn) return;
+  if (!start) return;
+  const segment = new Selection(sql, conversation_id).at(start.sequence);
+  const turn = segment?.turn;
+  if (!turn || segment.rows.get(start.sequence)?.turn_key !== turn.key) return;
   return {
-    key: turn.turn_key,
+    key: turn.key,
     started_at_unix_milliseconds: turn.started_at_milliseconds,
     duration_seconds:
       end === null
@@ -186,16 +145,6 @@ function background_work(
   };
 }
 
-interface StateRow {
-  through_sequence: number;
-  current_turn_key: string | null;
-  latest_focus_happened_sequence: number | null;
-  latest_full_happened_sequence: number | null;
-  plan_sequence: number | null;
-  plan_body_bytes: number;
-  plan_summary: string;
-  diagnostics_expired: number;
-}
 export function read_status(
   sql: ReadSql,
   conversation_id: string,
@@ -206,31 +155,36 @@ export function read_status(
     permission_ids?: readonly string[];
     input_ids?: readonly string[];
   },
+  view = new Selection(sql, conversation_id),
 ): ConversationViewStatus {
   const { running, permission_ids = [], input_ids = [] } = options;
-  const state = sql.get<StateRow>(
-    'SELECT s.*,EXISTS(SELECT 1 FROM conversation_expired_ranges e WHERE e.conversation_id=s.conversation_id) AS diagnostics_expired ' +
-      'FROM conversation_view_state s WHERE s.conversation_id=?',
-    [conversation_id],
-  );
-  const turn_key = state?.current_turn_key ?? null;
+  let newest: Segment | undefined,
+    head: Segment | undefined,
+    full: RowRecord | undefined,
+    focus: RowRecord | undefined,
+    boundary: RowRecord | undefined;
+  for (const segment of view.recent(lens)) {
+    newest ??= segment;
+    if (!head && segment.turn && (lens === 'full' || segment.turn.focus_head)) head = segment;
+    for (const row of [...segment.rows.values()].reverse()) {
+      if (!boundary && ['prompt', 'agent_turn_started', 'turn_ended'].includes(row.row_kind))
+        boundary = row;
+      if ((!full || !focus) && event_has_rest_text(row.payload)) {
+        full ??= row;
+        if (row.effect.focus_visible) focus ??= row;
+      }
+    }
+    // A tool preview can survive because it is the latest event in either
+    // lens. Once we pass its turn, an earlier event cannot be that tool.
+    if (head && boundary && (lens === 'full' ? full : focus)) break;
+  }
+  const happened = lens === 'full' ? full : focus;
+  const turn_key = newest?.turn && !newest.turn.ending_sequence ? newest.turn.key : null;
   const stopped = running === false && turn_key !== null;
-  const latest_head = sql.get<{
-    turn_key: string;
-  }>(
-    'SELECT turn_key FROM conversation_view_turns WHERE conversation_id=? ' +
-      (lens === 'focus' ? 'AND focus_head=1 ' : '') +
-      'ORDER BY source_sequence DESC LIMIT 1',
-    [conversation_id],
-  );
-  const latest_turn =
-    latest_head === undefined
-      ? null
-      : read_turn(sql, conversation_id, latest_head.turn_key, lens, { stopped });
-  const sequence =
-    lens === 'focus' ? state?.latest_focus_happened_sequence : state?.latest_full_happened_sequence;
-  let latest_happened: ViewRestEvent | null =
-    sequence == null ? null : rest_event(sql, conversation_id, sequence);
+  const latest_turn = head?.turn ? read_turn(head.turn, lens, head.turn.key, { stopped }) : null;
+  let latest_happened: ViewRestEvent | null = happened
+    ? rest_event(sql, conversation_id, happened)
+    : null;
   if (stopped) {
     latest_happened = { kind: 'turn_stopped' };
   }
@@ -244,29 +198,20 @@ export function read_status(
     };
   }
   let latest_tool: ViewRestTool | null = null;
-  if (latest_turn !== null) {
-    const tool = sql.get<{
-      sequence: number;
-    }>(
-      "SELECT sequence FROM conversation_view_rows WHERE conversation_id=? AND turn_key=? AND row_kind='tool_call' AND removed=0 ORDER BY sequence DESC LIMIT 1",
-      [conversation_id, latest_turn.key],
+  if (head?.turn) {
+    const tool = [...head.rows.values()].findLast(
+      (r) => r.turn_key === head.turn?.key && r.row_kind === 'tool_call',
     );
-    if (tool !== undefined) {
-      const found = rest_event(sql, conversation_id, tool.sequence);
+    if (tool && (tool === full || tool === focus || tool.turn_key === turn_key)) {
+      const found = rest_event(sql, conversation_id, tool);
       latest_tool = found?.kind === 'tool_call' ? found : null;
     }
   }
-  const permission = request_identity(sql, conversation_id, 'permission', permission_ids);
-  const user_input = request_identity(sql, conversation_id, 'user_input', input_ids);
+  const permission = request_identity(newest, 'permission', permission_ids);
+  const user_input = request_identity(newest, 'user_input', input_ids);
+  const ask = permission ? newest?.rows.get(permission.source_sequence)?.payload : null;
   const permission_title =
-    permission === null
-      ? null
-      : (sql.get<{
-          permission_title_excerpt: string | null;
-        }>(
-          'SELECT permission_title_excerpt FROM conversation_view_rows WHERE conversation_id=? AND sequence=?',
-          [conversation_id, permission.source_sequence],
-        )?.permission_title_excerpt ?? null);
+    ask?.kind === 'permission_asked' ? excerpt(ask.title) || excerpt(ask.detail ?? '') : null;
   let plan_reference: ViewBodyReference | null = null;
   let progress: ViewPlanProgress = {
     total_count: 0,
@@ -275,34 +220,36 @@ export function read_status(
     current_text_excerpt: null,
     has_unfinished_entry: false,
   };
-  if (state?.plan_sequence != null) {
-    plan_reference = {
-      body_id: `plan:${state.plan_sequence}`,
-      version: String(state.plan_sequence),
-      byte_count: state.plan_body_bytes,
-      media_type: 'application/json',
-    };
-    progress = JSON.parse(state.plan_summary) as ViewPlanProgress;
-  }
-  const owner_message = sql.get<{
-    sequence: number;
-    rest_summary: string | null;
-  }>(
-    "SELECT sequence,rest_summary FROM conversation_view_rows WHERE conversation_id=? AND row_kind='agent_message' AND focus_visible=1 AND removed=0 ORDER BY sequence DESC LIMIT 1",
+  const plan = sql.get<{ sequence: number }>(
+    "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='plan_updated' ORDER BY sequence DESC LIMIT 1",
     [conversation_id],
   );
-  const boundary = sql.get<{
-    row_kind: string;
-    sequence: number;
-  }>(
-    "SELECT row_kind,sequence FROM conversation_view_rows WHERE conversation_id=? AND row_kind IN ('prompt','agent_turn_started','turn_ended') AND removed=0 ORDER BY sequence DESC LIMIT 1",
+  if (plan) {
+    const source = _payload(sql, conversation_id, plan.sequence);
+    if (source.kind === 'plan_updated') {
+      const { entries } = source;
+      const current = entries.findIndex((e) => e.status === 'in_progress');
+      progress = {
+        total_count: entries.length,
+        completed_count: entries.filter((e) => e.status === 'completed').length,
+        current_position: current < 0 ? null : current + 1,
+        current_text_excerpt: current < 0 ? null : excerpt(entries[current].text),
+        has_unfinished_entry: entries.some((e) => e.status !== 'completed'),
+      };
+      plan_reference = {
+        body_id: `plan:${plan.sequence}`,
+        version: String(plan.sequence),
+        byte_count: Buffer.byteLength(encode_wire({ entries })),
+        media_type: 'application/json',
+      };
+    }
+  }
+  const owner_message = sql.get<{ sequence: number }>(
+    "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' AND json_extract(payload,'$.recipient.kind')='owner' ORDER BY sequence DESC LIMIT 1",
     [conversation_id],
   );
-  let failed = false;
-  if (boundary?.row_kind === 'turn_ended') {
-    const ending = _payload(sql, conversation_id, boundary.sequence);
-    failed = ending.kind === 'turn_ended' && ending.ending === 'failed';
-  }
+  const message = owner_message ? _payload(sql, conversation_id, owner_message.sequence) : null;
+  const failed = boundary?.payload.kind === 'turn_ended' && boundary.payload.ending === 'failed';
   const background_tasks = sql.all<ViewBackgroundTask>(
     'SELECT task_id,task_description FROM conversation_background_tasks WHERE conversation_id=? ORDER BY rowid',
     [conversation_id],
@@ -313,7 +260,7 @@ export function read_status(
           sql,
           conversation_id,
           background_tasks,
-          boundary?.row_kind === 'turn_ended' && boundary.sequence < (state?.through_sequence ?? 0)
+          boundary?.row_kind === 'turn_ended' && boundary.sequence < view.latest
             ? boundary.sequence
             : undefined,
         )
@@ -331,13 +278,10 @@ export function read_status(
       latest_tool,
       permission_title_excerpt: permission_title,
       latest_owner_message_sequence: owner_message?.sequence ?? 0,
-      latest_owner_message_preview: owner_message?.rest_summary
-        ? ((
-            JSON.parse(owner_message.rest_summary) as {
-              _owner_message_preview?: string | null;
-            }
-          )._owner_message_preview ?? null)
-        : null,
+      latest_owner_message_preview:
+        message?.kind === 'message_to_owner'
+          ? owner_message_preview(message_content_text(message.content))
+          : null,
       last_boundary_failed: failed,
       plan_progress: progress,
     },
@@ -357,7 +301,7 @@ export function read_status(
             live_background_task: background_tasks.length > 0,
             last_turn_failed: failed,
           }),
-    diagnostics_expired: Boolean(state?.diagnostics_expired),
+    diagnostics_expired: diagnostics_expired(sql, conversation_id),
     turn_key,
     turn_running: running,
     stopped_without_ending: stopped,

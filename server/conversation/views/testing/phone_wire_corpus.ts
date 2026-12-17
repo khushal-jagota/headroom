@@ -13,9 +13,7 @@ import {
   message_content_json_entries,
   message_content_from_stored,
 } from '../../message_content.ts';
-import { conversation_event_payload_from_canonical_json } from '../../record/codec.ts';
 import { ConversationStorePrimitives } from '../../record/data/store.ts';
-import { append_projection } from '../data/writer.ts';
 import { encode_wire, read_page } from '../data/storage.ts';
 import { read_status, type ViewStatusLiveOutput } from '../status.ts';
 
@@ -323,15 +321,6 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
         [conversation_id, sequence, kind, encoded, 100 + index],
       );
-      append_projection(tx, [
-        {
-          conversation_id,
-          sequence,
-          kind,
-          payload: conversation_event_payload_from_canonical_json(kind, encoded),
-          created_at: 100 + index,
-        },
-      ]);
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [
       EVENTS.length,

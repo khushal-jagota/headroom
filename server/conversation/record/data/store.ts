@@ -28,7 +28,6 @@ import {
   new_memory_notice_message_id,
 } from '../../../runtime/worker_memory.ts';
 import { worker_step_memory_loss_prompt } from '../../../runtime/logic/worker_step_prompt.ts';
-/** Durable record primitives. Event append is completed with its projection in PR2. */
 import { randomUUID } from 'node:crypto';
 import { capture_savepoint_rollback } from '../../../core/database/index.ts';
 import type {
@@ -86,8 +85,6 @@ import { apply_facts, participate, read_facts } from './lifecycle.ts';
 import { RecordSettlement } from '../settlement.ts';
 import type { RecordingSettlementOptions } from '../settlement.ts';
 import { facts_after_restart } from '../../logic/retained_turn.ts';
-import { VIEW_PROJECTION_VERSION } from '../../views/contracts.ts';
-import { append_projection } from '../../views/data/writer.ts';
 import {
   conversation_event_kinds_need_the_change_signal,
   PromptDiscardedEventPayload,
@@ -1046,16 +1043,6 @@ export class ConversationStore
             : null,
       },
     );
-    // While an old view replays, its events stay canonical. The rebuilder appends the
-    // tail under the same write lock before it installs the complete projection.
-    if (
-      latest === 0 ||
-      tx.get(
-        'SELECT 1 FROM conversation_view_state WHERE conversation_id=? AND projection_version=? AND through_sequence=?',
-        [conversation_id, VIEW_PROJECTION_VERSION, latest],
-      )
-    )
-      append_projection(tx, written);
     return written;
   }
 

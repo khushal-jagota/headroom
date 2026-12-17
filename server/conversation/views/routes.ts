@@ -9,7 +9,7 @@ import { readSync } from 'node:fs';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
-import type { Database, ReadSql, SqlValue } from '../../core/database/contracts.ts';
+import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
@@ -32,22 +32,20 @@ import type {
   ViewTailChanges,
   ViewTailDelta,
 } from './contracts.ts';
+import { Selection, message_sequence } from './data/selection.ts';
+import { belongs as in_scope, type Segment } from './logic/layout.ts';
 import { read_status } from './status.ts';
 import {
   ViewBodyChanged,
   body_content,
-  conversation_backend,
+  render_item,
+  open_turn,
   encode_wire,
   iter_body_content,
   read_body_chunk,
-  read_group,
   read_page,
-  read_row,
-  read_turn,
-  scope_contains_item,
 } from './data/storage.ts';
 export interface ConversationViewRuntime {
-  prioritize_view?(conversation_id: string): void;
   readonly database: Database;
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationLiveTail;
@@ -65,8 +63,6 @@ class HttpFailure extends Error {
     this.status = status;
   }
 }
-export class ConversationViewUpgrading extends Error {}
-export const VIEW_UPGRADING_DETAIL = 'Conversation view is upgrading';
 function fail(status: number, detail: string): never {
   throw new HttpFailure(status, detail);
 }
@@ -247,21 +243,6 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
   if (!row) {
     throw new Error('Conversation is absent');
   }
-  const projected = sql.get<{
-    through_sequence: number;
-    projection_version: number;
-  }>(
-    'SELECT through_sequence,projection_version FROM conversation_view_state WHERE conversation_id=?',
-    [conversation_id],
-  );
-  if (
-    row.latest_sequence &&
-    (!projected ||
-      projected.projection_version !== VIEW_PROJECTION_VERSION ||
-      projected.through_sequence !== row.latest_sequence)
-  ) {
-    throw new ConversationViewUpgrading();
-  }
   return row.latest_sequence;
 }
 
@@ -271,28 +252,28 @@ function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate
 
 // Full already excludes withdrawn drafts and attempts replaced beyond this event page.
 export function history_message_rows(
-  runtime: Pick<ConversationViewRuntime, 'database' | 'prioritize_view'>,
+  runtime: Pick<ConversationViewRuntime, 'database'>,
   conversation_id: string,
   events: readonly Pick<StoredConversationEvent, 'sequence'>[],
 ): HistoryMessageRows {
   if (!events.length) return {};
-  try {
-    return runtime.database.read((sql) => {
-      view_coverage(sql, conversation_id);
-      const rows = sql.all<{ sequence: number; row_kind: ViewRowKind }>(
-        'SELECT sequence,row_kind FROM conversation_view_rows WHERE conversation_id=? AND removed=0 AND sequence BETWEEN ? AND ?',
-        [conversation_id, events[0].sequence, events.at(-1)!.sequence],
-      );
-      const messages: HistoryMessageRows = {};
-      for (const { sequence, row_kind } of rows) {
-        if (row_kind === 'agent_message' || is_message_outcome(row_kind))
+  return runtime.database.read((sql) => {
+    const view = new Selection(sql, conversation_id);
+    const messages: HistoryMessageRows = {};
+    const first = events[0].sequence,
+      last = events.at(-1)!.sequence;
+    for (const segment of view.segments(first, false)) {
+      for (const { sequence, row_kind } of segment.rows.values())
+        if (
+          sequence >= first &&
+          sequence <= last &&
+          (row_kind === 'agent_message' || is_message_outcome(row_kind))
+        )
           messages[sequence] = row_kind;
-      }
-      return messages;
-    });
-  } catch (error) {
-    throw as_http_error(runtime, conversation_id, error);
-  }
+      if (segment.last >= last) break;
+    }
+    return messages;
+  });
 }
 function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
   return {
@@ -312,19 +293,27 @@ export async function conversation_view_snapshot(
   conversation_id: string,
   lens: ConversationViewLens,
   transcript: boolean,
+  newest?: Segment,
 ): Promise<ConversationViewSnapshot> {
   const facts = await runtime_facts(runtime, conversation_id);
   return runtime.database.read((sql) => {
-    const coverage = view_coverage(sql, conversation_id);
-    const status = read_status(sql, conversation_id, lens, runtime.live_tail.views, {
-      running: facts.running,
-      permission_ids: facts.permissions,
-      input_ids: facts.inputs,
-    });
+    const view = new Selection(sql, conversation_id, undefined, newest);
+    const status = read_status(
+      sql,
+      conversation_id,
+      lens,
+      runtime.live_tail.views,
+      {
+        running: facts.running,
+        permission_ids: facts.permissions,
+        input_ids: facts.inputs,
+      },
+      view,
+    );
     const page = transcript
-      ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending })
+      ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending }, view)
       : empty_page(conversation_id, lens);
-    return { page, coverage: { through_sequence: coverage }, status };
+    return { page, coverage: { through_sequence: view.latest }, status };
   });
 }
 export function conversation_view_changes(
@@ -334,45 +323,13 @@ export function conversation_view_changes(
   after: number,
   ranges: ViewRetainedRange[],
   status: ConversationViewStatus,
+  view = new Selection(sql, conversation_id),
 ): ViewTailChanges | null {
-  const coverage = view_coverage(sql, conversation_id);
+  const coverage = view.latest;
   if (after < 0 || after > coverage) {
     return null;
   }
-  const query =
-    "SELECT 'row' kind,sequence,'e'||sequence key,removed,CASE WHEN row_kind='tool_call' THEN 1 ELSE 0 END slot FROM conversation_view_rows WHERE conversation_id=? AND changed_sequence>? " +
-    // Focus holds tool calls behind an opened turn, so their changes reach the scopes
-    // that hold them; scope_contains_item keeps them off the Focus timeline.
-    (lens === 'focus' ? "AND (focus_visible=1 OR row_kind='tool_call') " : '') +
-    "UNION ALL SELECT 'turn',source_sequence,turn_key,0,1 FROM conversation_view_turns WHERE conversation_id=? AND changed_sequence>? " +
-    "UNION ALL SELECT 'work_group',source_sequence,group_key,0,0 FROM conversation_view_groups WHERE conversation_id=? AND (changed_sequence>?" +
-    // A finished call changes what its run's closed line says in Full, so the run goes too.
-    (lens === 'full'
-      ? " OR group_key IN (SELECT work_group_key FROM conversation_view_rows WHERE conversation_id=? AND changed_sequence>? AND row_kind='tool_call'))"
-      : ')');
-  const parameters: SqlValue[] = [
-    conversation_id,
-    after,
-    conversation_id,
-    after,
-    conversation_id,
-    after,
-  ];
-  if (lens === 'full') {
-    parameters.push(conversation_id, after);
-  }
-  parameters.push(SUBSCRIBER_CHANGE_LIMIT + 1);
-  const changes = sql.all<{
-    kind: 'row' | 'turn' | 'work_group';
-    sequence: number;
-    key: string;
-    removed: number;
-    slot: number;
-  }>(`SELECT * FROM (${query}) LIMIT ?`, parameters);
-  if (changes.length > SUBSCRIBER_CHANGE_LIMIT) {
-    return null;
-  }
-  const backend_key = conversation_backend(sql, conversation_id);
+  let count = 0;
   const upserts: ConversationViewItem[] = [];
   const removed: string[] = [];
   let invalidated: ViewHistoryScope[] = [];
@@ -395,57 +352,54 @@ export function conversation_view_changes(
       slot: number;
     },
   ) => a.sequence < b.sequence || (a.sequence === b.sequence && a.slot <= b.slot);
-  for (const changed of changes) {
-    if (changed.removed) {
-      removed.push(changed.key);
-      invalidated = ranges.length
-        ? ranges.map((held) => held.scope)
-        : [{ kind: 'timeline', key: null }];
-      continue;
-    }
-    const matching = ranges.filter(
-      (held) =>
-        (less(held.first, changed) && less(changed, held.last)) ||
-        (held.scope.kind === 'timeline' && changed.sequence >= held.last.sequence),
-    );
-    const matching_scopes = ranges.length ? matching.map((held) => held.scope) : scopes;
-    let admitted = false;
-    for (const change of scope_changes) {
-      const belongs =
-        matching_scopes.some((value) => equal(value, change.scope)) &&
-        scope_contains_item(
-          sql,
-          conversation_id,
+  for (const segment of view.affected(after)) {
+    for (const changed of segment.candidates) {
+      if (
+        changed.changed_sequence <= after &&
+        !(
+          lens === 'full' &&
+          changed.kind === 'work_group' &&
+          segment.groups.get(changed.key)!.entries.some((e) => e.changed_sequence > after)
+        )
+      )
+        continue;
+      if (lens === 'focus' && !changed.changes_focus) continue;
+      if (++count > SUBSCRIBER_CHANGE_LIMIT) return null;
+      if (changed.removed) {
+        removed.push(changed.key);
+        invalidated = ranges.length
+          ? ranges.map((held) => held.scope)
+          : [{ kind: 'timeline', key: null }];
+        continue;
+      }
+      const matching = ranges.filter(
+        (held) =>
+          (less(held.first, changed) && less(changed, held.last)) ||
+          (held.scope.kind === 'timeline' && changed.sequence >= held.last.sequence),
+      );
+      const matching_scopes = ranges.length ? matching.map((held) => held.scope) : scopes;
+      let admitted = false;
+      for (const change of scope_changes) {
+        const belongs =
+          matching_scopes.some((value) => equal(value, change.scope)) &&
+          in_scope(segment, changed, lens, change.scope, status.stopped_without_ending);
+        (belongs ? change.item_keys : change.removed_keys).push(changed.key);
+        admitted ||= belongs;
+      }
+      if (!admitted) {
+        continue;
+      }
+      upserts.push(
+        render_item(
+          view,
+          segment,
+          changed,
           lens,
-          change.scope,
-          changed.kind,
-          changed.key,
-          changed.sequence,
-          { stopped: status.stopped_without_ending },
-        );
-      (belongs ? change.item_keys : change.removed_keys).push(changed.key);
-      admitted ||= belongs;
+          status.rest?.latest_turn?.key ?? null,
+          status.stopped_without_ending,
+        )[0],
+      );
     }
-    if (!admitted) {
-      continue;
-    }
-    let item: ConversationViewItem;
-    if (changed.kind === 'row') {
-      [item] = read_row(sql, conversation_id, changed.sequence, {
-        stopped: status.stopped_without_ending,
-        backend_key,
-      });
-    } else if (changed.kind === 'turn') {
-      item = read_turn(sql, conversation_id, changed.key, lens, {
-        stopped: status.stopped_without_ending,
-      });
-    } else
-      item = read_group(sql, conversation_id, changed.key, {
-        stopped: status.stopped_without_ending,
-        lens,
-        backend_key,
-      });
-    upserts.push(item);
   }
   const result: ViewTailChanges = {
     kind: 'changes',
@@ -480,14 +434,27 @@ export async function* conversation_view_frames(
   status_deltas = false,
 ): AsyncGenerator<LiveFrame | null> {
   let previous: ConversationViewStatus | undefined;
-  const turn_key = runtime.database.read(
-    (sql) =>
-      sql.get<{
-        current_turn_key: string | null;
-      }>('SELECT current_turn_key FROM conversation_view_state WHERE conversation_id=?', [
-        conversation_id,
-      ])?.current_turn_key ?? null,
-  );
+  // One continuation per subscription. Never retain a database reader.
+  let prior: ReturnType<typeof open_turn>;
+  let newest: Segment | undefined;
+  const live = runtime.live_tail.views;
+  const turn_key = runtime.database.read((sql) => {
+    const dock = live.dock;
+    const view = new Selection(
+      sql,
+      conversation_id,
+      undefined,
+      dock?.id === conversation_id ? dock.turn : undefined,
+    );
+    newest = view.newest();
+    const turn = newest?.turn;
+    live.dock =
+      !transcript && newest && turn && !turn.ending_sequence
+        ? { id: conversation_id, turn: newest }
+        : undefined;
+    prior = open_turn(view, lens);
+    return turn && !turn.ending_sequence ? turn.key : null;
+  });
   const subscription = runtime.live_tail.views.subscribe(conversation_id, lens, {
     transcript,
     turn_key,
@@ -495,7 +462,14 @@ export async function* conversation_view_frames(
   control.close = () => subscription.close();
   try {
     if (after === null) {
-      const snapshot = await conversation_view_snapshot(runtime, conversation_id, lens, transcript);
+      const snapshot = await conversation_view_snapshot(
+        runtime,
+        conversation_id,
+        lens,
+        transcript,
+        newest,
+      );
+      newest = undefined;
       after = snapshot.coverage.through_sequence;
       if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
@@ -508,7 +482,10 @@ export async function* conversation_view_frames(
           },
         ];
       }
-    } else subscription.notify({ durable: false });
+    } else {
+      newest = undefined;
+      subscription.notify({ durable: false });
+    }
     while (true) {
       const keep = await subscription.next_wake(runtime.sse_heartbeat_ms);
       if (keep === null) {
@@ -525,12 +502,25 @@ export async function* conversation_view_frames(
       const current_after: number = after ?? 0;
       const result: ViewTailChanges | null = runtime.database.read(
         (sql): ViewTailChanges | null => {
-          const status = read_status(sql, conversation_id, lens, runtime.live_tail.views, {
-            running: facts.running,
-            permission_ids: facts.permissions,
-            input_ids: facts.inputs,
-          });
+          const view = new Selection(
+            sql,
+            conversation_id,
+            prior?.last === current_after ? prior : undefined,
+          );
+          const status = read_status(
+            sql,
+            conversation_id,
+            lens,
+            runtime.live_tail.views,
+            {
+              running: facts.running,
+              permission_ids: facts.permissions,
+              input_ids: facts.inputs,
+            },
+            view,
+          );
           if (!transcript) {
+            prior = open_turn(view, lens);
             return {
               kind: 'changes' as const,
               conversation_id,
@@ -538,7 +528,7 @@ export async function* conversation_view_frames(
               projection_version: VIEW_PROJECTION_VERSION,
               lens,
               from_sequence: current_after,
-              coverage: { through_sequence: view_coverage(sql, conversation_id) },
+              coverage: { through_sequence: view.latest },
               upserts: [],
               scope_changes: [],
               removed_keys: [],
@@ -546,14 +536,17 @@ export async function* conversation_view_frames(
               status,
             };
           }
-          return conversation_view_changes(
+          const changes = conversation_view_changes(
             sql,
             conversation_id,
             lens,
             current_after,
             ranges,
             status,
+            view,
           );
+          prior = open_turn(view, lens);
+          return changes;
         },
       );
       if (result === null) {
@@ -584,7 +577,7 @@ export async function* conversation_view_frames(
 }
 /**
  * Opens one view tail for the event stream and for the socket. A failure is an
- * `HttpFailure` or `ConversationViewUpgrading`, which the route answers as an HTTP status.
+ * `HttpFailure`, which the route answers as an HTTP status.
  */
 async function open_view_tail(
   runtime: ConversationViewRuntime,
@@ -631,19 +624,6 @@ async function open_view_tail(
   );
   return { frames, close: () => control.close?.() };
 }
-/** The socket answers a failed subscribe with the status that the route would send. */
-function as_http_error(
-  runtime: Pick<ConversationViewRuntime, 'prioritize_view'>,
-  conversation_id: string,
-  error: unknown,
-) {
-  if (error instanceof HttpFailure) return new HttpError(error.status, error.message);
-  if (error instanceof ConversationViewUpgrading) {
-    runtime.prioritize_view?.(conversation_id);
-    return new HttpError(409, VIEW_UPGRADING_DETAIL);
-  }
-  return error;
-}
 export function createConversationViewRoutes(
   getRuntime: () => ConversationViewRuntime,
 ): FastifyPluginAsync<AreaServices> {
@@ -657,7 +637,8 @@ export function createConversationViewRoutes(
         const tail = await open_view_tail(runtime, conversation_id, request.params);
         return pump_frames(tail.frames, tail.close, sink);
       } catch (error) {
-        throw as_http_error(runtime, conversation_id, error);
+        if (error instanceof HttpFailure) throw new HttpError(error.status, error.message);
+        throw error;
       }
     });
     const id = (request: FastifyRequest) =>
@@ -674,10 +655,6 @@ export function createConversationViewRoutes(
         } catch (error) {
           if (error instanceof HttpFailure) {
             return reply.code(error.status).send({ detail: error.message });
-          }
-          if (error instanceof ConversationViewUpgrading) {
-            getRuntime().prioritize_view?.(id(request));
-            return reply.code(409).send({ detail: VIEW_UPGRADING_DETAIL });
           }
           throw error;
         }
@@ -776,15 +753,11 @@ export function createConversationViewRoutes(
         }
         return runtime.database.read((sql) => {
           const receipts: ViewMessageReceipt[] = [];
+          const view = new Selection(sql, conversation_id);
           for (const identity of new Set(identities)) {
-            const row = sql.get<{
-              sequence: number;
-              row_kind: ViewRowKind;
-            }>(
-              "SELECT r.sequence,r.row_kind FROM conversation_view_lookups l JOIN conversation_view_rows r ON r.conversation_id=l.conversation_id AND r.sequence=l.source_sequence WHERE l.conversation_id=? AND l.lookup_kind='sender_message' AND l.lookup_id=? AND r.focus_visible=1 AND r.removed=0",
-              [conversation_id, identity],
-            );
-            if (row && is_message_outcome(row.row_kind)) {
+            const sequence = message_sequence(sql, conversation_id, identity);
+            const row = sequence === undefined ? undefined : view.at(sequence)?.rows.get(sequence);
+            if (row?.effect.focus_visible && is_message_outcome(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,

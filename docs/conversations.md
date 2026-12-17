@@ -300,7 +300,7 @@ The notebook feeds attention: messages to the owner, open asks, and failures bec
 
 After each application save, Panels updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
-The pane reads a stored view that is built from the notebook. When the app connection returns, an open, visible pane catches up from that record without another send. A hidden or collapsed pane still reconciles sends with unknown outcomes. During an update, the new server rebuilds stale views for the Chief, active Managers and unfinished Tickets before it accepts connections. Other conversations rebuild in the background, one at a time. Opening a waiting conversation moves it ahead of unopened ones. Its pane retries until the whole history is ready.
+The notebook holds the events in order. When a pane opens, the server reads the turns around the requested page. It applies the same Focus and Full rules for the web, Mac and iPhone. A display change needs no rewrite of past conversations. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 
 ## Decisions that shape it
 
@@ -310,7 +310,7 @@ The pane reads a stored view that is built from the notebook. When the app conne
 
 ## Code
 
-- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the stored views and their rebuild (`views/data/rebuild.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
 - `server/message_delivery/`: Send Message.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.

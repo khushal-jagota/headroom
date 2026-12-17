@@ -1,3 +1,6 @@
+import { belongs } from '../conversation/views/logic/layout.ts';
+import { TIMELINE_TURN_BATCH } from '../conversation/views/configuration.ts';
+import { Selection } from '../conversation/views/data/selection.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test } from 'vitest';
 import type { ConversationEventKind } from '../conversation/events.ts';
@@ -7,9 +10,8 @@ import {
   conversation_event_payload_to_canonical_json,
 } from '../conversation/record/codec.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
-import { append_projection } from '../conversation/views/data/writer.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
-import { read_page } from '../conversation/views/data/storage.ts';
+import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
@@ -70,15 +72,6 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
         ['c', sequence, kind, encoded, 100 + sequence],
       );
-      append_projection(tx, [
-        {
-          conversation_id: 'c',
-          sequence,
-          kind,
-          payload: conversation_event_payload_from_canonical_json(kind, encoded),
-          created_at: 100 + sequence,
-        },
-      ]);
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [
       recorded.length,
@@ -91,6 +84,12 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
 // Focus keeps tool activity visible: its turn head counts the calls and opening that turn
 // reaches them, while the Focus timeline itself stays free of tool rows.
 test('Focus reaches a settled turn’s tool calls through its head', () => {
+  // A final tool without a reply remains available to the Focus preview through Full.
+  projected([...events.slice(0, 5), events[6]]).read((sql) => {
+    expect(
+      read_status(sql, 'c', 'focus', live, { running: false }).rest.latest_tool?.tool_call_id,
+    ).toBe('t2');
+  });
   projected().read((sql) => {
     const timeline = read_page(sql, 'c', 'focus');
     const turn = timeline.items.find((item) => item.kind === 'turn');
@@ -146,7 +145,7 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     'agent_message',
     { content: [{ piece: 'text', text }] },
   ];
-  const database = projected([
+  const history: typeof events = [
     events[0],
     narration('Looking'),
     events[1],
@@ -160,7 +159,8 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     ],
     ['tool_call_finished', { tool_call_id: 't3', tool_call_status: 'completed', detail: 'x' }],
     ...events.slice(5),
-  ]);
+  ];
+  const database = projected(history);
   database.read((sql) => {
     const timeline = read_page(sql, 'c', 'full');
     expect(timeline.items.map((item) => item.key)).toEqual([
@@ -208,11 +208,39 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
       new Set(timeline.items.map((item) => item.key)),
     );
   });
+
+  // Reuse the same history one event at a time. Compare an uninterrupted
+  // subscriber with a new reader, including the failed call and turn end.
+  const growing = projected([]);
+  const tails = new Map<string, ReturnType<typeof open_turn>>();
+  history.forEach(([kind, payload], after) => {
+    growing.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES('c',?,?,?,?)", [
+        after + 1,
+        kind,
+        JSON.stringify(payload),
+        101 + after,
+      ]);
+      tx.run("UPDATE conversations SET latest_sequence=? WHERE conversation_id='c'", [after + 1]);
+    });
+    growing.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const view = new Selection(sql, 'c', tails.get(lens));
+        const current = read_status(sql, 'c', lens, live, { running: true }, view);
+        const fresh = read_status(sql, 'c', lens, live, { running: true });
+        expect(current).toEqual(fresh);
+        expect(conversation_view_changes(sql, 'c', lens, after, [], current, view)).toEqual(
+          conversation_view_changes(sql, 'c', lens, after, [], fresh),
+        );
+        tails.set(lens, open_turn(view, lens));
+      }
+    });
+  });
 });
 
 // The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
 // pinned here, at the rule, rather than through each lens.
-test('Focus holds what was said and the work beside the turn, by the one shared rule', () => {
+test('Focus seeks in both directions match a full walk of the visibility fixtures', () => {
   const chief = { kind: 'chief', id: 'chief' };
   const cases: [ConversationEventKind, object, boolean, boolean][] = [
     ['command_reply', { reply_text: 'Compacted.' }, false, true],
@@ -265,15 +293,57 @@ test('Focus holds what was said and the work beside the turn, by the one shared 
       false,
     ],
     ['model_changed', { model: 'm', reasoning_effort: null }, false, false],
+    ['agent_message', { content: [{ piece: 'text', text: 'Commentary' }] }, false, false],
+    [
+      'token_usage',
+      { input_tokens: 10, output_tokens: 5, cached_input_tokens: 2, cost_usd: 0.01 },
+      false,
+      false,
+    ],
+    ['context_compacted', {}, false, false],
+    [
+      'prompt',
+      { sender_label: 'owner', content: [{ piece: 'text', text: 'Legacy' }], mode: 'queue' },
+      false,
+      true,
+    ],
   ];
   for (const [kind, values, subagent, shown] of cases) {
     const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
     expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
     expect([kind, event_effect(payload, subagent).focus_visible]).toEqual([kind, shown]);
   }
+  // Put each kind beyond two silent batches. A shortcut that drops a newly
+  // visible kind must disagree with the unfiltered walk in both directions.
+  const gap = Array.from({ length: TIMELINE_TURN_BATCH * 2 + 1 }, () => events[6]);
+  const isolated: typeof events = [...gap];
+  for (const [kind, value] of cases) isolated.push([kind, value], ...gap);
+  for (const event of [
+    ...events,
+    ['turn_ended', { ending: 'failed', error_summary: 'Stopped' }] as (typeof events)[number],
+  ])
+    isolated.push(event, ...gap);
+  projected(isolated, 'claude').read((sql) => {
+    const view = new Selection(sql, 'c');
+    for (const older of [true, false]) {
+      const walk = (seek: boolean) => {
+        const keys: string[] = [];
+        for (const segment of view.segments(
+          older ? view.latest : 1,
+          older,
+          seek ? 'focus' : undefined,
+        ))
+          for (const item of segment.candidates)
+            if (belongs(segment, item, 'focus', { kind: 'timeline', key: null }, false))
+              keys.push(item.key);
+        return keys;
+      };
+      expect(walk(true)).toEqual(walk(false));
+    }
+  });
 });
 
-// The pairing is order-dependent writer state: the record can land before the machine
+// The order matters. The record can land before the machine
 // reports its call. A subagent leaving its run is layout state no other test reaches.
 test('a send-message call stands behind its record, and a subagent stands alone', () => {
   const bash = (id: string, command: string) =>
@@ -330,8 +400,10 @@ test('a send-message call stands behind its record, and a subagent stands alone'
     // Shown calls and their runs: s1 hid after its record, s2 before it; s3 reached no
     // record, and a search for the words is no send. The subagent a1 is in no run.
     expect(
-      sql.all(
-        "SELECT sequence,work_group_key FROM conversation_view_rows WHERE row_kind='tool_call' AND removed=0 ORDER BY sequence",
+      [...new Selection(sql, 'c').segments(1, false)].flatMap((s) =>
+        [...s.rows.values()]
+          .filter((r) => r.row_kind === 'tool_call')
+          .map(({ sequence, work_group_key }) => ({ sequence, work_group_key })),
       ),
     ).toEqual([
       { sequence: 2, work_group_key: 'work:e2' },
@@ -449,6 +521,21 @@ test('Focus times overlapping background tasks through cancellation on their own
     projected(rows).read(
       (sql) => read_status(sql, 'c', 'focus', live, { running: false }).rest.background_work,
     );
+  // A reused ID belongs to the nearest start, not both rows.
+  projected([...first, ['background_task_started', build], cancelled]).read((sql) => {
+    const tasks = read_page(sql, 'c', 'full').items.filter(
+      (i) => i.kind === 'row' && i.row_kind === 'background_task_started',
+    );
+    expect(tasks).toMatchObject([
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: 'cancelled' } } },
+    ]);
+  });
+  // A task that preceded the prompt belongs to no turn.
+  expect(
+    timing([['background_task_started', build], first[0], first[3], cancelled]),
+  ).toBeUndefined();
   // Losing the task without an end row must not invent a finish time.
   expect(timing(first)).toBeUndefined();
   first.push(['background_task_ended', { ...check, task_status: 'completed' }]);
@@ -505,16 +592,16 @@ test('an agent-started turn owns its work and keeps background task history', ()
         { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
       ],
       ['background_task_started', link],
-      ['background_task_started', { ...link, tool_call_id: 'call' }],
       ['turn_ended', { ending: 'completed' }],
       ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['background_task_started', { ...link, tool_call_id: 'call' }],
       ['background_task_ended', { ...link, task_status: 'failed' }],
     ],
     'claude',
   ).read((sql) => {
     for (const lens of ['focus', 'full'] as const) {
       const status = read_status(sql, 'c', lens, live, { running: true });
-      const changes = conversation_view_changes(sql, 'c', lens, 3, [], status)!;
+      const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
       expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
       expect(changes.status.background_tasks).toEqual([]);
       for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
@@ -525,9 +612,49 @@ test('an agent-started turn owns its work and keeps background task history', ()
               (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
           ),
         ).toMatchObject([
-          { key: 'e5', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+          { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
         ]);
       }
+    }
+  });
+  // Legacy launches and tasks can have identical descriptions. An absent
+  // link must preserve both rows, even alongside a later run of the same task.
+  const legacy = { task_id: link.task_id, task_description: link.task_description };
+  projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        {
+          title: 'Agent',
+          tool_kind: 'other',
+          tool_call_id: 'old',
+          detail: '{"description":"Check tests"}',
+        },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'old', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', legacy],
+      ['turn_ended', { ending: 'completed' }],
+      ['background_task_ended', { ...legacy, task_status: 'completed' }],
+      ['background_task_started', { ...link, tool_call_id: 'next' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+    ],
+    'claude',
+  ).read((sql) => {
+    for (const lens of ['focus', 'full'] as const) {
+      const rows = read_page(sql, 'c', lens).items.filter(
+        (item) =>
+          item.kind === 'row' &&
+          (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+      );
+      expect(rows).toMatchObject([
+        { key: 'e2', body: { value: { kind: 'tool_call', launches_subagent: true } } },
+        { key: 'e4', body: { value: { launches_subagent: false, task_status: 'completed' } } },
+        { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+      ]);
     }
   });
   const database = projected([
@@ -575,11 +702,6 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ).toMatchObject([
         ['e2', { value: { kind: 'background_task_started', task_status: 'completed' } }],
       ]);
-    expect(
-      sql.get<{ current_turn_key: string }>(
-        'SELECT current_turn_key FROM conversation_view_state WHERE conversation_id=?',
-        ['c'],
-      )?.current_turn_key,
-    ).toBe('turn:e5');
+    expect(new Selection(sql, 'c').latestTurn('full')?.key).toBe('turn:e5');
   });
 });

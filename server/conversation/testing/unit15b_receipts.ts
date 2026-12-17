@@ -41,23 +41,14 @@ export async function run_receipts(spec: { database: string }): Promise<unknown>
   const owner = { kind: 'owner', id: 'owner' } as const;
   const worker = { kind: 'ticket', id: 'worker' } as const;
   const checkpoints: unknown[] = [];
-  const tables = [
-    'conversations',
-    'conversation_events',
-    'conversation_lifecycle_facts',
-    'conversation_view_state',
-    'conversation_view_rows',
-    'conversation_view_turns',
-    'conversation_view_groups',
-    'conversation_view_lookups',
-  ];
+  const tables = ['conversations', 'conversation_events', 'conversation_lifecycle_facts'];
   async function capture(name: string, id: string, fates: unknown[]) {
     const rows = database.read((sql) =>
       Object.fromEntries(
         tables.map((table) => [
           table,
           sql.all(
-            `SELECT * FROM ${table} ORDER BY ${table === 'conversation_lifecycle_facts' ? 'conversation_id,turn_number,kind,operation,identity' : table === 'conversation_view_lookups' ? 'conversation_id,lookup_kind,source_sequence,lookup_id' : '1,2'}`,
+            `SELECT * FROM ${table} ORDER BY ${table === 'conversation_lifecycle_facts' ? 'conversation_id,turn_number,kind,operation,identity' : '1,2'}`,
           ),
         ]),
       ),

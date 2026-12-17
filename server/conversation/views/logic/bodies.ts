@@ -67,8 +67,8 @@ export function sent_at_milliseconds(payload: PromptEventPayload, created_at: nu
 /**
  * Whether Focus shows this event. Focus is what was said between people and agents, what
  * needs the person, and the work that runs beside the turn: background tasks and subagents.
- * Steps, working notes, Panels' own system prompts and thread changes stay in Full. The
- * writer (effects.ts) stores the answer, and every client reads it from there.
+ * Steps, working notes, Panels' own system prompts and thread changes stay in Full.
+ * The page query and the live tail use this rule for every client.
  */
 export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {

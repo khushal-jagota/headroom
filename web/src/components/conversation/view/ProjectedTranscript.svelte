@@ -20,7 +20,7 @@
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
-  import { TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
+  import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
     destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
       outgoingMessages?: readonly SentMessage[];
@@ -153,12 +153,24 @@
   function endingVersion(reference: { body_id: string; version: string }): string {
       return JSON.stringify([reference.body_id, reference.version]);
   }
-  /** Where each drawn item stands in the thread's rhythm (design direction 2.5), from what
-   *  it is and what was drawn before it. Items that draw nothing take no space. */
+  /** Where each drawn item stands in the thread's rhythm (design direction 2.5). The server's
+   *  turn is the one boundary of a piece of work: "Worked for" ends it, and the turn's gap
+   *  marks where it starts and where it ends. Inside one turn, rows stay together. Apart from
+   *  that, only the person's own message stands a turn's gap from what is around it, and a
+   *  message keeps its hover row's room under it. Items that draw nothing take no space. */
   type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
-  type Beat = 'prompt' | 'end' | 'work' | 'prose' | 'other';
-  /** The record kinds drawn as one conversation item row (icon · label · preview). */
-  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request']);
+  type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
+  /** The record kinds drawn as one conversation item row (icon · label · preview). A message
+   *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  /** Whether a message row is the person's own: the same check that draws it as their bubble.
+   *  A body too large to arrive with the page is taken to be theirs until it is read, as before.
+   *  A refused, uncertain or discarded message can carry no sender; its label decides. */
+  function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
+      const body = item.body.kind === 'inline' ? item.body.value : null;
+      if (body === null || (body.kind !== 'prompt' && body.kind !== 'prompt_refused' && body.kind !== 'prompt_uncertain' && body.kind !== 'prompt_discarded')) return true;
+      return isOwnMessage(body.sender ?? null, body.sender_label, ownSenderLabel);
+  }
   const presentation = $derived.by(() => {
       const result = new Set<string>();
       for (const item of items)
@@ -166,6 +178,21 @@
               result.add(item.key);
       return result;
   });
+  /** The turn each row that opens one opens: the server places a turn at its opening row. */
+  const openedTurns = $derived.by(() => {
+      const result = new Map<number, string>();
+      for (const item of everyItem.values())
+          if (item.kind === 'turn')
+              result.set(item.order.sequence, item.key);
+      return result;
+  });
+  /** The server's turn an item belongs to. A row that opens a turn belongs to that turn. */
+  function turnOf(item: ConversationViewItem | null): string | null {
+      if (item === null) return null;
+      if (item.kind === 'turn') return item.key;
+      if (item.kind === 'row') return openedTurns.get(item.order.sequence) ?? item.turn_key;
+      return item.turn_key;
+  }
   const layout = $derived.by(() => {
       const result = new Map<string, Rhythm>();
       const before = new Set<string>();
@@ -173,44 +200,44 @@
           if (boundary.anchorKey !== null && boundary.direction === 'older')
               before.add(boundary.anchorKey);
       let previous: Beat | null = null;
-      // A turn whose head draws nothing still starts a turn: what comes first in it takes
-      // the turn gap.
-      let turnOpens = false;
+      let previousTurn: string | null = null;
       for (const slot of drawnSlots) {
           const item = slot.item;
           // A held page edge does not establish who is adjacent across the gap.
           if (item !== null && before.has(item.key)) previous = null;
-          if (item !== null && item.kind === 'turn' && !presentation.has(item.key)) { turnOpens = true; result.set(slot.key, 'none'); continue; }
           let beat: Beat | null;
-          if (slot.local !== null || item !== null && (isMessageRow(item) || item.kind === 'row' && item.row_kind === 'agent_turn_started')) beat = 'prompt';
-          else if (item === null || !presentation.has(item.key)) beat = null;
+          if (slot.local !== null) beat = 'own';
+          else if (item === null || !presentation.has(item.key) && !isMessageRow(item)) beat = null;
+          else if (isMessageRow(item)) beat = item.kind === 'row' && ownMessage(item) ? 'own' : 'work';
           else if (item.kind === 'turn') beat = 'end';
           // Steps and every other one-row item stack as one list, row on row.
           else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
           else beat = 'other';
           if (beat === null) { result.set(slot.key, 'none'); continue; }
-          const opens = turnOpens; turnOpens = false;
-          // An agent message, or an agent-started turn, straight after an agent message (no
-          // prompt or turn break between them) is set off by a short break, not a bare gap.
-          const agentStarted = item !== null && item.kind === 'row' && item.row_kind === 'agent_turn_started';
+          // A row the server keeps outside every turn (a line between turns, a message still being
+          // sent) stands with the rows around it: only a turn that changes sets work apart.
+          const turn: string | null = (slot.local !== null ? null : turnOf(item)) ?? previousTurn;
           result.set(slot.key,
               previous === null ? 'first'
-              : previous === 'prose' && (beat === 'prose' || agentStarted) ? 'break'
+              // An agent message straight after an agent message in the same turn is set off by
+              // a short break, not a bare gap.
+              : previous === 'prose' && beat === 'prose' && turn === previousTurn ? 'break'
               // A message keeps its hover row's room under it (4 + 24, and 4 clear): what
               // follows it stands a turn's gap below, whatever it is.
-              : beat === 'prompt' || opens || messageBeat(previous) ? 'turn'
-              : previous === 'end' ? 'turn'
+              // After a turn's line, and wherever the turn changes, a new piece of work begins.
+              : beat === 'own' || messageBeat(previous) || previous === 'end' || turn !== previousTurn ? 'turn'
               : beat === 'work' && previous === 'work' ? 'row'
               : 'block');
           previous = beat;
+          previousTurn = turn;
       }
       return { rhythm: result, endsWithMessage: messageBeat(previous) };
   });
   const rhythm = $derived(layout.rhythm);
   /** A message (the person's or the agent's) carries the time-and-Copy row under it. */
   function messageBeat(beat: Beat | null): boolean {
-      return beat === 'prompt' || beat === 'prose';
+      return beat === 'own' || beat === 'prose';
   }
   /** A line drawn after the last item (live output, the stopped line, the stopped line) keeps
    *  the turn gap under a message too. */

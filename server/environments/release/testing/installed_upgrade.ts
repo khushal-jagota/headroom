@@ -331,7 +331,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',
     });
-    phase = 'seeding active conversation views before the upgrade';
+    phase = 'seeding conversation events before the upgrade';
     const histories = await seed_active_histories(
       o.base,
       url,
