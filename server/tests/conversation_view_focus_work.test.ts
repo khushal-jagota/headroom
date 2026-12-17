@@ -1,3 +1,4 @@
+import { Selection } from '../conversation/views/data/selection.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test } from 'vitest';
 import type { ConversationEventKind } from '../conversation/events.ts';
@@ -7,7 +8,6 @@ import {
   conversation_event_payload_to_canonical_json,
 } from '../conversation/record/codec.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
-import { append_projection } from '../conversation/views/data/writer.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
@@ -70,15 +70,6 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
         ['c', sequence, kind, encoded, 100 + sequence],
       );
-      append_projection(tx, [
-        {
-          conversation_id: 'c',
-          sequence,
-          kind,
-          payload: conversation_event_payload_from_canonical_json(kind, encoded),
-          created_at: 100 + sequence,
-        },
-      ]);
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [
       recorded.length,
@@ -330,8 +321,10 @@ test('a send-message call stands behind its record, and a subagent stands alone'
     // Shown calls and their runs: s1 hid after its record, s2 before it; s3 reached no
     // record, and a search for the words is no send. The subagent a1 is in no run.
     expect(
-      sql.all(
-        "SELECT sequence,work_group_key FROM conversation_view_rows WHERE row_kind='tool_call' AND removed=0 ORDER BY sequence",
+      [...new Selection(sql, 'c').segments(1, false)].flatMap((s) =>
+        [...s.rows.values()]
+          .filter((r) => r.row_kind === 'tool_call')
+          .map(({ sequence, work_group_key }) => ({ sequence, work_group_key })),
       ),
     ).toEqual([
       { sequence: 2, work_group_key: 'work:e2' },
@@ -535,11 +528,6 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ).toMatchObject([
         ['e2', { value: { kind: 'background_task_started', task_status: 'completed' } }],
       ]);
-    expect(
-      sql.get<{ current_turn_key: string }>(
-        'SELECT current_turn_key FROM conversation_view_state WHERE conversation_id=?',
-        ['c'],
-      )?.current_turn_key,
-    ).toBe('turn:e5');
+    expect(new Selection(sql, 'c').latestTurn('full')?.key).toBe('turn:e5');
   });
 });

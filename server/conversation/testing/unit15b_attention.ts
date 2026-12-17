@@ -72,7 +72,7 @@ export async function exercise(spec: {
     unix_time_now: () => now,
     monotonic_now: () => now,
   });
-  areas.startRecordReplay(core.write_admission);
+  areas.cleanConversationOutput();
   try {
     await core.start_conversation(
       new ConversationStartRequest({
@@ -100,19 +100,9 @@ export async function exercise(spec: {
       await core.wait_until_quiescent();
     }
     const native_text = (await children[0]!.inspect()).delivered_text;
-    const tables = [
-      'conversations',
-      'conversation_events',
-      'conversation_lifecycle_facts',
-      'conversation_view_state',
-      'conversation_view_rows',
-      'conversation_view_turns',
-      'conversation_view_groups',
-      'conversation_view_lookups',
-    ];
+    const tables = ['conversations', 'conversation_events', 'conversation_lifecycle_facts'];
     const orders: Record<string, string> = {
       conversation_lifecycle_facts: 'conversation_id,turn_number,kind,operation,identity',
-      conversation_view_lookups: 'conversation_id,lookup_kind,source_sequence,lookup_id',
     };
     const result = database.read((sql) => ({
       fates,

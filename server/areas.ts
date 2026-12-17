@@ -134,10 +134,7 @@ export function createAreasRuntime(
     previews,
     commitSteps,
     getRuntime: conversation.getRuntime,
-    prepareActiveViews: conversation.prepare_active_views,
-    startRecordReplay(admission?: { readonly sealed: boolean }): void {
-      conversation.start_rebuild(admission);
-    },
+    cleanConversationOutput: conversation.clean_output,
     async startNavigationServices(): Promise<void> {
       await navigation!.start();
     },

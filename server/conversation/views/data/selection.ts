@@ -1,0 +1,282 @@
+/** Read complete turn segments around the cursor. Only the requested page needs bodies. */
+import type { ReadSql } from '../../../core/database/contracts.ts';
+import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
+import type { ConversationEventKind } from '../../events.ts';
+import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
+import { PROMPT_OUTCOMES } from '../../record/data/sender.ts';
+import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
+import { event_effect } from '../logic/effects.ts';
+import { layout, belongs, type Segment, type Source, type Candidate } from '../logic/layout.ts';
+import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
+import { TIMELINE_TURN_BATCH } from '../configuration.ts';
+
+interface Fact {
+  sequence: number;
+  kind: ConversationEventKind;
+  created_at: number;
+  payload: string;
+}
+type Position = { sequence: number };
+const calls = "kind IN ('tool_call_started','tool_call_finished')";
+
+export function message_sequence(
+  sql: ReadSql,
+  id: string,
+  sender: string,
+  before = Number.MAX_SAFE_INTEGER,
+) {
+  return sql.get<Position>(
+    `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES}
+   AND json_extract(payload,'$.sender_message_id')=? AND sequence<?
+   AND (kind!='prompt_discarded' OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0))
+   ORDER BY sequence DESC LIMIT 1`,
+    [id, sender, before],
+  )?.sequence;
+}
+
+export class Selection {
+  readonly sql: ReadSql;
+  readonly id: string;
+  readonly backend: BackendInstanceId;
+  readonly latest: number;
+  constructor(sql: ReadSql, id: string) {
+    this.sql = sql;
+    this.id = id;
+    const record = sql.get<{ backend_key: BackendInstanceId; latest_sequence: number }>(
+      'SELECT backend_key,latest_sequence FROM conversations WHERE conversation_id=?',
+      [id],
+    );
+    if (!record) throw new Error('Conversation is absent');
+    this.backend = record.backend_key;
+    this.latest = record.latest_sequence;
+  }
+  private edge(sequence: number, older: boolean, count: number) {
+    const comparison = older ? '<' : '>=',
+      order = older ? 'DESC' : 'ASC';
+    return (
+      this.sql.get<Position>(
+        `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='turn_ended'
+      AND sequence${comparison}? ORDER BY sequence ${order} LIMIT 1 OFFSET ?`,
+        [this.id, sequence, count - 1],
+      )?.sequence ?? (older ? 0 : this.latest)
+    );
+  }
+  // These identities can outlive a turn. In particular a task can finish after
+  // another turn starts. Only unmatched ends and still-open starts need the seek.
+  private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
+    const { lookup_kind, lookup_id } = fact.effect;
+    let predicate: string;
+    switch (lookup_kind) {
+      case 'tool':
+        predicate = `${calls} AND kind='tool_call_${previous ? 'started' : 'finished'}' AND json_extract(payload,'$.tool_call_id')=?`;
+        break;
+      case 'background_task':
+        predicate = `kind='background_task_${previous ? 'started' : 'ended'}' AND json_extract(payload,'$.task_id')=?`;
+        break;
+      case 'credential_request':
+        predicate = "kind='credential_request' AND json_extract(payload,'$.request.request_id')=?";
+        break;
+      default:
+        return;
+    }
+    const first = lookup_kind === 'credential_request' ? previous : !previous;
+    return this.sql.get<Position>(
+      `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${predicate}
+      AND sequence${previous ? '<' : '>'}? ORDER BY sequence ${first ? 'ASC' : 'DESC'} LIMIT 1`,
+      [this.id, lookup_id, fact.sequence],
+    )?.sequence;
+  }
+  private resolve(events: Source[], first: number, last: number) {
+    const open = new Map<string, Source>();
+    for (const fact of events) {
+      const { effect, sequence, payload } = fact;
+      if (
+        effect.sender_message_id &&
+        message_sequence(this.sql, this.id, effect.sender_message_id) !== sequence
+      ) {
+        fact.removed = true;
+        fact.changed_sequence = this.sql.get<Position>(
+          `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES}
+          AND json_extract(payload,'$.sender_message_id')=? AND sequence>? AND (kind!='prompt_discarded' OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0)) ORDER BY sequence LIMIT 1`,
+          [this.id, effect.sender_message_id, sequence],
+        )!.sequence;
+      }
+      if (effect.row_kind === 'prompt_refused' || effect.row_kind === 'prompt_uncertain') {
+        const resend = this.sql.get<Position>(
+          `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='prompt'
+          AND json_extract(payload,'$.reconciles_sequence') IS NOT NULL AND json_extract(payload,'$.reconciles_sequence')=? AND sequence>? ORDER BY sequence LIMIT 1`,
+          [this.id, sequence, sequence],
+        );
+        if (resend) {
+          fact.removed = true;
+          fact.changed_sequence = resend.sequence;
+        }
+      }
+      if (!effect.lookup_kind) continue;
+      const key = effect.lookup_kind + ':' + effect.lookup_id;
+      if (effect.settlement) {
+        const source = open.get(key);
+        if (source) {
+          source.settlement_sequence = source.changed_sequence = sequence;
+          if (
+            (payload.kind === 'permission_answered' || payload.kind === 'user_input_answered') &&
+            payload.fate === 'saved' &&
+            payload.answer_id
+          ) {
+            const applied = this.sql.get<Position>(
+              "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='answer_applied' AND json_extract(payload,'$.answer_id')=? ORDER BY sequence DESC LIMIT 1",
+              [this.id, payload.answer_id],
+            );
+            source.changed_sequence = Math.max(
+              sequence,
+              applied?.sequence ?? 0,
+              events.at(-1)?.payload.kind === 'turn_ended' ? last : 0,
+            );
+          }
+          if (effect.lookup_kind === 'user_input') open.delete(key);
+          effect.row_kind = null;
+          continue;
+        }
+        if (first > 1 && this.partner(fact, true) !== undefined) {
+          effect.row_kind = null;
+          continue;
+        }
+        if (effect.lookup_kind !== 'credential_request') continue;
+      }
+      open.set(key, fact);
+    }
+    if (last < this.latest)
+      for (const fact of open.values()) {
+        if (fact.settlement_sequence !== null && fact.effect.lookup_kind !== 'credential_request')
+          continue;
+        const next = this.partner(fact, false);
+        if (next !== undefined) {
+          fact.settlement_sequence = next;
+          fact.changed_sequence = next;
+        }
+      }
+    return layout(first, last, events);
+  }
+  private batch(sequence: number, older: boolean, count: number): Segment[] {
+    const first = this.edge(sequence, true, older ? count : 1) + 1;
+    const last = this.edge(sequence, false, older ? 1 : count);
+    const facts = this.sql.all<Fact>(
+      `SELECT sequence,created_at,kind,payload FROM conversation_events
+      WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND kind NOT IN ('plan_updated','dangerous_mode_released','explicit_reply_missing','answer_applied') ORDER BY sequence`,
+      [this.id, first, last],
+    );
+    let start = first,
+      events: Source[] = [];
+    const segments: Segment[] = [];
+    for (const row of facts) {
+      const payload = decode(row.kind, row.payload);
+      const subagent =
+        (payload.kind === 'tool_call_started' || payload.kind === 'background_task_started') &&
+        launches_subagent(payload, this.backend);
+      events.push({
+        payload,
+        sequence: row.sequence,
+        created_at: row.created_at,
+        subagent,
+        sends_message: payload.kind === 'tool_call_started' && sends_panels_message(payload),
+        effect: event_effect(payload, subagent),
+        settlement_sequence: null,
+        changed_sequence: row.sequence,
+        removed: false,
+      });
+      if (payload.kind === 'turn_ended') {
+        segments.push(this.resolve(events, start, row.sequence));
+        events = [];
+        start = row.sequence + 1;
+      }
+    }
+    if (start <= last) segments.push(this.resolve(events, start, last));
+    return segments;
+  }
+  at(sequence: number) {
+    if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.latest) return;
+    return this.batch(sequence, true, 1)[0];
+  }
+  *segments(sequence: number, older = true, batch = TIMELINE_TURN_BATCH): Generator<Segment> {
+    while (sequence > 0 && sequence <= this.latest) {
+      const records = this.batch(sequence, older, batch);
+      if (older) records.reverse();
+      yield* records;
+      const edge = records.at(-1)!;
+      sequence = older ? edge.first - 1 : edge.last + 1;
+    }
+  }
+  latestTurn(lens: ConversationViewLens) {
+    for (const segment of this.segments(this.latest, true, 1))
+      if (segment.turn && (lens === 'full' || segment.turn.focus_head)) return segment.turn;
+    return null;
+  }
+  *members(
+    lens: ConversationViewLens,
+    scope: ViewHistoryScope,
+    stopped: boolean,
+    cursor: ViewPageCursor | null,
+    older: boolean,
+  ): Generator<[Segment, Candidate]> {
+    const selected = scope.kind === 'timeline' ? null : this.at(Number(scope.key?.split(':e')[1]));
+    const sequence = cursor?.order.sequence ?? (older ? this.latest : 1);
+    const segments =
+      selected === null
+        ? this.segments(older ? Math.min(sequence, this.latest) : Math.max(sequence, 1), older)
+        : selected
+          ? [selected]
+          : [];
+    for (const s of segments) {
+      const items = s.candidates;
+      for (let i = 0; i < items.length; i++) {
+        const c = items[older ? items.length - 1 - i : i];
+        if (cursor) {
+          const cmp = c.sequence - sequence || c.slot - cursor.order.slot;
+          if (older ? cmp >= 0 : cmp <= 0) continue;
+        }
+        if (belongs(s, c, lens, scope, stopped)) yield [s, c];
+      }
+    }
+  }
+
+  // A tail must revisit an earlier segment when a new fact changes a row there.
+  *affected(after: number) {
+    const visited = new Set<number>();
+    for (const s of this.segments(after + 1, false)) {
+      yield s;
+      if (s.first <= 1) continue;
+      const prior = new Set<number>();
+      const events = this.sql.all<Fact>(
+        `SELECT kind,sequence,payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
+        AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','tool_call_finished','background_task_ended','credential_request','answer_applied')`,
+        [this.id, Math.max(after + 1, s.first), s.last],
+      );
+      for (const row of events) {
+        const payload = decode(row.kind, row.payload);
+        const effect = event_effect(payload);
+        if (effect.sender_message_id)
+          prior.add(
+            message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,
+          );
+        if (effect.reconciles_sequence) prior.add(effect.reconciles_sequence);
+        if (effect.settlement)
+          prior.add(this.partner({ sequence: row.sequence, effect }, true) ?? 0);
+        if (payload.kind === 'answer_applied')
+          prior.add(
+            this.sql.get<Position>(
+              "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_answered','user_input_answered') AND json_extract(payload,'$.answer_id')=? ORDER BY sequence DESC LIMIT 1",
+              [this.id, payload.answer_id],
+            )?.sequence ?? 0,
+          );
+      }
+      for (const seq of prior) {
+        if (!seq || seq >= s.first || seq > after) continue;
+        const old = this.at(seq);
+        if (old && old.last <= after && !visited.has(old.first)) {
+          visited.add(old.first);
+          yield old;
+        }
+      }
+    }
+  }
+}

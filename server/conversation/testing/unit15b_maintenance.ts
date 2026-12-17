@@ -65,19 +65,10 @@ export async function run(spec: Spec): Promise<unknown> {
     unix_time_now: () => now,
     monotonic_now: () => now,
   });
-  areas.startRecordReplay(core.write_admission);
+  areas.cleanConversationOutput();
   const identity = spec.case === 'replaced' ? 'old' : 'c';
   const checkpoints: Record<string, unknown>[] = [];
-  const tables = [
-    'conversations',
-    'conversation_events',
-    'conversation_lifecycle_facts',
-    'conversation_view_state',
-    'conversation_view_rows',
-    'conversation_view_turns',
-    'conversation_view_groups',
-    'conversation_view_lookups',
-  ];
+  const tables = ['conversations', 'conversation_events', 'conversation_lifecycle_facts'];
   const send = async (text: string, notice = false, steer = false, wake = false) => {
     sequence++;
     return delivery_fate_json(
@@ -116,7 +107,7 @@ export async function run(spec: Spec): Promise<unknown> {
         tables.map((table) => [
           table,
           sql.all(
-            `SELECT * FROM ${table} ORDER BY ${table === 'conversation_lifecycle_facts' ? 'conversation_id,turn_number,kind,operation,identity' : table === 'conversation_view_lookups' ? 'conversation_id,lookup_kind,source_sequence,lookup_id' : '1,2'}`,
+            `SELECT * FROM ${table} ORDER BY ${table === 'conversation_lifecycle_facts' ? 'conversation_id,turn_number,kind,operation,identity' : '1,2'}`,
           ),
         ]),
       ),

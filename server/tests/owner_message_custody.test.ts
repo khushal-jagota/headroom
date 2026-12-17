@@ -17,7 +17,7 @@ import {
   capture_conversation_attention,
   conversation_attention,
 } from '../notifications/attention.ts';
-import { read_row } from '../conversation/views/data/storage.ts';
+import { read_page, read_row } from '../conversation/views/data/storage.ts';
 import { Deferred } from '../core/deferred.ts';
 import { AgentWrites } from '../executor/home_agent_writes.ts';
 import { InboxStore } from '../executor/data/inbox.ts';
@@ -223,11 +223,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
         ),
       ),
     ).toEqual([]);
-    expect(
-      f.database.read((sql) =>
-        sql.get("SELECT * FROM conversation_view_rows WHERE conversation_id='core'"),
-      ),
-    ).toBeUndefined();
+    expect(f.database.read((sql) => read_page(sql, 'core', 'full').items[0])).toBeUndefined();
     expect(f.core.conversation_state('core')!.save_failure).toBeNull();
     fail_commit = false;
     const receipt = await send();

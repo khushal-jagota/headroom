@@ -61,7 +61,6 @@ import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
-import { ConversationViewRebuilder } from '../conversation/views/data/rebuild.ts';
 import * as recovery from '../conversation/deploy_interruptions/coordinator.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
@@ -836,7 +835,6 @@ test('startServer reconciles before core construction and a route collision star
   const producers = [
     vi.spyOn(PreviewService.prototype, 'start'),
     vi.spyOn(ScopedDelivery.prototype, 'start'),
-    vi.spyOn(ConversationViewRebuilder.prototype, 'start'),
     vi.spyOn(recovery, 'run_automatic_recovery'),
     vi.spyOn(MetricsRuntime.prototype, 'start'),
     vi.spyOn(UpdateService.prototype, 'start'),

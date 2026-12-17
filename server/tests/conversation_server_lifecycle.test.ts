@@ -43,7 +43,7 @@ import {
 } from '../conversation/backends/contracts.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
-import { ConversationViewRebuilder } from '../conversation/views/data/rebuild.ts';
+import { read_page } from '../conversation/views/data/storage.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { agent_resolve } from '../runtime/conversation_start.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
@@ -236,7 +236,7 @@ test('normal staged server serves the reconciled record through real publication
   replacement.close();
 });
 
-// Distinct gap: an initialization exception must stop the rebuilder/drain the
+// Distinct gap: an initialization exception must drain the
 // existing record and release the actual borrowed ownership, without an HTTP app.
 test('partial startup failure drains the record and releases the exact lease', async () => {
   const f = setup();
@@ -378,7 +378,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       },
     ],
   });
-  // Existing actual-core host also proves replay admission without counting it as busy.
+  // The first read after a restart works even when the update gate holds all writes.
   f.database.write((tx) => {
     for (const id of ['replay-first', 'replay-second']) {
       tx.run(
@@ -394,38 +394,6 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     }
   });
   let ready = false;
-  const coverage = (conversation_id: string) =>
-    f.database.read(
-      (sql) =>
-        sql.get<{ through_sequence: number }>(
-          'SELECT through_sequence FROM conversation_view_state WHERE conversation_id=?',
-          [conversation_id],
-        )?.through_sequence,
-    );
-  let begin_replay!: () => void;
-  const rebuild_start = ConversationViewRebuilder.prototype.start;
-  vi.spyOn(ConversationViewRebuilder.prototype, 'start').mockImplementation(function (
-    this: ConversationViewRebuilder,
-    database,
-    admission_closed,
-  ) {
-    expect(ready).toBe(true);
-    expect(context.core).toBeDefined();
-    context.publication.current_read();
-    expect(context.core!.write_admission.active).toBe(false);
-    // Exercise the admission hold after the independent one-shot startup recovery.
-    // Both use the real workspace gate, so sealing it earlier also refuses that recovery.
-    begin_replay = () => {
-      let sealed_after_first = false;
-      rebuild_start.call(this, database, () => {
-        if (!sealed_after_first && coverage('replay-first') === 1) {
-          context.core!.write_admission.close('update', 'sealed');
-          sealed_after_first = true;
-        }
-        return admission_closed!();
-      });
-    };
-  });
   const create_app = application.createApp;
   vi.spyOn(application, 'createApp').mockImplementation(async (...args) => {
     const app = await create_app(...args);
@@ -574,12 +542,15 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
           .some((text) => text.includes(RECOVERY_PROMPT)),
       ).toBe(true),
     );
-    begin_replay();
-    await vi.waitFor(() => expect(context.core!.write_admission.sealed).toBe(true));
-    expect(coverage('replay-first')).toBe(1);
-    expect(coverage('replay-second')).toBeUndefined();
+    expect(ready).toBe(true);
+    context.publication.current_read();
+    expect(context.core!.write_admission.active).toBe(false);
+    context.core!.write_admission.close('update', 'sealed');
+    for (const id of ['replay-first', 'replay-second'])
+      expect(f.database.read((sql) => read_page(sql, id, 'full').items)).toMatchObject([
+        { key: 'e1' },
+      ]);
     context.core!.write_admission.reopen('update');
-    await vi.waitFor(() => expect(coverage('replay-second')).toBe(1), { timeout: 5000 });
     const recovered = registry.child('retained');
     await recovered.finish();
     await recovered.flush_events();
