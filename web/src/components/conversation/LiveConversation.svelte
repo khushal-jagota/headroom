@@ -49,6 +49,7 @@
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
+  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessageFate } from "../../lib/conversation/sentMessages/fate";
@@ -175,7 +176,10 @@
     // again on every change. It reads when the Mac is back.
     enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
   }), () => queryClient);
-  let pickerReadError = $derived(pickerTicketId !== null && pickerQuery.error ? sentenceFor(pickerQuery.error) : null);
+  let pickerReadError = $derived.by(() => {
+    const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
+    return problem ? sentenceFor(problem) : null;
+  });
   async function retryScopedChoices(): Promise<void> {
     if (pickerTicketId === null) return;
     await queryClient.fetchQuery({...queries.ticketBackends(pickerTicketId,
@@ -710,15 +714,26 @@
     }
     errorNote = null;
     fateNote = null;
+    // The destination is taken at the press, so a send that waits below goes where it was typed.
     const target = ledger;
+    const conversationTarget = sendContext ? sendContext.expectedConversationId
+      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
+    // A message typed while Panels cannot be reached stays in the box with a note. In the first
+    // seconds of a drop it waits, and goes if the connection is back in time.
+    if (fromComposer) {
+      try { await reachPanels(NOT_SENT_UNREACHABLE); }
+      catch (problem) {
+        if (!isPanelsUnreachable(problem)) throw problem;
+        errorNote = problem.message;
+        return "refused";
+      }
+    }
     // A loaded ledger takes the message in this same task, so it is drawn before the dock opens
     // and finds its place at the end of the thread. A send while saved messages still load waits
     // only for that read, and is never dropped.
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
-    const conversationTarget = sendContext ? sendContext.expectedConversationId
-      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
     const pieces = content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
     const { content: _sentContent, ...request } = sendBodyFor({
       message: { content: pieces, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
@@ -770,7 +785,9 @@
     if (!sendOwner || readOnly || !target.find(messageId)) return;
     const currentDestination = () => conversationId ?? openedId;
     const startingDestination = currentDestination();
-    try {
+    // A second press while the first waits for Panels or is still going would send the words twice.
+    await pressOnce(`send-again:${messageId}`, async () => { try {
+      await reachPanels(NOT_SENT_UNREACHABLE);
       await target.check([messageId]);
       const message = target.find(messageId);
       if (!message || readOnly || target !== ledger) return;
@@ -790,7 +807,7 @@
       if (message.fate.kind === "no_answer" || message.fate.kind === "checking") await target.post(messageId, sendMessage);
     } catch (error) {
       errorNote = sentenceFor(error);
-    }
+    } });
   }
 
   function stopDrawing(messageId: string): Promise<boolean> {
@@ -800,6 +817,7 @@
   async function stop(): Promise<void> {
     if (readOnly || openedId === null) return;
     try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
       await interruptConversation(openedId);
       void refreshView();
     } catch (error) {
@@ -819,6 +837,8 @@
     errorNote = null;
     const senderMessageId = view?.held_prompts.find((held) => held.held_prompt_id === heldPromptId)?.sender_message_id ?? null;
     let discarded: boolean;
+    try { await reachPanels(NOT_DONE_UNREACHABLE); }
+    catch (error) { errorNote = sentenceFor(error); return false; }
     try {
       ({ discarded } = await discardHeldPrompt(openedId, heldPromptId, forEdit));
     } catch (error) {
@@ -841,6 +861,7 @@
     if (readOnly || openedId === null) return;
     errorNote = null;
     try {
+      await reachPanels(NOT_SENT_UNREACHABLE);
       const promotedMessageId = view?.held_prompts.find(
         (held) => held.held_prompt_id === heldPromptId
       )?.sender_message_id ?? null;
@@ -868,7 +889,11 @@
     askNoteSaved = false;
     busy = true;
     try {
-      const { fate } = await answerPermissionAsk(openedId, askId, optionId);
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // An answer that waited goes only to the ask it was pressed on.
+      if (openedId !== pressedIn || ask?.askId !== askId) return;
+      const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
@@ -891,7 +916,11 @@
     askNoteSaved = false;
     busy = true;
     try {
-      const { fate } = await answerUserInput(openedId, requestId, answers);
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // Answers that waited go only to the question they were given for.
+      if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
+      const { fate } = await answerUserInput(pressedIn, requestId, answers);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
@@ -981,6 +1010,8 @@
     // already subscribing again by itself and this joins that, and a first read that failed
     // before the socket was ready opens the conversation again.
     const stopWatchingTheConnection = onConnected(() => {
+      if (errorNote === NOT_SENT_UNREACHABLE || errorNote === NOT_DONE_UNREACHABLE) errorNote = null;
+      if (askNote === NOT_DONE_UNREACHABLE) askNote = null;
       void ledger.check();
       const transcriptIsVisible = documentIsVisible && conversationState !== "rest";
       if (!transcriptIsVisible && !shownSentMessages.some(isWaitingOnTheRecord)) return;

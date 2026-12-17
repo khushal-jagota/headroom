@@ -7,6 +7,7 @@
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
+  import { shownReadError } from "../lib/connectionSign";
   import { queries } from "../lib/queryCatalogue";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
@@ -92,7 +93,7 @@
           {/key}
         {:else if ownerError || ownerLoaded}
           <p data-artifact-owner-unavailable>The artifact's conversation is unavailable.</p>
-          {#if ownerError}<ErrorLine error={ownerError} />{/if}
+          {#if shownReadError(ownerError, owner !== null)}<ErrorLine error={ownerError} />{/if}
         {:else}<p>Loading the artifact's conversation…</p>{/if}
       {/snippet}
     </ManagerFrame>

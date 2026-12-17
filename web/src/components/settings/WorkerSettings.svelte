@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownReadError } from "../../lib/connectionSign";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
@@ -66,7 +67,7 @@
 <SettingsPage title={name} parent={detail === null ? undefined : { label: "Workers", href: settingsHref("workers") }}>
   {#if detail === null}
     <ResourceState shape="rows" error={workers.error} loading={workers.isFetching} hasData={Boolean(workers.data)} loadingText="Loading Workers…">
-      {#if manifests.error}<ErrorLine error={manifests.error} />{/if}
+      {#if shownReadError(manifests.error, manifests.data !== undefined)}<ErrorLine error={manifests.error} />{/if}
       {#if workers.data}
         <SettingsSection first>
           {#each sortedWorkers as item (item.worker_type)}

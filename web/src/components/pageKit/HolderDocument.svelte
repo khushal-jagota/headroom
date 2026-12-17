@@ -12,6 +12,7 @@
  import {chartDatasets,chosenRanges,mergeParts,partPath,type ChartPart} from '../../lib/pageKit/chartParts';
  import PageDocument from './PageDocument.svelte';
  import ErrorLine from '../ErrorLine.svelte';
+ import { shownReadError } from '../../lib/connectionSign';
  let {holder}:{holder:ManagerPrincipal}=$props();
  let width=$state(0);
  let narrow=$derived(width<=640);
@@ -48,7 +49,7 @@
  }));
 </script>
 <div bind:clientWidth={width} bind:this={root} data-holder-page={ownerId}>
- {#if page.error}<ErrorLine error={page.error}/>{/if}
- {#if readings.error}<ErrorLine error={readings.error}/>{/if}
+ {#if shownReadError(page.error, page.data !== undefined)}<ErrorLine error={page.error}/>{/if}
+ {#if shownReadError(readings.error, readings.data !== undefined)}<ErrorLine error={readings.error}/>{/if}
  {#if page.data?.page}<PageDocument document={page.data.page} showHeader={false}/>{/if}
 </div>

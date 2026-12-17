@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
@@ -62,6 +63,8 @@
   const pending = $derived(!loaded && !error);
   let markingRead = $derived(markingReadConversations.has(conversationId));
   let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
+  // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
+  const shownProblem = $derived([error, markReadFailure, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
@@ -121,6 +124,7 @@
     markReadFailures.delete(conversationId);
     try {
       const bound = through;
+      await reachPanels(NOT_DONE_UNREACHABLE);
       await advanceOwnerRead(conversationId, bound);
       // The copy that was pressed answers for it, even when its artifact closed meanwhile.
       if (!leaving) { leaving = true; onResolved(bound); }
@@ -169,7 +173,7 @@
           sendDisabled={markingRead || !composer.ready || !through}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
-        {#if error || markReadFailure || composer.error}<ErrorLine error={error ?? markReadFailure ?? composer.error}/>{/if}
+        {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
 </div>
