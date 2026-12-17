@@ -142,7 +142,7 @@ enum ConversationItemPresentation {
         -> (decisions: [ConversationBody.StepDecision], brief: String?) {
         let brief = opener.brief.trimmingCharacters(in: .whitespacesAndNewlines)
         if lens == .focus { return (opener.decisions.filter(\.inFocus), nil) }
-        return (opener.decisions, brief.isEmpty ? nil : brief)
+        return (opener.decisions, brief.isEmpty && opener.briefAttachments.isEmpty ? nil : brief)
     }
 
     /// The Worker brief after an opener's decisions, folded behind one line.

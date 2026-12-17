@@ -86,6 +86,8 @@ export interface ViewWorkerStepOpener {
   /** The opener's words after its decisions. Full shows them folded. Openers recorded before
    *  decisions were recorded keep their whole text here, notes included. */
   brief: string;
+  /** Pictures and files that belong to no shown decision, such as an old opener's. */
+  brief_attachments: Array<ViewMessagePiece>;
 }
 
 /** A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note. */

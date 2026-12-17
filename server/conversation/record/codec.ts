@@ -308,6 +308,7 @@ export function conversation_event_payload_from_canonical_json(
         ...promptFields(stored),
         mode: mode(stored),
         failure_detail: optionalText(stored, 'failure_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_discarded':
       return new E.PromptDiscardedEventPayload({
@@ -567,20 +568,21 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
-              ...(payload.step_decisions.length
-                ? {
-                    step_decisions: payload.step_decisions.map((decision) => ({
-                      decision: decision.decision,
-                      field_label: decision.field_label,
-                      proposal_id: decision.proposal_id,
-                      decided_by: { kind: decision.decided_by.kind, id: decision.decided_by.id },
-                      decided_by_label: decision.decided_by_label,
-                      note: decision.note,
-                      attachment_count: decision.attachment_count,
-                      worker_text: decision.worker_text,
-                    })),
-                  }
-                : {}),
+            }
+          : {}),
+        ...((payload.kind === 'prompt' || payload.kind === 'prompt_delivery_uncertain') &&
+        payload.step_decisions.length
+          ? {
+              step_decisions: payload.step_decisions.map((decision) => ({
+                decision: decision.decision,
+                field_label: decision.field_label,
+                proposal_id: decision.proposal_id,
+                decided_by: { kind: decision.decided_by.kind, id: decision.decided_by.id },
+                decided_by_label: decision.decided_by_label,
+                note: decision.note,
+                attachment_count: decision.attachment_count,
+                worker_text: decision.worker_text,
+              })),
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'

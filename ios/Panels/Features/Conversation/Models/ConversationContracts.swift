@@ -184,6 +184,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
         let decisions: [StepDecision]
         /// The opener's words after its decisions. Full shows them folded.
         let brief: String
+        /// Pictures and files that belong to no shown decision, such as an old opener's.
+        let briefAttachments: [Piece]
     }
     /// A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note.
     struct StepDecision: Equatable, Codable, Sendable {

@@ -90,7 +90,6 @@ export interface WorkerStepStartOptions {
   /** The existing upload owner pins and adopts files from accepted decisions. */
   upload_service?: VideoUploadService;
 }
-/** The pictures and files a saved decision command carries. */
 /**
  * What the opener's decision notes record about their decisions, for its prompt row. The record
  * stops at a note whose decide operation is missing: its words and the rest stay in the brief.
@@ -119,13 +118,14 @@ function step_decisions(
       proposal_id: proposal_id === null ? null : Number(proposal_id),
       decided_by,
       decided_by_label: actor_name(sql, decided_by),
-      note: command.message ?? null,
+      note: command.message ? command.message : null,
       attachment_count: command.attachments?.length ?? 0,
       worker_text: row.model_text,
     });
   }
   return recorded;
 }
+/** The pictures and files a saved decision command carries. */
 function decision_attachments(command_json: string | null): SentPiece[] {
   if (command_json === null) return [];
   const command = JSON.parse(command_json) as { attachments?: SentPiece[] };

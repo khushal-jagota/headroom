@@ -865,13 +865,14 @@
          "in_focus": false
         }
        ],
-       "brief": "Work ticket t_abc — the brief."
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
       }
      }
     }
    }
   ],
-  "body_bytes": 5235,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
@@ -1741,13 +1742,14 @@
          "in_focus": false
         }
        ],
-       "brief": "Work ticket t_abc — the brief."
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
       }
      }
     }
    }
   ],
-  "body_bytes": 5235,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
@@ -3352,13 +3354,14 @@
          "in_focus": false
         }
        ],
-       "brief": "Work ticket t_abc — the brief."
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
       }
      }
     }
    }
   ],
-  "body_bytes": 6428,
+  "body_bytes": 6451,
   "older": null,
   "newer": null
  },
@@ -4578,13 +4581,14 @@
          "in_focus": false
         }
        ],
-       "brief": "Work ticket t_abc — the brief."
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
       }
      }
     }
    }
   ],
-  "body_bytes": 6428,
+  "body_bytes": 6451,
   "older": null,
   "newer": null
  },

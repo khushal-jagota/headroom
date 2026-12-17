@@ -710,8 +710,8 @@ test('decisions split from their Worker brief, and every turn keeps its Focus li
       opener([decision(owner, 'Make it one line.', 1), decision(chief, null, 1)], [image, file]),
     ],
     ended,
-    // 6-7: an opener recorded before decisions were recorded.
-    ['prompt', opener([])],
+    // 6-7: an opener recorded before decisions were recorded, with a picture.
+    ['prompt', opener([], [image])],
     ended,
   ]);
   database.read((sql) => {
@@ -759,9 +759,28 @@ test('decisions split from their Worker brief, and every turn keeps its Focus li
           },
         ],
         brief: BRIEF,
+        brief_attachments: [],
       },
     });
-    // An old opener is all brief, its note included.
-    expect(body(6)).toMatchObject({ worker_step: { decisions: [], brief: BRIEF } });
+    // An old opener is all brief, its note and picture included.
+    expect(body(6)).toMatchObject({
+      worker_step: {
+        decisions: [],
+        brief: BRIEF,
+        brief_attachments: [{ piece: 'image', stored_file_id: 'f1' }],
+      },
+    });
   });
+});
+
+// A steer whose delivery is uncertain is sent again later from its stored record. The record
+// must keep the opener's decisions, or the resent opener shows as a plain brief.
+test('an uncertain opener keeps its decisions through storage', () => {
+  const values = { ...opener([decision(owner, 'Make it one line.')]), mode: 'steer' };
+  for (const kind of ['prompt', 'prompt_delivery_uncertain'] as const) {
+    const stored = conversation_event_payload_to_canonical_json(
+      conversation_event_payload_from_canonical_json(kind, JSON.stringify(values)),
+    );
+    expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
+  }
 });

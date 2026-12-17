@@ -166,27 +166,28 @@ export function opens_focus_turn(payload: ConversationEventPayload | undefined):
 }
 /**
  * An opener's decisions and the brief after them. Its pictures and files belong to the
- * decisions, in order. An opener recorded before decisions were recorded is all brief.
+ * decisions, in order, by each one's count. An opener recorded before decisions were recorded
+ * is all brief, with all its files.
  */
 function worker_step_opener(source: PromptEventPayload): ViewWorkerStepOpener {
   const shown = shown_decisions(source);
   const words = opener_words(source);
-  if (shown.length === 0) return { decisions: [], brief: words };
   const files = content_pieces(source.content).filter((piece) => piece.piece !== 'text');
-  const decisions = shown.map((decision, index) => ({
+  const decisions = shown.map((decision) => ({
     decision: decision.decision,
     field_label: decision.field_label,
     decided_by: decision.decided_by,
     decided_by_label: decision.decided_by_label,
     note: decision.note,
-    // The last decision keeps any file that the counts do not place.
-    attachments: files.splice(
-      0,
-      index === shown.length - 1 ? files.length : decision.attachment_count,
-    ),
+    attachments: files.splice(0, decision.attachment_count),
     in_focus: decision_in_focus(decision),
   }));
-  return { decisions, brief: words.slice(decisions_prefix(source).length) };
+  return {
+    decisions,
+    brief: shown.length ? words.slice(decisions_prefix(source).length) : words,
+    // The files of words that stayed in the brief stay with it.
+    brief_attachments: files,
+  };
 }
 export interface RowBodyOptions {
   created_at: number;

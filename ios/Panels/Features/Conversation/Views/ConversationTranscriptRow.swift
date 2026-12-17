@@ -318,7 +318,8 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision,
                     name: agentName(decision.decidedBy, label: decision.decidedByLabel)))
                     .accessibilityIdentifier("conversation-step-decision")
-                let said = (decision.note.map { [ConversationBody.Piece(piece: "text", text: $0, fileName: nil)] } ?? []) + decision.attachments
+                let note = decision.note.flatMap { $0.isEmpty ? nil : ConversationBody.Piece(piece: "text", text: $0, fileName: nil) }
+                let said = (note.map { [$0] } ?? []) + decision.attachments
                 if !said.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(said.enumerated()), id: \.offset) { _, piece in
@@ -332,7 +333,14 @@ struct ConversationTranscriptRow: View {
             }
             if let brief = shown.brief {
                 ConversationItemRow(line: ConversationItemPresentation.workerBrief(brief), open: $open, copyText: { brief }) {
-                    ConversationItemWords { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact) }
+                    ConversationItemWords {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact) }
+                            ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
+                                ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
+                            }
+                        }
+                    }
                 }
                 .accessibilityIdentifier("conversation-worker-brief")
             }

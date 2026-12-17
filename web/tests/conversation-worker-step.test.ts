@@ -26,6 +26,7 @@ function draw(lens: "focus" | "full"): string {
             note: null, attachments: [], in_focus: false },
         ],
         brief: "Work ticket t_synthetic — the brief.",
+        brief_attachments: [],
       },
     },
   );
