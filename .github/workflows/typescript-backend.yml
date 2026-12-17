@@ -1,4 +1,4 @@
-name: TypeScript backend checkpoint and conversation comparison
+name: TypeScript backend checkpoint and conversation comparison with scroll proof
 
 on:
   pull_request:

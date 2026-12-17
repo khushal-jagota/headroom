@@ -20,7 +20,7 @@ test('browser reading probe',async({signalServer,browser})=>{
  await promisify(execFile)(process.execPath,['.seed.mjs',server.dbPath,id,String(n),name],{cwd:name==='staging'?staging.environment.PLAN_APP_ROOT||join(process.cwd(),'../..','.baseline'):join(process.cwd(),'../..'),env:server.environment})
  targets.push({name,server,ticket})
  }
- for(let r=0;r<25;r++)for(const target of r%2?[...targets].reverse():targets){
+ for(let r=0;r<41;r++)for(const target of r%2?[...targets].reverse():targets){
  const {server,ticket,name}=target
  const context=await browser.newContext({viewport:{width:1280,height:800}})
  const page=await context.newPage();page.setDefaultTimeout(12000)
@@ -57,27 +57,29 @@ test('browser reading probe',async({signalServer,browser})=>{
  all.push({name,id,r,...result})
  writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
  expect(result.first).toBeGreaterThan(0)
- if(r===24&&id==='long'){
+ if(r===40&&id==='long'&&name==='candidate'){
  await page.screenshot({path:join(dir,name+'-open.png')})
  const t=page.locator('[data-conversation-thread]')
  const response=page.waitForResponse(r=>r.url().includes('/view/pages')&&r.status()===200,{timeout:12000})
- await t.hover();await page.mouse.wheel(0,-100000)
+ await settleAnimations(page);await t.hover();await page.mouse.wheel(0,-6800)
  const older=await (await response).json()
  const keys=await page.evaluate(()=>(window as any).keys)
  expect(older.items.length).toBeGreaterThan(0)
  expect(older.items.every(i=>!keys.includes(i.key))).toBeTruthy()
  console.log('older keys',older.items.length,older.items.at(-1)?.key)
  const olderKey=older.items.findLast(i=>i.kind==='row'&&i.row_kind==='agent_message').key
- await page.locator('[data-conversation-view-key="'+olderKey+'"]').waitFor({state:'attached'})
- await page.locator('[data-conversation-view-key="'+olderKey+'"]').scrollIntoViewIfNeeded();await settleAnimations(page)
+ await page.waitForFunction(()=>{const t=document.querySelector('[data-conversation-thread]')!
+ const box=t.getBoundingClientRect()
+ return [...t.querySelectorAll('[data-conversation-view-key]')].some(el=>{const m=el.textContent?.match(/Checked work (\d+)/);const b=el.getBoundingClientRect();return m&&Number(m[1])<9966&&b.top>box.top&&b.bottom<box.bottom})})
+ await settleAnimations(page)
  await page.screenshot({path:join(dir,name+'-older.png')})
- await settleAnimations(page);await page.mouse.wheel(0,200000)
+ await page.getByRole('button',{name:/Jump to latest message/}).click()
  await page.waitForFunction(()=>{const t=document.querySelector('[data-conversation-thread]')!;return t.scrollHeight-t.scrollTop-t.clientHeight<3})
  await post(server,'/api/tickets/'+ticket+'/conversation/send',{sender_label:'Owner',mode:'queue',content:[{piece:'text',text:'Check the garden again'}]})
  await post(server,'/api/test/signals/'+id+'/message',{kind:'ticket',id:ticket,label:'Garden report',text:'Live garden report'})
  await page.waitForFunction(()=>!!(window as any).live)
  await page.locator('[data-conversation-thread]').getByText('Live garden report',{exact:false}).first().waitFor()
- const info={older:older.items.length,olderKey,live:await page.evaluate(()=>(window as any).live)}
+ await settleAnimations(page); const info={older:older.items.length,olderKey,live:await page.evaluate(()=>(window as any).live)}
  writeFileSync(join(dir,name+'-live.json'),JSON.stringify(info))
  console.log('PROBE_LIVE',info)
  await page.screenshot({path:join(dir,name+'-live.png')})
