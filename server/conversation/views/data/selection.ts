@@ -49,7 +49,7 @@ export class Selection {
   readonly latest: number;
   private head?: Segment;
   private prior?: OpenTurn;
-  constructor(sql: ReadSql, id: string, prior?: OpenTurn) {
+  constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
     this.prior = prior;
     this.sql = sql;
     this.id = id;
@@ -60,6 +60,7 @@ export class Selection {
     if (!record) throw new Error('Conversation is absent');
     this.backend = record.backend_key;
     this.latest = record.latest_sequence;
+    if (newest?.last === this.latest) this.head = newest;
   }
   private edge(sequence: number, older: boolean, count: number) {
     const comparison = older ? '<' : '>=',
@@ -210,10 +211,15 @@ export class Selection {
   private batch(sequence: number, older: boolean, count: number): Segment[] {
     const first = this.edge(sequence, true, older ? count : 1) + 1;
     const last = this.edge(sequence, false, older ? 1 : count);
+    // Status, the initial page and its reverse cursor can all touch the
+    // newest turn. Only reuse a complete turn, never a live continuation.
+    const head = !this.prior && last === this.latest ? this.head : undefined;
+    if (head && first === head.first) return [head];
+    const end = head ? head.first - 1 : last;
     let start = first,
       events: Source[] = [];
     const segments: Segment[] = [];
-    for (const row of this.sources(first, last)) {
+    for (const row of this.sources(first, end)) {
       events.push(row);
       if (row.payload.kind === 'turn_ended') {
         segments.push(this.resolve(events, start, row.sequence));
@@ -221,7 +227,9 @@ export class Selection {
         start = row.sequence + 1;
       }
     }
-    if (start <= last) segments.push(this.resolve(events, start, last));
+    if (start <= end) segments.push(this.resolve(events, start, end));
+    if (head) segments.push(head);
+    else if (!this.prior && last === this.latest) this.head = segments.at(-1);
     return segments;
   }
   at(sequence: number) {

@@ -345,16 +345,17 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
   const all = [...segment.rows.values()];
   const tool = all.findLast((row) => row.row_kind === 'tool_call' && row.turn_key === turn.key);
   const last_key = all.findLast((row) => row.row_kind !== 'token_usage')?.work_group_key;
-  const group = last_key ? segment.groups.get(last_key) : undefined;
-  if (group && group.entries.length > 1) {
-    if (lens === 'full')
-      group.prefix = read_call_summary(
-        view.sql,
-        view.id,
-        { ...group, entries: group.entries.slice(0, -1) },
-        { backend_key: view.backend },
-      );
-    group.entries = group.entries.slice(-1);
+  // The dock can pass its complete turn to the transcript. Only mutate
+  // this subscription's copies when the next event extends the turn.
+  const current = last_key ? segment.groups.get(last_key) : undefined;
+  const group = current ? { ...current, entries: current.entries.slice(-1) } : undefined;
+  if (group && current && current.entries.length > 1 && lens === 'full') {
+    group.prefix = read_call_summary(
+      view.sql,
+      view.id,
+      { ...group, entries: current.entries.slice(0, -1) },
+      { backend_key: view.backend },
+    );
   }
   const keep = new Set([
     tool,
@@ -371,7 +372,12 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
         (row.row_kind === 'permission_ask' || row.row_kind === 'user_input'))
     )
       rows.set(row.sequence, row);
-  return { first, last, turn, rows, tool, group };
+  const lastTool = tool ? { ...tool } : undefined;
+  if (lastTool) {
+    rows.set(lastTool.sequence, lastTool);
+    if (group && group.entries[0] === tool) group.entries = [lastTool];
+  }
+  return { first, last, turn: { ...turn }, rows, tool: lastTool, group };
 }
 
 export function render_item(
@@ -398,6 +404,7 @@ export function read_page(
     direction?: 'older' | 'newer';
     stopped?: boolean;
   } = {},
+  view = new Selection(sql, conversation_id),
 ): ConversationViewPage {
   const scope = options.scope ?? { kind: 'timeline', key: null };
   const cursor = options.cursor ?? null;
@@ -415,7 +422,6 @@ export function read_page(
     throw new Error('History cursor does not match the requested view');
   }
   const descending = (options.direction ?? 'older') === 'older';
-  const view = new Selection(sql, conversation_id);
   let latest: string | null | undefined;
   const items: ConversationViewItem[] = [];
   let body_bytes = 0,

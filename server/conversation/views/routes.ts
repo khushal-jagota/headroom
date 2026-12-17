@@ -33,7 +33,7 @@ import type {
   ViewTailDelta,
 } from './contracts.ts';
 import { Selection, message_sequence } from './data/selection.ts';
-import { belongs as in_scope } from './logic/layout.ts';
+import { belongs as in_scope, type Segment } from './logic/layout.ts';
 import { read_status } from './status.ts';
 import {
   ViewBodyChanged,
@@ -293,11 +293,11 @@ export async function conversation_view_snapshot(
   conversation_id: string,
   lens: ConversationViewLens,
   transcript: boolean,
-  prior?: ReturnType<typeof open_turn>,
+  newest?: Segment,
 ): Promise<ConversationViewSnapshot> {
   const facts = await runtime_facts(runtime, conversation_id);
   return runtime.database.read((sql) => {
-    const coverage = view_coverage(sql, conversation_id);
+    const view = new Selection(sql, conversation_id, undefined, newest);
     const status = read_status(
       sql,
       conversation_id,
@@ -308,12 +308,12 @@ export async function conversation_view_snapshot(
         permission_ids: facts.permissions,
         input_ids: facts.inputs,
       },
-      new Selection(sql, conversation_id, prior?.last === coverage ? prior : undefined),
+      view,
     );
     const page = transcript
-      ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending })
+      ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending }, view)
       : empty_page(conversation_id, lens);
-    return { page, coverage: { through_sequence: coverage }, status };
+    return { page, coverage: { through_sequence: view.latest }, status };
   });
 }
 export function conversation_view_changes(
@@ -436,9 +436,22 @@ export async function* conversation_view_frames(
   let previous: ConversationViewStatus | undefined;
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
+  let newest: Segment | undefined;
+  const live = runtime.live_tail.views;
   const turn_key = runtime.database.read((sql) => {
-    const view = new Selection(sql, conversation_id);
-    const turn = view.newest()?.turn;
+    const dock = live.dock;
+    const view = new Selection(
+      sql,
+      conversation_id,
+      undefined,
+      dock?.id === conversation_id ? dock.turn : undefined,
+    );
+    newest = view.newest();
+    const turn = newest?.turn;
+    live.dock =
+      !transcript && newest && turn && !turn.ending_sequence
+        ? { id: conversation_id, turn: newest }
+        : undefined;
     prior = open_turn(view, lens);
     return turn && !turn.ending_sequence ? turn.key : null;
   });
@@ -454,8 +467,9 @@ export async function* conversation_view_frames(
         conversation_id,
         lens,
         transcript,
-        prior,
+        newest,
       );
+      newest = undefined;
       after = snapshot.coverage.through_sequence;
       if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
@@ -468,7 +482,10 @@ export async function* conversation_view_frames(
           },
         ];
       }
-    } else subscription.notify({ durable: false });
+    } else {
+      newest = undefined;
+      subscription.notify({ durable: false });
+    }
     while (true) {
       const keep = await subscription.next_wake(runtime.sse_heartbeat_ms);
       if (keep === null) {
