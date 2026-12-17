@@ -1,0 +1,165 @@
+import { test,expect,settleAnimations } from './support/fixtures.ts'
+import {createTicketConversation,post} from './support/conversation.ts'
+import * as stored from '../../.stored/tests/e2e/support/server.ts'
+import * as staging from '../../.staging/tests/e2e/support/server.ts'
+import * as candidate from './support/server.ts'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {writeFileSync,readFileSync} from 'node:fs'
+import {join} from 'node:path'
+test('Orchard review',async({browser})=>{
+ test.setTimeout(1500000)
+ const dir=process.env.BROWSER_EVIDENCE_DIR!
+ const opts={host:'test_host',fakeNow:new Date().toISOString().slice(0,19)}
+ const servers=[]
+ const all=[]
+ const versions={stored,staging}
+ const repeat=2
+ const samples=2
+ const save=(tag,data)=>{
+  console.log(tag,JSON.stringify(data))
+  all.push({tag,...data})
+  writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
+ }
+ try{
+ for(const [name,version] of Object.entries(versions))servers.push({name,version,server:await version.startServer(opts)})
+ for(const shape of ['5000','short']){
+ const targets=[]
+ for(const {name,version,server} of servers){
+   const id='orchard'+shape
+   const ticket=await createTicketConversation(server,{conversationId:id,title:'Orchard review'})
+   console.log('seed',name,shape)
+   await promisify(execFile)(process.execPath,['.orchard-seed.mjs',server.dbPath,id,shape,ticket,name],{cwd:version.REPO_ROOT,env:server.environment})
+   await post(server,'/api/test/signals/'+id+'/backend-news',{events:[
+    {kind:'tool_call_started',title:'Bash',tool_kind:'execute',tool_call_id:'last',detail:'Inspect tree'},
+    {kind:'tool_call_finished',tool_call_id:'last',tool_call_status:'completed',detail:'OK'}
+   ]})
+   await post(server,'/api/test/signals/'+id+'/message',{kind:'ticket',id:ticket,label:'Orchard review',text:'The orchard survey is ready.'})
+   targets.push({name,server,ticket,id})
+ }
+ for(const lens of ['focus','full']){
+ const sessions=[]
+ for(let trial=0;trial<repeat;trial++)for(const target of trial%2?[...targets].reverse():targets){
+  const {name,server,ticket,id}=target
+  const context=await browser.newContext({viewport:{width:1280,height:800}})
+  const page=await context.newPage()
+  page.on('pageerror',err=>console.error('page error',err))
+  page.setDefaultTimeout(20000)
+  await page.addInitScript(({id,lens})=>{
+   localStorage.setItem('panels.conversation.lens.'+id,lens)
+   const w=window as any
+   const Native=window.WebSocket
+   window.WebSocket=class extends Native{
+     constructor(...args:any[]){super(...args as [string]);this.addEventListener('message',e=>{
+       const t=performance.now()
+       const frame=JSON.parse(String(e.data)),d=frame.data,p=d?.page
+       if(p?.conversation_id===id&&p.items.length&&!w.loaded){
+        w.loaded={snapshot:t-w.began,seq:d.coverage.through_sequence,lens:p.lens,older:p.older,items:p.items.length}
+       }
+       if(!w.target||w.arrived||!d?.coverage||d.coverage.through_sequence<w.expected)return
+       const hasBody=w.target==='late'||JSON.stringify(d.upserts??p?.items??[]).includes(w.target)
+       if(hasBody)w.arrived={socket:t-w.began,seq:d.coverage.through_sequence,kind:frame.kind}
+     })}
+   }
+  },{id,lens})
+  await page.goto(server.base+'/#/workspace/'+ticket)
+  await page.locator('[data-conversation-rest-bar]').waitFor()
+  await settleAnimations(page)
+  const open=await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const w=window as any
+    w.began=performance.now()
+    document.querySelector<HTMLElement>('[data-conversation-expand]')!.click()
+    function frame(){
+     const t=document.querySelector<HTMLElement>('[data-conversation-thread]')
+     if(w.loaded&&t&&t.clientHeight>0&&getComputedStyle(t).visibility==='visible'&&t.textContent?.trim()&&t.scrollHeight-t.clientHeight-t.scrollTop<=2){
+      resolve({...w.loaded,draw:performance.now()-w.began});return}
+     if(performance.now()-w.began>15000){reject(new Error('no visible thread '+JSON.stringify(w.loaded)+' '+t?.textContent?.slice(-250)));return}
+     requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }))
+  const meta={name,lens,shape}
+  save('open',{...meta,trial,...open})
+  expect(open.lens).toBe(lens)
+  expect(open.older).toBeTruthy()
+  await settleAnimations(page)
+  await page.waitForFunction(()=>!document.querySelector('[data-conversation-dock-transition]'))
+  if(trial===repeat-1){sessions.push({...target,page,context,seq:open.seq});continue}
+  const thread=page.locator('[data-conversation-thread]')
+  await thread.hover()
+  await page.evaluate(()=>{(window as any).start=performance.now()})
+  await page.mouse.wheel(0,-50000)
+  const history=await page.evaluate(async(first)=>new Promise((resolve,reject)=>{
+    const w=window as any
+    const next=()=>{
+     const now=performance.now()-w.start
+     const entry=performance.getEntriesByType('resource').find(e=>e.name.includes('/view/pages?')&&e.startTime>=w.start) as PerformanceResourceTiming
+     const keys=Array.from(document.querySelectorAll<HTMLElement>('[data-conversation-view-key]'),e=>e.dataset.conversationViewKey!)
+     const earlier=keys.find(k=>Number(k.match(/e(\d+)$/)?.[1])<first)
+     if(entry&&earlier){resolve({draw:now,http:entry.responseEnd-entry.requestStart,earlier});return}
+     if(now>15000){reject(new Error('no page '+JSON.stringify([first,entry,keys.slice(0,6),document.querySelector('[data-conversation-thread]')?.scrollTop])));return}
+     requestAnimationFrame(next)
+    }
+    requestAnimationFrame(next)
+  }),open.older.order.sequence)
+  save('older',{...meta,trial,...history})
+  await context.close()
+ }
+ for(const action of ['reply','late','send']){
+  for(let r=0;r<(action==='send'?samples*2:samples);r++)for(const session of r%2?[...sessions].reverse():sessions){
+   const {page,id,ticket,name}=session
+   const marker=action==='send'?'Check section '+lens+' '+r+'.':action==='late'?'late':'Orchard '+lens+' row '+r+' checked.'
+   const call='tree'+(r+(lens==='full'?5:0))
+   if(action==='send'){
+    await page.locator('[data-conversation-input]').fill(marker)
+    await page.locator('[data-conversation-send-mode-trigger]').click()
+    await page.locator('[data-conversation-send-mode-choice="steer"]').click()
+   }
+   const sample=await page.evaluate(async({marker,id,ticket,call,action,expected})=>{
+     const w=window as any
+     w.target=marker;w.arrived=null;w.expected=expected
+     const late=action==='late',send=action==='send'
+     const end=send?'/conversation/send':late?'/backend-news':'/message'
+     const body=late?{events:[{kind:'tool_call_finished',tool_call_id:call,tool_call_status:'completed',detail:'Harvest '+call}]}:{kind:'ticket',id:ticket,label:'Orchard review',text:marker}
+     w.began=performance.now()
+     const sent=send?document.querySelector<HTMLElement>('[data-conversation-send]')!.click():fetch('/api/test/signals/'+id+end,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
+     let draw
+     await new Promise<void>((resolve,reject)=>{
+       const frame=()=>{
+         const t=performance.now()-w.began
+         if(t>15000){reject(new Error('missed '+marker+' '+JSON.stringify(w.arrived)+' '+expected+' '+document.querySelector('[data-conversation-thread]')?.textContent?.slice(-100)));return}
+         if(!late&&draw==null&&document.querySelector('[data-conversation-thread]')?.textContent?.includes(marker))draw=t
+         if(w.arrived&&(late||draw!=null)&&(!send||performance.getEntriesByType('resource').some(e=>e.name.endsWith(end)&&e.startTime>=w.began))){resolve();return}
+         requestAnimationFrame(frame)
+       }
+       requestAnimationFrame(frame)
+     })
+     if(sent&&!(await sent).ok)throw Error('POST failed')
+     const entry=performance.getEntriesByType('resource').filter(e=>e.name.endsWith(end)).at(-1) as PerformanceResourceTiming
+     const result={...w.arrived,draw,http:entry?.responseEnd-entry?.requestStart,answer:entry?.responseEnd-w.began,status:entry?.responseStatus}
+     w.target=null
+     if(late){
+      const response=await fetch('/api/conversation/conversations/'+id+'/view/pages?lens=full&direction=newer')
+      const first=await response.json()
+      const row=first.items.find(i=>i.body?.value?.tool_call_id===call)
+      if(row?.body.value.status!=='completed'||row.body.value.detail!=='Harvest '+call)throw Error('missing result for '+call+': '+JSON.stringify(first).slice(0,1600))
+      result.check=performance.now()-w.began
+     }
+     return result
+   },{marker,id,ticket,call,action,expected:session.seq+1})
+   save(action,{name,shape,lens,r,...sample})
+   expect(sample.seq).toBe(session.seq+1)
+   session.seq=sample.seq
+   await settleAnimations(page)
+  }
+  if(action==='reply')for(const {page,name} of sessions)await page.screenshot({path:join(dir,name+'-'+shape+'-'+lens+'.png')})
+ }
+ for(const {context} of sessions)await context.close()
+ }
+ for(const {server,id} of targets)await post(server,'/api/test/signals/'+id+'/finish')
+ }
+ }finally{for(const {version,server} of servers){
+    await version.stopServer(server)
+    console.log(readFileSync(server.logPath,'utf8').slice(-650))
+ }}
+})
