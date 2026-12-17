@@ -11,4 +11,4 @@ export interface SimulatorDevice {
 }
 export type Simctl = (...args: string[]) => Promise<string>;
 
-export type SimulatorInspection = () => Promise<(() => Promise<void>) | null>;
+export type SimulatorCleanup = (idle: () => boolean) => Promise<void>;

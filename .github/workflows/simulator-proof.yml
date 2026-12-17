@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -52,7 +52,7 @@ jobs:
             source_work: (_, fn) => fn()
           },on_failure: error => {throw error;}});
           const available = JSON.parse(await simctl('list','devices','available','--json')).devices;
-          const [runtime,devices] = Object.entries(available).reverse().find(([runtime,devices]) =>
+          const [runtime,devices] = Object.entries(available).sort().find(([runtime,devices]) =>
             runtime.includes('.iOS-') && devices.some(d => d.name.startsWith('iPhone') && d.state === 'Shutdown'));
           const model = devices.find(d => d.name.startsWith('iPhone') && d.state === 'Shutdown');
           const source = await simctl('create', 'Panels '+ticket_id, model.deviceTypeIdentifier, runtime);
@@ -72,7 +72,9 @@ jobs:
           } finally {
             await gateway.stop({deadline:performance.now()/1000+5});
           }
-          await simctl('boot', udid);
+          import {execFileSync} from 'node:child_process';
+          execFileSync('/usr/bin/xcrun',['simctl','bootstatus',udid,'-b'],{timeout:360000,stdio:'inherit'});
+          console.log('Disposable clone finished boot');
           const device = async id => (await inventory(simctl)).find(d=>d.udid===id);
           assert.equal((await device(udid)).state,'Booted');
           await rm(folder,{recursive:true});

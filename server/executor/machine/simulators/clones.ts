@@ -16,7 +16,7 @@ import {
 } from '../../../ticket_workspaces/filesystem/shared.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import { simulator_action } from './logic/retirement.ts';
-import type { Simctl, SimulatorClone, SimulatorInspection } from './contracts.ts';
+import type { Simctl, SimulatorClone, SimulatorCleanup } from './contracts.ts';
 import { device_id, inventory } from './simctl.ts';
 
 const ticket_pattern = new RegExp(`^${TICKET_ID_PATTERN}$`);
@@ -50,11 +50,18 @@ export class SimulatorClones {
     const udid = device_id(await this.simctl('clone', original, 'Panels ' + ticket_id));
     if (before.some((device) => device.udid === udid)) throw new Error('Simulator already existed');
     const record: SimulatorClone = { ...actual, ticket_id, udid };
-    await writeFile(join(this.root, udid + '.json'), JSON.stringify(record), {
-      flag: 'wx',
-      mode: 0o600,
-      flush: true,
-    });
+    try {
+      await writeFile(join(this.root, udid + '.json'), JSON.stringify(record), {
+        flag: 'wx',
+        mode: 0o600,
+        flush: true,
+      });
+    } catch (cause) {
+      throw new Error(
+        `Created simulator ${udid} but could not confirm its ownership record. Report this UDID to the Chief.`,
+        { cause },
+      );
+    }
     return udid;
   }
 
@@ -78,9 +85,17 @@ export class SimulatorClones {
   }
 
   private async records(): Promise<SimulatorClone[]> {
-    if (!(await entry_stat(this.root))?.isDirectory()) return [];
+    let entries;
+    try {
+      if (!(await entry_stat(this.root))?.isDirectory()) return [];
+      entries = await readdir(this.root, { withFileTypes: true });
+    } catch (error) {
+      // Ordinary workspace cleanup must still run if the clone directory is unreadable.
+      console.warn('Cannot read simulator ownership records', error);
+      return [];
+    }
     const records: SimulatorClone[] = [];
-    for (const entry of await readdir(this.root, { withFileTypes: true })) {
+    for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
       try {
         const record = this.read_record(entry.name);
@@ -101,7 +116,7 @@ export class SimulatorClones {
     guard: (
       state: WorkspaceState,
       workspace: WorkspaceIdentity,
-      inspect: SimulatorInspection,
+      act: SimulatorCleanup,
     ) => Promise<void>,
   ): Promise<void> {
     for (const record of await this.records()) {
@@ -109,22 +124,21 @@ export class SimulatorClones {
       const state = states.get(ticket_id);
       if (state?.ended_at == null) continue;
       try {
-        await guard(state, { machine_id, workspace_id }, async () => {
+        await guard(state, { machine_id, workspace_id }, async (idle) => {
+          // Inspect after home approval. A device can boot while that request is in flight.
           const action = simulator_action(await inventory(this.simctl), udid);
-          if (action === 'wait') return null;
-          return async () => {
-            // Clearing a checkout rotates its ID. The machine marker survives even folder removal.
-            const current = this.read_record(udid + '.json');
-            if (
-              current?.ticket_id !== ticket_id ||
-              current.machine_id !== machine_id ||
-              current.workspace_id !== workspace_id ||
-              read_workspace_machine(ticket_folder(this.tickets, ticket_id)) !== machine_id
-            )
-              return;
-            if (action !== 'absent') await this.simctl(action, udid);
-            if (action !== 'shutdown') await unlink(join(this.root, udid + '.json'));
-          };
+          if (action === 'wait' || !idle()) return;
+          // Clearing a checkout rotates its ID. The machine marker survives even folder removal.
+          const current = this.read_record(udid + '.json');
+          if (
+            current?.ticket_id !== ticket_id ||
+            current.machine_id !== machine_id ||
+            current.workspace_id !== workspace_id ||
+            read_workspace_machine(ticket_folder(this.tickets, ticket_id)) !== machine_id
+          )
+            return;
+          if (action !== 'absent') await this.simctl(action, udid);
+          if (action !== 'shutdown') await unlink(join(this.root, udid + '.json'));
         });
       } catch (error) {
         console.warn('Simulator cleanup deferred', udid, error);

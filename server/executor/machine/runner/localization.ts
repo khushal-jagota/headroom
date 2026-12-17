@@ -253,7 +253,10 @@ export async function localize_start(
   const identity = new Map(resolved.role_materials?.identity_environment_variables ?? []);
   const folder = await child_folder(input, child_owner(resolved), identity, options);
   for (const name of removed_environment) identity.delete(name);
+  let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
+    role_text +=
+      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.';
     identity.set(
       'XCODE_XCCONFIG_FILE',
       await prepare_xcode_compilation_cache(
@@ -277,12 +280,7 @@ export async function localize_start(
     workspace_folder: folder.workspace_folder,
     workspace_path_policy: WorkspacePathPolicy.absolute,
     role_materials: new ConversationRoleMaterials({
-      role_text:
-        (resolved.role_materials?.role_text ?? '') +
-        folder.role_text +
-        (folder.managed_ticket_folder !== null && platform() === 'darwin'
-          ? '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.'
-          : ''),
+      role_text,
       identity_environment_variables: [...identity],
     }),
   });

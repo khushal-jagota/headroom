@@ -152,13 +152,11 @@ export class MachineWorkspaceCleanup {
         }),
     });
     this.reporter.report(result.skipped);
-    await this.dependencies.simulators?.cleanup(by_ticket, (state, workspace, inspect) =>
+    await this.dependencies.simulators?.cleanup(by_ticket, (state, workspace, act) =>
       workspace_lock.run(async () => {
-        if (this.local_hold(state.ticket_id)) return;
-        const act = await inspect();
-        if (!act) return;
-        if (!(await this.dependencies.retire_workspace(state, workspace))) return;
-        if (!this.local_hold(state.ticket_id)) await act();
+        const idle = () => !this.local_hold(state.ticket_id);
+        if (!idle() || !(await this.dependencies.retire_workspace(state, workspace))) return;
+        await act(idle);
       }),
     );
   }
