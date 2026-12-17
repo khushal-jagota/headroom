@@ -598,8 +598,8 @@ struct ConversationThread: View {
             }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
-                updateVisibleRows()
                 readingRow.held.measure(new.offset)
+                updateVisibleRows()
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
@@ -775,9 +775,11 @@ private struct ThreadScroll: Equatable {
 
     // A cached row can still report a screen position from before a long jump.
     // Only positions from this viewport can choose the reader or the trim edge.
+    // Row frames can land at the held position before the scroll view
+    // reports its offset. The old offset would reject every visible row.
     func isVisible(_ place: Place) -> Bool {
         place.bottomOnScreen > 0 && place.onScreen < height &&
-            abs(place.top - place.onScreen - offset) <= 0.5
+            abs(place.top - place.onScreen - (held.target ?? offset)) <= 0.5
     }
 }
 
