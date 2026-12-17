@@ -859,7 +859,8 @@
   }
   .cv-state[data-conversation-head-status="working"] { flex-shrink: 0; }
   @container conversation-pane (max-width: 540px) {
-    .chat-head:has([data-conversation-head-status="working"]) {
+    /* Not at rest: this rule outranked the rest rule's display:none and drew the head over the dock. */
+    .chat-panel:not([data-conversation-state="rest"]) .chat-head:has([data-conversation-head-status="working"]) {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-rows: 32px 24px;
