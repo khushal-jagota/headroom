@@ -149,6 +149,7 @@
   }
   /** How a background task ended, when that is not the ordinary end. */
   function taskEnding(taskStatus: string | null): string | null {
+    if (taskStatus === "timed_out") return "Timed out";
     return taskStatus === "failed" ? "Failed" : taskStatus === "killed" || taskStatus === "stopped" ? "Stopped" : null;
   }
 

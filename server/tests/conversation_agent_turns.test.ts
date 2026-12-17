@@ -122,6 +122,37 @@ test('background history survives task removal and completion wakes only a drive
       events.filter((row) => row.kind === 'prompt').map((row) => JSON.stringify(row.payload)),
     ).toHaveLength(2);
     expect(JSON.stringify(events.at(-1)!.payload)).toContain('Second task');
+
+    // Even a driver that wakes itself on success needs the timeout reason in model context.
+    await f.core.take_local_backend_event(
+      state,
+      state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    capabilities.wakesOnBackgroundCompletion = true;
+    await f.core.take_local_backend_event(
+      state,
+      null,
+      new BackgroundTaskStarted({ task_id: 'third', task_description: 'run sweep' }),
+    );
+    await f.core.take_local_backend_event(
+      state,
+      null,
+      new BackgroundTaskEnded({ task_id: 'third', task_status: 'timed_out' }),
+    );
+    const child = await f.child;
+    await expect
+      .poll(async () => (await child.inspect()).delivered_text.at(-1))
+      .toContain(
+        '"run sweep" timed out. Panels stopped it after six hours without reported progress.',
+      );
+    expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(false);
+    expect(
+      f.store
+        .read_events_after('core', 0)
+        .filter((row) => row.kind === 'background_task_ended')
+        .at(-1)?.payload,
+    ).toMatchObject({ task_status: 'timed_out', task_description: 'run sweep' });
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

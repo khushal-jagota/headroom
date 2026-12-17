@@ -38,6 +38,8 @@ export interface ClaudeSdkClient {
   interrupt_and_cancel_queued(): Promise<readonly [ReadonlySet<string>, ReadonlySet<string>]>;
   /** Abort the running command only. Queued commands stay queued. */
   interrupt_running_command(): Promise<void>;
+  stop_task(id: string): Promise<void>;
+  task_output_bytes(id: string): Promise<number>;
   /** Change the live session's effort without a restart. */
   apply_reasoning_effort(level: EffortLevel): Promise<void>;
   disconnect(options?: StopOptions): Promise<void>;

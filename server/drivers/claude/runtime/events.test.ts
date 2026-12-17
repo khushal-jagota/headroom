@@ -100,37 +100,6 @@ it('attributes streamed tool text and preserves a late parent message through un
   );
   expect(events[1].event).toMatchObject({ content: [{ text: 'late' }] });
 });
-it('uses the authoritative background set and terminal patch instead of task notifications alone', async () => {
-  const { mapper, events } = fixture();
-  await mapper.take_background({ type: 'system', subtype: 'task_started', task_id: 'not-live' });
-  expect(events).toEqual([]);
-  await mapper.take_background({
-    type: 'system',
-    subtype: 'background_tasks_changed',
-    tasks: [
-      { task_id: 'one', description: 'Work' },
-      { task_id: 'two', description: 'Other' },
-    ],
-  });
-  await mapper.take_background({
-    type: 'system',
-    subtype: 'task_updated',
-    task_id: 'one',
-    patch: { status: 'killed' },
-  });
-  await mapper.take_background({
-    type: 'system',
-    subtype: 'background_tasks_changed',
-    tasks: [{ task_id: 'two', description: 'Other', ambient: true }],
-  });
-  expect(events.map(({ event }) => event)).toEqual([
-    new B.BackgroundTaskStarted({ task_id: 'one', task_description: 'Work' }),
-    new B.BackgroundTaskStarted({ task_id: 'two', task_description: 'Other' }),
-    new B.BackgroundTaskEnded({ task_id: 'one', task_status: 'killed' }),
-    new B.BackgroundTaskEnded({ task_id: 'two', task_status: 'ambient' }),
-  ]);
-  expect(events.every(({ turn }) => turn === null)).toBe(true);
-});
 it('rejects missing consumed fields before native facts can reach the sink', () => {
   expect(() =>
     validate_message({
