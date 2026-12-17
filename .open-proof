@@ -13,13 +13,18 @@ test('live frame at five thousand events',async({serverFactory,browser})=>{
  const previous=await startServer(opts)
  const all=[]
  try{
- for(const [name,server] of [['previous',previous],['candidate',current]] as const){
  for(const lens of ['focus','full']){
  for(const size of [25,2500]){
+ const both=[]
+ for(const [name,server] of [['previous',previous],['candidate',current]] as const){
  const id=lens+size
  const ticket=await createTicketConversation(server,{conversationId:id,title:'Orchard review'})
- const seed=await promisify(execFile)(process.execPath,['.seed.mjs',server.dbPath,id,String(size)],{cwd:join(process.cwd(),'../..',name==='previous'?'.baseline':'.'),env:server.environment})
+ const seed=await promisify(execFile)(process.execPath,['.seed.mjs',server.dbPath,id,String(size-1)],{cwd:join(process.cwd(),'../..',name==='previous'?'.baseline':'.'),env:server.environment})
  console.log(name,seed.stdout)
+ await post(server,'/api/test/signals/'+id+'/backend-news',{events:[
+  {kind:'tool_call_started',title:'Bash',tool_kind:'execute',tool_call_id:'last',detail:'Inspect tree'},
+  {kind:'tool_call_finished',tool_call_id:'last',tool_call_status:'completed',detail:'OK'}
+ ]})
  const context=await browser.newContext({viewport:{width:1280,height:800}})
  const page=await context.newPage()
  page.setDefaultTimeout(15000)
@@ -41,7 +46,6 @@ test('live frame at five thousand events',async({serverFactory,browser})=>{
     })}
   }
  },{id,lens})
- try{
  await page.goto(server.base+'/#/workspace/'+ticket)
  await page.locator('[data-conversation-rest-bar]').waitFor()
  await settleAnimations(page)
@@ -52,7 +56,11 @@ test('live frame at five thousand events',async({serverFactory,browser})=>{
  expect(loaded.lens).toBe(lens)
  await settleAnimations(page)
  await page.waitForFunction(()=>!document.querySelector('[data-conversation-dock-transition]'))
- for(let r=0;r<=20;r++){
+ expect(loaded.seq).toBe(size*2+1)
+ both.push({name,server,context,page,ticket,loaded,id})
+ }
+ for(let r=0;r<=40;r++)for(const target of r%2?[...both].reverse():both){
+   const {page,loaded,id,name,ticket}=target
    const marker='Orchard row '+String(r).padStart(2,'0')+' checked.'
    const sample=await page.evaluate(async({marker,id,ticket})=>{
      const w=window as any
@@ -73,13 +81,15 @@ test('live frame at five thousand events',async({serverFactory,browser})=>{
      return sample
    },{marker,id,ticket})
    if(sample.kind!=='changes') console.log('FRAME',name,lens,size,r,JSON.stringify(sample))
-   if(sample.socket) expect(sample.seq).toBe(loaded.seq+r+1)
+   expect(sample.kind).toBe('changes')
+   expect(sample.seq).toBe(loaded.seq+r+1)
    all.push({name,lens,size,r,...sample})
    writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
    await settleAnimations(page)
  }
+ for(const {page,name,server,id,context} of both){
  await page.screenshot({path:join(dir,name+'-'+id+'.png')})
- }finally{await page.screenshot({path:join(dir,'last.png')}).catch(()=>{});await context.close()}
+ await context.close()
  await post(server,'/api/test/signals/'+id+'/finish')
  }
  }

@@ -1,4 +1,4 @@
-name: TypeScript backend checkpoint and live frame measurement and delivery
+name: TypeScript backend checkpoint and live frame measurement and delivery after fixture catch-up
 
 on:
   pull_request:
