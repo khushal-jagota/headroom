@@ -1,4 +1,7 @@
-"""Time owner send admission around Retry on a private rehearsal home."""
+"""Time owner send admission around Install or Retry on a private rehearsal home.
+
+Usage: owner_send_outage.py PORT SHA CONVERSATION (install|FAILED_ATTEMPT_ID) OUTPUT
+"""
 import json
 import re
 import sys
@@ -11,8 +14,10 @@ from pathlib import Path
 
 
 port, candidate, conversation, failed_attempt, output = sys.argv[1:]
-assert port.isdecimal() and int(port) != 8767
-assert re.fullmatch(r"[a-f0-9]{40}", candidate)
+if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535 or port == "8767":
+    raise ValueError("Expected the private rehearsal port")
+if not re.fullmatch(r"[a-f0-9]{40}", candidate):
+    raise ValueError("Expected a full candidate SHA")
 base = f"http://127.0.0.1:{port}"
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -53,13 +58,18 @@ def accepted(status, reply):
 baseline_code, baseline = owner_send(str(uuid.uuid4()))
 assert accepted(baseline_code, baseline), (baseline_code, baseline)
 
-retry_path = "/api/updates/attempts/" + urllib.parse.quote(failed_attempt, safe="") + "/retry"
+install = failed_attempt == "install"
+path = (
+    "/api/updates/install" if install
+    else "/api/updates/attempts/" + urllib.parse.quote(failed_attempt, safe="") + "/retry"
+)
 pressed_at = time.time()
 start = time.monotonic()
-retry_code, reply = call("POST", retry_path)
-assert retry_code == 200, (retry_code, reply)
-retry_attempt = reply["attempt"]["attempt_id"]
-assert retry_attempt != failed_attempt
+code, reply = call("POST", path, {"app_sha": candidate} if install else None)
+assert code == 200, (code, reply)
+attempt = reply["attempt"]["attempt_id"]
+assert attempt != failed_attempt
+assert reply["attempt"]["to_sha"] == candidate
 
 probe_id = str(uuid.uuid4())
 ready_seconds = None
@@ -87,8 +97,8 @@ while time.monotonic() - start < 1200:
 
 result = {
     "candidate": candidate,
-    "retry_attempt": retry_attempt,
-    "retry_pressed_at": pressed_at,
+    "install_attempt" if install else "retry_attempt": attempt,
+    "install_pressed_at" if install else "retry_pressed_at": pressed_at,
     "candidate_health_seconds": ready_seconds,
     "owner_send_outage_seconds": recovered_seconds,
     "poll_interval_seconds": 1,
