@@ -4,6 +4,10 @@ Navigation owns every record derivation and one shared view engine. Later domain
 
 `data/derivation.ts` covers Tickets, Managers, Chief, Projects, conversations, addresses, and totals. Ticket records carry the approval limit label from the Ticket’s saved workflow. It reads canonical source rows. `views/projection.ts` owns memberships, counts, owner relationships, and change footprints. `views/read.ts` owns bounded windows, closures, Review context, paging, overlap, and recap references.
 
+## Working agents
+
+`GET /api/navigation/view/working-agents` reads the stored `running_conversations` count and lists each active conversation once, even for Done Tickets or settled Managers. The list uses the canonical owner, the current machine and the same activity that navigation receives. If an agent record is incomplete, the row keeps its conversation ID and known details. Unknown fields are null and `reason` names the missing details. Each row includes the number of live background tasks and their descriptions. A task's `started_at` is the latest recorded start in Unix seconds, or null if unknown. Panels records no per-task progress timestamp, so age alone cannot establish a stall.
+
 ## Ordering and bounded reads
 
 Intl.Collator compares title and identity operands in ICU order. Its generation is separate because Node does not expose ICU sort-key bytes. Existing projection tables retain semantic comparator operands. The `navigation_view_ordered` index stores physical positions for indexed page reads. Public anchors retain semantic operands, not physical positions. Insertions, deletions, and title changes do not turn an old anchor into an ordinal offset.

@@ -5,12 +5,13 @@ type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
   ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
   ['Talk', ['send-message', 'message status']],
-  ['Look around', ['ticket list', 'ticket history', 'manager list', 'manager show']],
+  ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
   'What needs whom',
   [
     'review',
+    'agent list',
     'ticket list',
     'ticket show',
     'ticket history',
