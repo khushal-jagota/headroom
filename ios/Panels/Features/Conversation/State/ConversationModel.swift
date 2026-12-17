@@ -139,14 +139,57 @@ import UniformTypeIdentifiers
     // A stream can outrun a gesture indefinitely. Keep only the need for a fresh
     // snapshot and the read boundary of real rows received while the window is held.
     private enum WindowState { case current, waitingForRest, needsSnapshot, separated }
-    private var windowState = WindowState.current
+    @ObservationIgnored private var latestDelay: Task<Void, Never>?
+    @ObservationIgnored private var snapshotTimeout: Task<Void, Never>?
+    private(set) var showDeferredLatest = false
+    private var windowState = WindowState.current {
+        didSet {
+            guard oldValue != windowState else { return }
+            snapshotTimeout?.cancel()
+            if !waitingForTrim {
+                latestDelay?.cancel()
+                latestDelay = nil
+                showDeferredLatest = false
+            } else if latestDelay == nil {
+                latestDelay = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    self?.showDeferredLatest = true
+                }
+            }
+            if windowState == .needsSnapshot {
+                snapshotTimeout = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    self?.expireSnapshotWait()
+                }
+            }
+        }
+    }
+
+    // The page can lose its connection or collapse to a status-only dock
+    // before the new subscription starts. Never resume past missing rows.
+    func expireSnapshotWait() {
+        guard windowState == .needsSnapshot else { return }
+        windowState = .current
+        tailCoverage = nil
+        scopeRevision += 1
+    }
     @ObservationIgnored private var threadMoving = false
     private var deferredReadSequence = 0
     var waitingForTrim: Bool { windowState == .waitingForRest || windowState == .needsSnapshot }
 
     func setThreadMoving(_ moving: Bool) {
         threadMoving = moving
-        guard !moving, windowState == .waitingForRest else { return }
+        resumeWindowIfReady()
+    }
+
+    private func hasVisibleItem(in rows: [ConversationItem]) -> Bool {
+        rows.contains { visibleRows.contains($0.key) || visibleRows.contains($0.id) }
+    }
+
+    private func resumeWindowIfReady() {
+        guard !threadMoving, windowState == .waitingForRest, hasVisibleItem(in: items) else { return }
         windowState = .needsSnapshot
         // The transport saw the later frames, but the transcript did not. Reopen
         // without a resume cursor, once, through the existing subscription task.
@@ -200,6 +243,7 @@ import UniformTypeIdentifiers
     }
     func setVisibleRows(_ ids: Set<String>) {
         visibleRows = ids.union(items.filter { ids.contains(retryAliases[$0.id] ?? $0.id) }.map(\.key))
+        resumeWindowIfReady()
         if let key = oversizedBodyKey, !visibleRows.contains(key) {
             releaseOversizedBody()
         }
@@ -1171,7 +1215,7 @@ import UniformTypeIdentifiers
                     } ?? next.count
                     next.insert(item, at: at)
                 }
-                if threadMoving && needsTrim(next, sizes: sizes) {
+                if (threadMoving || !hasVisibleItem(in: next)) && needsTrim(next, sizes: sizes) {
                     deferWindow(changes.upserts)
                     tailCoverage = changes.coverage.throughSequence
                     followSideReads(id: id, transcript: false, using: service)
@@ -1231,21 +1275,39 @@ import UniformTypeIdentifiers
         if status != snapshot.status { status = snapshot.status }
         if transcript {
             let sameWindow = !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
-            if sameWindow && !items.isEmpty {
-                if threadMoving {
-                    deferWindow(snapshot.page.items)
-                    return
-                }
-                if windowState != .current, let first = snapshot.page.items.first,
-                   !items.contains(where: { $0.key == first.key }) {
-                    // New output ran beyond the retained page. Latest explicitly
-                    // crosses that gap. A later delta cannot bridge it on its own.
-                    windowState = .separated
-                    hasNewerHistory = true
-                    deferWindow(snapshot.page.items)
-                    return
-                }
+            // Replace the current window; retain explicitly loaded history before it.
+            let previous = sameWindow ? items : []
+            let keys = Set(snapshot.page.items.map(\.key))
+            let nextItems: [ConversationItem]
+            let overlap = snapshot.page.items.first.flatMap { first in previous.firstIndex { $0.key == first.key } }
+            if let at = overlap {
+                nextItems = Array(previous.prefix(at)).filter { !keys.contains($0.key) } + snapshot.page.items
+            } else {
+                nextItems = snapshot.page.items
             }
+            let scopedKeys = scopeKeys.filter { $0.key.kind != "timeline" }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+            var merged = Dictionary(nextItems.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
+            for item in previous where scopedKeys.contains(item.key) && !keys.contains(item.key) { merged[item.key] = item }
+            let priorOrder = Dictionary((nextItems + previous.filter { scopedKeys.contains($0.key) && !keys.contains($0.key) }).enumerated().map { ($0.element.key, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            let scopedItems = merged.values.sorted {
+                if let a = $0.order, let b = $1.order { return (a.sequence, a.slot) < (b.sequence, b.slot) }
+                return (priorOrder[$0.key] ?? Int.max) < (priorOrder[$1.key] ?? Int.max)
+            }
+            if !previous.isEmpty {
+                if overlap == nil && !snapshot.page.items.isEmpty && (waitingForTrim || deferredReadSequence > 0 || threadMoving || windowState == .separated) {
+                    // A page with no overlap would replace the whole reading window.
+                    // Only Latest can cross this gap.
+                    if !threadMoving { windowState = .separated; hasNewerHistory = true }
+                    deferWindow(snapshot.page.items)
+                    return
+                }
+                if (threadMoving || !hasVisibleItem(in: scopedItems)) && needsTrim(scopedItems, sizes: sizes) {
+                    deferWindow(snapshot.page.items)
+                    return
+                }
+                if overlap == nil { historyGeneration += 1; older = snapshot.page.older }
+            }
+            deferredReadSequence = 0
             windowState = .current
             displayByteSizes.merge(sizes) { _, new in new }
             pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
@@ -1256,23 +1318,6 @@ import UniformTypeIdentifiers
                 if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
                     expandedBodies[incoming.key] = nil
                 }
-            }
-            // Replace the current window; retain explicitly loaded history before it.
-            let keys = Set(snapshot.page.items.map(\.key))
-            let nextItems: [ConversationItem]
-            if let first = snapshot.page.items.first, let at = items.firstIndex(where: { $0.key == first.key }) {
-                nextItems = Array(items.prefix(at)).filter { !keys.contains($0.key) } + snapshot.page.items
-            } else {
-                if !items.isEmpty { historyGeneration += 1 }
-                nextItems = snapshot.page.items; older = snapshot.page.older
-            }
-            let scopedKeys = scopeKeys.filter { $0.key.kind != "timeline" }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
-            var merged = Dictionary(nextItems.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
-            for item in items where scopedKeys.contains(item.key) && !keys.contains(item.key) { merged[item.key] = item }
-            let priorOrder = Dictionary((nextItems + items.filter { scopedKeys.contains($0.key) && !keys.contains($0.key) }).enumerated().map { ($0.element.key, $0.offset) }, uniquingKeysWith: { first, _ in first })
-            let scopedItems = merged.values.sorted {
-                if let a = $0.order, let b = $1.order { return (a.sequence, a.slot) < (b.sequence, b.slot) }
-                return (priorOrder[$0.key] ?? Int.max) < (priorOrder[$1.key] ?? Int.max)
             }
             if items != scopedItems { items = scopedItems }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
@@ -1482,21 +1527,26 @@ import UniformTypeIdentifiers
             try await waitForRest(generation: generation)
             guard !Task.isCancelled, generation == readerGeneration, history == historyGeneration,
                   id == conversationID, requestedLens == lens else { return }
-            displayByteSizes.merge(sizes) { _, new in new }
             var map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+            var removed = Set<String>()
             if cursor == nil, let previous = scopeKeys[scope] {
                 let elsewhere = scopeKeys.filter { $0.key != scope }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
                 let fresh = Set(page.items.map(\.key))
-                for key in previous.subtracting(fresh).subtracting(elsewhere) { map[key] = nil; expandedBodies[key] = nil }
-                scopeKeys[scope] = fresh
+                removed = previous.subtracting(fresh).subtracting(elsewhere)
+                for key in removed { map[key] = nil }
             }
             for item in page.items {
                 // A tail change received during this HTTP read wins over its older page.
                 guard map[item.key] == beforeRead[item.key] else { continue }
-                if map[item.key]?.body != item.body { expandedBodies[item.key] = nil }
+                if map[item.key]?.body != item.body { removed.insert(item.key) }
                 map[item.key] = item
             }
-            items = map.values.sorted { ($0.order?.sequence ?? 0, $0.order?.slot ?? 0) < ($1.order?.sequence ?? 0, $1.order?.slot ?? 0) }
+            let next = map.values.sorted { ($0.order?.sequence ?? 0, $0.order?.slot ?? 0) < ($1.order?.sequence ?? 0, $1.order?.slot ?? 0) }
+            guard hasVisibleItem(in: next) || !needsTrim(next, sizes: sizes) else { return }
+            displayByteSizes.merge(sizes) { _, new in new }
+            for key in removed { expandedBodies[key] = nil }
+            items = next
+            if cursor == nil { scopeKeys[scope] = [] }
             scopeKeys[scope, default: []].formUnion(page.items.map(\.key))
             scopeOlder[scope] = page.older
             if let key = scope.key { bodyErrors[key] = nil }
@@ -1521,9 +1571,10 @@ import UniformTypeIdentifiers
             let sizes = await bodySizes(for: page.items)
             try await waitForRest(generation: generation)
             guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return }
-            displayByteSizes.merge(sizes) { _, new in new }
             let keys = Set(items.map(\.key))
             let earlier = page.items.filter { !keys.contains($0.key) }
+            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
+            displayByteSizes.merge(sizes) { _, new in new }
             if !earlier.isEmpty { beforeInsert() }
             items.insert(contentsOf: earlier, at: 0)
             older = page.older

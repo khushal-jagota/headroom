@@ -487,6 +487,10 @@ struct ConversationThread: View {
                                         readingRow.page = .init(id: id, screen: place.onScreen)
                                     }
                                 }
+                                if let token = readingRow.page?.token {
+                                    try? await Task.sleep(for: .milliseconds(500))
+                                    readingRow.expirePage(token)
+                                }
                             }
                         }
                             .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
@@ -535,6 +539,9 @@ struct ConversationThread: View {
                 }
             }
             .onAppear { appeared = true }
+            .onChange(of: model.items.first?.key) { _, _ in
+                readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
+            }
             .onDisappear {
                 appeared = false
                 readingRow.page = nil
@@ -599,6 +606,7 @@ struct ConversationThread: View {
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
                 readingRow.held.measure(new.offset)
+                if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
                 updateVisibleRows()
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
@@ -609,7 +617,7 @@ struct ConversationThread: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 ZStack {
-                    if scrollPolicy.showLatest || model.hasNewerHistory || model.waitingForTrim {
+                    if scrollPolicy.showLatest || model.hasNewerHistory || model.showDeferredLatest {
                         Button {
                             readingRow.page = nil
                             Task {
@@ -679,21 +687,16 @@ struct ConversationThread: View {
                 let gap = layout.gapAbove[row.id] ?? 0
                 return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY + gap,
                                                     onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY,
-                                                    alignedAtTop: abs(onScreen.minY) <= 0.5)
+                                                    gap: gap)
             } action: { place in hold(row.id, place: place, proxy: proxy) }
             .onDisappear {
                 readingRow.places[row.id] = nil
-                visibleRowIDs.remove(row.id)
+                updateVisibleRows()
             }
     }
 
     private func updateVisibleRows() {
-        let visible = Set(readingRow.places.compactMap { id, place in
-            readingRow.isVisible(place) ? id : nil
-        })
-        // Offset and row callbacks can arrive in either order. An empty
-        // intermediate pass must not discard an open message.
-        if !visible.isEmpty && visible != visibleRowIDs { visibleRowIDs = visible }
+        if let visible = readingRow.visibleIDs(), visible != visibleRowIDs { visibleRowIDs = visible }
     }
 
     /// Keeps the row being read where it is on screen while the reader is still and a row
@@ -704,22 +707,17 @@ struct ConversationThread: View {
         let previous = readingRow.places[id]
         readingRow.places[id] = place
         let visible = readingRow.isVisible(place)
-        if visible != visibleRowIDs.contains(id) {
-            if visible { visibleRowIDs.insert(id) } else { visibleRowIDs.remove(id) }
+        if visible {
+            if !visibleRowIDs.contains(id) { visibleRowIDs.insert(id) }
+        } else if visibleRowIDs.contains(id), readingRow.height > 0,
+                  visibleRowIDs.count > 1 || readingRow.held.target == nil {
+            visibleRowIDs.remove(id)
         }
         // A page of unseen rows gives the lazy stack only an estimate. Make
         // it lay out the named row, then restore the inset in that same pass.
-        if let page = readingRow.page, page.id == id {
-            if !page.requested {
-                readingRow.page?.requested = true
-                proxy.scrollTo(id, anchor: .top)
-            } else if place.alignedAtTop {
-                // A short last page can land in one pass. The padded row
-                // reaches the top even when its text starts lower down.
-                readingRow.page = nil
-                let rest = place.onScreen - page.screen
-                if abs(rest) > 0.5 { position.scrollTo(y: place.top - page.screen) }
-            }
+        if readingRow.page?.id == id {
+            readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
+            if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
             return
         }
         // A row the list drew again has no earlier place to compare.
@@ -747,40 +745,6 @@ private struct ThreadScroll: Equatable {
     /// The scroll place as `ScrollPosition` counts it: from the top of the content, inside its insets.
     let offset: Double
     let distanceFromLatest: Double
-}
-
-/// The row the reader is on and where it sits in the thread's content. Plain storage, not
-/// observed: every row reports its place on each layout, which must not redraw the thread.
-@MainActor final class ConversationReadingRow {
-    nonisolated static let space = "conversation-thread-content"
-    /// A row's top in the thread's content and on the screen.
-    struct Place: Equatable {
-        let top: CGFloat
-        let onScreen: CGFloat
-        let bottomOnScreen: CGFloat
-        let alignedAtTop: Bool
-    }
-    struct Page {
-        let id: String
-        let screen: CGFloat
-        var requested = false
-    }
-    var page: Page?
-    var height: CGFloat = 0
-    var id: String?
-    /// The scroll place as last measured, and the place the hold asked for since then.
-    var offset: Double = 0
-    var held = ConversationHeldScroll()
-    var places: [String: Place] = [:]
-
-    // A cached row can still report a screen position from before a long jump.
-    // Only positions from this viewport can choose the reader or the trim edge.
-    // Row frames can land at the held position before the scroll view
-    // reports its offset. The old offset would reject every visible row.
-    func isVisible(_ place: Place) -> Bool {
-        place.bottomOnScreen > 0 && place.onScreen < height &&
-            abs(place.top - place.onScreen - (held.target ?? offset)) <= 0.5
-    }
 }
 
 /// A backend's mark in a 16-point frame: the bundled mark, the driver's PNG icon, or its

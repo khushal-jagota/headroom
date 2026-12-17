@@ -1512,6 +1512,46 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.items.isEmpty)
     }
 
+    func testPageInsertionSeeksAnEvictedRowAndRestoresAgainstTheInsetViewport() {
+        let row = ConversationReadingRow()
+        row.page = .init(id: "Answer 60", screen: 60)
+        let first = row.page!.token
+        var seeks: [String] = []
+        row.seekPage { seeks.append($0) }
+        row.seekPage { seeks.append($0) }
+        XCTAssertEqual(seeks, ["Answer 60"], "The insert can seek before any row reports")
+        XCTAssertNil(row.restoredOffset())
+        row.expirePage(first)
+        XCTAssertNil(row.page, "An evicted row cannot disable normal compensation forever")
+
+        row.page = .init(id: "Answer 49", screen: 60)
+        row.seekPage { seeks.append($0) }
+        row.expirePage(first)
+        row.places["Answer 49"] = .init(top: 5332, onScreen: 44, bottomOnScreen: 142, gap: 32)
+        row.offset = 5288
+        XCTAssertNil(row.restoredOffset())
+        row.offset = 5288 + 12 // contentOffset + contentInsets.top
+        XCTAssertEqual(row.restoredOffset(), 5272)
+        XCTAssertNil(row.page)
+    }
+
+    func testVisibleRowsAfterLongJumpDiscardStaleFramesButWaitForPendingHold() {
+        let row = ConversationReadingRow()
+        row.places["old"] = .init(top: 20, onScreen: 20, bottomOnScreen: 80, gap: 0)
+        XCTAssertNil(row.visibleIDs())
+        row.height = 600
+        XCTAssertEqual(row.visibleIDs(), ["old"])
+        row.offset = 8000
+        XCTAssertEqual(row.visibleIDs(), [])
+        _ = row.held.hold(moved: 200, measured: row.offset)
+        XCTAssertNil(row.visibleIDs())
+        row.places["current"] = .init(top: 8220, onScreen: 20, bottomOnScreen: 80, gap: 0)
+        XCTAssertEqual(row.visibleIDs(), ["current"])
+        row.held.measure(8200)
+        row.offset = 8200
+        XCTAssertEqual(row.visibleIDs(), ["current"])
+    }
+
     func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
         let service = ConversationStub(fate: "started")
         let model = ConversationModel()
@@ -1537,11 +1577,18 @@ import UniformTypeIdentifiers
             XCTAssertTrue(accepted)
         }
         model.beginTail()
-        _ = await model.applyTail(.snapshot(try page(1...300)), using: service)
+        _ = await model.applyTail(.snapshot(try page(1...299)), using: service)
+        model.setThreadMoving(true)
+        _ = await model.applyTail(.snapshot(try page(201...300)), using: service)
+        XCTAssertEqual(model.items.last?.key, "r300", "A reply that fits arrives during a fling")
+        XCTAssertFalse(model.waitingForTrim)
+        XCTAssertFalse(model.showDeferredLatest)
+        model.setThreadMoving(false)
         model.setVisibleRows(["r290"])
         let revision = model.scopeRevision
         model.setThreadMoving(true)
         try await append(301...305)
+        XCTAssertFalse(model.showDeferredLatest, "A quick stop must not flash Latest")
         try await append(306...310)
         XCTAssertEqual(model.items.first?.key, "r1")
         XCTAssertEqual(model.items.last?.key, "r300")
@@ -1557,6 +1604,8 @@ import UniformTypeIdentifiers
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r1", "A second drag started during the refresh")
         model.setThreadMoving(false)
+        model.setThreadMoving(false)
+        XCTAssertEqual(model.scopeRevision, revision + 2, "Exactly one refresh after the second drag")
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r11")
@@ -1575,6 +1624,27 @@ import UniformTypeIdentifiers
         try await append(911...911)
         XCTAssertEqual(model.items.last?.key, "r310", "The reader must choose Latest to cross a gap")
         model.conversationID = "conv_2"
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(1...300)), using: service)
+        model.setVisibleRows(["removed"])
+        let beforeJump = model.scopeRevision
+        try await append(301...301)
+        XCTAssertEqual(model.items.first?.key, "r1")
+        model.setVisibleRows([])
+        XCTAssertEqual(model.scopeRevision, beforeJump)
+        model.setVisibleRows(["r290"])
+        XCTAssertEqual(model.scopeRevision, beforeJump + 1)
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(202...301)), transcript: false, using: service)
+        model.expireSnapshotWait()
+        XCTAssertFalse(model.waitingForTrim)
+        XCTAssertNil(model.tailAfterSequence)
+        XCTAssertEqual(model.scopeRevision, beforeJump + 2)
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(202...301)), using: service)
+        try await append(302...302)
+        XCTAssertEqual(model.items.last?.key, "r302")
+        model.conversationID = "conv_3"
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(1...4, words: 110_000)), using: service)
         model.setThreadMoving(true)
