@@ -5,8 +5,7 @@ import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../../convers
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
-import { BackgroundCommands } from '../../core/background_commands.ts';
-import type { ClaudeSdkClient, ClaudeSdkMessage } from './query_contracts.ts';
+import type { ClaudeSdkMessage } from './query_contracts.ts';
 import type { TurnInFlight } from './turn.ts';
 import { display_text } from '../../../conversation/backends/failure_summary.ts';
 
@@ -210,84 +209,8 @@ export function result_matches_background_task(
 }
 export class ClaudeEvents {
   private readonly sink: B.BackendEventSink;
-  private live_background_tasks = new Map<string, string>();
-  readonly commands = new BackgroundCommands();
-  private readonly background_endings = new Map<string, string>();
   constructor(sink: B.BackendEventSink) {
     this.sink = sink;
-  }
-  forget_background_tasks(): void {
-    this.commands.clear();
-    this.live_background_tasks.clear();
-    this.background_endings.clear();
-  }
-  agent_turn_reason(message: ClaudeSdkMessage): string | null {
-    if (message.type !== 'system' || message.subtype !== 'task_notification') return null;
-    const description = this.live_background_tasks.get(String(message.task_id));
-    if (description === undefined) return null;
-    return `Background task "${description}" ${String(message.status)}`;
-  }
-  async take_background(
-    message: ClaudeSdkMessage,
-    client?: Pick<ClaudeSdkClient, 'stop_task' | 'task_output_bytes'>,
-  ): Promise<boolean> {
-    if (message.type !== 'system') return false;
-    if (message.subtype === 'task_notification' || message.subtype === 'task_updated') {
-      const status =
-        message.subtype === 'task_updated' ? record(message.patch)?.status : message.status;
-      if (
-        typeof status === 'string' &&
-        ['completed', 'failed', 'stopped', 'killed'].includes(status) &&
-        typeof message.task_id === 'string' &&
-        this.live_background_tasks.has(message.task_id)
-      ) {
-        this.background_endings.set(message.task_id, status);
-      }
-      return true;
-    }
-    if (message.subtype === 'task_progress' && typeof message.task_id === 'string')
-      this.commands.progress(message.task_id);
-    if (message.subtype === 'task_started') return true;
-    if (message.subtype !== 'background_tasks_changed') return false;
-    const live = new Map<string, string>();
-    const ambient = new Set<string>();
-    for (const value of Array.isArray(message.tasks) ? message.tasks : []) {
-      const task = record(value);
-      if (!task || typeof task.task_id !== 'string' || typeof task.description !== 'string')
-        continue;
-      if (task.ambient === true) ambient.add(task.task_id);
-      else {
-        live.set(task.task_id, task.description);
-        if (client && task.task_type === 'local_bash') {
-          const id = task.task_id;
-          this.commands.watch(
-            id,
-            () => client.stop_task(id),
-            () => client.task_output_bytes(id),
-          );
-        }
-      }
-    }
-    const previous = this.live_background_tasks;
-    this.live_background_tasks = live;
-    for (const task_id of previous.keys()) {
-      if (live.has(task_id)) continue;
-      const task_status =
-        this.background_endings.get(task_id) ?? (ambient.has(task_id) ? 'ambient' : 'unreported');
-      this.background_endings.delete(task_id);
-      await this.sink.report(
-        null,
-        new B.BackgroundTaskEnded({
-          task_id,
-          task_status: this.commands.finish(task_id, task_status),
-        }),
-      );
-    }
-    for (const [task_id, task_description] of live) {
-      if (!previous.has(task_id))
-        await this.sink.report(null, new B.BackgroundTaskStarted({ task_id, task_description }));
-    }
-    return true;
   }
   async stream_event(turn: TurnInFlight, message: ClaudeSdkMessage): Promise<void> {
     const event = record(message.event);

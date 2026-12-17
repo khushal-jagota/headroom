@@ -363,16 +363,27 @@ export class NativeTimersReported {
 export class BackgroundTaskStarted {
   readonly task_id: string;
   readonly task_description: string;
-  constructor(values: { task_id: string; task_description: string }) {
+  declare readonly run_id?: string;
+  declare readonly tool_call_id?: string;
+  constructor(values: {
+    run_id?: string;
+    tool_call_id?: string;
+    task_id: string;
+    task_description: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
 }
 export class BackgroundTaskEnded {
   readonly task_id: string;
   readonly task_status: string;
-  constructor(values: { task_id: string; task_status: string }) {
+  declare readonly run_id?: string;
+  constructor(values: { run_id?: string; task_id: string; task_status: string }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
     this.task_status = values.task_status;
   }
 }

@@ -94,12 +94,29 @@ test('background history survives task removal and completion wakes only a drive
     await f.core.take_local_backend_event(
       state,
       null,
-      new BackgroundTaskStarted({ task_id: 'first', task_description: 'First task' }),
+      new BackgroundTaskStarted({
+        task_id: 'first',
+        task_description: 'First task',
+        run_id: 'r1',
+        tool_call_id: 'launch',
+      }),
     );
     await f.core.take_local_backend_event(
       state,
       null,
-      new BackgroundTaskEnded({ task_id: 'first', task_status: 'completed' }),
+      new BackgroundTaskEnded({ task_id: 'first', run_id: 'r0', task_status: 'failed' }),
+    );
+    expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(true);
+    await f.core.take_local_backend_event(
+      state,
+      null,
+      new BackgroundTaskEnded({ task_id: 'first', run_id: 'r1', task_status: 'unreported' }),
+    );
+    expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(false);
+    await f.core.take_local_backend_event(
+      state,
+      null,
+      new BackgroundTaskEnded({ task_id: 'first', run_id: 'r1', task_status: 'completed' }),
     );
     expect(state.running_turn).toBeNull();
     capabilities.wakesOnBackgroundCompletion = false;
@@ -117,7 +134,15 @@ test('background history survives task removal and completion wakes only a drive
     const events = f.store.read_events_after('core', 0);
     expect(
       events.filter((row) => row.kind === 'background_task_ended').map((row) => row.payload),
-    ).toMatchObject([{ task_description: 'First task' }, { task_description: 'Second task' }]);
+    ).toMatchObject([
+      { task_status: 'unreported', run_id: 'r1' },
+      { task_description: 'First task', task_status: 'completed', run_id: 'r1' },
+      { task_description: 'Second task' },
+    ]);
+    expect(events.find((row) => row.kind === 'background_task_started')?.payload).toMatchObject({
+      tool_call_id: 'launch',
+      run_id: 'r1',
+    });
     expect(
       events.filter((row) => row.kind === 'prompt').map((row) => JSON.stringify(row.payload)),
     ).toHaveLength(2);
