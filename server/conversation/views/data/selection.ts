@@ -16,7 +16,7 @@ import {
   type Candidate,
 } from '../logic/layout.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
-import { fact_progress } from '../../record/data/facts.ts';
+import { FACTS_VERSION } from '../../record/data/facts.ts';
 import { TRANSCRIPT_KINDS, read_items, read_calls, type Fact } from './items.ts';
 import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 
@@ -50,14 +50,21 @@ export class Selection {
     this.prior = prior;
     this.sql = sql;
     this.id = id;
-    const record = sql.get<{ backend_key: BackendInstanceId; latest_sequence: number }>(
-      'SELECT backend_key,latest_sequence FROM conversations WHERE conversation_id=?',
-      [id],
+    const record = sql.get<{
+      backend_key: BackendInstanceId;
+      latest_sequence: number;
+      through_sequence: number | null;
+    }>(
+      `SELECT backend_key,latest_sequence,through_sequence FROM conversations
+       LEFT JOIN conversation_fact_state AS facts ON facts.conversation_id=conversations.conversation_id
+         AND facts.version=?
+       WHERE conversations.conversation_id=?`,
+      [FACTS_VERSION, id],
     );
     if (!record) throw new Error('Conversation is absent');
     this.backend = record.backend_key;
     this.latest = record.latest_sequence;
-    this.saved = fact_progress(sql, id)?.through_sequence === this.latest;
+    this.saved = record.through_sequence === this.latest;
     if (newest?.last === this.latest) this.head = newest;
   }
   private edge(sequence: number, older: boolean, count: number) {

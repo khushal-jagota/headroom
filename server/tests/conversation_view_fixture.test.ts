@@ -1,4 +1,10 @@
-import { build_facts_batch } from '../conversation/record/data/rebuild_facts.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
+import { FACT_REBUILD_FIRST_RETRY_MS } from '../conversation/runtime/configuration.ts';
+import { FACTS_VERSION } from '../conversation/record/data/facts.ts';
+import {
+  build_facts_batch,
+  start_facts_rebuild,
+} from '../conversation/record/data/rebuild_facts.ts';
 import { HISTORY_PAGE_ITEMS } from '../conversation/views/configuration.ts';
 import type { ViewHistoryScope } from '../conversation/views/contracts.ts';
 import { conversation_view_changes } from '../conversation/views/routes.ts';
@@ -6,7 +12,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { ConversationEventKind } from '../conversation/events.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../conversation/contracts.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
@@ -208,10 +214,42 @@ function compare_history() {
   ).toEqual({ result_sequence: n, outcome: 'failed' });
   expect(pages()).toEqual(raw);
   database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
-  while (database.write((tx) => build_facts_batch(tx, id))) {
-    /* replace stale facts */
+  // A database-wide failure must not abandon this conversation. The same
+  // cursor resumes after the delay, without a restart or another append.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let attempts = 0;
+  const stop = start_facts_rebuild(
+    {
+      ...database,
+      write(work, options) {
+        if (++attempts <= 2)
+          throw Object.assign(new Error('unavailable'), { code: 'SQLITE_NOTADB' });
+        return database.write(work, options);
+      },
+    },
+    new WriteAdmission(null),
+  );
+  try {
+    vi.advanceTimersByTime(FACT_REBUILD_FIRST_RETRY_MS - 1);
+    expect(attempts).toBe(1);
+    vi.advanceTimersByTime(2 * FACT_REBUILD_FIRST_RETRY_MS);
+    expect(attempts).toBe(2);
+    vi.runAllTimers();
+    expect(
+      database.read((sql) =>
+        sql.get(
+          'SELECT version,through_sequence FROM conversation_fact_state WHERE conversation_id=?',
+          [id],
+        ),
+      ),
+    ).toEqual({ version: FACTS_VERSION, through_sequence: n });
+    expect(pages()).toEqual(raw);
+  } finally {
+    stop();
+    log.mockRestore();
+    vi.useRealTimers();
   }
-  expect(pages()).toEqual(raw);
 }
 // A late task end and a retry affect older pages outside the turn batch.
 // Reuse the same database to compare the live frame with a fresh read.
