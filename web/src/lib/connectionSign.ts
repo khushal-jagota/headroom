@@ -101,6 +101,18 @@ export function reachPanels(message: string): Promise<void> {
   });
 }
 
+const pressesGoing = new Set<string>();
+
+/**
+ * Run a press at most once at a time for its key. A second press of the same thing while the
+ * first still waits for Panels, or is still going, does nothing and returns false.
+ */
+export async function pressOnce(key: string, press: () => Promise<void>): Promise<boolean> {
+  if (pressesGoing.has(key)) return false;
+  pressesGoing.add(key);
+  try { await press(); return true; } finally { pressesGoing.delete(key); }
+}
+
 export function isPanelsUnreachable(error: unknown): error is PanelsUnreachableError {
   return error instanceof PanelsUnreachableError;
 }

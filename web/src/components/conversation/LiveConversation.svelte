@@ -49,7 +49,7 @@
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
-  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, reachPanels, shownReadError } from "../../lib/connectionSign";
+  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessageFate } from "../../lib/conversation/sentMessages/fate";
@@ -714,6 +714,10 @@
     }
     errorNote = null;
     fateNote = null;
+    // The destination is taken at the press, so a send that waits below goes where it was typed.
+    const target = ledger;
+    const conversationTarget = sendContext ? sendContext.expectedConversationId
+      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
     // A message typed while Panels cannot be reached stays in the box with a note. In the first
     // seconds of a drop it waits, and goes if the connection is back in time.
     if (fromComposer) {
@@ -724,15 +728,12 @@
         return "refused";
       }
     }
-    const target = ledger;
     // A loaded ledger takes the message in this same task, so it is drawn before the dock opens
     // and finds its place at the end of the thread. A send while saved messages still load waits
     // only for that read, and is never dropped.
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
-    const conversationTarget = sendContext ? sendContext.expectedConversationId
-      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
     const pieces = content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
     const { content: _sentContent, ...request } = sendBodyFor({
       message: { content: pieces, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
@@ -784,7 +785,8 @@
     if (!sendOwner || readOnly || !target.find(messageId)) return;
     const currentDestination = () => conversationId ?? openedId;
     const startingDestination = currentDestination();
-    try {
+    // A second press while the first waits for Panels or is still going would send the words twice.
+    await pressOnce(`send-again:${messageId}`, async () => { try {
       await reachPanels(NOT_SENT_UNREACHABLE);
       await target.check([messageId]);
       const message = target.find(messageId);
@@ -805,7 +807,7 @@
       if (message.fate.kind === "no_answer" || message.fate.kind === "checking") await target.post(messageId, sendMessage);
     } catch (error) {
       errorNote = sentenceFor(error);
-    }
+    } });
   }
 
   function stopDrawing(messageId: string): Promise<boolean> {
@@ -887,8 +889,11 @@
     askNoteSaved = false;
     busy = true;
     try {
+      const pressedIn = openedId;
       await reachPanels(NOT_DONE_UNREACHABLE);
-      const { fate } = await answerPermissionAsk(openedId, askId, optionId);
+      // An answer that waited goes only to the ask it was pressed on.
+      if (openedId !== pressedIn || ask?.askId !== askId) return;
+      const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
@@ -911,8 +916,11 @@
     askNoteSaved = false;
     busy = true;
     try {
+      const pressedIn = openedId;
       await reachPanels(NOT_DONE_UNREACHABLE);
-      const { fate } = await answerUserInput(openedId, requestId, answers);
+      // Answers that waited go only to the question they were given for.
+      if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
+      const { fate } = await answerUserInput(pressedIn, requestId, answers);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null

@@ -107,6 +107,13 @@
       } catch (problem) { error = problem; }
     });
   });
+  /** Wait for Panels before a decision. A decision made while Panels cannot be reached is not kept
+   *  for later: the card says so. A press that waited goes only if this card still shows the
+   *  proposal it was made on; otherwise it is dropped without a word. */
+  async function reachPanelsFor(key: string): Promise<boolean> {
+    await reachPanels(NOT_DONE_UNREACHABLE);
+    return mounted && decisionKey === key;
+  }
   async function checkDecision(): Promise<void> {
     const saved = pendingDecision;
     if (!saved || busy || disabled) return;
@@ -115,7 +122,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      if (!await reachPanelsFor(key)) return;
       if (!await recoverReviewDecision(saved)) return;
       submittedNote.clearSubmitted(saved.command.message ?? "");
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
@@ -148,6 +155,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
+      if (!await reachPanelsFor(key)) return;
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
           proposal: { proposal_id: proposalId },
@@ -165,7 +173,6 @@
         clearAttachments();
         resolved = true;
       } else {
-        await reachPanels(NOT_DONE_UNREACHABLE);
         await onScope({ ...(change.ceiling === undefined ? {} : { ceiling:change.ceiling }), ceiling_holder:change.holder });
       }
     } catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
@@ -180,6 +187,7 @@
     error = null; decisionFailures.delete(key);
     const proposalId = proposal.proposal_id;
     try {
+      if (!await reachPanelsFor(key)) return;
       await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
         proposal: { proposal_id: proposalId },
         message,

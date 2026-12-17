@@ -20,6 +20,7 @@ const children = createRawSnippet(() => ({
 
 const failure = { code: "http_500", message: "The server failed." };
 const noAnswer = { code: "network", message: "network error" };
+const noAnswerInTime = { code: "timeout", message: "The server did not answer in time." };
 
 function body(props: Record<string, unknown>): string {
   return render(ResourceState, {
@@ -34,6 +35,13 @@ describe("ResourceState", () => {
     expect(markup).toContain("data-the-data");
     expect(markup).toContain("The server failed.");
     expect(markup.indexOf("error-line")).toBeLessThan(markup.indexOf("data-the-data"));
+
+    // A read that got no answer, or none in time, keeps the data without a line.
+    for (const error of [noAnswer, noAnswerInTime]) {
+      const quiet = body({ error, hasData: true });
+      expect(quiet).toContain("data-the-data");
+      expect(quiet).not.toContain("error-line");
+    }
   });
 
   it("shows the error alone when there is nothing to show yet", () => {
@@ -41,20 +49,13 @@ describe("ResourceState", () => {
 
     expect(markup).toContain("The server failed.");
     expect(markup).not.toContain("data-the-data");
-  });
 
-  it("keeps the data without a line when the read got no answer, or none in time", () => {
-    for (const error of [noAnswer, { code: "timeout", message: "The server did not answer in time." }]) {
-      const markup = body({ error, hasData: true });
-      expect(markup).toContain("data-the-data");
-      expect(markup).not.toContain("error-line");
+    // A read that got no answer, or none in time, says that the page waits for Panels.
+    for (const error of [noAnswer, noAnswerInTime]) {
+      const waiting = body({ error, hasData: false });
+      expect(waiting).toContain("Can't load this until Panels is back.");
+      expect(waiting).not.toContain(error.message);
     }
-  });
-
-  it("says a page with nothing yet waits for Panels when the read got no answer", () => {
-    const markup = body({ error: noAnswer, hasData: false });
-    expect(markup).toContain("Can't load this until Panels is back.");
-    expect(markup).not.toContain("network error");
   });
 
   it("keeps stale data through a refresh without a skeleton or loading announcement", () => {

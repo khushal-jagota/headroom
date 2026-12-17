@@ -172,7 +172,10 @@
     note = null;
     noteSaved = false;
     try {
+      const pressedIn = conversationId;
       await reachPanels(NOT_DONE_UNREACHABLE);
+      // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
+      if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
@@ -195,8 +198,11 @@
     note = null;
     noteSaved = false;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      const pressedIn = conversationId;
       const submitted = answers;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // Answers that waited go only to the question they were given for, and only while this card shows it.
+      if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
       const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
       if (fate !== "refused") answered = request.request_id;

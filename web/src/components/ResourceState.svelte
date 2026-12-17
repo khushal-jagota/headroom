@@ -19,7 +19,7 @@
   // says it waits, and the read runs again when Panels is back.
   const code = $derived(errorCode(error));
   const shownError = $derived(!error ? null : code !== "network" && code !== "timeout" ? error
-    : hasData ? null : code === "timeout" ? error : { code: "network", message: "Can't load this until Panels is back." });
+    : hasData ? null : { code, message: "Can't load this until Panels is back." });
 </script>
 
 <!-- Data takes precedence over errors and background reads. Keep the shared
