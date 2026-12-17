@@ -52,7 +52,7 @@
       "conversation_video_upload.spec.ts :: test_video_upload_early_send_and_native_range_playback": "Prove real upload admission and Chromium range playback while a video is still in the send path.",
       "desktop_sidebar_drag.spec.ts :: the Mac sidebar button stays outside the drag region when the sidebar closes": "Prove Chromium hit testing excludes the Mac Sidebar button from the drag region when the panel closes.",
       "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask.",
-      "live_update.spec.ts :: test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_again": "Prove a lost live socket recovers a browser view from fresh server state without a manual reload.",
+      "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning and the same page receives a later title change after automatic reconnection.",
       "live_update.spec.ts :: test_composing_survives_a_change_to_the_same_ticket": "Prove a live same-ticket change keeps the browser editor and its draft in place.",
       "manager_settle_visible.spec.ts :: manager_settle_button_visibility_desktop": "Prove hover and keyboard focus reveal the rendered desktop Settle control in the actual rail.",
       "manager_settle_visible.spec.ts :: manager_settle_button_visibility_touch": "Prove a touch pointer can see and tap the CSS-controlled Settle button without hover.",
