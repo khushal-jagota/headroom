@@ -817,7 +817,16 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
     emit({ ...list, uuid: 'first-seen', tasks: [{ ...late, tool_use_id: undefined }] });
     emit({ ...empty, uuid: 'already-gone' });
     emit(late);
-    await vi.waitFor(() => expect(tasks()).toHaveLength(14));
+    // A fresh list can restore membership before the start arrives. The
+    // earlier omission must not end the run ahead of its actual notice.
+    const relisted = { ...start, run_id: 'r7', tool_use_id: 'seventh' };
+    const membership = { ...list, tasks: [{ ...relisted, tool_use_id: undefined }] };
+    emit({ ...membership, uuid: 'listed' });
+    emit({ ...empty, uuid: 'omitted' });
+    emit({ ...membership, uuid: 'relisted' });
+    emit(relisted);
+    emit({ ...done, run_id: 'r7', tool_use_id: 'seventh' });
+    await vi.waitFor(() => expect(tasks()).toHaveLength(16));
     expect(tasks().slice(2)).toMatchObject([
       { run_id: 'r2', tool_call_id: 'second' },
       { run_id: 'r2', task_status: 'failed' },
@@ -831,6 +840,8 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
       { run_id: 'r5', task_status: 'completed' },
       { run_id: 'r6', tool_call_id: 'sixth' },
       { run_id: 'r6', task_status: 'unreported' },
+      { run_id: 'r7', tool_call_id: 'seventh' },
+      { run_id: 'r7', task_status: 'completed' },
     ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',

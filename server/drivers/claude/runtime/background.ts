@@ -249,8 +249,8 @@ export class ClaudeBackground {
         const known = this.live.get(id) ?? this.foreground.get(id);
         if (!known?.agent || known.run_id !== run) {
           const key = JSON.stringify([id, run]);
-          if (!this.before_start.has(key))
-            remember(this.before_start, key, { task_id: id, removed: false });
+          // A fresh list supersedes any omission before the start.
+          remember(this.before_start, key, { task_id: id, removed: false });
           continue;
         }
         known.listed = true;
