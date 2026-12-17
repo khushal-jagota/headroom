@@ -134,7 +134,7 @@ export class MachinePresence {
   }
 }
 export interface MachineLeaseOptions {
-  readonly simulators?: Pick<SimulatorClones, 'ticket_ids'>;
+  readonly simulators?: Pick<SimulatorClones, 'ticket_ids' | 'public_key'>;
   readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states'>;
   readonly workspace_root: string;
   readonly presence: MachinePresence;
@@ -204,6 +204,9 @@ export class MachineLeaseLoop {
       ticket_previews: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
+      ...(this.options.simulators
+        ? { simulator_public_key: this.options.simulators.public_key }
+        : {}),
     };
   }
   lease_once(): Promise<boolean> {

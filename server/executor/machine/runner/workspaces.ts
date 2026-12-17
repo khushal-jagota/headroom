@@ -152,11 +152,11 @@ export class MachineWorkspaceCleanup {
         }),
     });
     this.reporter.report(result.skipped);
-    await this.dependencies.simulators?.cleanup(by_ticket, (state, workspace, act) =>
+    // Acquire and release the start lock for one verified clone at a time.
+    await this.dependencies.simulators?.cleanup(by_ticket, now, (state, workspace, act) =>
       workspace_lock.run(async () => {
-        const idle = () => !this.local_hold(state.ticket_id);
-        if (!idle() || !(await this.dependencies.retire_workspace(state, workspace))) return;
-        await act(idle);
+        if (await this.prepare_cleanup(state, workspace, async () => null)) return;
+        await act(() => !this.local_hold(state.ticket_id));
       }),
     );
   }

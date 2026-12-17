@@ -314,6 +314,7 @@ export type LeaseRequest = {
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
+  simulator_public_key?: string;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
@@ -590,8 +591,12 @@ export type WorkspaceRetirementRequest = {
   workspace: WorkspaceIdentity;
 };
 export type WorkspaceState = { deleted: boolean; ended_at: number | null; ticket_id: string };
-export type WorkspaceStatesReply = { at_vps_ms: number; states: WorkspaceState[] };
-export type WorkspaceStatesRequest = { ticket_ids: string[] };
+export type WorkspaceStatesReply = {
+  at_vps_ms: number;
+  simulator_public_key?: string;
+  states: WorkspaceState[];
+};
+export type WorkspaceStatesRequest = { simulator_issuer?: string; ticket_ids: string[] };
 export type WritePrompt = {
   automatic_compaction?: boolean;
   content: MessageContent;

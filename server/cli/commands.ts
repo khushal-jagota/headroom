@@ -729,7 +729,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
-    argument('source', '<SOURCE_UDID>', uuid),
+    argument('source', '<SOURCE_UDID>', text),
     json_output(),
   ]);
 

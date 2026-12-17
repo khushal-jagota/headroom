@@ -168,7 +168,13 @@ export class MachineHostService {
     };
     const simulators =
       process.platform === 'darwin'
-        ? new SimulatorClones(configuration.paths, mac_simctl(this.child_processes))
+        ? new SimulatorClones(
+            configuration.paths,
+            mac_simctl(this.child_processes),
+            identity.executor_incarnation,
+            (ticket_id, issuer) =>
+              this.client.workspace_states([ticket_id], this.controller.signal, issuer),
+          )
         : undefined;
     this.runner = new MachineRunner({
       simulators,

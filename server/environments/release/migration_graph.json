@@ -252,6 +252,9 @@
     "ts_20261223_dangerous_mode": [
       "ts_20261222_work_turn_dates"
     ],
+    "ts_20261224_simulator_keys": [
+      "ts_20261223_dangerous_mode"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
