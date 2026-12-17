@@ -266,8 +266,17 @@ try {
     stage = 'machine';
     log('server completed, machine still updates');
     await page.getByText('Waiting for machine updates').waitFor();
-    if (scenario === 'quit') await reopen();
-    else await page.reload();
+    if (scenario === 'quit') {
+      // A direct second launch bypasses Finder. It must exit before it can
+      // recover the same confirmation and compete for the native installer.
+      execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+      const duplicate = spawn(executable, ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
+      await until(() => duplicate.exitCode !== null || duplicate.signalCode !== null, 'second process exit');
+      assert.equal(duplicate.exitCode, 0);
+      assertStillA();
+      log('second process exited cleanly while the original kept the machine step');
+      await reopen();
+    } else await page.reload();
     await page.getByText('Waiting for machine updates').waitFor();
     await page.screenshot({ path: join(evidence, 'machine-progress.png') });
     assertStillA();

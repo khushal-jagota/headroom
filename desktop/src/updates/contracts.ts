@@ -24,6 +24,7 @@ export type UpdateStep = Extract<DesktopUpdateView, { phase: 'running' | 'late' 
 
 export interface ConfirmedUpdate {
   version: 1;
+  savedAt: number;
   address: string | null;
   server: {
     from: string;
@@ -36,9 +37,8 @@ export interface ConfirmedUpdate {
   } | null;
   step: UpdateStep;
   macTarget: string | null;
-  failure: (Omit<Extract<DesktopUpdateView, { phase: 'failed' }>, 'status'> & {
-    retryStep: UpdateStep | 'status' | null;
-  }) | null;
+  failure: Omit<Extract<DesktopUpdateView, { phase: 'failed' }>, 'status'> | null;
+  retryStep: UpdateStep | 'status' | null;
 }
 
 export interface UpdateStore {

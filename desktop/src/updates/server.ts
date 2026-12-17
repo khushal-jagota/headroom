@@ -1,3 +1,4 @@
+import { net } from 'electron';
 import { desktopIdentityHeaders } from '../client_identity';
 import { UpdateConnectionError, type DesktopUpdateServer, type DesktopServerStatus } from './contracts';
 
@@ -6,10 +7,10 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
   async function request(path: string, signal: AbortSignal, method = 'GET', body?: object, sha?: string) {
     let response: Response;
     try {
-      // Use the main process fetch like the notification stream. Chromium can
-      // replay a POST when a reused connection closes before response headers.
-      // Only the controller can decide what to do after a lost install reply.
-      response = await fetch(`${address}/api/updates${path}`, {
+      // Isolate the install POST from Chromium's connection retries. Other
+      // requests keep Electron's system proxy and certificate settings.
+      const send = path === '/install' ? fetch : net.fetch.bind(net);
+      response = await send(`${address}/api/updates${path}`, {
         method,
         cache: 'no-store',
         redirect: 'error',

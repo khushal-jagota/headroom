@@ -55,6 +55,11 @@ import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog 
 // Tests give each run its own data folder, so runs share no stored address or window place.
 if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
 
+// The lock and the confirmation belong to the same user data directory.
+// Direct launches can bypass macOS's normal single-instance behavior.
+const packagedMac = app.isPackaged && process.platform === 'darwin';
+if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
+
 registerAppScheme();
 
 // Electron places the lights' top-left corner. The lights stand in the sidebar's top card (the
@@ -502,7 +507,7 @@ void app.whenReady().then(async () => {
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   loadStoredServerAddress();
-  if (app.isPackaged && process.platform === 'darwin') {
+  if (packagedMac) {
     updateRun.restore(app.getVersion());
     shellUpdates = startShellUpdates(serverAddress, updateRun.current);
     updateRun.resume();

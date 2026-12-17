@@ -3,11 +3,11 @@ import type { UpdateAttemptView } from '../../../server/environments/updates/vie
 import { UpdateConnectionError, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
 import { installedAtLeast, serverUpdateNotice } from './logic';
-import { RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
+import { CONFIRMATION_MAX_AGE_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
 
 const macCheckError = 'The Mac app could not check for updates.';
 type Target = NonNullable<ConfirmedUpdate['server']>;
-type Retry = NonNullable<ConfirmedUpdate['failure']>['retryStep'];
+type Retry = ConfirmedUpdate['retryStep'];
 
 export function desktopUpdateRun({
   address, store, server, checkMac, installMac, changed,
@@ -33,23 +33,29 @@ export function desktopUpdateRun({
 
   function progress(record: ConfirmedUpdate): void {
     if (record.failure) {
-      const { retryStep, ...failure } = record.failure;
-      show({ ...failure, status });
+      show({ ...record.failure, status });
     } else {
       show({ phase: 'running', step: record.step, status });
     }
   }
 
+  function clear(record: ConfirmedUpdate): void {
+    // An undeletable file must not prevent startup or trap the user on the cover.
+    try { store.clear(record.address); }
+    catch (error) { console.warn('Could not clear the saved update', error); }
+  }
+
   function finish(record: ConfirmedUpdate): void {
-    store.clear(record.address);
+    clear(record);
     run = null;
     show({ phase: 'done', status });
     changed();
   }
 
   function fail(record: ConfirmedUpdate, detail: string, retryStep: Retry): void {
+    record.retryStep = retryStep;
     record.failure = {
-      phase: 'failed', detail, retryStep, retry: retryStep !== null, mac: record.step === 'mac',
+      phase: 'failed', detail, retry: retryStep !== null, mac: record.step === 'mac',
       restored: status?.attempt?.state === 'failed' && status.card?.experience?.failure?.previous_version_available === true,
     };
     progress(record);
@@ -60,9 +66,10 @@ export function desktopUpdateRun({
   function restore(installedVersion: string): void {
     const record = store.load(address());
     if (!record) return;
-    if (Date.parse(record.server?.deadline ?? '') <= Date.now() ||
+    const age = Date.now() - record.savedAt;
+    if (age < 0 || age >= CONFIRMATION_MAX_AGE_MS || Date.parse(record.server?.deadline ?? '') <= Date.now() ||
       (record.macTarget && installedAtLeast(installedVersion, record.macTarget))) {
-      store.clear(record.address);
+      clear(record);
       return;
     }
     run = record;
@@ -93,6 +100,7 @@ export function desktopUpdateRun({
       (target.receipt ? receipt.attempt_id !== target.receipt : receipt.attempt_id === target.priorAttempt))
       throw new Error('The server reported a different update attempt.');
     if (target.receipt !== receipt.attempt_id || target.deadline !== receipt.deadline_at) {
+      if (record.retryStep === 'server') record.retryStep = null;
       target.receipt = receipt.attempt_id;
       target.deadline = receipt.deadline_at;
       store.save(record);
@@ -125,7 +133,21 @@ export function desktopUpdateRun({
       }
       if (record.failure) return false;
       const missingReceipt = !target.receipt;
-      const receipt = accept(record, target, current.attempt);
+      const prior = current.attempt;
+      // A confirmed retry can stop before its POST. Only the exact failed
+      // attempt can consume that retry. A replacement receipt needs no POST.
+      if (missingReceipt && record.retryStep === 'server' && prior?.state === 'failed' &&
+        prior.attempt_id === target.priorAttempt && prior.from_sha === target.from && prior.to_sha === target.to) {
+        const allowed = current.allowed_actions.includes('retry') && current.writes_admitted;
+        if (retry !== 'server' || !allowed) {
+          fail(record, prior.detail || 'The server update failed.', allowed ? 'server' : null);
+          return false;
+        }
+        retry = null;
+        await requestAttempt(record, target, () => api.retry(prior, signal), signal);
+        continue;
+      }
+      const receipt = accept(record, target, prior);
       if (missingReceipt && Date.parse(receipt.deadline_at ?? '') <= Date.now()) {
         finish(record);
         return false;
@@ -133,14 +155,6 @@ export function desktopUpdateRun({
       if (record.step === 'mac' && current.app_sha === target.to && receipt.state === 'done') return true;
       if (receipt.state === 'failed') {
         const canRetry = current.allowed_actions.includes('retry') && current.writes_admitted;
-        if (retry === 'server' && canRetry) {
-          target.priorAttempt = receipt.attempt_id;
-          target.receipt = target.deadline = null;
-          store.save(record);
-          await requestAttempt(record, target, () => api.retry(receipt, signal), signal);
-          retry = null;
-          continue;
-        }
         fail(record, receipt.detail || 'The server update failed.', canRetry ? 'server' : null);
         return false;
       }
@@ -180,14 +194,20 @@ export function desktopUpdateRun({
 
   async function begin(record: ConfirmedUpdate, action: 'confirm' | 'resume' | 'retry'): Promise<void> {
     const signal = operation.signal;
-    const retry = record.failure?.retryStep ?? null;
+    const target = record.server;
+    const retry = record.retryStep;
     try {
       if (action !== 'resume') {
         record.failure = null;
+        if (retry === 'server' && target?.receipt) {
+          target.priorAttempt = target.receipt;
+          target.receipt = target.deadline = null;
+        }
+        if (retry !== 'server') record.retryStep = null;
+        record.savedAt = Date.now();
         store.save(record);
       }
       progress(record);
-      const target = record.server;
       if (target && (record.step !== 'mac' || action === 'resume')) {
         const api = server()!;
         if (action === 'confirm') {
@@ -215,7 +235,7 @@ export function desktopUpdateRun({
     } catch (error) {
       if (signal.aborted || record.failure) return;
       fail(record, error instanceof Error ? error.message : 'Panels could not complete the update.',
-        record.step === 'mac' ? 'mac' : 'status');
+        record.step === 'mac' ? 'mac' : record.retryStep === 'server' ? 'server' : 'status');
     }
   }
 
@@ -253,7 +273,7 @@ export function desktopUpdateRun({
       if (view.phase !== 'offer' || run) return;
       const selected = view.withServer ? view.status : null;
       run = {
-        version: 1, address: address(), step: selected ? 'server' : 'mac', macTarget: null, failure: null,
+        version: 1, savedAt: Date.now(), address: address(), retryStep: null, step: selected ? 'server' : 'mac', macTarget: null, failure: null,
         server: selected ? {
           from: selected.app_sha, to: selected.available!.app_sha,
           priorAttempt: selected.attempt?.attempt_id ?? null, receipt: null, deadline: null,
@@ -275,7 +295,7 @@ export function desktopUpdateRun({
     },
     dismiss: () => {
       if (view.phase === 'running' || view.phase === 'late') return false;
-      if (run) store.clear(run.address);
+      if (run) clear(run);
       stop();
       return true;
     },

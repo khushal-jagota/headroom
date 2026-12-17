@@ -7,3 +7,5 @@ export const WAITING_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 export const RUN_POLL_MS = 2_000;
 // Bound lost replies and machine waits that have no server deadline.
 export const UPDATE_WAIT_MS = 5 * 60 * 1000;
+// A press can outlive a lost reply, but never authorizes an indefinite install.
+export const CONFIRMATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;

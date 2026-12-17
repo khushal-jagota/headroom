@@ -398,7 +398,7 @@ function diskStore(t) {
 const home = 'https://fictional.example';
 function savedRun() {
   return {
-    version: 1, address: home, step: 'server', macTarget: null, failure: null,
+    version: 1, savedAt: Date.now(), address: home, retryStep: null, step: 'server', macTarget: null, failure: null,
     server: { from: 'old', to: 'next', priorAttempt: 'prior', receipt: 'receipt',
       deadline: null, machines: [{ machine_id: 'desk', target_build_id: 'new' }], minimumBridge: 3 },
   };
@@ -406,6 +406,7 @@ function savedRun() {
 
 test('quit before receipt, machine retry and Mac handoff survive separate launches with one install', async t => {
   const store = diskStore(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const expected = savedRun();
   const receipt = { from_sha: 'old', to_sha: 'next', attempt_id: 'receipt', state: 'done', deadline_at: null };
   const machine = { machine_id: 'desk', attempt_id: 'receipt', state: 'failed', can_retry: true, name: 'Desk' };
@@ -455,7 +456,7 @@ test('quit before receipt, machine retry and Mac handoff survive separate launch
   run.resume();
   await settle();
   assert.equal(store.load(home).server.receipt, 'receipt');
-  assert.equal(store.load(home).failure.retryStep, 'machines');
+  assert.equal(store.load(home).retryStep, 'machines');
   run.stop();
   run = launch();
   assert.equal(run.view().phase, 'failed');
@@ -584,15 +585,17 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
   assert.equal(run.dismiss(), true);
 });
 
-test('a disconnect after successful headers counts as a lost reply', async t => {
+test('only install uses Node fetch and a disconnect after headers counts as a lost reply', async t => {
   const Module = require('node:module');
   const load = Module._load;
   const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/server.js');
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
-  t.mock.method(globalThis, 'fetch', async () => ({
+  const nativeFetch = t.mock.method(globalThis, 'fetch', async () => ({
     ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
   }));
+  const electronFetch = t.mock.fn(async () => ({ ok: true, json: async () => ({ app_sha: 'next' }) }));
   Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === path && request === 'electron') return { net: { fetch: electronFetch } };
     if (parent?.filename === path && request === '../client_identity') return { desktopIdentityHeaders: () => ({}) };
     return load.call(this, request, parent, ...rest);
   };
@@ -600,7 +603,102 @@ test('a disconnect after successful headers counts as a lost reply', async t => 
     const api = require(path).desktopUpdateServer(home);
     await assert.rejects(api.install({ app_sha: 'old', available: { app_sha: 'next' } }, new AbortController().signal),
       UpdateConnectionError);
+    const signal = new AbortController().signal;
+    assert.equal((await api.status(signal)).app_sha, 'next');
+    await api.retry({ attempt_id: 'old', from_sha: 'old' }, signal);
+    await api.retryMachine({ attempt_id: 'old', machine_id: 'desk' }, signal);
+    assert.equal(nativeFetch.mock.callCount(), 1);
+    assert.deepEqual(electronFetch.mock.calls.map(call => call.arguments[1].method), ['GET', 'POST', 'POST']);
   } finally {
     Module._load = load;
+  }
+});
+
+test('a saved server retry survives quit before dispatch and never repeats after acceptance', async t => {
+  const store = diskStore(t);
+  store.save(savedRun());
+  const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
+  const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
+  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], attempt: failed };
+  let retries = 0, installs = 0, paused = false;
+  const launch = () => {
+    const run = testRun({
+      address: () => home, store, changed: () => {},
+      server: () => ({
+        status: async () => paused ? new Promise(() => {}) : current,
+        install: async () => { installs++; },
+        retry: async prior => {
+          assert.equal(prior.attempt_id, failed.attempt_id);
+          retries++;
+          current = { app_sha: 'next', writes_admitted: true, attempt: replacement,
+            machines: [{ machine_id: 'desk', attempt_id: 'replacement', state: 'current', build_id: 'new' }] };
+          return new Promise(() => {}); // Quit again after acceptance, before receipt.
+        },
+      }),
+      installMac: async () => false,
+    });
+    run.restore('0.0.1');
+    run.resume();
+    return run;
+  };
+  let run = launch();
+  await settle();
+  assert.equal(run.view().phase, 'failed');
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(retries, 0, 'a saved failure alone does not authorize retry');
+  paused = true;
+  await run.retry();
+  run.stop();
+  assert.equal(store.load(home).server.receipt, null);
+  assert.equal(store.load(home).server.priorAttempt, failed.attempt_id);
+  assert.equal(retries, 0);
+  paused = false;
+  run = launch();
+  await settle();
+  assert.equal(retries, 1);
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(run.view().phase, 'done');
+  assert.equal(retries, 1);
+  assert.equal(installs, 0);
+  assert.equal(store.load(home), null);
+});
+
+test('a confirmation without a receipt expires in one day even if file removal fails', t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  record.server.receipt = null;
+  record.savedAt -= 24 * 60 * 60 * 1000;
+  store.save(record);
+  const warning = t.mock.method(console, 'warn', () => {});
+  const blocked = { ...store, clear() { throw new Error('EPERM'); } };
+  for (const files of [blocked, store]) {
+    const run = testRun({ address: () => home, store: files });
+    run.restore('0.0.1');
+    run.resume();
+    assert.equal(run.current(), false);
+    assert.equal(run.view().phase, 'unavailable');
+  }
+  assert.equal(warning.mock.callCount(), 1);
+  assert.equal(store.load(home), null);
+});
+
+test('malformed records cannot activate the cover or authorize an install', t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  for (const change of [
+    { savedAt: 'yesterday' }, { step: 'unknown' }, { server: null },
+    { server: { ...record.server, machines: [null] } },
+    { server: { ...record.server, minimumBridge: '3' } },
+    { step: 'mac', macTarget: {} }, { failure: { phase: 'running' } },
+  ]) {
+    store.save({ ...record, ...change });
+    const run = testRun({ address: () => home, store });
+    run.restore('0.0.1');
+    assert.equal(run.current(), false);
+    assert.equal(run.view().phase, 'unavailable');
   }
 });
