@@ -31,8 +31,8 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
 
-  import type { ManagedFileTarget } from "../lib/filePreview";
-  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ManagedFileTarget | null; onOpenFile?: (file: ManagedFileTarget | null) => void } = $props();
+  import type { ViewerTarget } from "../lib/filePreview";
+  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ViewerTarget | null; onOpenFile?: (file: ViewerTarget | null) => void } = $props();
   const navigation = (() => {
     const value = navigationApplication();
     if (!value) throw new Error("Chief conversation requires the application navigation owner");

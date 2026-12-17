@@ -1,19 +1,17 @@
 /** The artifact viewer as a small browser: which presses and keys inside the artifact are the
- *  viewer's, what its bar names, and how an open viewer moves the sidebar aside.
+ *  viewer's and what its bar names.
  *
  * The frame wiring needs a real browser. These are the decisions it makes, each of which can
  * send a reader to the wrong place: an outside page into the frame, a screenshot into Chrome,
  * or a Back key into a text field. */
 import { describe, expect, it } from "vitest";
 import {
-  artifactViewerOpened,
   EMPTY_FRAME_STATE,
   frameLinkAction,
   nextFrameState,
   framePageLabel,
   viewerKeyAction
 } from "../src/lib/artifactViewer.svelte";
-import { toggleStageSidebar, stageSidebar } from "../src/lib/stage/frame.svelte";
 
 const web = { protocol: "https:", host: "panels.test" };
 const app = { protocol: "panels:", host: "screens" };
@@ -127,20 +125,5 @@ describe("the frame's history after it reaches a page of another site", () => {
 
   it("offers no Back for an unreadable page when it knew no page before", () => {
     expect(nextFrameState(EMPTY_FRAME_STATE, { readable: false }).canGoBack).toBe(false);
-  });
-});
-
-describe("the sidebar while an artifact is open", () => {
-  it("steps aside for the viewer, comes back on the reader's toggle, and returns to rest on close", () => {
-    expect(stageSidebar.hidden).toBe(false);
-    const close = artifactViewerOpened();
-    expect(stageSidebar.hidden).toBe(true);
-    toggleStageSidebar();
-    expect(stageSidebar.hidden).toBe(false);
-    close();
-    expect(stageSidebar.hidden).toBe(false);
-    const again = artifactViewerOpened();
-    expect(stageSidebar.hidden).toBe(true);
-    again();
   });
 });

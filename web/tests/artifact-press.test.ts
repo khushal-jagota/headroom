@@ -60,10 +60,22 @@ describe("the press that opens an artifact where it was named", () => {
     expect(artifactForPressedLink(link("/files/tickets/t_1/plan.md", { isDownload: true }), { metaKey: true }, true)).toBeNull();
   });
 
+  it("claims a published app on this server even when Markdown gave it a new tab", () => {
+    const origin = "https://panels.test";
+    const path = "/dev/tickets/t_1/0123456789abcdef0123456789abcdef/chart?day=1#high";
+    const preview = link(origin + path, { target: "_blank" });
+    const target = { kind: "app-preview", href: origin + path };
+    expect(artifactForPressedLink(preview, press, false, origin)).toEqual(target);
+    expect(artifactForPressedLink(link(path), press, true, origin)).toEqual(target);
+    expect(artifactForPressedLink(link("https://elsewhere.test" + path), press, true, origin)).toBeNull();
+    expect(artifactForPressedLink(preview, { metaKey: true }, false, origin)).toBeNull();
+    expect(artifactForPressedLink(preview, press)).toBeNull();
+  });
+
   it("leaves every other address alone", () => {
     expect(artifactForPressedLink(link("#/workspace/t_1"), press)).toBeNull();
     expect(artifactForPressedLink(link("https://example.test/plan.md"), press)).toBeNull();
-    expect(artifactForPressedLink(link("/dev/tickets/t_1/8791/"), press)).toBeNull();
+    expect(artifactForPressedLink(link("/dev/tickets/t_1/8791/"), press, false, "https://panels.test")).toBeNull();
     expect(artifactForPressedLink(link(null), press)).toBeNull();
   });
 });

@@ -9,7 +9,7 @@
   import ErrorLine from "../components/ErrorLine.svelte";
   import { shownReadError } from "../lib/connectionSign";
   import { queries } from "../lib/queryCatalogue";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ManagedFileTarget, ViewerTarget } from "../lib/filePreview";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
@@ -43,7 +43,7 @@
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
   let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : chief.isSuccess);
   let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
-  let shownFile = $state<ManagedFileTarget | null>(null);
+  let shownFile = $state<ViewerTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
   let backends = $state<readonly BackendSnapshot[]>([]);
   // A send can assign the first conversation before its owner query catches up.
@@ -65,7 +65,7 @@
     if (onClose) onClose();
     else window.location.hash = "#/workspace";
   }
-  function changeFile(file: ManagedFileTarget | null): void {
+  function changeFile(file: ViewerTarget | null): void {
     if (!file) close();
     else shownFile = file;
   }
