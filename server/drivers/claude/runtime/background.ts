@@ -44,9 +44,9 @@ export class ClaudeBackground {
   readonly commands = new BackgroundCommands();
   private readonly live = new Map<string, Task>();
   private readonly foreground = new Map<string, Task>();
-  // The latest list can precede task_started. Remember membership for the
-  // removal fallback, but only task_started can introduce a local agent.
-  private readonly listed_agents = new Set<string>();
+  // Both the first list and removal can precede task_started. Neither
+  // creates an agent. Keep that evidence until the matching start arrives.
+  private readonly before_start = new Map<string, { task_id: string; removed: boolean }>();
   private readonly seen_lists = new Map<string, true>();
   private readonly early = new Map<string, Notice>();
   private readonly ended = new Map<string, Task>();
@@ -64,7 +64,7 @@ export class ClaudeBackground {
     this.ended.clear();
     this.foreground.clear();
     this.seen_lists.clear();
-    this.listed_agents.clear();
+    this.before_start.clear();
     this.early.clear();
   }
 
@@ -137,12 +137,15 @@ export class ClaudeBackground {
       if (!run || (pending.run_id && run < pending.run_id)) return;
       this.foreground.delete(task_id);
     }
+    const key = JSON.stringify([task_id, run]);
+    const prior = agent ? this.before_start.get(key) : undefined;
+    if (prior) this.before_start.delete(key);
     task ??= this.foreground.get(task_id) ?? {
       task_id,
       run_id: run,
       task_description: description,
       agent,
-      listed: listed || this.listed_agents.has(JSON.stringify([task_id, run])),
+      listed: listed || prior !== undefined,
       reported: false,
     };
     if (!listed && typeof frame.tool_use_id === 'string' && !task.tool_call_id) {
@@ -154,6 +157,8 @@ export class ClaudeBackground {
       return;
     }
     await this.promote(task);
+    // A buffered terminal notice takes precedence over list removal.
+    if (prior?.removed && this.live.get(task_id) === task) await this.finish(task, 'unreported');
   }
 
   private async promote(task: Task) {
@@ -221,7 +226,6 @@ export class ClaudeBackground {
       if (this.seen_lists.has(message.uuid)) return true;
       remember(this.seen_lists, message.uuid, true);
     }
-    this.listed_agents.clear();
     const present = new Set<string>();
     const ambient = new Set<string>();
     for (const task of Array.isArray(message.tasks) ? message.tasks : []) {
@@ -242,14 +246,18 @@ export class ClaudeBackground {
       }
       if (task.task_type === 'local_agent') {
         const run = run_id(task);
-        this.listed_agents.add(JSON.stringify([id, run]));
         const known = this.live.get(id) ?? this.foreground.get(id);
-        if (!known?.agent || known.run_id !== run) continue;
+        if (!known?.agent || known.run_id !== run) {
+          const key = JSON.stringify([id, run]);
+          if (!this.before_start.has(key))
+            remember(this.before_start, key, { task_id: id, removed: false });
+          continue;
+        }
         known.listed = true;
         if (this.foreground.has(id)) await this.promote(known);
         continue;
       }
-      if (typeof task.task_type !== 'string') continue;
+      // Older lists can omit the type. Only an explicit local_bash gets a clock.
       await this.start(task, true);
       if (client && task.task_type === 'local_bash') {
         this.commands.watch(
@@ -258,6 +266,9 @@ export class ClaudeBackground {
           () => client.task_output_bytes(id),
         );
       }
+    }
+    for (const prior of this.before_start.values()) {
+      if (!present.has(prior.task_id)) prior.removed = true;
     }
     for (const task of this.live.values()) {
       if (ambient.has(task.task_id)) await this.finish(task, 'ambient');

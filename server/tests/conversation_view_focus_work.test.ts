@@ -620,6 +620,7 @@ test('an agent-started turn owns its work and keeps background task history', ()
   // Legacy launches and tasks can have identical descriptions. An absent
   // link must preserve both rows, even alongside a later run of the same task.
   const legacy = { task_id: link.task_id, task_description: link.task_description };
+  const resumed = { ...link, run_id: 'second' };
   projected(
     [
       events[0],
@@ -640,10 +641,14 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ['turn_ended', { ending: 'completed' }],
       ['background_task_ended', { ...legacy, task_status: 'completed' }],
       ['background_task_started', { ...link, tool_call_id: 'next' }],
-      // A later provisional start cannot take the linked row's outcome.
+      // Both orders in the same turn must keep the linked row. The next
+      // turn settles each run separately, even with identical descriptions.
       ['background_task_started', link],
+      ['background_task_started', resumed],
+      ['background_task_started', { ...resumed, tool_call_id: 'resumed' }],
       ['turn_ended', { ending: 'completed' }],
       ['background_task_ended', { ...link, task_status: 'failed' }],
+      ['background_task_ended', { ...resumed, task_status: 'completed' }],
     ],
     'claude',
   ).read((sql) => {
@@ -657,6 +662,7 @@ test('an agent-started turn owns its work and keeps background task history', ()
         { key: 'e2', body: { value: { kind: 'tool_call', launches_subagent: true } } },
         { key: 'e4', body: { value: { launches_subagent: false, task_status: 'completed' } } },
         { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+        { key: 'e10', body: { value: { launches_subagent: true, task_status: 'completed' } } },
       ]);
     }
   });

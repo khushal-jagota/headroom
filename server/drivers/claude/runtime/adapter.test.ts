@@ -809,8 +809,15 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
       uuid: 'before-link',
       tasks: [{ ...start, run_id: 'r5', tool_use_id: undefined }],
     });
+    emit({ ...empty, uuid: 'removed-after-notice' });
     emit({ ...start, run_id: 'r5', tool_use_id: 'fifth' });
-    await vi.waitFor(() => expect(tasks()).toHaveLength(12));
+    // Both membership changes can precede the start. With no notification
+    // or later list, the earlier removal must still settle this exact run.
+    const late = { ...start, run_id: 'r6', tool_use_id: 'sixth' };
+    emit({ ...list, uuid: 'first-seen', tasks: [{ ...late, tool_use_id: undefined }] });
+    emit({ ...empty, uuid: 'already-gone' });
+    emit(late);
+    await vi.waitFor(() => expect(tasks()).toHaveLength(14));
     expect(tasks().slice(2)).toMatchObject([
       { run_id: 'r2', tool_call_id: 'second' },
       { run_id: 'r2', task_status: 'failed' },
@@ -822,6 +829,8 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
       { run_id: 'r4', task_status: 'failed' },
       { run_id: 'r5', tool_call_id: 'fifth' },
       { run_id: 'r5', task_status: 'completed' },
+      { run_id: 'r6', tool_call_id: 'sixth' },
+      { run_id: 'r6', task_status: 'unreported' },
     ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',
@@ -1343,10 +1352,9 @@ it.each(['owned-first', 'background-first'] as const)(
       // A distinct next task proves that clearing the old marker does not suppress future wakes.
       native.deliver({
         value: {
-          ...frames.find((frame) => frame.subtype === 'task_started')!,
-          task_id: 'next',
-          run_id: 'next-run',
-          description: 'Next background task',
+          type: 'system',
+          subtype: 'background_tasks_changed',
+          tasks: [{ task_id: 'next', description: 'Next background task' }],
         },
         done: false,
       });
