@@ -1,3 +1,4 @@
+import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
@@ -31,7 +32,10 @@ import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../../testing/uncontained_supervision.ts';
-import { CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS } from './configuration.ts';
+import {
+  CLAUDE_BACKGROUND_HISTORY_LIMIT,
+  CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
+} from './configuration.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -469,6 +473,14 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
       session_id: null,
     });
     snapshot([idle, active, agent]);
+    emit({
+      ...agent,
+      type: 'system',
+      subtype: 'task_started',
+      is_backgrounded: true,
+      uuid: 'agent-start',
+      session_id: null,
+    });
     await vi.advanceTimersByTimeAsync(5 * hour);
     expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
       new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
@@ -687,8 +699,124 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
   );
   try {
     await prompt(1, 'low');
-    for (const frame of frames) deliver({ value: frame, done: false });
+    const list = frames.find((f) => f.subtype === 'background_tasks_changed')!;
+    const start = frames.find((f) => f.subtype === 'task_started')!;
+    const done = frames.findLast((f) => f.subtype === 'task_notification')!;
+    const emit = (value: ClaudeSdkMessage) => deliver({ value, done: false });
+    // Fill both bounded histories during the prompt. After the reply ends,
+    // a replay of the first list and notice must not start another turn.
+    const fill = CLAUDE_BACKGROUND_HISTORY_LIMIT + 1;
+    const membership = (task_id: string) => ({
+      ...list,
+      uuid: 'list-' + task_id,
+      tasks: [{ ...start, task_id, tool_use_id: undefined }],
+    });
+    for (let i = 0; i < fill; i++) {
+      const task_id = 'archive-' + i;
+      emit({ ...start, task_id, tool_use_id: task_id });
+      emit(membership(task_id));
+      emit({ ...done, task_id, tool_use_id: task_id });
+    }
+    // Withhold the final list. The notification alone must end the run and wake the reply.
+    for (const frame of frames)
+      if (frame === list || frame.subtype !== 'background_tasks_changed') emit(frame);
     await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
+    const tasks = () =>
+      reported
+        .filter((e) => e instanceof BackgroundTaskStarted || e instanceof BackgroundTaskEnded)
+        .slice(2 * fill);
+    emit(membership('archive-0'));
+    emit({ ...done, task_id: 'archive-0', tool_use_id: 'archive-0' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(start_agent_turn).toHaveBeenCalledOnce();
+    expect(tasks()).toEqual([
+      new BackgroundTaskStarted({
+        task_id: String(start.task_id),
+        task_description: String(start.description),
+        run_id: String(start.run_id),
+        tool_call_id: String(start.tool_use_id),
+      }),
+      new BackgroundTaskEnded({
+        task_id: String(start.task_id),
+        run_id: String(start.run_id),
+        task_status: 'completed',
+      }),
+    ]);
+    // Reuse the task and description. No list ever includes the second run.
+    emit({ ...list, uuid: 'late' });
+    emit(done);
+    await prompt(3, 'low');
+    const empty = { ...list, uuid: 'previous-removal', tasks: [] };
+    emit({ ...start, run_id: 'r2', tool_use_id: 'second' });
+    emit(empty);
+    emit({ ...list, uuid: 'older-run' });
+    emit(done);
+    emit({ ...done, run_id: 'r2', tool_use_id: 'second', status: 'failed' });
+    // The third run moves to the background. A replay of an old empty list
+    // must not settle it after the first real list contains it.
+    emit({ ...start, run_id: 'r3', tool_use_id: 'third', is_backgrounded: false });
+    emit({ ...start, subtype: 'task_updated', run_id: 'r3', patch: { is_backgrounded: true } });
+    emit({
+      ...list,
+      uuid: 'third-list',
+      tasks: [{ ...start, run_id: 'r3', tool_use_id: undefined }],
+    });
+    emit(empty);
+    // An older entry for r2 cannot close r3 or mask the removal of another task.
+    const other = { ...start, task_id: 'other', run_id: 'only', tool_use_id: 'other-tool' };
+    emit(other);
+    emit({ ...list, uuid: 'both', tasks: [{ ...start, run_id: 'r3' }, other] });
+    emit({ ...list, uuid: 'stale-entry', tasks: [{ ...start, run_id: 'r2' }] });
+    emit({ ...done, run_id: 'r3', tool_use_id: 'third', status: 'stopped' });
+    // The result can precede both the start and the first list. A duplicate
+    // must not finish the run twice, or reopen it when the list catches up.
+    const early = { ...done, run_id: 'r4', tool_use_id: 'fourth', status: 'failed' };
+    emit(early);
+    emit(early);
+    emit({ ...start, run_id: 'r4', tool_use_id: 'fourth' });
+    emit(early);
+    emit({ ...list, uuid: 'after-early', tasks: [{ ...start, run_id: 'r4' }] });
+    // A provisional list must not consume the link from a later start.
+    emit({ ...done, run_id: 'r5', tool_use_id: undefined });
+    emit({
+      ...list,
+      uuid: 'before-link',
+      tasks: [{ ...start, run_id: 'r5', tool_use_id: undefined }],
+    });
+    emit({ ...empty, uuid: 'removed-after-notice' });
+    emit({ ...start, run_id: 'r5', tool_use_id: 'fifth' });
+    // Both membership changes can precede the start. With no notification
+    // or later list, the earlier removal must still settle this exact run.
+    const late = { ...start, run_id: 'r6', tool_use_id: 'sixth' };
+    emit({ ...list, uuid: 'first-seen', tasks: [{ ...late, tool_use_id: undefined }] });
+    emit({ ...empty, uuid: 'already-gone' });
+    emit(late);
+    // A fresh list can restore membership before the start arrives. The
+    // earlier omission must not end the run ahead of its actual notice.
+    const relisted = { ...start, run_id: 'r7', tool_use_id: 'seventh' };
+    const seventh = { ...list, tasks: [{ ...relisted, tool_use_id: undefined }] };
+    emit({ ...seventh, uuid: 'listed' });
+    emit({ ...empty, uuid: 'omitted' });
+    emit({ ...seventh, uuid: 'relisted' });
+    emit(relisted);
+    emit({ ...done, run_id: 'r7', tool_use_id: 'seventh' });
+    await vi.waitFor(() => expect(tasks()).toHaveLength(16));
+    expect(tasks().slice(2)).toMatchObject([
+      { run_id: 'r2', tool_call_id: 'second' },
+      { run_id: 'r2', task_status: 'failed' },
+      { run_id: 'r3', tool_call_id: 'third' },
+      { task_id: 'other', tool_call_id: 'other-tool' },
+      { task_id: 'other', task_status: 'unreported' },
+      { run_id: 'r3', task_status: 'stopped' },
+      { run_id: 'r4', tool_call_id: 'fourth' },
+      { run_id: 'r4', task_status: 'failed' },
+      { run_id: 'r5', tool_call_id: 'fifth' },
+      { run_id: 'r5', task_status: 'completed' },
+      { run_id: 'r6', tool_call_id: 'sixth' },
+      { run_id: 'r6', task_status: 'unreported' },
+      { run_id: 'r7', tool_call_id: 'seventh' },
+      { run_id: 'r7', task_status: 'completed' },
+    ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',
       expect.any(AbortSignal),
@@ -840,6 +968,10 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   });
   try {
     state.deliver({ value: snapshot, done: false });
+    state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
     state.deliver({ value: notice, done: false });
     await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
     let cancelled = false;
@@ -884,6 +1016,10 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
       done: false,
     });
     state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
+    state.deliver({
       value: frames.findLast((frame) => frame.subtype === 'task_notification')!,
       done: false,
     });
@@ -898,7 +1034,6 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
 
 // Prior driver-only cases miss the core settlement barrier that must release a stale steer.
 it('a stale local steer releases the prior ending and autonomous activation', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const { PromptDeliveryQueued } = await import('../../../conversation/contracts.ts');
   const f = setup();
@@ -942,6 +1077,10 @@ it('a stale local steer releases the prior ending and autonomous activation', as
       done: false,
     });
     native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
+    native.deliver({
       value: frames.findLast((frame) => frame.subtype === 'task_notification')!,
       done: false,
     });
@@ -964,7 +1103,6 @@ it('a stale local steer releases the prior ending and autonomous activation', as
 
 // Gap: Stop must interrupt SDK work even when core admission declines its new turn.
 it('interrupts a refused autonomous activation and keeps a fresh prompt separate', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const f = setup();
   await f.start();
@@ -1012,6 +1150,10 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
     ) as ClaudeSdkMessage[];
     native.deliver({
       value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+      done: false,
+    });
+    native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
       done: false,
     });
     native.deliver({
@@ -1130,6 +1272,10 @@ it.each(['owned-first', 'background-first'] as const)(
     try {
       native.deliver({
         value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+        done: false,
+      });
+      native.deliver({
+        value: frames.find((frame) => frame.subtype === 'task_started')!,
         done: false,
       });
       const notice = frames.findLast((frame) => frame.subtype === 'task_notification')!;

@@ -470,6 +470,7 @@ export interface ConversationRecordStore {
     tx: TransactionSql,
     conversation_id: string,
     task_id: string,
+    run_id?: string,
   ): string | null;
   take_background_tasks_in_transaction(
     tx: TransactionSql,

@@ -1,3 +1,4 @@
+import { build_facts_batch } from '../conversation/record/data/rebuild_facts.ts';
 import { belongs } from '../conversation/views/logic/layout.ts';
 import { TIMELINE_TURN_BATCH } from '../conversation/views/configuration.ts';
 import { Selection } from '../conversation/views/data/selection.ts';
@@ -587,6 +588,100 @@ test('Focus times overlapping background tasks through cancellation on their own
 // A prompted turn no longer supplies every turn boundary. Prove the new start opens
 // its own projected turn so status can name it and tools cannot attach to the old turn.
 test('an agent-started turn owns its work and keeps background task history', () => {
+  // The launch settles before its link arrives. A later outcome must replace
+  // that launch on the live tail and on a fresh page, across the turn boundary.
+  const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
+  const linked = projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        { title: 'Agent', tool_kind: 'other', tool_call_id: 'call', detail: null },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', link],
+      ['turn_ended', { ending: 'completed' }],
+      ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['background_task_started', { ...link, tool_call_id: 'call' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+    ],
+    'claude',
+  );
+  const check_link = () =>
+    linked.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const status = read_status(sql, 'c', lens, live, { running: true });
+        const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
+        expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
+        expect(changes.status.background_tasks).toEqual([]);
+        for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+          expect(
+            items.filter(
+              (item) =>
+                item.kind === 'row' &&
+                (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+            ),
+          ).toMatchObject([
+            { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+          ]);
+        }
+      }
+    });
+  check_link();
+  linked.write((tx) => build_facts_batch(tx, 'c'));
+  check_link();
+  // Legacy launches and tasks can have identical descriptions. An absent
+  // link must preserve both rows, even alongside a later run of the same task.
+  const legacy = { task_id: link.task_id, task_description: link.task_description };
+  const resumed = { ...link, run_id: 'second' };
+  projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        {
+          title: 'Agent',
+          tool_kind: 'other',
+          tool_call_id: 'old',
+          detail: '{"description":"Check tests"}',
+        },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'old', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', legacy],
+      ['turn_ended', { ending: 'completed' }],
+      ['background_task_ended', { ...legacy, task_status: 'completed' }],
+      ['background_task_started', { ...link, tool_call_id: 'next' }],
+      // Both orders in the same turn must keep the linked row. The next
+      // turn settles each run separately, even with identical descriptions.
+      ['background_task_started', link],
+      ['background_task_started', resumed],
+      ['background_task_started', { ...resumed, tool_call_id: 'resumed' }],
+      ['turn_ended', { ending: 'completed' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+      ['background_task_ended', { ...resumed, task_status: 'completed' }],
+    ],
+    'claude',
+  ).read((sql) => {
+    for (const lens of ['focus', 'full'] as const) {
+      const rows = read_page(sql, 'c', lens).items.filter(
+        (item) =>
+          item.kind === 'row' &&
+          (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+      );
+      expect(rows).toMatchObject([
+        { key: 'e2', body: { value: { kind: 'tool_call', launches_subagent: true } } },
+        { key: 'e4', body: { value: { launches_subagent: false, task_status: 'completed' } } },
+        { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+        { key: 'e10', body: { value: { launches_subagent: true, task_status: 'completed' } } },
+      ]);
+    }
+  });
   const database = projected([
     ['prompt', { sender_label: 'owner', text: 'Delegate the check', mode: 'queue', sender: owner }],
     ['background_task_started', { task_id: 'task-1', task_description: 'Check tests' }],

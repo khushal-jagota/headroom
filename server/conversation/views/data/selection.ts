@@ -23,6 +23,44 @@ import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 type Position = { sequence: number };
 const calls = "kind IN ('tool_call_started','tool_call_finished')";
 
+// A link or outcome can arrive in a different turn. Read only the task
+// identities and positions once per selection, never once per launch.
+function read_task_positions(sql: ReadSql, id: string) {
+  const starts = new Map<string, number>();
+  const launches = new Map<string, number>();
+  const linked_runs = new Map<string, number>();
+  const previous = new Map<number, number>();
+  const next = new Map<number, number>();
+  const rows = sql.all<
+    Position & { kind: string; task: string; run_id: string | null; tool_call_id: string | null }
+  >(
+    `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
+      json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
+     FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
+     ORDER BY sequence`,
+    [id],
+  );
+  for (const { sequence, kind, task, run_id, tool_call_id } of rows) {
+    const key = JSON.stringify([task, run_id]);
+    const start = starts.get(key);
+    if (kind === 'background_task_started') {
+      if (tool_call_id) {
+        launches.set(tool_call_id, sequence);
+        if (run_id) {
+          linked_runs.set(key, sequence);
+          if (start !== undefined) previous.set(sequence, start);
+        }
+      } else if (linked_runs.has(key)) continue;
+      starts.set(key, sequence);
+    } else if (start !== undefined) {
+      previous.set(sequence, start);
+      // A late outcome supersedes an unreported removal for this run.
+      if (run_id || !next.has(start)) next.set(start, sequence);
+    }
+  }
+  return { launches, linked_runs, previous, next };
+}
+
 export function message_sequence(
   sql: ReadSql,
   id: string,
@@ -45,6 +83,10 @@ export class Selection {
   readonly latest: number;
   private readonly saved: boolean;
   private head?: Segment;
+  private tasks?: ReturnType<typeof read_task_positions>;
+  private task_positions() {
+    return (this.tasks ??= read_task_positions(this.sql, this.id));
+  }
   private prior?: OpenTurn;
   constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
     this.prior = prior;
@@ -88,8 +130,9 @@ export class Selection {
         predicate = `${calls} AND kind='tool_call_${previous ? 'started' : 'finished'}' AND json_extract(payload,'$.tool_call_id')=?`;
         break;
       case 'background_task':
-        predicate = `kind='background_task_${previous ? 'started' : 'ended'}' AND json_extract(payload,'$.task_id')=?`;
-        break;
+        return (previous ? this.task_positions().previous : this.task_positions().next).get(
+          fact.sequence,
+        );
       case 'credential_request':
         predicate = "kind='credential_request' AND json_extract(payload,'$.request.request_id')=?";
         break;
@@ -151,6 +194,16 @@ export class Selection {
         if (fact.sends_message) fact.first_finish = this.neighbor(fact, false);
         continue;
       }
+      // A provisional copy never owns the result of a linked run, even if
+      // the list arrived last. Leave the linked start in the open set.
+      if (payload.kind === 'background_task_started' && payload.run_id && !payload.tool_call_id) {
+        const linked = this.task_positions().linked_runs.get(effect.lookup_id!);
+        if (linked !== undefined) {
+          fact.removed = true;
+          fact.changed_sequence = Math.max(sequence, linked);
+          continue;
+        }
+      }
       const key = effect.lookup_kind + ':' + effect.lookup_id;
       if (effect.settlement) {
         const source = open.get(key);
@@ -186,7 +239,13 @@ export class Selection {
     }
     if (last < this.latest)
       for (const fact of open.values()) {
-        if (fact.settlement_sequence !== null && fact.effect.lookup_kind !== 'credential_request')
+        // A named run can receive its actual outcome after a list removed it.
+        const exactRun = fact.payload.kind === 'background_task_started' && !!fact.payload.run_id;
+        if (
+          !exactRun &&
+          fact.settlement_sequence !== null &&
+          fact.effect.lookup_kind !== 'credential_request'
+        )
           continue;
         const next = this.partner(fact, false);
         if (next !== undefined) {
@@ -194,6 +253,17 @@ export class Selection {
           fact.changed_sequence = next;
         }
       }
+    // The linked task owns the row, including when its link arrived after
+    // the launch result or a list already reported the same run.
+    for (const fact of events) {
+      const p = fact.payload;
+      if (p.kind !== 'tool_call_started' || !fact.subagent) continue;
+      const linked = this.task_positions().launches.get(p.tool_call_id);
+      if (linked !== undefined) {
+        fact.removed = true;
+        fact.changed_sequence = Math.max(fact.changed_sequence, linked);
+      }
+    }
     return layout(first, last, events, prior);
   }
   private sources(first: number, last: number, raw = false, target?: number, after?: number) {
@@ -503,7 +573,7 @@ export class Selection {
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
         `SELECT kind,sequence,CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
-        AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','tool_call_finished','background_task_ended','credential_request','answer_applied')`,
+        AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
         [this.id, Math.max(after + 1, s.first), s.last],
       );
       for (const row of events) {
@@ -514,6 +584,18 @@ export class Selection {
             message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,
           );
         if (effect.reconciles_sequence) prior.add(effect.reconciles_sequence);
+        if (payload.kind === 'background_task_started' && payload.tool_call_id) {
+          prior.add(
+            this.partner(
+              {
+                sequence: row.sequence,
+                effect: { ...effect, lookup_kind: 'tool', lookup_id: payload.tool_call_id },
+              },
+              true,
+            ) ?? 0,
+          );
+          prior.add(this.partner({ sequence: row.sequence, effect }, true) ?? 0);
+        }
         if (this.saved && effect.lookup_kind === 'tool' && effect.settlement) {
           const linked = this.sql.get<Position>(
             'SELECT sequence FROM conversation_fact_items WHERE conversation_id=? AND result_sequence=?',

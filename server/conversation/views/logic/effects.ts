@@ -33,17 +33,13 @@ export function event_effect(
     case 'agent_turn_started':
       return effect('agent_turn_started', true, { opens_turn: true });
     case 'background_task_started':
-      return effect(payload.kind, visible, {
-        lookup_kind: 'background_task',
-        lookup_id: payload.task_id,
-      });
     case 'background_task_ended':
       // A task is one row: its ending settles the row its start drew. An ending whose
       // start is not in the record draws its own row.
       return effect(payload.kind, visible, {
         lookup_kind: 'background_task',
-        lookup_id: payload.task_id,
-        settlement: true,
+        lookup_id: JSON.stringify([payload.task_id, payload.run_id ?? null]),
+        settlement: payload.kind === 'background_task_ended',
       });
     case 'prompt':
       return effect('prompt', visible, {

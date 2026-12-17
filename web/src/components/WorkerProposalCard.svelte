@@ -291,8 +291,9 @@
   .approver-label { color:var(--tone-tertiary); }
   .approver .reviewer { padding:0 var(--space-1) 0 6px; }
   /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
-     is body text, all in the primary tone and never wider than the prose measure. */
-  .proposal-prose { max-width:var(--page-prose-measure); margin-top:var(--space-2); color:var(--tone-primary); }
+     is body text, all in the primary tone. It fills the card's inner width, edge to edge with the note and
+     the decisions below it (owner's choice), rather than stopping at the prose measure. */
+  .proposal-prose { margin-top:var(--space-2); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }

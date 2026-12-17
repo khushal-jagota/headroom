@@ -63,7 +63,7 @@ The app uses the iPhone app’s blue bust on black, with macOS margins, rounded 
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 
-The app has the standard Mac menus. The window opens where it was last left, at the same size. Closing the window does not quit the app; a click on its Dock icon brings the window back.
+The app has the standard Mac menus. The window opens where it was last left, at the same size. The app stays open after its window closes. A Dock click or a second launch brings the window back.
 
 The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌃⌘S; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
 
@@ -85,7 +85,9 @@ Check for Updates in the Mac menu, the sidebar and the bundled server update pag
 
 Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
 
-One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check failed, the server and machines can still finish. After confirmation, Try again retries only the Mac part.
+One confirmation covers the server, its selected machines and the Mac. The app saves that choice for this server before the first request. Only one app process can own the update. After a quit, it checks the same attempt and resumes the unfinished step. An expired confirmation or a different server build releases the workspace. A server retry resumes only if the same failed attempt still needs it.
+
+When the server and machines finish, the app checks the Mac feed again. It installs a verified release even if the release appeared after confirmation. After restart, it checks the installed version. A Mac retry leaves the server and machines alone.
 
 The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 
