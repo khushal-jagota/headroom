@@ -107,7 +107,8 @@ enum PanelsTheme {
         static let radius: CGFloat = 12
         static let innerRadius: CGFloat = 8
         /// --cv-dur-expand with --cv-ease-out.
-        static let expand = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.22)
+        static let expandSeconds = 0.22
+        static let expand = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: expandSeconds)
         static let fast = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.12)
     }
     static let inlineArtifactMediaHeight: CGFloat = 320

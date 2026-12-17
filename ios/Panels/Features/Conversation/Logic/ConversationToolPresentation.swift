@@ -121,7 +121,7 @@ enum ConversationToolPresentation {
 
     /// A run of tool calls as one sentence: "Read 1 file, searched 1 time, ran 1 command".
     /// `counted` is the server's count of a closed run's calls by kind.
-    static func runSentence(calls: [ConversationToolCall], total: Int, counted: ConversationItem.CallSummary?) -> (sentence: String, failed: Int, kind: ConversationToolKind) {
+    static func runSentence(calls: [ConversationToolCall], total: Int, counted: ConversationItem.CallSummary?) -> (sentence: String, failed: Int, kind: ConversationToolKind, counted: Bool) {
         let callCount = max(total, calls.count)
         let atHand = count(calls)
         let countedTotal = counted?.kinds.reduce(0) { $0 + $1.count } ?? -1
@@ -129,9 +129,12 @@ enum ConversationToolPresentation {
             !calls.isEmpty && calls.count >= callCount ? atHand
             : counted.map { summary in (summary.kinds.map { (ConversationToolKind(named: $0.kind), $0.count) }, summary.failedCount) }
                 .flatMap { countedTotal == callCount ? $0 : nil }
-        let (kinds, failed) = whole ?? atHand
+        let (kinds, atHandFailed) = whole ?? atHand
+        // A count that no longer covers every call (a live run moved on) still names its failures,
+        // and failures only grow, so the line keeps them.
+        let failed = whole == nil ? max(atHandFailed, counted?.failedCount ?? 0) : atHandFailed
         let busiest = kinds.max { $0.1 < $1.1 }?.0 ?? .other
-        guard let whole else { return ("\(callCount) tool \(callCount == 1 ? "call" : "calls")", failed, busiest) }
+        guard let whole else { return ("\(callCount) tool \(callCount == 1 ? "call" : "calls")", failed, busiest, false) }
         var shown: [String] = []
         var unnamed = 0
         for (kind, n) in whole.kinds {
@@ -141,7 +144,7 @@ enum ConversationToolPresentation {
             shown.append(shown.isEmpty ? "used \(unnamed) \(unnamed == 1 ? "tool" : "tools")" : "\(unnamed) other \(unnamed == 1 ? "step" : "steps")")
         }
         let joined = shown.joined(separator: ", ")
-        return (joined.prefix(1).uppercased() + joined.dropFirst(), failed, busiest)
+        return (joined.prefix(1).uppercased() + joined.dropFirst(), failed, busiest, true)
     }
 
     private static func runPhrase(_ kind: ConversationToolKind, _ n: Int) -> String? {
@@ -210,7 +213,7 @@ enum ConversationToolPresentation {
     private static func knownToolLine(_ call: ConversationToolCall, wholeDetail: String?) -> Line? {
         let title = call.title.trimmed
         if ConversationToolKind(named: call.toolKind) == .edit, callArguments(call.startedDetail ?? "") == nil,
-           let named = title.firstMatch(#"^Change (.+)$"#)?[1] {
+           let named = title.firstMatch(ToolPattern.change)?[1] {
             return fileChangeLine(call, named: named)
         }
         let given = callArguments((call.startedDetail ?? "").trimmed)
@@ -236,7 +239,7 @@ enum ConversationToolPresentation {
             return Line(title: "Presented a plan", summary: nil)
         default: break
         }
-        if let mcp = title.firstMatch(#"^mcp__(.+?)__(.+)$"#) {
+        if let mcp = title.firstMatch(ToolPattern.mcpTool) {
             return Line(title: "Used", summary: shortened("\(mcp[1]) · \(mcp[2])"), literal: true)
         }
         return nil
@@ -244,12 +247,12 @@ enum ConversationToolPresentation {
 
     private static func fileChangeLine(_ call: ConversationToolCall, named: String) -> Line {
         let changes = (call.startedDetail ?? call.detail ?? "").split(separator: "\n").compactMap { line -> (kind: String, path: String)? in
-            guard let match = line.trimmed.firstMatch(#"^(add|update|delete|move)\s+(.+)$"#) else { return nil }
+            guard let match = line.trimmed.firstMatch(ToolPattern.patchLine) else { return nil }
             return (match[1], match[2])
         }
         let kinds = Set(changes.map(\.kind))
         let verb = kinds == ["add"] ? "Created" : kinds == ["delete"] ? "Deleted" : "Edited"
-        guard let count = named.firstMatch(#"^(\d+) files$"#)?[1] else { return subjectLine(verb, named, .edit) }
+        guard let count = named.firstMatch(ToolPattern.fileCount)?[1] else { return subjectLine(verb, named, .edit) }
         let names = changes.map { $0.path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? $0.path }
         return Line(title: "\(verb) \(count) files", summary: names.isEmpty ? nil : shortened(names.joined(separator: ", ")),
                     summaryInFull: names.isEmpty ? nil : changes.map(\.path).joined(separator: ", "), literal: true)
@@ -274,7 +277,7 @@ enum ConversationToolPresentation {
         guard line.title.hasPrefix("Searched for"), call.status == "completed", call.cappedDetailSequence == nil else { return nil }
         let lines = (call.detail ?? "").split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmed }.filter { !$0.isEmpty && $0 != "--" }
         guard let first = lines.first else { return nil }
-        if let found = first.firstMatch(#"^Found (\d+) (\w+)"#) { return "\(found[1]) \(found[2])" }
+        if let found = first.firstMatch(ToolPattern.found) { return "\(found[1]) \(found[2])" }
         return "\(lines.count) \(lines.count == 1 ? "match" : "matches")"
     }
 
@@ -284,17 +287,17 @@ enum ConversationToolPresentation {
         let title = call.title.trimmed
         if title.lowercased() == call.toolKind.trimmed.lowercased() { return call.toolKind }
         let started = (call.startedDetail ?? "").trimmed
-        return title.firstMatch(#"^[A-Za-z][\w-]*$"#) != nil && callArguments(started) != nil ? title : call.toolKind
+        return title.firstMatch(ToolPattern.toolName) != nil && callArguments(started) != nil ? title : call.toolKind
     }
 
     static func searchFoundNothing(_ call: ConversationToolCall) -> Bool {
         guard call.status == "failed", ConversationToolKind(named: namedTool(call)) == .execute, call.cappedDetailSequence == nil else { return false }
         let output = (call.detail ?? "").trimmed
-        if !output.isEmpty, output != (call.startedDetail ?? "").trimmed, output.firstMatch(#"^(?:Error: )?Exit code 1$"#) == nil { return false }
+        if !output.isEmpty, output != (call.startedDetail ?? "").trimmed, output.firstMatch(ToolPattern.exitOne) == nil { return false }
         let command = (callArguments((call.startedDetail ?? "").trimmed)?["command"] as? String) ?? call.title
         let last = lastStep(commandWithoutShellInvocation(command.trimmed)).split(whereSeparator: \.isWhitespace).map(String.init)
         let program = last.first == "git" && last.dropFirst().first == "grep" ? "grep" : last.first ?? ""
-        return program.firstMatch(#"^(?:\S*/)?(?:rg|grep|egrep|fgrep|ag|ack)$"#) != nil
+        return program.firstMatch(ToolPattern.searchProgram) != nil
     }
 
     static func lastStep(_ command: String) -> String {
@@ -319,8 +322,7 @@ enum ConversationToolPresentation {
 
     static func commandWithoutShellInvocation(_ text: String) -> String {
         let trimmed = text.trimmed
-        for pattern in [#"^(?:\S*/)?(?:bash|sh|zsh)\s+-[a-z]*c\s+([\s\S]+)$"#, #"(?i)^(?:\S*[/\\])?cmd(?:\.exe)?\s+/c\s+([\s\S]+)$"#,
-                        #"(?i)^(?:\S*[/\\])?pwsh(?:\.exe)?\s+-(?:command|c)\s+([\s\S]+)$"#] {
+        for pattern in ToolPattern.shellWrappers {
             if let wrapped = trimmed.firstMatch(pattern) { return unquoted(wrapped[1].trimmed) }
         }
         return text
@@ -358,7 +360,7 @@ enum ConversationToolPresentation {
     }
 
     private static func withoutTheKindItStated(_ text: String, toolKind: String) -> String {
-        guard let stated = text.firstMatch(#"^([\p{L}_]+)\s*:\s*(\S[\s\S]*)$"#) else { return text }
+        guard let stated = text.firstMatch(ToolPattern.statedField) else { return text }
         let front = stated[1].lowercased()
         let kinds: Set<String> = [toolKind.trimmed.lowercased(), ConversationToolKind(named: toolKind).rawValue]
         return kinds.contains(front) || kindWords.contains(front) ? stated[2].trimmed : text
@@ -374,14 +376,14 @@ enum ConversationToolPresentation {
     }
 
     private static func pathTail(_ path: String) -> String {
-        guard path.firstMatch(#"\s"#) == nil, path.firstMatch(#"^(?:/|~/|[A-Za-z]:[\\/])"#) != nil else { return path }
+        guard path.firstMatch(ToolPattern.whitespace) == nil, path.firstMatch(ToolPattern.absolutePath) != nil else { return path }
         let segments = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init)
         guard segments.count > 3 else { return path }
         return "…/" + segments.suffix(2).joined(separator: "/")
     }
 
     private static func words(_ text: String) -> [String] {
-        text.lowercased().matches(#"[\p{L}\p{N}]+"#)
+        text.lowercased().matches(ToolPattern.word)
     }
 
     private static func addsNothing(_ said: String, to within: String) -> Bool {
@@ -397,17 +399,67 @@ extension StringProtocol {
     fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
+/// The patterns the tool line reads, compiled once. NSRegularExpression is immutable and
+/// safe to share across threads.
+private enum ToolPattern {
+    static let change = compiled(#"^Change (.+)$"#)
+    static let mcpTool = compiled(#"^mcp__(.+?)__(.+)$"#)
+    static let patchLine = compiled(#"^(add|update|delete|move)\s+(.+)$"#)
+    static let fileCount = compiled(#"^(\d+) files$"#)
+    static let found = compiled(#"^Found (\d+) (\w+)"#)
+    static let toolName = compiled(#"^[A-Za-z][\w-]*$"#)
+    static let exitOne = compiled(#"^(?:Error: )?Exit code 1$"#)
+    static let searchProgram = compiled(#"^(?:\S*/)?(?:rg|grep|egrep|fgrep|ag|ack)$"#)
+    static let statedField = compiled(#"^([\p{L}_]+)\s*:\s*(\S[\s\S]*)$"#)
+    static let whitespace = compiled(#"\s"#)
+    static let absolutePath = compiled(#"^(?:/|~/|[A-Za-z]:[\\/])"#)
+    static let word = compiled(#"[\p{L}\p{N}]+"#)
+    static let shellWrappers = [#"^(?:\S*/)?(?:bash|sh|zsh)\s+-[a-z]*c\s+([\s\S]+)$"#, #"(?i)^(?:\S*[/\\])?cmd(?:\.exe)?\s+/c\s+([\s\S]+)$"#,
+                                                      #"(?i)^(?:\S*[/\\])?pwsh(?:\.exe)?\s+-(?:command|c)\s+([\s\S]+)$"#].map(compiled)
+
+    private static func compiled(_ pattern: String) -> NSRegularExpression {
+        // The patterns are fixed text, so a pattern that does not compile is a programming error.
+        try! NSRegularExpression(pattern: pattern)
+    }
+}
+
 extension String {
-    /// The groups of the first match of `pattern`, the whole match first.
-    fileprivate func firstMatch(_ pattern: String) -> [String]? {
-        guard let expression = try? NSRegularExpression(pattern: pattern),
-              let match = expression.firstMatch(in: self, range: NSRange(startIndex..., in: self)) else { return nil }
+    /// The groups of the first match of `expression`, the whole match first.
+    fileprivate func firstMatch(_ expression: NSRegularExpression) -> [String]? {
+        guard let match = expression.firstMatch(in: self, range: NSRange(startIndex..., in: self)) else { return nil }
         return (0..<match.numberOfRanges).map { index in
             Range(match.range(at: index), in: self).map { String(self[$0]) } ?? ""
         }
     }
-    fileprivate func matches(_ pattern: String) -> [String] {
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+    fileprivate func matches(_ expression: NSRegularExpression) -> [String] {
         return expression.matches(in: self, range: NSRange(startIndex..., in: self)).compactMap { Range($0.range, in: self).map { String(self[$0]) } }
+    }
+}
+
+/// One tool line per call, kept by the row: a redraw, such as another row's progress, reads
+/// the stored line instead of presenting the call again.
+@MainActor final class ConversationToolLineMemo {
+    private var call: ConversationToolCall?
+    private var presented: ConversationToolLine?
+
+    func line(_ next: ConversationToolCall) -> ConversationToolLine {
+        if next == call, let presented { return presented }
+        let line = ConversationToolPresentation.line(next)
+        call = next; presented = line
+        return line
+    }
+}
+
+/// A run's last counted line, kept by the row: while the server's count catches up with the
+/// calls (a run that just ended, a count that lags a live run), the row keeps saying what the
+/// run did instead of falling back to "N tool calls".
+@MainActor final class ConversationRunLineMemo {
+    typealias Run = (sentence: String, failed: Int, kind: ConversationToolKind, counted: Bool)
+    private var lastCounted: Run?
+
+    func line(_ run: Run) -> Run {
+        if run.counted { lastCounted = run; return run }
+        guard let lastCounted else { return run }
+        return (lastCounted.sentence, max(run.failed, lastCounted.failed), lastCounted.kind, false)
     }
 }

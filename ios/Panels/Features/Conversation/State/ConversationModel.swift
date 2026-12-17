@@ -695,18 +695,45 @@ import UniformTypeIdentifiers
     private var liveConversationID: String?
     private var liveReference: ConversationBodyReference?
 
-    var rows: [ConversationRow] {
+    @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
+    @ObservationIgnored private var projectedCommandNames: [String: String] = [:]
+    @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
+
+    var rows: [ConversationRow] { refreshProjection(); return projectedRows }
+    /// Where each row stands in the thread, built with the rows, not on every redraw.
+    var threadLayout: ConversationThreadLayout { refreshProjection(); return projectedLayout }
+
+    /// Rebuilds the rows and what the rows look up (layout, command names, turn durations)
+    /// once per change, so a redraw reads them instead of walking the items.
+    private func refreshProjection() {
         let revision = projectionRevision
-        if projectedRevision != revision {
-            projectedRows = projectRows()
-            projectedRevision = revision
-            projectionBuildCount += 1
+        guard projectedRevision != revision else { return }
+        projectedRows = projectRows()
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens)
+        var names: [String: String] = [:], durations: [String: Double] = [:]
+        var lastCommand: String?
+        for item in items {
+            if item.kind == "turn", let seconds = item.durationSeconds { durations[item.key] = seconds }
+            guard let body = expandedBodies[item.key] ?? item.body?.value else { continue }
+            if body.kind == "prompt" {
+                let first = (body.content?.first { $0.piece == "text" }?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if let range = first.range(of: #"^/[\w:-]+"#, options: .regularExpression) { lastCommand = String(first[range]) }
+            } else if body.kind == "command_reply", let lastCommand { names[item.key] = lastCommand }
         }
-        return projectedRows
+        projectedCommandNames = names
+        projectedTurnDurations = durations
+        projectedRevision = revision
+        projectionBuildCount += 1
     }
     private func projectRows() -> [ConversationRow] {
         let received = Set(items.compactMap(\.senderMessageId))
         let map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+        // Each run's newest call at hand, for when the call the server names has not arrived yet.
+        var newestHeldCall: [String: String] = [:]
+        for item in items {
+            guard let group = item.workGroupKey, (item.rowKind ?? (expandedBodies[item.key] ?? item.body?.value)?.kind) == "tool_call" else { continue }
+            newestHeldCall[group] = item.key
+        }
         let remote = items.compactMap { item -> ConversationRow? in
             guard !supersededIDs.contains(item.id) else { return nil }
             let scope = item.historyScope
@@ -736,12 +763,16 @@ import UniformTypeIdentifiers
                    turn.settled == true, turn.latestMessageKey != item.key,
                    !expandedScopes.contains(.init(kind: "turn", key: key)) { return nil }
             }
-            // A closed run keeps its calls out of sight, except a live run's newest call,
-            // which the server sends so the run's line can name the step that is running.
+            // A closed run keeps its calls out of sight, except in a live run: its newest call
+            // (the one the server names, else the newest at hand until that one arrives) and any
+            // call still running, so the run's line names a step and keeps its ring.
             if lens == .full, kind == "tool_call", let key = item.workGroupKey,
                let group = map[key], (group.entryCount ?? 0) > 1,
-               !(group.settled != true && group.latestEntryKey == item.key),
-               !expandedScopes.contains(.init(kind: "work_group", key: key)) { return nil }
+               !expandedScopes.contains(.init(kind: "work_group", key: key)) {
+                let newest = group.latestEntryKey.flatMap { map[$0] == nil ? nil : $0 } ?? newestHeldCall[key]
+                let running = body.map(ConversationToolCall.init)?.status == "running"
+                guard group.settled != true, item.key == newest || running else { return nil }
+            }
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)
             }
@@ -794,13 +825,13 @@ import UniformTypeIdentifiers
     /// The slash command a command reply answers: the nearest message before it, among the
     /// items held, that is one ("/status").
     func commandName(answeredBy reply: ConversationItem) -> String? {
-        guard let at = items.firstIndex(where: { $0.key == reply.key }) else { return nil }
-        for item in items[..<at].reversed() {
-            guard let body = expandedBodies[item.key] ?? item.body?.value, body.kind == "prompt" else { continue }
-            let first = (body.content?.first { $0.piece == "text" }?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if let range = first.range(of: #"^/[\w:-]+"#, options: .regularExpression) { return String(first[range]) }
-        }
-        return nil
+        refreshProjection()
+        return projectedCommandNames[reply.key]
+    }
+    /// How long a turn ran, by its key.
+    func turnDuration(_ turnKey: String) -> Double? {
+        refreshProjection()
+        return projectedTurnDurations[turnKey]
     }
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
@@ -1419,6 +1450,25 @@ import UniformTypeIdentifiers
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }
+    /// Titles of the Tickets this conversation names, read once each. A Ticket the server no
+    /// longer has reads as deleted. The navigation's own Ticket titles come first, so most
+    /// rows never read at all.
+    enum TicketTitle: Equatable { case title(String), deleted }
+    private(set) var ticketTitles: [String: TicketTitle] = [:]
+    @ObservationIgnored private var ticketTitleReads: Set<String> = []
+
+    func readTicketTitle(_ id: String, using client: APIClient) async {
+        guard ticketTitles[id] == nil, ticketTitleReads.insert(id).inserted else { return }
+        do {
+            ticketTitles[id] = .title(try await client.ticket(id).title)
+        } catch let error as APIError where error.status == 404 {
+            ticketTitles[id] = .deleted
+        } catch {
+            // A later appearance reads again.
+            ticketTitleReads.remove(id)
+        }
+    }
+
     func loadBody(_ item: ConversationItem, using service: any ConversationServing) async {
         guard let id = conversationID, let reference = item.body?.reference else { return }
         let generation = readerGeneration

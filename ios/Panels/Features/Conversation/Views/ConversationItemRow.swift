@@ -52,6 +52,12 @@ struct ConversationItemRow<Details: View>: View {
         .padding(.bottom, isOpen && !nested ? 4 : 0)
         .animation(reduceMotion ? nil : PanelsTheme.Item.expand, value: isOpen)
         .onChange(of: open) { _, value in if value { drawn = true } }
+        // A closed card lets its details go once the close has played, so nothing inside keeps running.
+        .task(id: isOpen) {
+            guard !isOpen, drawn else { return }
+            if !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.Item.expandSeconds)) }
+            if !Task.isCancelled, !isOpen { drawn = false }
+        }
     }
 
     @ViewBuilder private var row: some View {

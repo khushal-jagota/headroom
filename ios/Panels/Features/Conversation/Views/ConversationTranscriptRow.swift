@@ -24,7 +24,8 @@ struct ConversationTranscriptRow: View {
     @State private var wholeDetail: String?
     @State private var fullDetailError: String?
     @State private var loadingFullDetail = false
-    @State private var agentTitle: String?
+    @State private var toolLine = ConversationToolLineMemo()
+    @State private var runLine = ConversationRunLineMemo()
 
     private var body_: ConversationBody? { row.body }
     private var machineName: String? { store.machines.first { $0.machineId == model.presentedMachineId }?.name }
@@ -43,7 +44,7 @@ struct ConversationTranscriptRow: View {
             case .credential:
                 if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, inThread: true) }
             case .ticket:
-                if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text) }
+                if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text, model: model) }
             case .message, .narration: message
             }
         }
@@ -88,7 +89,7 @@ struct ConversationTranscriptRow: View {
     @ViewBuilder private var workGroup: some View {
         if let item = row.item {
             let calls = steps.compactMap { $0.body.map(ConversationToolCall.init) }
-            let run = ConversationToolPresentation.runSentence(calls: calls, total: item.entryCount ?? calls.count, counted: item.callSummary)
+            let run = runLine.line(ConversationToolPresentation.runSentence(calls: calls, total: item.entryCount ?? calls.count, counted: item.callSummary))
             let runningCall = item.settled == true ? nil : calls.last { $0.status == "running" }
             let runningLine = runningCall.map(ConversationToolPresentation.line)
             let line = ConversationItemLine(mark: runningLine?.mark ?? run.kind.mark, status: runningLine == nil ? .done : .running,
@@ -142,7 +143,7 @@ struct ConversationTranscriptRow: View {
                 .task { await model.loadBody(item, using: store.client) }
         } else {
             let call = row.body.map(ConversationToolCall.init) ?? ConversationToolCall(ConversationBody(kind: "tool_call", content: nil, title: row.text, detail: nil, state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil))
-            let presented = ConversationToolPresentation.line(call)
+            let presented = toolLine.line(call)
             let line = ConversationItemLine(mark: presented.mark, status: presented.running ? .running : .done, label: presented.label,
                 preview: presented.preview, previewLiteral: presented.previewIsLiteral, ended: presented.ended)
             let shown = toolOutput(presented)
@@ -244,7 +245,7 @@ struct ConversationTranscriptRow: View {
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
             default:
-                let duration = row.item?.turnKey.flatMap { key in model.items.first { $0.kind == "turn" && $0.key == key }?.durationSeconds }
+                let duration = row.item?.turnKey.flatMap(model.turnDuration)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: duration) {
                     ConversationStatusLineView(line: line, turning: !activityUnknown)
                 } else if !row.text.isEmpty {
@@ -311,8 +312,19 @@ struct ConversationTranscriptRow: View {
         }
     }
 
+    /// A Ticket's title: the navigation's copy, else the one this conversation read.
+    private func ticketTitle(_ id: String) -> String? {
+        if let ticket = store.presentation?.ticketsById[id] { return ticket.title }
+        if case .title(let title) = model.ticketTitles[id] { return title }
+        return nil
+    }
+
     private func agentName(_ principal: ConversationBody.Principal?, label: String?) -> String {
-        let title = agentTitle ?? (principal?.kind == "manager" ? store.presentation?.managersById[principal!.id]?.title : nil)
+        let title: String? = switch principal?.kind {
+        case "ticket": principal.flatMap { ticketTitle($0.id) }
+        case "manager": principal.flatMap { store.presentation?.managersById[$0.id]?.title }
+        default: nil
+        }
         return ConversationItemPresentation.agentName(principal, senderLabel: label, title: title)
     }
 
@@ -327,8 +339,10 @@ struct ConversationTranscriptRow: View {
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
-            guard principal?.kind == "ticket", let id = principal?.id else { return }
-            agentTitle = try? await store.client.ticket(id).title
+            // Only when neither the navigation nor the sender label names the Ticket.
+            guard principal?.kind == "ticket", let id = principal?.id, ticketTitle(id) == nil,
+                  ConversationItemPresentation.nameFromSenderLabel(body.senderLabel ?? "").isEmpty else { return }
+            await model.readTicketTitle(id, using: store.client)
         }
     }
 
@@ -468,23 +482,22 @@ struct ConversationElapsedLabel: View {
 private struct ConversationTicketRow: View {
     let ticketID: String
     let createdTitle: String
+    let model: ConversationModel
     @Environment(AppStore.self) private var store
-    @State private var currentTitle: String?
-    @State private var deleted = false
 
     var body: some View {
-        ConversationItemRow(line: ConversationItemPresentation.ticketCreated(deleted ? createdTitle : currentTitle ?? createdTitle, deleted: deleted),
+        // The navigation's Ticket answers at once; else the conversation reads it once.
+        let listed = store.presentation?.ticketsById[ticketID]?.title
+        let read = model.ticketTitles[ticketID]
+        let deleted = listed == nil && read == .deleted
+        let current: String? = if let listed { listed } else if case .title(let title) = read { title } else { nil }
+        ConversationItemRow(line: ConversationItemPresentation.ticketCreated(deleted ? createdTitle : current ?? createdTitle, deleted: deleted),
                             link: deleted ? nil : AppRoute.ticket(ticketID))
             .accessibilityIdentifier("conversation-ticket-created")
-            .task(id: "\(ticketID)|\(store.connectionSession)") {
-                do {
-                    currentTitle = try await store.client.ticket(ticketID).title
-                    deleted = false
-                } catch let error as APIError where error.status == 404 {
-                    deleted = true
-                } catch {
-                    // The recorded title still names the Ticket, and the link still opens it.
-                }
+            .task(id: ticketID) {
+                // The recorded title names the Ticket until the read answers.
+                guard listed == nil else { return }
+                await model.readTicketTitle(ticketID, using: store.client)
             }
     }
 }
