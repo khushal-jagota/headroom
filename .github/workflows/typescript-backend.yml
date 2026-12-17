@@ -1,4 +1,4 @@
-name: TypeScript backend checkpoint with three orchard builds
+name: TypeScript backend checkpoint with new steer timings
 
 on:
   pull_request:
