@@ -283,11 +283,17 @@ export const ContextCompactionThreadItem = {
   },
 };
 export type ContextCompactionThreadItem = ReturnType<typeof ContextCompactionThreadItem.read>;
+export const ThreadBackgroundTerminalsTerminateResponse = {
+  read(value: unknown) {
+    return { terminated: boolean(object(value).terminated) };
+  },
+};
 export const CommandExecutionThreadItem = {
   read(value: unknown) {
     const item = object(value);
     return {
       type: literal(item.type, ['commandExecution']),
+      processId: optional(item.processId, identifier),
       id: identifier(item.id),
       command: string(item.command),
       cwd: string(item.cwd),

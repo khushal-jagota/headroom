@@ -1,4 +1,5 @@
 /** Codex behind the fixed backend seam: one child, one thread, one native turn. */
+import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -178,7 +179,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly agent_turn_cancel = new AbortController();
   private readonly child_threads = new Set<string>();
   private readonly background_tasks = new Set<string>();
-  private readonly commands = new Map<string, { turn_id: string; description: string }>();
+  private readonly commands = new Map<
+    string,
+    { turn_id: string; description: string; process_id: string | null }
+  >();
+  private readonly background_commands = new BackgroundCommands();
   private asks_raised = 0;
   private catalog: CatalogSnapshot = EMPTY_CATALOG_SNAPSHOT;
   private published_catalog: readonly ComposerCatalogEntry[] | null = null;
@@ -634,6 +639,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     await this.client.settled?.();
   }
   private async stop_owned(options?: StopOptions): Promise<void> {
+    this.background_commands.clear();
     this.agent_turn_cancel.abort();
     try {
       await this.coordinator.close();
@@ -918,7 +924,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     if (this.turn !== turn) return;
     if (ending === E.failed) await this.client.settle_standard_error();
     for (const [id, command] of this.commands)
-      if (command.turn_id === turn.turn_id) await this.start_background(id, command.description);
+      if (command.turn_id === turn.turn_id)
+        await this.start_background(id, command.description, command.process_id);
     this.turn = null;
     this.stderr_next_turn = this.client.standard_error_bytes_so_far();
     await this.complete_messages(turn);
@@ -980,9 +987,27 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw error;
     }
   }
-  private async start_background(id: string, description: string): Promise<void> {
+  private async start_background(
+    id: string,
+    description: string,
+    process_id?: string | null,
+  ): Promise<void> {
     if (this.background_tasks.has(id)) return;
     this.background_tasks.add(id);
+    if (process_id && worker_ticket_id(this.resolved_start) !== null) {
+      this.background_commands.watch(id, async () => {
+        const { terminated } = P.ThreadBackgroundTerminalsTerminateResponse.read(
+          await this.client.request(
+            'thread/backgroundTerminals/terminate',
+            { threadId: this.bound_thread(), processId: process_id },
+            { poison_wire_on_timeout: false },
+          ),
+        );
+        if (!terminated) throw new Error('Codex did not confirm the command stop');
+        this.commands.delete(id);
+        await this.end_background(id, 'stopped');
+      });
+    }
     await this.sink.report(
       null,
       new B.BackgroundTaskStarted({
@@ -997,7 +1022,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       null,
       new B.BackgroundTaskEnded({
         task_id: id,
-        task_status: status === 'errored' || status === 'notFound' ? 'failed' : status,
+        task_status: this.background_commands.finish(
+          id,
+          status === 'errored' || status === 'notFound' ? 'failed' : status,
+        ),
       }),
     );
   }
@@ -1052,8 +1080,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       const command = item as P.CommandExecutionThreadItem;
       const id = `command:${command.id}`;
       if (command.status === 'inProgress') {
-        this.commands.set(id, { turn_id: value.turnId, description: command.command });
-        if (this.turn_for(value.turnId) === null) await this.start_background(id, command.command);
+        this.commands.set(id, {
+          turn_id: value.turnId,
+          description: command.command,
+          process_id: command.processId,
+        });
+        if (this.turn_for(value.turnId) === null)
+          await this.start_background(id, command.command, command.processId);
       } else {
         this.commands.delete(id);
         await this.end_background(id, command.status);
@@ -1185,6 +1218,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           P.CommandExecutionOutputDeltaNotification | P.McpToolCallProgressNotification;
         const turn = this.turn_for(value.turnId);
         const detail = 'delta' in value ? value.delta : value.message;
+        if ('delta' in value && detail)
+          this.background_commands.progress(`command:${value.itemId}`);
         if (turn !== null && detail)
           await this.sink.report(
             turn.token,
@@ -1316,6 +1351,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     );
   }
   private async on_child_ended(): Promise<void> {
+    this.background_commands.clear();
     this.agent_turn_cancel.abort();
     await this.coordinator.close();
     this.background_tasks.clear();

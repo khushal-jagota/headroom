@@ -5,7 +5,8 @@ import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../../convers
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
-import type { ClaudeSdkMessage } from './query_contracts.ts';
+import { BackgroundCommands } from '../../core/background_commands.ts';
+import type { ClaudeSdkClient, ClaudeSdkMessage } from './query_contracts.ts';
 import type { TurnInFlight } from './turn.ts';
 import { display_text } from '../../../conversation/backends/failure_summary.ts';
 
@@ -210,11 +211,23 @@ export function result_matches_background_task(
 export class ClaudeEvents {
   private readonly sink: B.BackendEventSink;
   private live_background_tasks = new Map<string, string>();
+  private readonly shell_tasks = new Set<string>();
+  private readonly commands = new BackgroundCommands();
   private readonly background_endings = new Map<string, string>();
   constructor(sink: B.BackendEventSink) {
     this.sink = sink;
   }
+  watch_shell_tasks(client: Pick<ClaudeSdkClient, 'stop_task' | 'task_output_bytes'>): void {
+    for (const id of this.shell_tasks)
+      this.commands.watch(
+        id,
+        () => client.stop_task(id),
+        () => client.task_output_bytes(id),
+      );
+  }
   forget_background_tasks(): void {
+    this.commands.clear();
+    this.shell_tasks.clear();
     this.live_background_tasks.clear();
     this.background_endings.clear();
   }
@@ -239,16 +252,22 @@ export class ClaudeEvents {
       }
       return true;
     }
+    if (message.subtype === 'task_progress' && typeof message.task_id === 'string')
+      this.commands.progress(message.task_id);
     if (message.subtype === 'task_started') return true;
     if (message.subtype !== 'background_tasks_changed') return false;
     const live = new Map<string, string>();
     const ambient = new Set<string>();
+    this.shell_tasks.clear();
     for (const value of Array.isArray(message.tasks) ? message.tasks : []) {
       const task = record(value);
       if (!task || typeof task.task_id !== 'string' || typeof task.description !== 'string')
         continue;
       if (task.ambient === true) ambient.add(task.task_id);
-      else live.set(task.task_id, task.description);
+      else {
+        live.set(task.task_id, task.description);
+        if (task.task_type === 'local_bash') this.shell_tasks.add(task.task_id);
+      }
     }
     const previous = this.live_background_tasks;
     this.live_background_tasks = live;
@@ -257,7 +276,13 @@ export class ClaudeEvents {
       const task_status =
         this.background_endings.get(task_id) ?? (ambient.has(task_id) ? 'ambient' : 'unreported');
       this.background_endings.delete(task_id);
-      await this.sink.report(null, new B.BackgroundTaskEnded({ task_id, task_status }));
+      await this.sink.report(
+        null,
+        new B.BackgroundTaskEnded({
+          task_id,
+          task_status: this.commands.finish(task_id, task_status),
+        }),
+      );
     }
     for (const [task_id, task_description] of live) {
       if (!previous.has(task_id))

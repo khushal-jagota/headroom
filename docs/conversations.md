@@ -202,7 +202,11 @@ An executor agent can keep its process, turn, open asks and capability across a 
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
-An agent can start a background task, such as a long test run, that outlives its turn. Panels records task starts and ends in history, and the conversation draws each task as one row that runs and then completes. The work clock runs from the start of the turn through the last task. The server matches each task to its original turn and supplies the start and total in conversation status. A new turn has its own clock. A live task keeps the child active. Stop and the composer still follow the turn alone. If the child goes away first, Panels asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
+An agent can start a background task, such as a long test run, that outlives its turn. Panels records task starts and ends in history, and the conversation draws each task as one row that runs and then completes. The work clock runs from the start of the turn through the last task. The server matches each task to its original turn and supplies the start and total in conversation status. A new turn has its own clock. A live task keeps the child active. Stop and the composer still follow the turn alone.
+
+After a Worker turn ends, each background shell command has its own idle limit. Panels tracks output from Codex terminals and task progress or output size from Claude. At the limit, Panels asks the backend to stop that command. Once the backend confirms the stop, the conversation shows “Timed out” and Panels sends the Worker the command and reason. This rule excludes subagents and monitors. Ticket completion does not stop a Worker.
+
+If the child goes away first, Panels asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
 
 An agent can also schedule a timer with its backend's own tool, such as Claude's CronCreate or ScheduleWakeup, or Antigravity's schedule tool. The timer lives inside the agent's process, so it can fire only while that child runs. Panels keeps every idle child alive while a timer can still fire and the Ticket permits timer turns. When the last timer ends or the Ticket refuses timer turns, the usual idle timeout applies. Claude reports its remaining timers at the end of each turn. Antigravity keeps its schedule call open while the schedule can fire, and ends the call when the schedule ends.
 
@@ -308,4 +312,4 @@ The pane reads a stored view that is built from the notebook. When the app conne
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
-_Last verified: 2026-12-16._
+_Last verified: 2026-12-17._

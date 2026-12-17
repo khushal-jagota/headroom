@@ -81,7 +81,8 @@ enum ConversationItemPresentation {
 
     /// How a background task ended, when that is not the ordinary end.
     static func taskEnding(_ status: String?) -> String? {
-        status == "failed" ? "Failed" : status == "killed" || status == "stopped" ? "Stopped" : nil
+        if status == "timed_out" { return "Timed out" }
+        return status == "failed" ? "Failed" : status == "killed" || status == "stopped" ? "Stopped" : nil
     }
 
     /// A background task or a Codex subagent: one row from start to end. `gone` is a task with

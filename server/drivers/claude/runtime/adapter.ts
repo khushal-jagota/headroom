@@ -685,6 +685,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (this.turn !== turn) return;
     this.turn = null;
     this.last_ended_turn = turn;
+    this.watch_background_commands();
     stop_waiting_for_steers(turn);
     settle_parked_asks(turn);
     try {
@@ -749,6 +750,15 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     await this.fail_running_turn(why);
     this.events.forget_background_tasks();
     await this.sink.report(null, new B.BackendStreamEnded());
+  }
+  private watch_background_commands(): void {
+    if (
+      !this.turn &&
+      !this.wire_broken &&
+      this.client &&
+      worker_ticket_id(this.resolved_start) !== null
+    )
+      this.events.watch_shell_tasks(this.client);
   }
   private async take_in(message: ClaudeSdkMessage): Promise<void> {
     validate_message(message);
@@ -830,7 +840,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
           this.agent_turn_activation = null;
       }
     }
-    if (await this.events.take_background(message)) return;
+    if (await this.events.take_background(message)) {
+      if (message.subtype === 'background_tasks_changed') this.watch_background_commands();
+      return;
+    }
     const turn = this.turn;
     if (!turn) {
       // A refused timer run's output is not late output of the turn before it.

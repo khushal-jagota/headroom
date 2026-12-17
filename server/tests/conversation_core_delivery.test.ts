@@ -679,6 +679,8 @@ function failing_claude(): BackendChildFactory {
         wait_for_user_message_settlement: unreachable,
         interrupt_and_cancel_queued: unreachable,
         interrupt_running_command: unreachable,
+        stop_task: unreachable,
+        task_output_bytes: unreachable,
         apply_reasoning_effort: unreachable,
         async disconnect() {},
       }),
