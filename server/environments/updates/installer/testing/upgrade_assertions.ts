@@ -70,9 +70,12 @@ const assertions: Record<string, UpgradeAssertion> = {
   ts_20261225_conversation_events(tx) {
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
       VALUES('orchard','codex','garden','full',3,2,1)`);
-    tx.run(
-      "INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES('owner','owner','water','digest','orchard','{}')",
-    );
+    // Homes before ts_0013 acquired an empty receipt table during the upgrade.
+    const has_receipts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='owner_send_receipts'");
+    if (has_receipts)
+      tx.run(
+        "INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES('owner','owner','water','digest','orchard','{}')",
+      );
     const payload = JSON.stringify({ tool_call_id: 'water', title: 'Water', tool_kind: 'execute' });
     tx.run("INSERT INTO conversation_events VALUES('orchard',3,'tool_call_started',?,5)", [
       payload,
@@ -95,7 +98,9 @@ const assertions: Record<string, UpgradeAssertion> = {
         ),
       }),
       expected: {
-        receipt: { message_id: 'water', body_digest: 'digest', response: '{}' },
+        receipt: has_receipts
+          ? { message_id: 'water', body_digest: 'digest', response: '{}' }
+          : undefined,
         views: [],
         event: {
           sequence: 3,

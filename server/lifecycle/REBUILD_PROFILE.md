@@ -1,5 +1,7 @@
 # Rebuild baseline and profile
 
+This report describes the retired version-4 rebuild. Current servers read conversation facts directly. See [Conversations](../../docs/conversations.md).
+
 Complete version-4 projections do not need a replay at startup. The reuse check preserves the exact projection digest and replays zero events. Record initialization takes 7.827 ms.
 
 For the missing-view case, the plain TS measurement makes all 200,000 events current in 373.741 seconds. The instrumented TS run takes 370.301 seconds.
