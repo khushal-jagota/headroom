@@ -15,7 +15,7 @@
     enabled: !open
   }));
   const summary = createQuery(() => ({
-    ...jsonQuery<{files:number}>(['artifact-catalog-count',owner.kind,owner.id], path + '?count=files'),
+    ...jsonQuery<{files:number; truncated?:boolean}>(['artifact-catalog-count',owner.kind,owner.id], path + '?count=files'),
     meta: {resourceBody:true, followsChangeStream:false}
   }));
   const count = $derived(summary.data?.files);
@@ -36,10 +36,15 @@
   }}>
     <PageIcon name={open ? "folderOpen" : "folder"} />
     <span class="page-name">Artifacts</span>
-    <span class="page-meta">{count === undefined ? "…" : `${count} ${count === 1 ? "file" : "files"}`}</span>
+    {#if count !== undefined && (count || !summary.data?.truncated)}
+      <span class="page-meta">{count}{summary.data?.truncated ? "+" : ""} {count === 1 && !summary.data?.truncated ? "file" : "files"}</span>
+    {/if}
   </button>
   {#if open}
     <nav aria-label="Artifacts" data-artifact-strip>
+      {#if count === 0 && !summary.data?.truncated}
+        <p class="page-meta empty">No artifacts yet.</p>
+      {/if}
       <PagedArtifacts {owner} bind:preview {observeRoot} onFolderChange={() => void summary.refetch()} />
     </nav>
   {/if}
@@ -47,5 +52,6 @@
 
 <style>
   .page-line.folder { color:var(--rail-tone-title); }
+  .empty { margin:0; padding:var(--cv-s2) var(--list-pad); }
   nav { padding-left:calc(var(--cv-mark-slot) + var(--cv-s2)); }
 </style>

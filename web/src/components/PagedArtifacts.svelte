@@ -82,10 +82,10 @@
     let logicalTop=viewport.scrollTop;
     const box=viewport.getBoundingClientRect();
     for (const child of viewport.querySelectorAll<HTMLElement>(
-      ':scope > .skeleton-region > .skeleton-content > [data-artifact-page] > :is(.artifact-catalog-children, .file[aria-expanded=true])'
+      ':scope > .skeleton-region > .skeleton-content > [data-artifact-page] > :is(.artifact-catalog-children, .file-row.expanded)'
     )) {
       const start=child.getBoundingClientRect().top-box.top+viewport.scrollTop;
-      const rowHeight = child.matches('.file, .root') ? CATALOG_ROW_HEIGHT : 0;
+      const rowHeight = child.matches('.file-row, .root') ? CATALOG_ROW_HEIGHT : 0;
       logicalTop -= Math.max(0, Math.min(child.offsetHeight - rowHeight, viewport.scrollTop - start - rowHeight));
     }
     const row = Math.max(0,Math.floor(logicalTop/CATALOG_ROW_HEIGHT)-CATALOG_OVERSCAN_ROWS);
@@ -120,17 +120,20 @@
     {:else if target}
       {@const expanded = preview === item.key}
       {@const ext = item.kind === "file" ? "" : "." + item.kind}
-      <a class="page-line file" href={previewHashHref(target)} data-artifact-chip={item.path}
-        aria-expanded={expanded} aria-label={item.label + ext}
-        onclick={(event) => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          preview = expanded ? null : item.key;
-        }}>
-        <PageIcon name={item.kind === 'html' ? 'html' : item.kind === 'csv' ? 'csv' : 'file'} />
-        <span class="page-name"><span class="stem">{item.label}</span><span class="page-meta ext">{ext}</span></span>
-        <span class="eye"><PageIcon name="eye" /></span>
-      </a>
+      <div class="file-row" class:expanded>
+        <button type="button" class="page-line file" data-artifact-chip={item.path}
+          aria-expanded={expanded} aria-label={item.label + ext}
+          onclick={() => preview = expanded ? null : item.key}>
+          <PageIcon name={item.kind === 'html' ? 'html' : item.kind === 'csv' ? 'csv' : 'file'} />
+          <span class="page-name"><span class="stem">{item.label}</span><span class="page-meta ext">{ext}</span></span>
+          {#if !expanded}<span class="eye"><PageIcon name="eye" /></span>{/if}
+        </button>
+        {#if expanded}
+          <a class="viewer" href={previewHashHref(target)} aria-label={`Open ${item.label}${ext} in full viewer`} title="Open in full viewer">
+            <PageIcon name="eye" />
+          </a>
+        {/if}
+      </div>
       {#if expanded}
         <div use:reveal class="artifact-catalog-children well" class:prose={resolvePreview(target).kind === "markdown" || item.kind.toLowerCase() === "csv"}>
           <FileDocument inline {target} />
@@ -156,15 +159,22 @@
   .artifact-catalog-window { overflow-y:auto; overflow-anchor:none; }
   .artifact-pending-page { position:absolute; inset-inline:0; pointer-events:none; overflow:hidden; }
   .page-line { color:var(--rail-tone-title); min-height:calc(var(--cv-s6) + var(--cv-s1)); }
-  @media (max-width:430px) { .complete > .page-line { min-height:var(--button-main-height); } }
+  @media (max-width:430px) { .complete > .page-line, .complete > .file-row > .page-line { min-height:var(--button-main-height); } }
   .folder .page-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .file .page-name { display:flex; align-items:baseline; }
   .stem { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ext { flex:none; white-space:nowrap; }
   .eye { color:var(--cv-system-ink); opacity:0; transition:opacity var(--list-fade); }
-  .file:is(:focus-visible,[aria-expanded=true]) .eye { opacity:1; }
+  .file:focus-visible .eye { opacity:1; }
   @media (hover:hover) { .file:hover .eye { opacity:1; } }
-  .file[aria-expanded=true] { color:var(--cv-t2); background:var(--cv-well); }
+  .file-row.expanded { display:flex; background:var(--cv-well); border-radius:var(--cv-r-lg); }
+  .file[aria-expanded=true] { color:var(--cv-t2); padding-right:0; flex:1; }
+  .viewer {
+    display:grid; align-items:center; padding-inline:var(--cv-s2) var(--list-pad);
+    color:var(--cv-system-ink); border-radius:var(--cv-r-lg);
+  }
+  .viewer:hover, .viewer:focus-visible { color:var(--cv-t2); }
+  .viewer:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
   .file[aria-expanded=true] .page-name { display:block; padding-block:var(--cv-s2); text-wrap:wrap; }
   .file[aria-expanded=true] .stem { white-space:normal; }
   .artifact-catalog-children { position:relative; padding-left:calc(var(--cv-mark-slot) + var(--cv-s2)); }

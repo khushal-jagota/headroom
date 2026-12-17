@@ -99,7 +99,7 @@
               <PageIcon name="next" />
             </a>
           {:else}
-            <div class="page-meta empty" role="status">No matching Workers</div>
+            <div class="page-meta empty" role="status">{rows.length ? "No matching Workers" : "No Workers yet."}</div>
           {/each}
         </div>
       {/if}
