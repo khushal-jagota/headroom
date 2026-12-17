@@ -490,6 +490,14 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(stop_task.mock.calls).toEqual([['idle'], ['idle']]);
     emit({ type: 'system', subtype: 'task_updated', task_id: 'idle', patch: { status: 'killed' } });
+    snapshot([active, agent]);
+
+    // The second shell eventually goes quiet too. Its accepted stop belongs to the old clock.
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(stop_task.mock.calls).toEqual([['idle'], ['idle'], ['active']]);
+    await state.prompt(2, 'low');
+    state.result('next-end', [state.prompt_uuids[1]!]);
+    await vi.advanceTimersByTimeAsync(hour);
     emit({
       type: 'system',
       subtype: 'task_updated',
@@ -498,7 +506,7 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
     });
     snapshot([{ ...agent, ambient: true }]);
     await vi.advanceTimersByTimeAsync(hour);
-    expect(stop_task).toHaveBeenCalledTimes(2);
+    expect(stop_task).toHaveBeenCalledTimes(3);
     expect(ends()).toEqual([
       new BackgroundTaskEnded({ task_id: 'idle', task_status: 'timed_out' }),
       new BackgroundTaskEnded({ task_id: 'active', task_status: 'killed' }),

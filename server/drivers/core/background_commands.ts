@@ -34,6 +34,7 @@ export class BackgroundCommands {
   }
 
   private start_clock(command: Command): void {
+    command.stopping = false;
     command.last_progress = performance.now();
     let bytes: number | undefined;
     const schedule = (delay: number, run: (timer: NodeJS.Timeout) => Promise<void> = check) => {
