@@ -936,13 +936,14 @@ import UniformTypeIdentifiers
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         // An agent message straight after an agent message in the same turn draws a short break
-        // (ConversationThreadLayout gives it the break's gap).
+        // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
+        // draws none, as the web's live output does.
         var previousAgentMessage = false
         var previousTurn: String?
         for index in combined.indices {
             let row = combined[index]
-            let agentMessage = !row.own && (row.body?.kind == "agent_message" || row.id == liveRow?.id)
-            let turn = row.id == liveRow?.id ? liveTurnKey : row.item?.turnKey
+            let agentMessage = !row.own && row.body?.kind == "agent_message"
+            let turn = row.item?.turnKey ?? previousTurn
             combined[index].breakBefore = previousAgentMessage && agentMessage && turn == previousTurn
             previousAgentMessage = agentMessage
             previousTurn = turn

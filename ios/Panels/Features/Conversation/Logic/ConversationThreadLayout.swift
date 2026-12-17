@@ -17,7 +17,7 @@ struct ConversationThreadLayout {
         return (gapAbove[row.id] ?? 0) + divider
     }
 
-    private enum Beat { case own, head, work, prose, other }
+    private enum Beat { case own, head, work, prose, live, other }
 
     /// The server's turn is the one boundary of a piece of work: "Worked for" heads it, and the
     /// turn's gap marks where it starts and where it ends. Inside one turn, rows stay together.
@@ -42,6 +42,8 @@ struct ConversationThreadLayout {
             let turn = Self.turn(of: row, openedTurns: openedTurns, previous: previousTurn)
             let gap: CGFloat
             if previous == nil { gap = 0 }
+            // The agent's text still arriving stands as the web's live output does.
+            else if beat == .live { gap = previous == .own || previous == .prose ? 32 : 16 }
             // Prose straight after prose in one turn is set off by a short break, which the row draws.
             else if previous == .prose, beat == .prose, turn == previousTurn { gap = 16 }
             else if beat == .own || previous == .own || previous == .prose || turn != previousTurn { gap = 32 }
@@ -54,18 +56,19 @@ struct ConversationThreadLayout {
         }
     }
 
-    /// The server's turn a row belongs to. A row the server has not recorded yet is either the
-    /// person's own message or the agent's text still arriving, which goes on in the turn before it.
+    /// The server's turn a row belongs to. A row the server keeps outside every turn (a line
+    /// between turns, a message not recorded yet, the agent's text still arriving) stands with the
+    /// rows around it: only a turn that changes sets work apart.
     private static func turn(of row: ConversationRow, openedTurns: [Int: String], previous: String?) -> String? {
-        guard let item = row.item else { return row.own ? nil : previous }
+        guard let item = row.item else { return previous }
         if row.presentation == .turn { return item.key }
         if item.kind == "row", let sequence = item.order?.sequence ?? item.sourceSequence, let opened = openedTurns[sequence] { return opened }
-        return item.turnKey
+        return item.turnKey ?? previous
     }
 
     private static func beat(_ row: ConversationRow) -> Beat {
-        // The agent's text still arriving keeps a turn's gap above and below it, as before.
-        if row.own || row.item == nil { return .own }
+        if row.own { return .own }
+        if row.item == nil { return .live }
         let kind = row.body?.kind ?? row.item?.rowKind ?? ""
         // A message whose body has not been read yet is taken to be the person's, as on the web.
         if row.body == nil, kind.hasPrefix("prompt") { return .own }

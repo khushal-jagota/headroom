@@ -171,8 +171,8 @@ describe("the gaps between rows", () => {
     order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: turn, work_group_key: null,
     fold_rule: "never", body: { kind: "inline", value }
   } as unknown as ConversationViewItem);
-  const turn = (sequence: number, latest: string): ConversationViewItem => ({
-    kind: "turn", key: `turn:e${sequence}`, order: { sequence, slot: 1 }, changed_through_sequence: sequence, settled: true, stopped: false,
+  const turn = (sequence: number, latest: string, settled = true): ConversationViewItem => ({
+    kind: "turn", key: `turn:e${sequence}`, order: { sequence, slot: 1 }, changed_through_sequence: sequence, settled, stopped: false,
     started_at_unix_milliseconds: 1000, ending: "completed", duration_seconds: 16, tool_call_count: 0, folded_message_count: 0,
     latest_message_key: latest, is_latest: false
   } as ConversationViewItem);
@@ -194,5 +194,23 @@ describe("the gaps between rows", () => {
     ], { rest: {} } as Partial<ConversationViewStatus>);
     // Each turn's "Worked for" line stands after the turn's last row.
     expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "e6:block", "e7:break", "turn:e1:turn", "e8:turn", "e9:block", "turn:e8:turn"]);
+  });
+  it("keeps a sender-less refused message from another agent, and a line outside every turn, with the turn's rows", () => {
+    const { gaps } = rhythms([
+      row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
+      turn(1, "e5"), row("e2", 2, "turn:e1", sent("Where are you?")),
+      // A refused message can arrive with no sender: its label says it is another agent's.
+      row("e3", 3, "turn:e1", { kind: "prompt_refused", content: text("In review."), sender_label: "Release notes draft", reason: "backend_rejected_prompt", refusal_detail: null }),
+      row("e4", 4, null, { kind: "system_notice", notice_text: "Claude could not save conversation history." }),
+      row("e5", 5, "turn:e1", sent("And you?")),
+    ], { rest: {} } as Partial<ConversationViewStatus>);
+    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "turn:e1:block"]);
+  });
+  it("stands the agent's text still arriving a turn's gap under a message and a block's gap under a row", () => {
+    const own = row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 });
+    const live = { rest: {}, live_output: { runtime_epoch: "r", turn_key: "turn:e1", version: 1, byte_count: 5, reference: { body_id: "live", version: "v1" } } } as unknown as Partial<ConversationViewStatus>;
+    const gapOf = (items: ConversationViewItem[]) => rhythms(items, live).gaps.find(gap => gap.startsWith("live-output:"));
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", sent("Where are you?"))])).toBe("live-output:block");
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", said("Both are moving."))])).toBe("live-output:turn");
   });
 });

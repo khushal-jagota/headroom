@@ -163,12 +163,13 @@
   /** The record kinds drawn as one conversation item row (icon · label · preview). A message
    *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
   const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
-  /** Whether a message row is the person's own. A body too large to arrive with the page is
-   *  taken to be theirs until it is read, as before. */
+  /** Whether a message row is the person's own: the same check that draws it as their bubble.
+   *  A body too large to arrive with the page is taken to be theirs until it is read, as before.
+   *  A refused, uncertain or discarded message can carry no sender; its label decides. */
   function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
       const body = item.body.kind === 'inline' ? item.body.value : null;
-      if (body === null || !('sender' in body)) return true;
-      return isOwnMessage(body.sender, body.sender_label, ownSenderLabel);
+      if (body === null || (body.kind !== 'prompt' && body.kind !== 'prompt_refused' && body.kind !== 'prompt_uncertain' && body.kind !== 'prompt_discarded')) return true;
+      return isOwnMessage(body.sender ?? null, body.sender_label, ownSenderLabel);
   }
   const presentation = $derived.by(() => {
       const result = new Set<string>();
@@ -214,7 +215,9 @@
           else if (item.row_kind === 'agent_message') beat = 'prose';
           else beat = 'other';
           if (beat === null) { result.set(slot.key, 'none'); continue; }
-          const turn = slot.local !== null ? null : turnOf(item);
+          // A row the server keeps outside every turn (a line between turns, a message still being
+          // sent) stands with the rows around it: only a turn that changes sets work apart.
+          const turn: string | null = (slot.local !== null ? null : turnOf(item)) ?? previousTurn;
           result.set(slot.key,
               previous === null ? 'first'
               // An agent message straight after an agent message in the same turn is set off by
