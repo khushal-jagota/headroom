@@ -48,6 +48,13 @@ struct ConversationCredentialCard: View {
                 Text(note.text).font(ConversationTypography.metadata)
                     .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
             }
+            if !readOnly, current.delivery?.status == "refused" {
+                Button(draft.busy ? "Sending…" : "Retry delivery") {
+                    keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                }
+                .buttonStyle(ReviewButtonStyle())
+                .disabled(draft.busy)
+            }
             if let error = draft.error { errorText(error) }
         }
     }
@@ -105,7 +112,7 @@ struct ConversationCredentialCard: View {
             if current.help?.isEmpty == false || current.helpUrl != nil { help(current, draft: draft) }
             if let error = draft.error { errorText(error) }
             if draft.stale {
-                Button("Review current key") { Task { await draft.act(.review, current, row: request, using: store.client) } }
+                Button("Review current key") { keyWrite(draft) { await draft.act(.review, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-review")
             }
@@ -113,12 +120,12 @@ struct ConversationCredentialCard: View {
                 Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             }
             HStack(spacing: PanelsTheme.Space.sm) {
-                Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
+                Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
                 if !draft.stale {
                     Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
-                        Task { await draft.submit(current, row: request, using: store.client) }
+                        keyWrite(draft) { await draft.submit(current, row: request, using: store.client) }
                     }
                     .buttonStyle(ReviewButtonStyle(primary: true))
                     .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))
@@ -181,6 +188,20 @@ struct ConversationCredentialCard: View {
             draft.error = nil
         } catch {
             draft.error = (error as? CredentialRequestFailure)?.message ?? "That file could not be read."
+            Haptics.play(.error)
+        }
+    }
+
+    /// A key write plays `press`, then its outcome: `warning` when this write found the key
+    /// changed under it, `error` beside a new reason, or `success`.
+    private func keyWrite(_ draft: CredentialRequestDraft, _ work: @escaping @MainActor () async -> Void) {
+        Haptics.play(.press); Haptics.prepare(.success)
+        let wasStale = draft.stale, shown = draft.error
+        Task {
+            await work()
+            if draft.stale && !wasStale { Haptics.play(.warning) }
+            else if draft.error == nil { Haptics.play(.success) }
+            else { Haptics.playError(shown: shown, now: draft.error) }
         }
     }
 
@@ -226,6 +247,15 @@ extension ConversationCredentialCard {
                 if let note = CredentialRequestEntry.deliveryNote(current) {
                     Text(note.text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
                         .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
+                }
+                // The agent refused the outcome: send it again, without the key.
+                if !readOnly, current.delivery?.status == "refused" {
+                    Button(draft.busy ? "Sending…" : "Retry delivery") {
+                        keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                    }
+                    .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+                    .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
+                    .disabled(draft.busy)
                 }
                 if let error = draft.error { errorText(error).padding(.leading, 24) }
             }
@@ -297,7 +327,7 @@ extension ConversationCredentialCard {
             }
             if let error = draft.error { errorText(error) }
             if draft.stale {
-                Button("Review current key") { Task { await draft.act(.review, current, row: request, using: store.client) } }
+                Button("Review current key") { keyWrite(draft) { await draft.act(.review, current, row: request, using: store.client) } }
                     .buttonStyle(ThreadKeyButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-review")
             }
@@ -323,12 +353,12 @@ extension ConversationCredentialCard {
                     .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
                 }
                 if !stacked { Spacer(minLength: 0) }
-                Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
+                Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ThreadKeyButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
                 if !draft.stale {
                     Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
-                        Task { await draft.submit(current, row: request, using: store.client) }
+                        keyWrite(draft) { await draft.submit(current, row: request, using: store.client) }
                     }
                     .buttonStyle(ThreadKeyButtonStyle(primary: true))
                     .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))

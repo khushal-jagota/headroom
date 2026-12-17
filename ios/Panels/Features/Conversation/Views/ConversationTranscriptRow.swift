@@ -8,8 +8,6 @@ struct ConversationTranscriptRow: View {
     let row: ConversationRow
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
-    /// The conversation's activity, as the server decides it.
-    let activity: ConversationActivity?
     var answerNote: String? = nil
     var readOnly = false
     /// A run's steps, drawn inside its card while it is open.
@@ -55,13 +53,10 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var turn: some View {
         if let item = row.item {
-            let settled = item.settled == true
-            let waitingFor: String? = activity == .waitingForYou
-                ? (model.status?.pendingUserInput != nil ? "Needs your answer" : model.status?.pendingPermission != nil ? "Needs your approval" : ConversationActivity.waitingForYou.busyWords)
-                : nil
-            let head = ConversationItemPresentation.turnHead(settled: settled, durationSeconds: item.durationSeconds,
-                                                             activityUnknown: activityUnknown, waitingFor: waitingFor)
-            let folded = model.lens == .focus && settled && (item.foldedMessageCount ?? 0) > 0
+            let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
+                                              settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
+            let head = clock.head
+            let folded = model.lens == .focus && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
                     // The one place to open what this turn said before its answer.
@@ -73,11 +68,8 @@ struct ConversationTranscriptRow: View {
                     .frame(minHeight: 32)
                     .accessibilityValue(row.scopeExpanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("conversation-turn-disclosure")
-                } else if !settled, !activityUnknown, waitingFor == nil {
-                    // Counts from the moment the prompt landed.
-                    ConversationElapsedLine(startedAt: item.startedAtUnixMilliseconds)
                 } else {
-                    ConversationStatusLineView(line: head, accent: false)
+                    clock
                 }
             }
             scopeFooter(item)
@@ -104,8 +96,7 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRing(turning: !activityUnknown).padding(.leading, 24).padding(.vertical, 8)
                     }
                     ForEach(steps) { step in
-                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown, activity: activity,
-                                                  readOnly: readOnly, nested: true)
+                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown,                                                   readOnly: readOnly, nested: true)
                     }
                 }
                 .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
@@ -239,7 +230,8 @@ struct ConversationTranscriptRow: View {
                     ConversationItemOutput(text: reply)
                 }
             case "permission_ask", "user_input":
-                let line = ConversationItemPresentation.ask(body, activityUnknown: activityUnknown, machine: machineName)
+                let line = ConversationItemPresentation.ask(body, current: row.item.map { model.isCurrentRequest(body, rowKey: $0.key) } == true,
+                                                            activityUnknown: activityUnknown, machine: machineName)
                 itemWithWords(line, words: ConversationItemPresentation.askRecord(body, machine: machineName))
                     .accessibilityIdentifier("conversation-ask")
             case "turn_ended" where body.ending == "failed":
@@ -458,6 +450,38 @@ struct ConversationElapsedLine: View {
             }
         } else {
             ConversationStatusLineView(line: .init(mark: .ring, words: "Working"))
+        }
+    }
+}
+
+/// A turn's clock: "Working for 2m 14s" with the ring while the turn runs, or while its
+/// background work runs after the turn ended (the server's backgroundWork); then "Worked
+/// for 7m", from the work's own duration when the server gives one.
+struct ConversationTurnClock: View {
+    let model: ConversationModel
+    let key: String
+    let startedAt: Int64?
+    let settled: Bool
+    let duration: Double?
+    let activityUnknown: Bool
+
+    private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
+    private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
+    private var waitingFor: String? {
+        guard live, model.status?.activity == .waitingForYou else { return nil }
+        return model.status?.pendingUserInput != nil ? "Needs your answer"
+            : model.status?.pendingPermission != nil ? "Needs your approval" : ConversationActivity.waitingForYou.busyWords
+    }
+    var head: ConversationStatusLine {
+        ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,
+                                              activityUnknown: activityUnknown, waitingFor: waitingFor)
+    }
+    var body: some View {
+        if live, !activityUnknown, waitingFor == nil {
+            // Counts from the moment the prompt landed.
+            ConversationElapsedLine(startedAt: startedAt)
+        } else {
+            ConversationStatusLineView(line: head, accent: false)
         }
     }
 }

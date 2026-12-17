@@ -442,7 +442,11 @@ import UniformTypeIdentifiers
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
-    var status: ConversationStatus?
+    var status: ConversationStatus? {
+        didSet {
+            if oldValue?.requests != status?.requests { projectionRevision += 1 }
+        }
+    }
     var hasUnread = false
     private var readThroughSequence = 0
     private var readPositionConversationID: String?
@@ -725,6 +729,16 @@ import UniformTypeIdentifiers
         projectedRevision = revision
         projectionBuildCount += 1
     }
+    /// Whether the server's status names this live ask as the one waiting now. Only that one
+    /// reads as waiting; an older live row reads as a plain request.
+    func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
+        let permission = body.kind == "permission_ask"
+        return status?.requests.contains {
+            $0.rowKey == rowKey && $0.kind == (permission ? "permission" : "user_input") &&
+                $0.requestId == (permission ? body.askId : body.requestId)
+        } == true
+    }
+
     private func projectRows() -> [ConversationRow] {
         let received = Set(items.compactMap(\.senderMessageId))
         let map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
@@ -887,22 +901,19 @@ import UniformTypeIdentifiers
             }
         }
     }
-    /// Only a rendered, visible remote row supplies evidence. Status/tail sequence
-    /// and local outgoing rows cannot acknowledge content the person did not see.
-    func visibleReadBoundary(rowIDs: Set<String>, active: Bool) -> ConversationReadBoundary? {
+    /// As on the desktop, a chat open in front is read through its newest row. Only rows
+    /// this reader took from the server count: the saved copy shown while it connects,
+    /// the dock and the phone's own outgoing rows earn nothing.
+    func openReadBoundary(active: Bool) -> ConversationReadBoundary? {
         guard active, let id = conversationID, loadedConversationID == id, loadedLens == lens else { return nil }
-        let sequence = rows.compactMap { row -> Int? in
-            guard rowIDs.contains(row.id), let item = row.item, currentRemoteKeys.contains(item.key),
-                  item.body?.reference == nil || expandedBodies[item.key] != nil else { return nil }
-            return item.sourceSequence
-        }.max() ?? 0
+        let sequence = items.filter { currentRemoteKeys.contains($0.key) }.compactMap(\.sourceSequence).max() ?? 0
         let alreadyRead = readPositionConversationID == id ? readThroughSequence : 0
         guard sequence > alreadyRead else { return nil }
         return ConversationReadBoundary(conversationID: id, throughSequence: sequence)
     }
 
-    func acknowledgeVisibleRows(_ rowIDs: Set<String>, active: Bool, using service: any ConversationServing) async {
-        guard !Task.isCancelled, let boundary = visibleReadBoundary(rowIDs: rowIDs, active: active) else { return }
+    func acknowledgeOpenChat(active: Bool, using service: any ConversationServing) async {
+        guard !Task.isCancelled, let boundary = openReadBoundary(active: active) else { return }
         if let api = persistenceAPI {
             // The read point moves on screen at once. The outbox carries it to the server.
             let generation = readerGeneration
@@ -920,7 +931,7 @@ import UniformTypeIdentifiers
             advanceReadPoint(confirmed)
         } catch {
             // A read acknowledgment is idempotent; keep unread state on failure.
-            // The next actual visibility change can try again, never a poll alone.
+            // The next new row or the next opening tries again, never a poll alone.
         }
     }
     private func advanceReadPoint(_ through: Int) {
@@ -932,17 +943,6 @@ import UniformTypeIdentifiers
         hasUnread = (status?.rest.latestOwnerMessageSequence ?? 0) > readThroughSequence
     }
 
-    var firstUnreadID: String? {
-        guard hasUnread else { return nil }
-        return items.first { ($0.sourceSequence ?? 0) > readThroughSequence && ["agent_message", "user_input", "permission_ask"].contains($0.body?.value?.kind ?? "") }.map { retryAliases[$0.id] ?? $0.id }
-    }
-    func prepareOpening(using service: any ConversationServing) async {
-        while hasUnread, older != nil, let first = items.compactMap(\.sourceSequence).min(), first > readThroughSequence {
-            let cursor = older?.order.sequence
-            await loadOlder(using: service)
-            if error != nil || cursor == older?.order.sequence || Task.isCancelled { return }
-        }
-    }
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true { setNote(senderID, "Not delivered · removed from queue") }
         else if let fate = result.fate {
@@ -1214,6 +1214,11 @@ import UniformTypeIdentifiers
     /// Tests run code here, in the wait between a read's answer and its admission.
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
+
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
+    }
 
     // MARK: Side reads
 

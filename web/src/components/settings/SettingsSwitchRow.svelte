@@ -6,8 +6,9 @@
 
   /* A row whose control is a switch that saves at once. The switch moves when pressed; if
      the save fails it moves back and the error shows under the row. */
-  let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Panels did not change this setting." }: {
+  let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Panels did not change this setting.", danger = false }: {
     label: string;
+    danger?: boolean;
     description?: string;
     rowId?: string;
     /** The saved value. The switch follows it whenever no save is in flight. */
@@ -30,6 +31,6 @@
   }
 </script>
 
-<SettingsRow {label} {description} {rowId} error={switchState.error}>
+<SettingsRow {label} {description} {rowId} {danger} error={switchState.error}>
   {#snippet control()}<SettingsSwitch checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
 </SettingsRow>

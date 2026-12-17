@@ -27,7 +27,7 @@ private struct PageBlock: View {
         case "grid": PageBlocks(blocks: block["blocks"].array, session: session)
         case "section":
             VStack(alignment: .leading, spacing: 20) {
-                text(block["title"].text).panelsScaledFont(size: 20, weight: .medium)
+                text(block["title"].text).panelsScaledFont(size: 16, weight: .semibold).foregroundStyle(PanelsTheme.muted)
                 if let summary = block["summary"].string { text(summary).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint) }
                 if block["views"].array.isEmpty { PageBlocks(blocks: block["blocks"].array, session: session) } else { views }
             }
@@ -35,8 +35,8 @@ private struct PageBlock: View {
         case "table": PageTable(block: block, reading: session.readings?.tables?[block.id])
         case "callout":
             VStack(alignment: .leading, spacing: 12) {
-                if let title = block["title"].string { text(title).fontWeight(.medium) }
-                text(block["text"].text).foregroundStyle(PanelsTheme.muted)
+                if let title = block["title"].string { text(title).panelsScaledFont(size: 15, weight: .medium) }
+                text(block["text"].text).panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.muted)
             }.modifier(PagePanel()).overlay(alignment: .leading) { Capsule().fill(PanelsTheme.PageKit.tone(block["tone"].text)).frame(width: 2).padding(.vertical, 24) }
         case "metrics":
             VStack(spacing: 16) {
@@ -46,7 +46,7 @@ private struct PageBlock: View {
                             text(item["label"].text).panelsScaledFont(size: 15)
                             if let change = item["change"].string { text(change).panelsScaledFont(size: 11).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
                         }
-                        text(item["value"].text).panelsScaledFont(size: 30, relativeTo: .title, weight: .medium)
+                        text(item["value"].text).panelsScaledFont(size: 24, relativeTo: .title, weight: .medium)
                         if let hint = item["hint"].string { text(hint).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
                     }.modifier(PagePanel())
                 }
@@ -56,7 +56,7 @@ private struct PageBlock: View {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 8) {
                         text(item["label"].text).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint)
-                        text(item["value"].text).font(.subheadline)
+                        text(item["value"].text).font(.subheadline).foregroundStyle(PanelsTheme.muted)
                     }
                 }
             }
@@ -70,7 +70,7 @@ private struct PageBlock: View {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            text(item["title"].text).panelsScaledFont(size: 15, weight: .medium)
+                            text(item["title"].text).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.muted)
                             if let detail = item["detail"].string { text(detail).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.faint) }
                         }
                         VStack(alignment: .trailing, spacing: 6) {
@@ -85,7 +85,7 @@ private struct PageBlock: View {
         }
     }
     @ViewBuilder private func text(_ value: String, markdown: Bool = false) -> some View {
-        if markdown { PanelsMarkdown(source: value, baseURL: session.baseURL, textSize: .reading) } else { PageReadText(value: value) }
+        if markdown { PanelsMarkdown(source: value, baseURL: session.baseURL, textSize: .page) } else { PageReadText(value: value) }
     }
     private var views: some View {
         let views = block["views"].array
@@ -95,7 +95,7 @@ private struct PageBlock: View {
                 HStack(spacing: 20) {
                     ForEach(views, id: \.id) { view in
                         VStack(spacing: 4) {
-                            Button(view["label"].text) { selectedView = view.id }
+                            Button(view["label"].text) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
                                 .panelsScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                                 .accessibilityAddTraits(current?.id == view.id ? .isSelected : [])
                             Rectangle().fill(current?.id == view.id ? PanelsTheme.muted : .clear).frame(height: 1)
@@ -144,7 +144,7 @@ private struct PageTable: View {
                         ForEach(Array(block["columns"].array.enumerated()), id: \.offset) { index, column in
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
-                                Button { if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + column.text)
+                                Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + column.text)
                             }.fixedSize().font(.caption).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }

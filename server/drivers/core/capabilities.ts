@@ -7,6 +7,8 @@ export interface BackendCapabilities {
     readonly requiresVerifiedResume?: boolean;
     /** A running session can take a new model without a restart. */
     readonly supportsModelSwitchInSession: boolean;
+    /** The child fixes Dangerous mode when it starts, so a change to the switch needs a fresh child. */
+    readonly fixesDangerousModeAtStart?: boolean;
   };
   readonly turns: {
     /** A prompt can steer the active turn. */

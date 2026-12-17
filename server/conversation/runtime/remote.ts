@@ -72,7 +72,7 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { write_replayed_prompt } from './delivery.ts';
+import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -935,14 +935,17 @@ export async function resume_undelivered_prompt(
         if (start_needed) {
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
+          const resolved = new ResolvedConversationStart({
+            ...previous,
+            ...selection_change_from_wire(prompt, previous),
+            dangerous_mode: host.options.dangerous_mode?.() ?? false,
+          });
+          child_dangerous_mode.set(child, resolved.dangerous_mode);
           await host.native_operation(() =>
-            child.start(
-              new ResolvedConversationStart({
-                ...previous,
-                ...selection_change_from_wire(prompt, previous),
-              }),
-              { vendor_session_cursor: cursor, ...(wait ? { require_session_load: true } : {}) },
-            ),
+            child.start(resolved, {
+              vendor_session_cursor: cursor,
+              ...(wait ? { require_session_load: true } : {}),
+            }),
           );
         } else if (wait && child.observe_session_load) {
           await host.native_operation(() => child.observe_session_load!());

@@ -202,6 +202,8 @@ struct TicketProposalCard: View {
             .opacity(decision.pending ? 0.4 : 1)
             .task(id: identity) { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
             .onAppear { decision.reloadNote() }
+            // A saved decision that the server refuses later; loading one already refused stays silent.
+            .onChange(of: decision.savedDecision?.refused) { old, refused in if old == false && refused == true { Haptics.play(.error) } }
             .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
                 decision.refresh(presentation: presentation, proposal: proposal)
                 if ["sent", "failed"].contains(decision.savedDecision?.state ?? "") { Task { await refresh() } }
@@ -252,17 +254,27 @@ struct TicketDecisionDock: View {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     if presentation.finalApproval {
                         // The decision shows its own failure on the card.
+                        Haptics.prepare(.success)
+                        let shown = decision.error
                         Task {
-                            try? await decision.approve(snapshot) {
-                                store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
-                            }
+                            do {
+                                try await decision.approve(snapshot) {
+                                    store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
+                                }
+                                Haptics.play(.success)
+                            } catch { Haptics.playError(shown: shown, now: decision.error) }
                         }
                     } else {
                         decision.sheet = .approve
                     }
                 }, onSendBack: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
-                    Task { try? await decision.sendBack(snapshot) }
+                    Haptics.prepare(.success)
+                    let shown = decision.error
+                    Task {
+                        do { try await decision.sendBack(snapshot); Haptics.play(.success) }
+                        catch { Haptics.playError(shown: shown, now: decision.error) }
+                    }
                 })
         }
     }

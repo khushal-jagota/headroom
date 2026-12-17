@@ -149,14 +149,20 @@ enum ConversationItemPresentation {
     }
 
     /// A permission ask or a question: waiting, one row in the accent; settled, its record.
-    static func ask(_ body: ConversationBody, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
-        let waiting = body.state == "live" && body.answerFate == nil
+    static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
+        let open = body.state == "live" && body.answerFate == nil
+        // Only the request the server's status names waits; an older live row is a plain request.
+        let waiting = open && current
         let permission = body.kind == "permission_ask"
         let questions = body.questions ?? []
         let preview = permission ? body.title : questions.isEmpty ? nil : questions.count == 1 ? questions[0].question : "\(questions.count) questions"
         let label: String
         if waiting { label = permission ? "Needs your permission" : "Needs your answer" }
-        else if permission { label = body.state == "dead" ? "Permission expired" : permissionAnswerLabel(body.answeredOptionLabel) }
+        else if open { label = permission ? "Permission request" : "Question" }
+        else if permission {
+            let answered = permissionAnswerLabel(body.answeredOptionLabel)
+            label = body.state == "dead" ? "Permission expired" : body.answeredByDangerousMode == true ? "\(answered) by Dangerous mode" : answered
+        }
         else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : "Question answered" }
         let ended: String? = if waiting { activityUnknown ? "Availability on \(machine ?? "the machine") unknown" : nil }
             else if body.answerFate == "saved" { "Not delivered yet" }

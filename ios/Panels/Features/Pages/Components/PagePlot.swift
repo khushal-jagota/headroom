@@ -186,11 +186,13 @@ struct PagePlot: View {
                     PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
                         .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
                 }
-                if let datum = data.first(where: { $0.id == active }) {
-                    inspection(datum).padding(8).background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 8))
-                        .frame(maxWidth: min(geometry.size.width - 32, 230), alignment: .leading)
-                        .offset(x: tooltipX(width: geometry.size.width - 32), y: 4)
+                if let index = data.firstIndex(where: { $0.id == active }) {
+                    PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
+                        // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
+                        inspection(data[index]).transaction { $0.animation = nil }
+                    }
                         .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: active)
+                        .transition(.opacity)
                         .allowsHitTesting(false)
                 }
             }
@@ -200,7 +202,6 @@ struct PagePlot: View {
         }.frame(height: CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)))
             .accessibilityElement(children: .contain).accessibilityLabel(block["title"].string ?? "Reading chart")
             .accessibilityIdentifier("page-plot-\(block.id)")
-            .background { if active != nil { PageInspectionDismissal { active = nil } } }
             .onAppear { reveal() }
     }
     private func reveal() {
@@ -233,72 +234,90 @@ struct PagePlot: View {
             let gaps = PageChartPresentation.barGaps(width: geometry.size.width, count: data.count)
             HStack(alignment: .bottom, spacing: gaps.bars) {
                 ForEach(data) { datum in
-                    Button {
-                        active = active == datum.id ? nil : datum.id
-                        select?(datum.id)
-                    } label: {
-                        ZStack(alignment: .bottom) {
-                            let barKeys = keys.filter { $0 != "target" }
-                            if block["stacked"].bool == true {
-                                let zero = geometry.size.height * bounds.1 / (bounds.1 - bounds.0)
-                                let positive = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) > 0 }
-                                let negative = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) < 0 }
-                                let positiveHeight = positive.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
-                                let negativeHeight = negative.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                    ZStack(alignment: .bottom) {
+                        let barKeys = keys.filter { $0 != "target" }
+                        if block["stacked"].bool == true {
+                            let zero = geometry.size.height * bounds.1 / (bounds.1 - bounds.0)
+                            let positive = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) > 0 }
+                            let negative = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) < 0 }
+                            let positiveHeight = positive.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                            let negativeHeight = negative.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                            VStack(spacing: 0) {
                                 VStack(spacing: 0) {
-                                    VStack(spacing: 0) {
-                                        ForEach(positive.reversed(), id: \.element) { index, key in
-                                            Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
-                                                .frame(height: height(datum.values[key], in: geometry.size.height))
-                                        }
-                                    }.frame(height: positiveHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6))
-                                    VStack(spacing: 0) {
-                                        ForEach(negative, id: \.element) { index, key in
-                                            Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
-                                                .frame(height: height(datum.values[key], in: geometry.size.height))
-                                        }
-                                    }.frame(height: negativeHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6))
-                                }.offset(y: zero + negativeHeight - geometry.size.height)
-                            } else {
-                                HStack(alignment: .bottom, spacing: gaps.series) {
-                                    ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
-                                        let value = datum.values[key]
-                                        UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
-                                            .frame(height: value == nil || value == 0 ? 2 : height(value, in: geometry.size.height))
-                                            .offset(y: -geometry.size.height * (min(0, value ?? 0) - bounds.0) / (bounds.1 - bounds.0))
-                                            .opacity(hidden.contains(key) ? 0 : 1)
+                                    ForEach(positive.reversed(), id: \.element) { index, key in
+                                        Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
+                                            .frame(height: height(datum.values[key], in: geometry.size.height))
                                     }
+                                }.frame(height: positiveHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6))
+                                VStack(spacing: 0) {
+                                    ForEach(negative, id: \.element) { index, key in
+                                        Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
+                                            .frame(height: height(datum.values[key], in: geometry.size.height))
+                                    }
+                                }.frame(height: negativeHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6))
+                            }.offset(y: zero + negativeHeight - geometry.size.height)
+                        } else {
+                            HStack(alignment: .bottom, spacing: gaps.series) {
+                                ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
+                                    let value = datum.values[key]
+                                    UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
+                                        .frame(height: value == nil || value == 0 ? 2 : height(value, in: geometry.size.height))
+                                        .offset(y: -geometry.size.height * (min(0, value ?? 0) - bounds.0) / (bounds.1 - bounds.0))
+                                        .opacity(hidden.contains(key) ? 0 : 1)
                                 }
                             }
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            .opacity(active == nil || active == datum.id ? 1 : 0.45)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
-                        .accessibilityLabel(datum.label + ", " + PageChartPresentation.format(block, datum.values[keys.first ?? "actual"]))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(barLabel(datum))
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
                 .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
+                .overlay {
+                    // Press and hold a column to read it; slide to move across columns; release to clear.
+                    PageColumnHold(count: data.count) { index in
+                        active = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
+                    }
+                }
         }
     }
-    private func height(_ value: Double?, in height: CGFloat) -> CGFloat { max(0, abs(value ?? 0) / (bounds.1 - bounds.0) * height) }
-    private func tooltipX(width: CGFloat) -> CGFloat {
-        guard let index = data.firstIndex(where: { $0.id == active }) else { return 0 }
-        return max(0, min(width - min(width, 230), Double(index) / Double(max(1, data.count - 1)) * width - 90))
+    /// What VoiceOver reads for a column: its label, then the rows its popup shows.
+    private func barLabel(_ datum: PageChartDatum) -> String {
+        let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
+        let parts = rows.map { name($0) + " " + PageChartPresentation.format(block, datum.values[$0]) }
+        return ([datum.label] + (parts.isEmpty ? ["None"] : parts)).joined(separator: ", ")
     }
+    private func name(_ key: String) -> String {
+        let index = keys.firstIndex(of: key) ?? 0
+        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current"
+    }
+    private func height(_ value: Double?, in height: CGFloat) -> CGFloat { max(0, abs(value ?? 0) / (bounds.1 - bounds.0) * height) }
+    /// The held column's popup, in the line chart's popup style. It is as wide as what it
+    /// holds, and lists only the parts with a reading other than 0.
     private func inspection(_ datum: PageChartDatum) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(datum.label).textSelection(.enabled).fontWeight(.medium)
-            ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                HStack(spacing: 6) {
-                    Circle().fill(color(key, index: index, datum: datum)).frame(width: 5, height: 5)
-                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").textSelection(.enabled)
+        let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(datum.label).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            ForEach(rows, id: \.self) { key in
+                let index = keys.firstIndex(of: key) ?? 0
+                HStack(spacing: 8) {
+                    if key == "target" { Capsule().fill(color(key, index: index, datum: datum)).frame(width: 10, height: 2.5) }
+                    else { RoundedRectangle(cornerRadius: 2).fill(color(key, index: index, datum: datum)).frame(width: 8, height: 8) }
+                    Text(name(key))
+                        .foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
-                    Text(PageChartPresentation.format(block, datum.values[key])).textSelection(.enabled).monospacedDigit()
-                }
+                    Text(PageChartPresentation.format(block, datum.values[key])).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
+                }.font(.system(size: 13))
             }
-        }.font(.system(size: 10)).foregroundStyle(PanelsTheme.text)
+            if rows.isEmpty { Text("None").font(.system(size: 13)).foregroundStyle(PanelsTheme.muted) }
+        }
+        .padding(.vertical, 10).padding(.horizontal, 12)
+        .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
+        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
     }
     private var legend: some View {
         ViewThatFits(in: .horizontal) {
@@ -327,4 +346,85 @@ struct PagePlot: View {
 private struct PageBarGrowth: ViewModifier {
     let fraction: Double
     func body(content: Content) -> some View { content.scaleEffect(x: 1, y: fraction, anchor: .bottom) }
+}
+
+/// Places the popup at its natural width, at most 220 points and never wider than the plot,
+/// centred on the held column and kept inside the plot. The centre moves on the spring.
+private struct PageTipPlacement: Layout, Animatable {
+    var center: Double
+    var animatableData: Double { get { center } set { center = newValue } }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let tip = subviews.first else { return }
+        let width = min(tip.sizeThatFits(.unspecified).width, 220, bounds.width)
+        let size = tip.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let x = min(max(0, bounds.width * center - size.width / 2), max(0, bounds.width - size.width))
+        tip.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + 4), anchor: .topLeading, proposal: ProposedViewSize(size))
+    }
+}
+
+/// Press and hold over a bar plot. The hold begins after a short still press, so a swipe
+/// still scrolls the page; once it begins, the page stops scrolling and a sideways slide
+/// moves between columns. Reports the held column, or nil when the finger lifts.
+struct PageColumnHold: UIViewRepresentable {
+    let count: Int
+    let changed: (Int?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(); view.backgroundColor = .clear
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold(_:)))
+        hold.minimumPressDuration = 0.3; hold.allowableMovement = 10; hold.delegate = context.coordinator
+        view.addGestureRecognizer(hold)
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) { context.coordinator.owner = self }
+    /// A plot removed during a hold clears its column, as a release does.
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        guard coordinator.holding else { return }
+        let changed = coordinator.owner.changed
+        coordinator.reset()
+        DispatchQueue.main.async { changed(nil) }
+    }
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var owner: PageColumnHold
+        private var held: Int?
+        /// The page's scroll pans that saw this touch. A hold that begins cancels them.
+        private var pans: [WeakPan] = []
+        init(_ owner: PageColumnHold) { self.owner = owner }
+        var holding: Bool { held != nil }
+        func reset() { pans = []; held = nil }
+        private func column(_ press: UIGestureRecognizer) -> Int? {
+            guard let view = press.view, view.bounds.width > 0, owner.count > 0 else { return nil }
+            let x = min(max(0, press.location(in: view).x), view.bounds.width - 0.5)
+            return Int(x / view.bounds.width * CGFloat(owner.count))
+        }
+        @objc func hold(_ press: UILongPressGestureRecognizer) {
+            switch press.state {
+            case .began:
+                for pan in pans.compactMap(\.pan) { pan.isEnabled = false; pan.isEnabled = true }
+                pans = []
+                held = column(press); Haptics.play(.snap); owner.changed(held)
+            case .changed:
+                let next = column(press)
+                if next != held { held = next; Haptics.play(.selection); owner.changed(next) }
+            case .ended, .cancelled, .failed:
+                reset(); owner.changed(nil)
+            default: break
+            }
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // A new touch starts a fresh list; a touch that became a scroll never reaches `.ended`.
+            if gestureRecognizer.state == .possible { pans = [] }
+            Haptics.prepare(.snap)
+            return true
+        }
+        /// The page keeps scrolling until the hold begins.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            if let pan = other as? UIPanGestureRecognizer, !pans.contains(where: { $0.pan === pan }) { pans.append(WeakPan(pan: pan)) }
+            return true
+        }
+        struct WeakPan { weak var pan: UIPanGestureRecognizer? }
+    }
 }

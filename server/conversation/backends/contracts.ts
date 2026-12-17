@@ -120,18 +120,23 @@ export class BackendPermissionAsk {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices the agent offered that Panels does not show, because the agent did not say
+   * what the tool will touch. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
   }
 }
 export class BackendUserInputRequest {

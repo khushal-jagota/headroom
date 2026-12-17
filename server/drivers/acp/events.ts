@@ -291,12 +291,13 @@ export class AcpEvents {
     const tool = params.toolCall;
     const ask_id = `${tool.toolCallId}:${++this.asks_raised}`;
     const answer = new Deferred<RequestPermissionResponse>();
-    const { detail, offered } = permission_scope(params);
+    const { detail, offered, withheld } = permission_scope(params);
+    // The child accepts a withheld choice. The home lets only Dangerous mode send one.
     turn.parked_asks.set(ask_id, {
       answer,
       request_id: id,
       tool_call_id: tool.toolCallId,
-      options: offered,
+      options: [...offered, ...withheld],
     });
     await this.sink.report(
       turn.token,
@@ -306,6 +307,7 @@ export class AcpEvents {
           title: tool.title || tool.toolCallId,
           detail: [detail, tool_call_detail(tool.content)].filter(Boolean).join('\n'),
           options: offered.map(permission_choice),
+          withheld_options: withheld.map(permission_choice),
         }),
       }),
     );

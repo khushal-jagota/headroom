@@ -316,14 +316,12 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
-    let runningWorkerCount: Int?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case runningWorkerCount = "running_worker_count"
         case counts, entries
     }
 
@@ -357,7 +355,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
                 if let ask = conversation.ask { items.append(Self.askItem(ask)) }
             }
         }
-        return ReviewResponse(items: items, runningWorkerCount: runningWorkerCount ?? 0,
+        return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
                               installationId: installationId, current: current,
                               entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
@@ -397,7 +395,6 @@ enum ReviewResources {
 struct ReviewResponse: Equatable, Sendable {
     /// One card per purpose, in server order.
     let items: [ReviewItem]
-    let runningWorkerCount: Int
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []
@@ -509,6 +506,11 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        var orderedOptions: [PermissionOption] {
+            let once = options.filter { $0.optionKind == "allow_once" }
+            let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }
+            return once + other + options.filter { $0.optionKind.hasPrefix("reject") }
+        }
     }
     struct Option: Codable, Equatable, Sendable { let label: String; let description: String? }
     struct Question: Codable, Equatable, Sendable {
@@ -519,7 +521,7 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let multiSelect: Bool
         let allowOther: Bool
         /// The owner may answer in words.
-        var takesWords: Bool { allowOther || options.isEmpty }
+        var takesWords: Bool { allowOther }
     }
     struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
     let isRunning: Bool

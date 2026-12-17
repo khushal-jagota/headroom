@@ -13,23 +13,13 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
-import { add_chief_conversation_signals } from './signals.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
     now: clock.nowUnix(),
     database_parent: dirname(resolve(services.config.db_path)),
   });
-  app.get('/workers', async () => {
-    const roster = database.read((sql) => ({
-      workers: service.read_worker_management_index(configured_worker_type_registry()),
-      chief_of_staff: service.read_chief_settings(sql),
-    }));
-    return {
-      ...roster,
-      chief_of_staff: await add_chief_conversation_signals(database, roster.chief_of_staff),
-    };
-  });
+  app.get('/workers', () => database.read(service.read_worker_roster));
   app.get('/skills/stale', () =>
     database.read((sql) => {
       const references = stale_references(sql);

@@ -12,7 +12,7 @@ struct ApprovalSections: View {
     var body: some View {
         Section("Approved until") {
             ForEach(choices) { choice in
-                CheckRow(label: choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.selection() }
+                CheckRow(label: choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.play(.selection) }
                     .accessibilityIdentifier("decision.stage.\(choice.id)")
             }
         }
@@ -20,7 +20,7 @@ struct ApprovalSections: View {
             ForEach(ticket.holders, id: \.self) { principal in
                 CheckRow(label: ticket.holderLabel(principal), selected: principal == holder) {
                     holder = principal
-                    Haptics.selection()
+                    Haptics.play(.selection)
                 }
                 .accessibilityIdentifier("decision.holder.\(principal.kind)")
             }

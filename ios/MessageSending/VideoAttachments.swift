@@ -47,6 +47,16 @@ enum VideoAttachments {
         }.value
     }
 
+    /// The size a video shows at: its picture track, turned by its transform. The chat
+    /// draws the video's box at this size before the stored copy loads.
+    static func displaySize(_ url: URL) async -> (width: Int, height: Int)? {
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let shown = natural.applying(transform)
+        let width = Int(abs(shown.width).rounded()), height = Int(abs(shown.height).rounded())
+        return width > 0 && height > 0 ? (width, height) : nil
+    }
+
     private static func size(_ url: URL) throws -> Int64 {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         guard let count = values.fileSize else { throw CocoaError(.fileReadUnknown) }

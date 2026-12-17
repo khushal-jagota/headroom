@@ -14,7 +14,7 @@ struct ChiefView: View {
                     AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal ?? chief?.conversationSignal)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "")
                 }
-                if chief != nil { HolderContent(holder: .chief, editOwner: editOwner) }
+                if chief != nil { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
@@ -26,7 +26,7 @@ struct ChiefView: View {
         .panelsScreen()
         .conversationNavigation(owner: .chief, conversationID: nil, refreshError: error, retry: { await load() })
         .resourceDemand(resource)
-        .task(id: store.baseURL.absoluteString + (store.chiefStamp() ?? "")) { await resource.refresh() }
+        .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
         .panelsRefreshable { await load() }
         .screenLoadState("Chief of Staff", hasContent: chief != nil, error: error) { await load() }
@@ -61,8 +61,6 @@ struct HolderTickets: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            PanelsSelectableText("Tickets", font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title3).pointSize, weight: .semibold), color: UIColor(PanelsTheme.muted))
-                .accessibilityAddTraits(.isHeader)
             if let active {
                 if active.tickets.isEmpty {
                     Text("No active workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).padding(.vertical, PanelsTheme.Space.md)
@@ -81,7 +79,7 @@ struct HolderTickets: View {
             }
         }
         .resourceDemand(allHandles)
-        .task(id: store.baseURL.absoluteString + ((holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) ?? "")) { await load() }
+        .reload(onChangeOf: holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) { await revalidate() }
         if let error { LoadErrorView(message: error) { await load() } }
     }
 
@@ -102,6 +100,12 @@ struct HolderTickets: View {
     private func load() async {
         await withTaskGroup(of: Void.self) { group in
             for handle in allHandles { group.addTask { await handle.refresh() } }
+        }
+    }
+
+    private func revalidate() async {
+        await withTaskGroup(of: Void.self) { group in
+            for handle in allHandles { group.addTask { await handle.revalidate() } }
         }
     }
 

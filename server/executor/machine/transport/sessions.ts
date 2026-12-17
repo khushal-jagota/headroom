@@ -9,6 +9,7 @@ import {
 } from '../../../server_link/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import https from 'node:https';
+import { createGunzip } from 'node:zlib';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { ExecutorValidationError } from '../../protocol.ts';
@@ -40,7 +41,10 @@ interface Session {
   readonly force_close: boolean;
   closing: boolean;
 }
-export async function read_bounded(response: IncomingMessage, limit: number): Promise<Buffer> {
+export async function read_bounded(
+  response: AsyncIterable<unknown>,
+  limit: number,
+): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let count = 0;
   for await (const chunk of response) {
@@ -51,6 +55,37 @@ export async function read_bounded(response: IncomingMessage, limit: number): Pr
     chunks.push(block);
   }
   return Buffer.concat(chunks, count);
+}
+/**
+ * A JSON answer that the machine asked for with `Accept-Encoding: gzip`. An answer without an
+ * encoding reads as before. A gzip answer is decoded as it streams, and the limit counts the
+ * decoded bytes, so it bounds the same JSON text as an uncompressed answer and stops an
+ * oversized one while decoding. `Content-Length` is the compressed size and is not used. Any
+ * other encoding is refused. File transfers keep `Accept-Encoding: identity` and never come here.
+ */
+export async function read_bounded_json(response: IncomingMessage, limit: number): Promise<Buffer> {
+  const coding = String(response.headers['content-encoding'] ?? '')
+    .trim()
+    .toLowerCase();
+  if (coding === '' || coding === 'identity') return read_bounded(response, limit);
+  if (coding !== 'gzip') {
+    response.resume();
+    throw new ExecutorValidationError(`executor response has an unsupported encoding: ${coding}`);
+  }
+  const decoded = createGunzip();
+  response.on('error', (error) => decoded.destroy(error));
+  response.pipe(decoded);
+  try {
+    return await read_bounded(decoded, limit);
+  } catch (error) {
+    response.unpipe(decoded);
+    response.resume();
+    decoded.destroy();
+    // A broken gzip stream is a bad answer. Transport failures keep their own error.
+    if (String((error as NodeJS.ErrnoException).code ?? '').startsWith('Z_'))
+      throw new ExecutorValidationError('executor response is not valid gzip');
+    throw error;
+  }
 }
 export async function read_server_location_probe(incoming: IncomingMessage): Promise<unknown> {
   const body = await read_bounded(incoming, 16384);

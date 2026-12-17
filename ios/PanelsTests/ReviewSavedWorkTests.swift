@@ -118,6 +118,9 @@ import XCTest
         let relaunched = ReviewSavedWork(outbox: outbox)
         relaunched.refresh("a")
         XCTAssertTrue(ReviewSavedWork.cards(ask, decisions: relaunched.decisions("a")).isEmpty)
+        var another = ask
+        another[0].pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil, pendingUserInput: .init(requestId: "next", questions: []))
+        XCTAssertEqual(ReviewSavedWork.cards(another, decisions: relaunched.decisions("a")).count, 1)
         try store.outgoing.settle(server: "a", id: "answer", state: .sent)
         snapshot.refresh("a")
         XCTAssertEqual(ReviewSavedWork.cards(ask, decisions: snapshot.decisions("a")).count, 1, "A sent answer leaves it to the window")

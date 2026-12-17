@@ -411,6 +411,42 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
+  /** Conversations with a permission ask that waits for an answer. */
+  conversations_with_waiting_permission_asks(): readonly string[] {
+    return this.database.read((sql) =>
+      sql
+        .all<{ conversation_id: string }>(
+          'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
+            "WHERE kind='request' AND operation='permission' AND status='pending' " +
+            'ORDER BY conversation_id',
+        )
+        .map((row) => row.conversation_id),
+    );
+  }
+  /** The recorded permission ask with this Panels ask ID, if any. */
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
+    return this.database.read((sql) => {
+      const row = sql.get<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
+          "WHERE conversation_id=? AND kind='permission_asked' " +
+          "AND json_extract(payload,'$.ask_id')=? ORDER BY sequence DESC LIMIT 1",
+        [conversation_id, ask_id],
+      );
+      return row === undefined ? null : stored_event(row);
+    });
+  }
+  /** Whether Dangerous mode already gave this ask back to people. */
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          'SELECT 1 FROM conversation_events ' +
+            "WHERE conversation_id=? AND kind='dangerous_mode_released' " +
+            "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
+          [conversation_id, ask_id],
+        ) !== undefined,
+    );
+  }
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
     const ids = [...new Set(conversation_ids)];
     if (!ids.length) {

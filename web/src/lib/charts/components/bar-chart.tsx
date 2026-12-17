@@ -7,6 +7,7 @@ import type { LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
+import { ChartInspectionContent } from './chart-inspection-content';
 import { seriesColor } from './indicators';
 
 export const comparisonColor = seriesColor;
@@ -122,8 +123,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
-          tooltip: { backgroundColor: color('--chart-surface-raised'), padding: 12, cornerRadius: 12, multiKeyBackground: 'transparent', boxWidth: 10, boxHeight: 10, boxPadding: 6,
-            callbacks: { labelColor: ctx => ({ borderColor: 'transparent', backgroundColor: ctx.element.options.backgroundColor as string, borderRadius: Number.parseFloat(color('--chart-swatch-radius')) }), label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y === null ? 'No reading' : formatReading(block, ctx.parsed.y)}` } },
+          // The inspected column's popup is HTML (below), in the line chart's popup style.
+          tooltip: { enabled: false },
         },
         scales: {
           x: { stacked: block.stacked, border: { display: false }, grid: { display: false }, ticks: { ...axis, maxRotation: 0, maxTicksLimit: dateAxis ? 4 : undefined } },
@@ -172,8 +173,6 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     const elements = i === null ? [] : c.data.datasets.map((_, datasetIndex) => ({ datasetIndex, index: i }))
       .filter(e => c.isDatasetVisible(e.datasetIndex) && c.data.datasets[e.datasetIndex].data[e.index] !== null);
     c.setActiveElements(elements);
-    const point = elements.length ? c.getDatasetMeta(elements[0].datasetIndex).data[i!] : null;
-    c.tooltip?.setActiveElements(elements, point ? { x: point.x, y: point.y } : { x: 0, y: 0 });
     c.update('none');
   }
   const selected = index === null ? undefined : data[index];
@@ -205,6 +204,23 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
           inspect(next, 'keyboard');
         }} />
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
+      {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
+        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.color,
+          value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;
+}
+
+/** The inspected column's popup: as wide as what it holds, listing only parts with a reading
+ * other than 0. It stands over the column, and its own share of its width shifts with the
+ * column's share of the plot, so it never leaves the plot. */
+function BarInspection({ label, share, area, rows }: {
+  label: string; share: number; area?: { left: number; right: number; top: number };
+  rows: Array<{ key: string; label: string; value: string; color: string; dashed?: boolean; square?: boolean }>;
+}) {
+  if (!area) return null;
+  return <div className="bar-tip" data-chart-tooltip aria-hidden="true"
+    style={{ left: area.left + share * (area.right - area.left), top: area.top + 4, transform: `translateX(${-share * 100}%)` }}>
+    <ChartInspectionContent label={label} rows={rows} empty="None" />
+  </div>;
 }

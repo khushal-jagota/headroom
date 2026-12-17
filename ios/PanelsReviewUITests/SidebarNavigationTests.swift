@@ -31,7 +31,7 @@ final class SidebarNavigationTests: XCTestCase {
         let skip = app.buttons["review.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
         skip.tap()
-        let message = app.staticTexts["First unread message"]
+        let message = app.readableText("First unread message")
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
@@ -49,10 +49,10 @@ final class SidebarNavigationTests: XCTestCase {
         try await openPush("review-open-chief")
         XCTAssertTrue(app.descendants(matching: .any)["chief-screen"].waitForExistence(timeout: 8))
         app.openDestination("sidebar-review")
-        let summary = app.staticTexts["review.summary.headline"]
+        let summary = app.readableText("review.summary.headline")
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
-        XCTAssertEqual(summary.label, "3 to review.")
-        XCTAssertEqual(app.staticTexts["review.summary.detail"].label, "2 new, 1 skipped.")
+        XCTAssertEqual(summary.readableContent, "3 to review.")
+        XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "2 new, 1 skipped.")
         XCTAssertFalse(app.buttons["Artifact actions"].exists)
         capture(app, "review-retained-artifact-cleared")
 
@@ -100,6 +100,14 @@ final class SidebarNavigationTests: XCTestCase {
         capture(app, "sidebar-03-settled-open")
         app.buttons["sidebar-settled"].tap()
         XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
+        // The same icon opens and closes its card, and its value says which.
+        let settings = app.buttons["sidebar-settings"], config = app.buttons["sidebar-settings-config"]
+        settings.tap()
+        XCTAssertTrue(config.waitForExistence(timeout: 5))
+        XCTAssertEqual(settings.value as? String, "Expanded")
+        settings.tap()
+        XCTAssertTrue(config.waitForNonExistence(timeout: 5), "The Settings icon did not close its card")
+        XCTAssertEqual(settings.value as? String, "Collapsed")
 
         // Chief: a docked draft, the composer above the keyboard, then the full conversation.
         app.buttons["sidebar-chief"].tap()
@@ -141,6 +149,10 @@ final class SidebarNavigationTests: XCTestCase {
         // A Manager destination shows its page with its headline checklist.
         wren.tap()
         XCTAssertTrue(app.descendants(matching: .any)["orchestrator-screen"].waitForExistence(timeout: 8))
+        let checklist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Before release")).firstMatch
+        XCTAssertTrue(checklist.waitForExistence(timeout: 8))
+        XCTAssertEqual(checklist.value as? String, "Collapsed")
+        checklist.tap()
         XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
 
