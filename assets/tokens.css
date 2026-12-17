@@ -608,7 +608,7 @@
 :root {
   /* The page column. Every page and its composer share this width, centred in the pane. */
   --page-measure: 760px;
-  /* Prose (recaps, proposal text, page text) never runs wider than this inside the column:
+  /* Prose (recaps, page text) never runs wider than this inside the column:
    * about 85 characters of body text, the reference apps' reading measure. */
   --page-prose-measure: 580px;
   /* Every page header starts this far down the pane, clear of the window's top edge. */
