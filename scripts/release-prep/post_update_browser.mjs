@@ -9,7 +9,8 @@ import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 const [port, sha, out] = process.argv.slice(2);
-assert.match(port, /^\d+$/);
+assert.match(port, /^[1-9]\d{0,4}$/);
+assert.ok(Number(port) <= 65535);
 assert.notEqual(port, '8767');
 const base = `http://127.0.0.1:${port}`;
 const current = await fetch(base + '/api/updates').then((response) => response.json());
@@ -70,7 +71,7 @@ try {
   let phase = 'available';
   let installRequests = 0;
   let retryRequests = 0;
-  await page.route(base + '/api/updates', (route) => {
+  const updateStatus = () => {
     const running = phase === 'installing';
     const offering = phase === 'available';
     const facts = {
@@ -85,7 +86,28 @@ try {
       write_pause_reason: running ? 'update' : null,
       machines: phase === 'done' ? [delayedMachine] : [],
     };
-    return route.fulfill({ json: { ...facts, card: update_card(facts) } });
+    return { ...facts, card: update_card(facts) };
+  };
+  await page.route(base + '/api/updates', (route) => route.fulfill({ json: updateStatus() }));
+  // After connection the same read moves onto /api/live. Keep the server's
+  // real envelope sequence, replacing only the answer to this fixture read.
+  let socketReads = 0;
+  await page.routeWebSocket(new URL('/api/live', base.replace('http:', 'ws:')).href, (socket) => {
+    const server = socket.connectToServer();
+    const pending = new Set();
+    socket.onMessage((message) => {
+      const request = JSON.parse(String(message));
+      if (request.op === 'request' && request.path === '/api/updates') pending.add(request.id);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.kind === 'response' && pending.delete(frame.data.id)) {
+        socketReads++;
+        frame.data = { id: frame.data.id, status: 200, body: JSON.stringify(updateStatus()) };
+        socket.send(JSON.stringify(frame));
+      } else socket.send(message);
+    });
   });
   await page.route(base + '/api/updates/**', (route) => {
     const request = route.request();
@@ -127,6 +149,7 @@ try {
   evidence.update = {
     ...evidence.update, cancelled_without_install: true, install_requests: installRequests,
     reopened_during_update: true, cover_cleared: true, targeted_retry_requests: retryRequests,
+    socket_status_reads: socketReads,
   };
 } catch (error) {
   evidence.error = String(error);

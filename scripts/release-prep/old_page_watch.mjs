@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 const [port, duration, out, stopFile] = process.argv.slice(2);
-if (port === '8767') throw new Error('never the live port');
+if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535 || port === '8767')
+  throw new Error('Expected the private rehearsal port');
 mkdirSync(out + '/screenshots', { recursive: true });
 const base = `http://127.0.0.1:${port}/`;
 const MASK = `*{color:transparent!important;text-shadow:none!important}img,video,canvas{visibility:hidden!important}
@@ -46,6 +47,9 @@ const read = () => page.evaluate(() => {
     boot_sha: document.querySelector('meta[name="panels-app-sha"]')?.content ?? null,
     route: location.hash,
     chief_view: location.hash.includes('/chief-of-staff') && !!document.querySelector('[data-conversation-pane]'),
+    chief_complete: location.hash.includes('/chief-of-staff') && !!document.querySelector('[data-conversation-pane] [data-conversation-entry="complete"]'),
+    chief_rest: location.hash.includes('/chief-of-staff') && !!document.querySelector('[data-conversation-pane][data-conversation-state="rest"]'),
+    socket_open: (window.__streams || []).some((s) => s.kind === 'ws' && s.source.readyState === 1),
     card_open: !!slot?.hasAttribute('data-open'),
     connection_state: card?.getAttribute('data-connection-state') ?? null,
     status_state: card?.getAttribute('data-status-state') ?? null,
