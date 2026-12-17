@@ -219,7 +219,8 @@ setup(
     approve.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     await pass(deleted);
     expect(actions).toHaveLength(2);
-    await pass(deleted);
+    // A Mac can reconnect after the normal seven-day folder cleanup.
+    await pass(deleted, 100 + 8 * 24 * 60 * 60);
     expect(actions.slice(2)).toEqual([['delete', target.udid]]);
     expect(await store.ticket_ids()).toEqual([ticket_id]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -22,6 +22,7 @@ import {
   workspace_identity,
 } from '../ticket_workspaces/filesystem.ts';
 import { create, fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
+import { accept_lease_in_transaction } from './home_presence_store.ts';
 import { HomeExecutorRegistry } from './registry.ts';
 
 const identity = {
@@ -98,9 +99,6 @@ test('machine code retires an adopted workspace only after its old process recor
     // A later lease cannot replace the verification key for the original Worker assignment.
     await endpoint.presence.accept_lease({ ...lease, simulator_public_key: 'replacement' });
     const query = { ticket_ids: [ticket.id], simulator_issuer: identity.executor_incarnation };
-    expect((await endpoint.workspace_states(identity, query)).simulator_public_key).toBe(
-      fallback.simulator_public_key,
-    );
     expect(
       (await endpoint.workspace_states(identity, { ...query, ticket_ids: ['t_aaaaaaaa'] }))
         .simulator_public_key,
@@ -117,6 +115,14 @@ test('machine code retires an adopted workspace only after its old process recor
     expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
       authorized: true,
     });
+    // The next process must recover the original key, even after the Worker has stopped.
+    const restarted = { ...identity, executor_incarnation: crypto.randomUUID() };
+    database.write((tx) =>
+      accept_lease_in_transaction(tx, { ...lease, identity: restarted }, now * 1000),
+    );
+    expect((await endpoint.workspace_states(restarted, query)).simulator_public_key).toBe(
+      fallback.simulator_public_key,
+    );
   } finally {
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
   }
