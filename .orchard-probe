@@ -48,13 +48,24 @@ test('Orchard review',async({browser})=>{
   await page.addInitScript(({id,lens})=>{
    localStorage.setItem('panels.conversation.lens.'+id,lens)
    const w=window as any
+   performance.setResourceTimingBufferSize(20000)
    const Native=window.WebSocket
    window.WebSocket=class extends Native{
+     send(payload:any){
+      if(typeof payload==='string'&&payload.includes('/conversation/send')){
+       const request=JSON.parse(payload)
+       if(request.op==='request'&&request.path.endsWith('/conversation/send')&&request.body.includes(w.target))w.request={id:request.id,time:performance.now()}
+      }
+      return super.send(payload)
+     }
      constructor(...args:any[]){super(...args as [string]);this.addEventListener('message',e=>{
        const t=performance.now()
        const frame=JSON.parse(String(e.data)),d=frame.data,p=d?.page
        if(p?.conversation_id===id&&p.items.length&&!w.loaded){
         w.loaded={snapshot:t-w.began,seq:d.coverage.through_sequence,lens:p.lens,older:p.older,items:p.items.length}
+       }
+       if(frame.kind==='response'&&w.request&&d?.id===w.request.id){
+        w.response={answer:t-w.began,roundtrip:t-w.request.time,status:d.status,fate:JSON.parse(d.body).fate,transport:'socket'}
        }
        if(!w.target||w.arrived||d?.coverage?.through_sequence!==w.expected||(d.conversation_id??p?.conversation_id)!==id||(d.lens??p?.lens)!==lens)return
        const hasBody=w.target==='late'||JSON.stringify(d.upserts??p?.items??[]).includes(w.target)
@@ -118,7 +129,7 @@ test('Orchard review',async({browser})=>{
    }
    const sample=await page.evaluate(async({marker,id,ticket,call,action,expected})=>{
      const w=window as any
-     w.target=marker;w.arrived=null;w.expected=expected
+     w.response=null;w.request=null;w.target=marker;w.arrived=null;w.expected=expected
      const late=action==='late',send=action==='send'
      const end=send?'/conversation/send':late?'/backend-news':'/message'
      const body=late?{events:[{kind:'tool_call_finished',tool_call_id:call,tool_call_status:'completed',detail:'Harvest '+call}]}:{kind:'ticket',id:ticket,label:'Orchard review',text:marker}
@@ -130,14 +141,14 @@ test('Orchard review',async({browser})=>{
          const t=performance.now()-w.began
          if(t>15000){reject(new Error('missed '+marker+' '+JSON.stringify(w.arrived)+' '+expected+' '+document.querySelector('[data-conversation-thread]')?.textContent?.slice(-100)));return}
          if(!late&&draw==null&&document.querySelector('[data-conversation-thread]')?.textContent?.includes(marker))draw=t
-         if(w.arrived&&(late||draw!=null)&&(!send||performance.getEntriesByType('resource').some(e=>e.name.endsWith(end)&&e.startTime>=w.began))){resolve();return}
+         if(w.arrived&&(late||draw!=null)&&(!send||w.response||performance.getEntriesByType('resource').some(e=>e.name.endsWith(end)&&e.startTime>=w.began))){resolve();return}
          requestAnimationFrame(frame)
        }
        requestAnimationFrame(frame)
      })
      if(sent){const res=await sent;await res.text();if(!res.ok)throw Error('POST failed')}
      const entry=performance.getEntriesByType('resource').filter(e=>e.name.endsWith(end)&&e.startTime>=w.began).at(-1) as PerformanceResourceTiming
-     const result={...w.arrived,draw,...(entry?{http:entry.responseEnd-entry.requestStart,answer:entry.responseEnd-w.began,status:entry.responseStatus}:{})}
+     const result={...w.arrived,draw,...(entry?{roundtrip:entry.responseEnd-entry.requestStart,answer:entry.responseEnd-w.began,status:entry.responseStatus,transport:'http'}:w.response??{})}
      w.target=null
      if(late){
       const response=await fetch('/api/conversation/conversations/'+id+'/view/pages?lens=full&direction=newer')
@@ -151,6 +162,7 @@ test('Orchard review',async({browser})=>{
    save(action,{name,shape,lens,r,...sample})
    expect(sample.seq).toBe(session.seq+1)
    if(action==='send')expect(sample.status).toBe(200)
+   if(action==='send'&&sample.transport==='socket')expect(sample.fate).toBe('accepted')
    session.seq=sample.seq
    await settleAnimations(page)
   }

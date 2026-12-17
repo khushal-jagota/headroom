@@ -1,4 +1,4 @@
-name: TypeScript backend checkpoint with orchard comparison
+name: TypeScript backend checkpoint with orchard socket comparison
 
 on:
   pull_request:
