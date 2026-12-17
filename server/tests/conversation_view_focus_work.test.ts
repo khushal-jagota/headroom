@@ -490,6 +490,46 @@ test('Focus times overlapping background tasks through cancellation on their own
 // A prompted turn no longer supplies every turn boundary. Prove the new start opens
 // its own projected turn so status can name it and tools cannot attach to the old turn.
 test('an agent-started turn owns its work and keeps background task history', () => {
+  // The launch settles before its link arrives. A later outcome must replace
+  // that launch on the live tail and on a fresh page, across the turn boundary.
+  const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
+  projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        { title: 'Agent', tool_kind: 'other', tool_call_id: 'call', detail: null },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', link],
+      ['background_task_started', { ...link, tool_call_id: 'call' }],
+      ['turn_ended', { ending: 'completed' }],
+      ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+    ],
+    'claude',
+  ).read((sql) => {
+    for (const lens of ['focus', 'full'] as const) {
+      const status = read_status(sql, 'c', lens, live, { running: true });
+      const changes = conversation_view_changes(sql, 'c', lens, 3, [], status)!;
+      expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
+      expect(changes.status.background_tasks).toEqual([]);
+      for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+        expect(
+          items.filter(
+            (item) =>
+              item.kind === 'row' &&
+              (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+          ),
+        ).toMatchObject([
+          { key: 'e5', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+        ]);
+      }
+    }
+  });
   const database = projected([
     ['prompt', { sender_label: 'owner', text: 'Delegate the check', mode: 'queue', sender: owner }],
     ['background_task_started', { task_id: 'task-1', task_description: 'Check tests' }],

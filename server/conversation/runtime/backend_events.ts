@@ -350,6 +350,7 @@ export async function take_backend_event_with_receipt(
                   tx,
                   conversation_id,
                   event.task_id,
+                  event.run_id,
                 );
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)

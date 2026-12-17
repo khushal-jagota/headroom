@@ -1491,7 +1491,23 @@ export class ConversationStore
     tx: TransactionSql,
     conversation_id: string,
     task_id: string,
+    run_id?: string,
   ): string | null {
+    if (run_id !== undefined) {
+      // A late outcome can settle an unreported removal, never a resumed task.
+      const last = tx.get<{ run_id: string; task_status: string | null; task_description: string }>(
+        `SELECT json_extract(payload,'$.run_id') AS run_id,
+          json_extract(payload,'$.task_status') AS task_status,
+          json_extract(payload,'$.task_description') AS task_description
+         FROM conversation_events WHERE conversation_id=?
+         AND kind IN ('background_task_started','background_task_ended')
+         AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1`,
+        [conversation_id, task_id],
+      );
+      if (last?.run_id !== run_id) return null;
+      if (last.task_status !== null)
+        return last.task_status === 'unreported' ? last.task_description : null;
+    }
     return (
       tx.get<{ task_description: string }>(
         'DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=? RETURNING task_description',

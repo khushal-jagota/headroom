@@ -307,8 +307,18 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     await sink.report(
       null,
-      new BackgroundTaskStarted({ task_id: 'legacy', task_description: 'Legacy task' }),
+      new BackgroundTaskStarted({
+        task_id: 'archive',
+        task_description: 'Check archive',
+        tool_call_id: 'call-1',
+        run_id: 'run-1',
+      }),
     );
+    expect(
+      decode_event_arguments(
+        row_envelope(store.sender_id, store.pending().at(-1)!).payload as BackendEvent,
+      ),
+    ).toMatchObject({ tool_call_id: 'call-1', run_id: 'run-1' });
     // A home that cannot decode timer reports never receives one, and keeps its idle policy.
     await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     expect(sink.admits_native_timers!()).toBe(false);

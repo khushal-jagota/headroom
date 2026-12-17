@@ -1,3 +1,4 @@
+import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
@@ -687,8 +688,59 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
   );
   try {
     await prompt(1, 'low');
-    for (const frame of frames) deliver({ value: frame, done: false });
+    const list = frames.find((f) => f.subtype === 'background_tasks_changed')!;
+    const start = frames.find((f) => f.subtype === 'task_started')!;
+    const done = frames.findLast((f) => f.subtype === 'task_notification')!;
+    const emit = (value: ClaudeSdkMessage) => deliver({ value, done: false });
+    // Withhold the final list. The notification alone must end the run and wake the reply.
+    for (const frame of frames)
+      if (frame === list || frame.subtype !== 'background_tasks_changed') emit(frame);
     await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
+    const tasks = () =>
+      reported.filter(
+        (e) => e instanceof BackgroundTaskStarted || e instanceof BackgroundTaskEnded,
+      );
+    expect(tasks()).toEqual([
+      new BackgroundTaskStarted({
+        task_id: String(start.task_id),
+        task_description: String(start.description),
+        run_id: String(start.run_id),
+        tool_call_id: String(start.tool_use_id),
+      }),
+      new BackgroundTaskEnded({
+        task_id: String(start.task_id),
+        run_id: String(start.run_id),
+        task_status: 'completed',
+      }),
+    ]);
+    // Reuse the task and description. No list ever includes the second run.
+    emit({ ...list, uuid: 'late' });
+    emit(done);
+    await prompt(3, 'low');
+    const empty = { ...list, uuid: 'previous-removal', tasks: [] };
+    emit({ ...start, run_id: 'r2', tool_use_id: 'second' });
+    emit(empty);
+    emit({ ...list, uuid: 'older-run' });
+    emit(done);
+    emit({ ...done, run_id: 'r2', tool_use_id: 'second', status: 'failed' });
+    // The third run moves to the background. A replay of an old empty list
+    // must not settle it after the first real list contains it.
+    emit({ ...start, run_id: 'r3', tool_use_id: 'third', is_backgrounded: false });
+    emit({ ...start, subtype: 'task_updated', run_id: 'r3', patch: { is_backgrounded: true } });
+    emit({
+      ...list,
+      uuid: 'third-list',
+      tasks: [{ ...start, run_id: 'r3', tool_use_id: undefined }],
+    });
+    emit(empty);
+    emit({ ...done, run_id: 'r3', tool_use_id: 'third', status: 'stopped' });
+    await vi.waitFor(() => expect(tasks()).toHaveLength(6));
+    expect(tasks().slice(2)).toMatchObject([
+      { run_id: 'r2', tool_call_id: 'second' },
+      { run_id: 'r2', task_status: 'failed' },
+      { run_id: 'r3', tool_call_id: 'third' },
+      { run_id: 'r3', task_status: 'stopped' },
+    ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',
       expect.any(AbortSignal),
@@ -898,7 +950,6 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
 
 // Prior driver-only cases miss the core settlement barrier that must release a stale steer.
 it('a stale local steer releases the prior ending and autonomous activation', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const { PromptDeliveryQueued } = await import('../../../conversation/contracts.ts');
   const f = setup();
@@ -964,7 +1015,6 @@ it('a stale local steer releases the prior ending and autonomous activation', as
 
 // Gap: Stop must interrupt SDK work even when core admission declines its new turn.
 it('interrupts a refused autonomous activation and keeps a fresh prompt separate', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const f = setup();
   await f.start();

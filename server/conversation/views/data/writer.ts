@@ -141,7 +141,31 @@ function append(
   const effect = event_effect(payload, starts_subagent(tx, conversation_id, payload));
   let [turn_key, group_key] = state(tx, conversation_id);
   const removed: number[] = [];
-  const hidden = pair_sent_message(tx, conversation_id, sequence, payload, turn_key, removed);
+  // The launch result only confirms startup. The linked task owns the row
+  // until its own ending, even when the launch already settled in another turn.
+  let hidden = pair_sent_message(tx, conversation_id, sequence, payload, turn_key, removed);
+  if (payload.kind === 'background_task_started' && payload.tool_call_id) {
+    // A list can publish the task before the launch link arrives.
+    const provisional = tx.get<{ source_sequence: number }>(
+      `SELECT l.source_sequence FROM conversation_view_lookups l
+       JOIN conversation_view_rows r ON r.conversation_id=l.conversation_id AND r.sequence=l.source_sequence
+       WHERE l.conversation_id=? AND l.lookup_kind='background_task' AND l.lookup_id=?
+       AND r.settlement_sequence IS NULL`,
+      [conversation_id, effect.lookup_id],
+    );
+    if (provisional) removed.push(provisional.source_sequence);
+    const launch = tx.get<{ source_sequence: number }>(
+      "SELECT source_sequence FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind='tool' AND lookup_id=?",
+      [conversation_id, payload.tool_call_id],
+    );
+    if (launch) removed.push(launch.source_sequence);
+    else lookup(tx, conversation_id, 'subagent_launch', payload.tool_call_id, sequence, turn_key);
+  } else if (payload.kind === 'tool_call_started' && effect.focus_visible) {
+    hidden = !!tx.get(
+      "SELECT 1 FROM conversation_view_lookups WHERE conversation_id=? AND lookup_kind='subagent_launch' AND lookup_id=?",
+      [conversation_id, payload.tool_call_id],
+    );
+  }
   if (effect.sender_message_id !== null) {
     const previous = tx.get<{
       source_sequence: number;
