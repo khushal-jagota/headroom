@@ -817,7 +817,11 @@ import UniformTypeIdentifiers
         let revision = projectionRevision
         guard projectedRevision != revision else { return }
         projectedRows = projectRows()
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens)
+        var openedTurns: [Int: String] = [:]
+        for item in items where item.kind == "turn" {
+            if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
+        }
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns)
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -931,12 +935,18 @@ import UniformTypeIdentifiers
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
+        // An agent message straight after an agent message in the same turn draws a short break
+        // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
+        // draws none, as the web's live output does.
         var previousAgentMessage = false
+        var previousTurn: String?
         for index in combined.indices {
             let row = combined[index]
-            let agentMessage = !row.own && (row.body?.kind == "agent_message" || row.id == liveRow?.id)
-            combined[index].breakBefore = previousAgentMessage && (agentMessage || row.body?.kind == "agent_turn_started")
+            let agentMessage = !row.own && row.body?.kind == "agent_message"
+            let turn = row.item?.turnKey ?? previousTurn
+            combined[index].breakBefore = previousAgentMessage && agentMessage && turn == previousTurn
             previousAgentMessage = agentMessage
+            previousTurn = turn
         }
         return combined
     }
