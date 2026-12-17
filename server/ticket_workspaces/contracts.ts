@@ -70,6 +70,7 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
     state: WorkspaceState,
     identity: WorkspaceIdentity,
     detach: () => void,
+    inspect: () => Promise<string | null>,
   ) => MaybePromise<string | null>;
 }
 export interface RetirementOptions extends WorkspaceOptions {
@@ -91,7 +92,6 @@ export interface WorkspaceMarker extends WorkspaceIdentity {
 export interface DirectoryIdentity {
   readonly dev: number;
   readonly ino: number;
-  readonly birthtimeMs: number;
 }
 export interface RetirementRecord extends WorkspaceState, WorkspaceIdentity {
   checkout_only?: boolean;

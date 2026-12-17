@@ -79,6 +79,7 @@ export class MachineWorkspaceCleanup {
   private async prepare_cleanup(
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
+    inspect: () => Promise<string | null>,
   ): Promise<string | null> {
     const hold = this.local_hold(state.ticket_id);
     if (hold) return hold;
@@ -89,7 +90,7 @@ export class MachineWorkspaceCleanup {
           child_ticket_id(child.owner) === state.ticket_id &&
           same_workspace(child.workspace, workspace),
       );
-    if (!(await this.dependencies.retire_workspace(state, workspace)))
+    if (children.length && !(await this.dependencies.retire_workspace(state, workspace)))
       return 'home refused workspace cleanup';
     for (const child of children) {
       const hold = this.local_hold(state.ticket_id);
@@ -103,8 +104,12 @@ export class MachineWorkspaceCleanup {
       });
       if (result.disposition !== 'succeeded') return 'Worker stop failed';
     }
-    if (children.length && !(await this.dependencies.retire_workspace(state, workspace)))
-      return 'home refused workspace cleanup after Worker stop';
+    const problem = await inspect();
+    if (problem) return problem;
+    if (!(await this.dependencies.retire_workspace(state, workspace)))
+      return children.length
+        ? 'home refused workspace cleanup after Worker stop'
+        : 'home refused workspace cleanup';
     return null;
   }
 
@@ -137,12 +142,13 @@ export class MachineWorkspaceCleanup {
             await change();
             return true;
           }),
-        guard_retirement: (path, state, workspace, detach) =>
+        guard_retirement: (path, state, workspace, detach, inspect) =>
           workspace_lock.run(async () => {
             if (!same_workspace(read_workspace_identity(path), workspace))
               return 'workspace ownership changed';
             const hold =
-              (await this.prepare_cleanup(state, workspace)) ?? this.local_hold(state.ticket_id);
+              (await this.prepare_cleanup(state, workspace, inspect)) ??
+              this.local_hold(state.ticket_id);
             if (hold) return hold;
             detach();
             return null;

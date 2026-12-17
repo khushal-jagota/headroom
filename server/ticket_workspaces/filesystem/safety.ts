@@ -382,6 +382,7 @@ export async function remove_anchored(
           throw new Error('Workspace ancestor directory changed before removal');
       }
     }
+    const attached_parent = await parent.stat();
     async function remove_entry(
       parent: FileHandle,
       name: string,
@@ -390,6 +391,8 @@ export async function remove_anchored(
       signal?.throwIfAborted();
       const path = `${fd_path(parent)}/${name}`;
       const expected = await lstat(path);
+      if (expected.dev !== attached_parent.dev)
+        throw new Error('Workspace removal cannot cross a filesystem boundary');
       if (identity && (expected.dev !== identity.dev || expected.ino !== identity.ino))
         throw new Error('Workspace directory identity changed before removal');
       if (!expected.isDirectory()) {
@@ -413,7 +416,6 @@ export async function remove_anchored(
       }
     }
     if (parent_identity) {
-      const attached_parent = await parent.stat();
       if (
         attached_parent.dev !== parent_identity.dev ||
         attached_parent.ino !== parent_identity.ino

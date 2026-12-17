@@ -180,12 +180,7 @@ export async function retire_workspace(
 }
 function same_directory(path: string, expected: DirectoryIdentity): boolean {
   const actual = stat_sync(path);
-  return (
-    !!actual?.isDirectory() &&
-    actual.dev === expected.dev &&
-    actual.ino === expected.ino &&
-    actual.birthtimeMs === expected.birthtimeMs
-  );
+  return !!actual?.isDirectory() && actual.dev === expected.dev && actual.ino === expected.ino;
 }
 
 /** Only the moved directory is disposable. A retry never consults the live cache path. */
@@ -196,11 +191,10 @@ function detach_cache(
   identity: WorkspaceIdentity,
   cache: DirectoryIdentity,
 ): string {
-  const { dev, ino, birthtimeMs } = cache;
+  const { dev, ino } = cache;
   const target = record_retirement(source, retired, state, identity, [], false, {
     dev,
     ino,
-    birthtimeMs,
   });
   if (!same_directory(source, cache)) throw new Error('Build cache changed before removal');
   renameSync(source, target);
@@ -213,8 +207,9 @@ async function remove_retired(path: string, options: WorkspaceOptions): Promise<
   const id = basename(path).split('-').at(-1)!,
     record = await json<RetirementRecord>(join(dirname(path), id + '.json'));
   if (record.target !== path) return 'retirement target differs from its record';
-  if (record.build_cache) {
+  if (record.build_cache || basename(path).includes('-cache-')) {
     if (
+      !record.build_cache ||
       basename(path) !== `${record.ticket_id}-cache-${id}` ||
       !same_directory(path, record.build_cache)
     )
@@ -549,6 +544,14 @@ async function cleanup_pass(
         ? []
         : await (options.snapshot_ticket_scratch ?? snapshot_ticket_scratch)(state.ticket_id);
       let target: string | undefined;
+      // Recheck the contents under the start lock after any Worker stop. The
+      // same inode can gain a repository while the initial inventory waits.
+      const inspect = async () => {
+        if (!cache) return null;
+        if (!same_directory(path, item.workspace)) return 'Ticket directory changed';
+        if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';
+        return reason_to_keep(cache_path, states, active, options, 'discard');
+      };
       // Finish the slow preparation before the final check. No await between
       // the locked identity checks and the renames, even when both can go.
       const detach = () => {
@@ -572,10 +575,11 @@ async function cleanup_pass(
         }
       };
       try {
-        if (options.guard_retirement) {
-          const hold = await options.guard_retirement(path, state, identity, detach);
-          if (hold) throw new Error(hold);
-        } else detach();
+        const hold = options.guard_retirement
+          ? await options.guard_retirement(path, state, identity, detach, inspect)
+          : await inspect();
+        if (hold) throw new Error(hold);
+        if (!options.guard_retirement) detach();
       } catch (error) {
         if (target) await discard_preparation(target, checkout_only);
         throw error;

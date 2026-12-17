@@ -28,7 +28,7 @@ import {
   close_native_descriptor,
   stat_darwin_entry,
 } from '../executor/machine/platform.ts';
-import { join, dirname, resolve, sep } from 'node:path';
+import { basename, join, dirname, resolve, sep } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import {
   retry_retired_workspaces,
@@ -48,6 +48,7 @@ import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
 
 const swap = vi.hoisted(() => ({
+  mounted: undefined as ((name: string) => boolean) | undefined,
   before_open: undefined as ((path: string) => void) | undefined,
   before_native_open: undefined as ((name: string) => void) | undefined,
 }));
@@ -55,6 +56,11 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../executor/machine/platform.ts')>();
   return {
     ...actual,
+    stat_darwin_entry: (parent: number, name: string) => {
+      const entry = actual.stat_darwin_entry(parent, name);
+      if (swap.mounted?.(name)) entry.dev++;
+      return entry;
+    },
     open_relative: (...args: Parameters<typeof actual.open_relative>) => {
       swap.before_native_open?.(args[1]);
       return actual.open_relative(...args);
@@ -65,6 +71,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...actual,
+    lstat: async (...args: Parameters<typeof actual.lstat>) => {
+      const entry = await actual.lstat(...args);
+      const path = String(args[0]);
+      if (entry && path.startsWith('/proc/self/fd/') && swap.mounted?.(basename(path))) entry.dev++;
+      return entry;
+    },
     open: async (...args: Parameters<typeof actual.open>) => {
       swap.before_open?.(String(args[0]));
       return actual.open(...args);
@@ -202,13 +214,23 @@ test('identity rejects replacement during retirement and preparation resumes the
 // A retry after a restart must be bound to the detached cache, even if the
 // workspace marker survives. Existing workspace tests only swap the entire Ticket.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'cache cleanup refuses a swap at authorization and retries only the detached directory',
+  'cache cleanup rejects links and swaps, stops at a mount and retries only the partially removed cache',
   async () => {
     const path = folder(),
       cache = join(path, 'build-cache');
     const identity = workspace_identity(path);
-    mkdirSync(cache);
+    const shared = join(root, 'shared');
+    mkdirSync(shared);
+    writeFileSync(join(shared, 'sentinel'), 'shared');
+    // On the default Mac volume the alternate spelling is the same directory entry.
+    const spelling = process.platform === 'darwin' ? join(path, 'Build-Cache') : cache;
+    symlinkSync(shared, spelling, 'dir');
     const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(lstatSync(cache).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(shared, 'sentinel'), 'utf8')).toBe('shared');
+    rmSync(spelling);
+    mkdirSync(spelling);
     const pass = (
       guard_retirement: NonNullable<WorkspaceCleanupOptions['guard_retirement']>,
       signal?: AbortSignal,
@@ -248,21 +270,37 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       detach();
       return null;
     });
+    expect(outcome()).toContain('Build cache changed');
     expect(existsSync(cache)).toBe(true);
-    const stop = new AbortController();
-    await pass((_path, _state, _identity, detach) => {
-      detach();
-      stop.abort();
-      return null;
-    }, stop.signal);
+    // Simulate st_dev at the descriptor-relative lookup. No mount privileges
+    // are needed. Whichever child comes second must survive with its contents.
+    for (const name of ['volume-a', 'volume-b']) {
+      mkdirSync(join(cache, name));
+      writeFileSync(join(cache, name, 'sentinel'), 'mounted');
+    }
+    let first: string | undefined;
+    swap.mounted = (name) => {
+      if (!name.startsWith('volume-')) return false;
+      first ??= name;
+      return name !== first;
+    };
+    try {
+      await cleanup_local_workspaces(dirname(path), states, 1, options);
+    } finally {
+      swap.mounted = undefined;
+    }
     expect(existsSync(cache)).toBe(false);
-    expect(outcome()).toContain('retry pending');
-    mkdirSync(cache);
+    expect(outcome()).toContain('filesystem boundary');
     const retired = join(root, 'files', '.ticket-retired');
     const target = join(
       retired,
       readdirSync(retired).find((name) => !name.endsWith('.json'))!,
     );
+    const mounted = first === 'volume-a' ? 'volume-b' : 'volume-a';
+    expect(readdirSync(target)).toEqual([mounted]);
+    expect(readFileSync(join(target, mounted, 'sentinel'), 'utf8')).toBe('mounted');
+    mkdirSync(spelling);
+    writeFileSync(join(spelling, 'new'), 'new build');
     renameSync(target, join(root, 'detached'));
     mkdirSync(target);
     expect((await retry_retired_workspaces(retired, options)).removed).toEqual([]);
@@ -270,7 +308,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     renameSync(target, join(root, 'replacement'));
     renameSync(join(root, 'detached'), target);
     expect((await retry_retired_workspaces(retired, options)).removed).toEqual([target]);
-    expect(existsSync(cache)).toBe(true);
+    expect(readFileSync(join(cache, 'new'), 'utf8')).toBe('new build');
     expect(read_workspace_identity(path)).toEqual(identity);
   },
 );
@@ -481,8 +519,15 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // A repository is shared if a worktree outside the cache depends on it.
     await command(root, ['clone', remote, cache]);
     const linked = join(root, 'external');
-    await command(cache, ['worktree', 'add', '--detach', linked]);
-    await cleanup_local_workspaces(dirname(path), states, 3, options);
+    const held = await cleanup_local_workspaces(dirname(path), states, 3, {
+      ...options,
+      // The repository gains a dependent worktree after the initial scan.
+      async before_remove() {
+        await command(cache, ['worktree', 'add', '--detach', linked]);
+        return null;
+      },
+    });
+    expect(held.skipped.some(({ reason }) => reason.includes('external worktree'))).toBe(true);
     expect(await command(linked, ['show', 'HEAD:tracked.txt'])).toBe('published');
     await command(cache, ['worktree', 'remove', linked]);
     const expired = await cleanup_local_workspaces(
