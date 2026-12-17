@@ -1,5 +1,4 @@
 import { WriteAdmission } from '../environments/write_admission.ts';
-import { FACT_REBUILD_FIRST_RETRY_MS } from '../conversation/runtime/configuration.ts';
 import { FACTS_VERSION } from '../conversation/record/data/facts.ts';
 import {
   build_facts_batch,
@@ -214,27 +213,47 @@ function compare_history() {
   ).toEqual({ result_sequence: n, outcome: 'failed' });
   expect(pages()).toEqual(raw);
   database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
-  // A database-wide failure must not abandon this conversation. The same
-  // cursor resumes after the delay, without a restart or another append.
+  // Only lock conflicts get a short, silent retry. A full disk must not
+  // monopolize the writer or strand the cursor after the disk recovers.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const admission = new WriteAdmission(null);
+  const failures = [
+    'SQLITE_BUSY_SNAPSHOT',
+    'SQLITE_LOCKED',
+    'SQLITE_FULL',
+    'SQLITE_IOERR_WRITE',
+    'SQLITE_NOTADB',
+  ];
   let attempts = 0;
   const stop = start_facts_rebuild(
     {
       ...database,
       write(work, options) {
-        if (++attempts <= 2)
-          throw Object.assign(new Error('unavailable'), { code: 'SQLITE_NOTADB' });
+        const code = failures[attempts++];
+        if (code) throw Object.assign(new Error(code), { code });
         return database.write(work, options);
       },
     },
-    new WriteAdmission(null),
+    admission,
   );
   try {
-    vi.advanceTimersByTime(FACT_REBUILD_FIRST_RETRY_MS - 1);
-    expect(attempts).toBe(1);
-    vi.advanceTimersByTime(2 * FACT_REBUILD_FIRST_RETRY_MS);
-    expect(attempts).toBe(2);
+    vi.advanceTimersByTime(0);
+    for (const [i, delay] of [50, 50, 1000, 2000, 4000].entries()) {
+      expect(admission.drained).toBe(true);
+      if (i < 2) expect(log).not.toHaveBeenCalled();
+      else
+        expect(log).toHaveBeenLastCalledWith(
+          'Conversation facts rebuild failed',
+          id,
+          expect.objectContaining({ code: failures[i] }),
+        );
+      vi.advanceTimersByTime(delay - 1);
+      expect(attempts).toBe(i + 1);
+      vi.advanceTimersByTime(1);
+      expect(attempts).toBe(i + 2);
+    }
+    expect(log).toHaveBeenCalledTimes(3);
     vi.runAllTimers();
     expect(
       database.read((sql) =>

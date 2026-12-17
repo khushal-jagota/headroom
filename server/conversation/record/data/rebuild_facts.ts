@@ -9,7 +9,7 @@ import {
   WRITE_LOCK_RETRY_MILLISECONDS,
 } from '../../runtime/configuration.ts';
 import { conversation_event_payload_from_canonical_json } from '../codec.ts';
-import { save_error_kind } from '../settlement.ts';
+import { is_write_contention, save_error_kind } from '../settlement.ts';
 import { append_facts, FACTS_VERSION } from './facts.ts';
 
 /** Keep the old version visible as stale until both tables are empty, even across a restart. */
@@ -117,15 +117,14 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
         schedule();
       });
     } catch (error) {
-      const kind = save_error_kind(error);
-      if (kind === 'transient') return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
+      if (is_write_contention(error)) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
       console.error('Conversation facts rebuild failed', current, error);
-      if (current && kind === 'permanent') {
+      if (current && save_error_kind(error) === 'permanent') {
         after = current;
         current = undefined;
         return schedule();
       }
-      // A database-wide failure cannot be attributed to this conversation.
+      // Storage errors such as a full disk can persist across many attempts.
       // Keep the cursor and retry without holding the writer or admission.
       schedule(retry);
       retry = Math.min(2 * retry, FACT_REBUILD_MAX_RETRY_MS);
