@@ -1,0 +1,132 @@
+name: Isolated simulator clone proof
+on:
+  push:
+    branches: ['ticket/t_3vaajk2c-workspace-0797f9c1520c']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --prefix server
+      - name: Check two passes with disposable devices
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { mkdtemp, rm, realpath, readFile, writeFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import { run } from './server/cli/main.ts';
+          import { AgentGateway } from './server/executor/machine/ipc/gateway.ts';
+          import { ChildProcesses } from './server/lifecycle/owned_processes.ts';
+          import { ExecutorPaths } from './server/executor/machine/configuration.ts';
+          import { workspace_identity } from './server/ticket_workspaces/filesystem.ts';
+          import { SimulatorClones } from './server/executor/machine/simulators/clones.ts';
+          import { mac_simctl, inventory } from './server/executor/machine/simulators/simctl.ts';
+          import { MachineWorkspaceCleanup } from './server/executor/machine/runner/workspaces.ts';
+          import { FifoLock } from './server/conversation/runtime/state.ts';
+          import { unexpected_workspaces } from './server/executor/machine/testing/runner_fixture.ts';
+          assert.equal(process.platform, 'darwin');
+          assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
+          const root = await realpath(await mkdtemp(join(process.env.RUNNER_TEMP, 'sim-')));
+          const paths = new ExecutorPaths(root);
+          const ticket_id = 't_aaaaaaaa';
+          const folder = join(paths.ticket_folders,ticket_id);
+          const workspace = workspace_identity(folder);
+          const children = new ChildProcesses();
+          const simctl = mac_simctl(children);
+          const issuer=crypto.randomUUID();
+          const lookup=async (id,original) => {
+            assert.equal(id,ticket_id);
+            assert.equal(original,issuer);
+            return {simulator_public_key:pinnedKey,at_vps_ms:1000000,states:[]};
+          };
+          const simulators = new SimulatorClones(paths, simctl, issuer, lookup);
+          const pinnedKey=simulators.public_key;
+          const gateway = new AgentGateway({simulators, runner: {
+            authenticate(id, token) {
+              assert.equal(id,'synthetic');
+              assert.equal(token,'synthetic');
+              return {owner:{kind:'ticket',id:ticket_id}, workspace};
+            },
+            source_work: (_, fn) => fn()
+          },on_failure: error => {throw error;}});
+          const available = JSON.parse(await simctl('list','devices','available','--json')).devices;
+          const [runtime,devices] = Object.entries(available).sort().find(([runtime,devices]) =>
+            runtime.includes('.iOS-') && devices.some(d => d.name.startsWith('iPhone') && d.state === 'Shutdown'));
+          const model = devices.find(d => d.name.startsWith('iPhone') && d.state === 'Shutdown');
+          const source = await simctl('create', 'Panels '+ticket_id, model.deviceTypeIdentifier, runtime);
+          console.log('Disposable source', runtime, model.name, source);
+          await gateway.start(paths.ipc_socket);
+          let udid;
+          try {
+            const result = await run(['simulator','clone',source],{
+              HOME:root, PLAN_EXECUTOR_ROOT:root, PLAN_ACTOR:'worker',
+              PLAN_EXECUTOR_CHILD_ID:'synthetic',PLAN_EXECUTOR_CAPABILITY:'synthetic'
+            });
+            assert.equal(result.exit_code,0,result.stderr);
+            udid=result.stdout.trim();
+            assert.notEqual(udid,source);
+            assert.equal((await inventory(simctl)).find(d=>d.udid===udid)?.state,'Shutdown');
+            console.log('CLI returned new UDID',udid);
+          } finally {
+            await gateway.stop({deadline:performance.now()/1000+5});
+          }
+          import {execFileSync} from 'node:child_process';
+          execFileSync('/usr/bin/xcrun',['simctl','bootstatus',udid,'-b'],{timeout:360000,stdio:'inherit'});
+          console.log('Disposable clone finished boot');
+          const device = async id => (await inventory(simctl)).find(d=>d.udid===id);
+          assert.equal((await device(udid)).state,'Booted');
+          await rm(folder,{recursive:true});
+          let approved=false;
+          const state={ticket_id,ended_at:null,deleted:true};
+          const receiptPath=id=>join(root,'simulator-clones',id+'.json');
+          const forged=JSON.parse(await readFile(receiptPath(udid),'utf8'));
+          forged.record.udid=source;
+          await writeFile(receiptPath(source),JSON.stringify(forged));
+          console.log('Planted a modified receipt for the same-name source');
+          let checks=0;
+          async function pass() {
+            const store=new SimulatorClones(paths,simctl,crypto.randomUUID(),lookup);
+            const cleanup = new MachineWorkspaceCleanup({
+              ...unexpected_workspaces, paths, workspace_home:root, workspace_lock:new FifoLock(),
+              native_children:{retained_children:()=>[]}, cleanup_refused:()=>false, simulators:store,
+              retire_workspace:async (expected, identity) => {
+                assert.deepEqual(expected,state);
+                assert.deepEqual(identity,workspace);
+                checks++;
+                return approved;
+              },
+            });
+            assert.deepEqual(await store.ticket_ids(),[ticket_id]);
+            await cleanup.cleanup([state],1300);
+          }
+          await pass();
+          assert.equal((await device(udid)).state,'Booted');
+          console.log('Home refusal preserved the booted clone after folder removal');
+          approved=true;
+          await pass();
+          for(let i=0;i<30 && (await device(udid))?.state!=='Shutdown';i++) await new Promise(resolve=>setTimeout(resolve,1000));
+          assert.equal((await device(udid)).state,'Shutdown');
+          console.log('Authorized pass shut down the clone without deletion');
+          approved=false;
+          await pass();
+          assert.equal((await device(udid)).state,'Shutdown');
+          approved=true;
+          await pass();
+          assert.equal(await device(udid),undefined);
+          assert.equal((await device(source)).state,'Shutdown');
+          assert.deepEqual(await simulators.ticket_ids(),[]);
+          assert.equal(checks,4);
+          console.log('Deletion required fresh approval. Same-name source survives. Checks',checks);
+          await simctl('delete', source);
+          children.seal();
+          await children.settled();
+          JS
