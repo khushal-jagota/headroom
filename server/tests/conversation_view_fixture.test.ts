@@ -119,15 +119,19 @@ function compare_history() {
         });
     }
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
-    // A repeated finish cannot pair an already failed send with a later message.
-    add('tool_call_started', {
+    // Neither a repeated result nor a reused call ID can hide an earlier failed send.
+    const send = {
       tool_call_id: 'send',
       title: 'Bash',
       tool_kind: 'execute',
       detail: '{"command":"panels send-message --chief"}',
-    });
+    };
+    add('tool_call_started', send);
     const failed = { tool_call_id: 'send', tool_call_status: 'failed', detail: 'no route' };
     add('tool_call_finished', failed);
+    add('tool_call_started', { ...send, tool_call_id: 'reused' });
+    add('tool_call_started', { ...send, tool_call_id: 'reused', detail: '{"command":"ls"}' });
+    add('tool_call_finished', { ...failed, tool_call_id: 'reused' });
     add('message_to_owner', {
       sender: { kind: 'ticket', id: 'w' },
       sender_label: 'Worker',

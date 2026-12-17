@@ -73,7 +73,7 @@ export class Selection {
   }
   // These identities can outlive a turn. In particular a task can finish after
   // another turn starts. Only unmatched ends and still-open starts need the seek.
-  private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
+  private neighbor(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind, lookup_id } = fact.effect;
     let predicate: string;
     switch (lookup_kind) {
@@ -90,18 +90,22 @@ export class Selection {
         return;
     }
     const first = lookup_kind === 'credential_request' ? previous : !previous;
-    const match = this.sql.get<Position>(
+    return this.sql.get<Position>(
       `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${predicate}
       AND sequence${previous ? '<' : '>'}? ORDER BY sequence ${first ? 'ASC' : 'DESC'} LIMIT 1`,
       [this.id, lookup_id, fact.sequence],
     )?.sequence;
+  }
+  private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
+    const { lookup_kind } = fact.effect;
+    const match = this.neighbor(fact, previous);
     // A provider can reuse an ID in a later turn. A finish belongs only
     // to the nearest start, even if that start lies outside this page.
     if (
       !previous &&
       match !== undefined &&
       lookup_kind !== 'credential_request' &&
-      this.partner({ sequence: match, effect: fact.effect }, true) !== fact.sequence
+      this.neighbor({ sequence: match, effect: fact.effect }, true) !== fact.sequence
     )
       return;
     return match;
@@ -137,7 +141,7 @@ export class Selection {
       if (this.saved && !prior && effect.lookup_kind === 'tool') {
         // A provider can repeat a terminal update. The first finish releases
         // a send command, while the final outcome supplies the tool body.
-        if (fact.sends_message) fact.first_finish = this.partner(fact, false);
+        if (fact.sends_message) fact.first_finish = this.neighbor(fact, false);
         continue;
       }
       const key = effect.lookup_kind + ':' + effect.lookup_id;
