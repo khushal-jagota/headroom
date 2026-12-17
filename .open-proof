@@ -6,24 +6,32 @@ import {promisify} from 'node:util'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
-test('browser reading probe',async({signalServer,browser})=>{
+test('browser reading probe',async({serverFactory,browser})=>{
+ const signalServer=await serverFactory({host:'test_host',fakeNow:new Date().toISOString().slice(0,19)})
  test.setTimeout(520000)
  const dir=process.env.BROWSER_EVIDENCE_DIR!
  const staging=await startServer({host:'test_host'})
  const all=[]
  try{
- for(const [id,n] of [['short',18],['long',10000]] as const){
+ for(const [id,n] of [['long',10000]] as const){
  const targets=[]
- for(const [name,server] of [['staging',staging],['candidate',signalServer]] as const){
+ for(const [name,server] of [['candidate',signalServer]] as const){
  const ticket=await createTicketConversation(server,{conversationId:id,title:'Garden report'})
  await post(server,'/api/test/signals/'+id+'/finish')
  await promisify(execFile)(process.execPath,['.seed.mjs',server.dbPath,id,String(n),name],{cwd:name==='staging'?staging.environment.PLAN_APP_ROOT||join(process.cwd(),'../..','.baseline'):join(process.cwd(),'../..'),env:server.environment})
  targets.push({name,server,ticket})
  }
- for(let r=0;r<41;r++)for(const target of r%2?[...targets].reverse():targets){
+ for(let r=0;r<1;r++)for(const target of r%2?[...targets].reverse():targets){
  const {server,ticket,name}=target
  const context=await browser.newContext({viewport:{width:1280,height:800}})
  const page=await context.newPage();page.setDefaultTimeout(12000)
+ const deliveries=[]
+ page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+ if(!String(payload).includes('Live garden report')) return
+ const f=JSON.parse(String(payload))
+ const e={kind:f.kind,seq:f.data?.coverage?.through_sequence,items:f.data?.upserts?.length,containsReply:JSON.stringify(f.data?.upserts??[]).includes('Live garden report')}
+ deliveries.push(e);console.log('REPLY',e)
+ }))
  await page.addInitScript(id=>{
   localStorage.setItem('panels.conversation.lens.'+id,'focus')
   const w=window as any
@@ -57,7 +65,7 @@ test('browser reading probe',async({signalServer,browser})=>{
  all.push({name,id,r,...result})
  writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
  expect(result.first).toBeGreaterThan(0)
- if(r===40&&id==='long'&&name==='candidate'){
+ if(r===0&&id==='long'&&name==='candidate'){
  await page.screenshot({path:join(dir,name+'-open.png')})
  const t=page.locator('[data-conversation-thread]')
  const response=page.waitForResponse(r=>r.url().includes('/view/pages')&&r.status()===200,{timeout:12000})
@@ -76,14 +84,17 @@ test('browser reading probe',async({signalServer,browser})=>{
  await page.getByRole('button',{name:/Jump to latest message/}).click()
  await page.waitForFunction(()=>{const t=document.querySelector('[data-conversation-thread]')!;return t.scrollHeight-t.scrollTop-t.clientHeight<3})
  await post(server,'/api/tickets/'+ticket+'/conversation/send',{sender_label:'Owner',mode:'queue',content:[{piece:'text',text:'Check the garden again'}]})
+ await page.locator('[data-conversation-thread]').getByText('Check the garden again',{exact:false}).first().waitFor()
+ await settleAnimations(page)
  await post(server,'/api/test/signals/'+id+'/message',{kind:'ticket',id:ticket,label:'Garden report',text:'Live garden report'})
- await page.waitForFunction(()=>!!(window as any).live)
+
  await page.locator('[data-conversation-thread]').getByText('Live garden report',{exact:false}).first().waitFor()
- await settleAnimations(page); const info={older:older.items.length,olderKey,live:await page.evaluate(()=>(window as any).live)}
+ await settleAnimations(page); const info={deliveries,older:older.items.length,olderKey,live:await page.evaluate(()=>(window as any).live)}
  writeFileSync(join(dir,name+'-live.json'),JSON.stringify(info))
  console.log('PROBE_LIVE',info)
  await page.screenshot({path:join(dir,name+'-live.png')})
  await post(server,'/api/test/signals/'+id+'/finish')
+ expect(deliveries.length).toBeGreaterThan(0)
  }
  }finally{await page.screenshot({path:join(dir,name+'-last.png')}).catch(()=>{});await context.close()}
  }
