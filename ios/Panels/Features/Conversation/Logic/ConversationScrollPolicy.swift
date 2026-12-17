@@ -2,6 +2,7 @@
 /// but only real distance shows Latest. Different show/hide distances prevent
 /// flicker while a drag or a changing row hovers around the threshold.
 enum ConversationScrollConfiguration {
+    static let idleCheckInterval: Duration = .milliseconds(50)
     static let showLatestDistance: Double = 120
     static let nearLatestDistance: Double = 32
 }

@@ -1512,6 +1512,81 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.items.isEmpty)
     }
 
+    func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
+        let service = ConversationStub(fate: "started")
+        let model = ConversationModel()
+        model.conversationID = "conv_1"
+        func page(_ numbers: ClosedRange<Int>, words: Int = 1) throws -> ConversationSnapshot {
+            let records = numbers.map { number -> [String: Any] in
+                var row = Self.item("r\(number)", kind: "agent_message", text: String(repeating: "x", count: words))
+                row["source_sequence"] = number
+                row["order"] = ["sequence": number, "slot": 0]
+                return row
+            }
+            var snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(records).utf8))
+            snapshot.coverage = .init(throughSequence: numbers.upperBound)
+            return snapshot
+        }
+        func append(_ numbers: ClosedRange<Int>, words: Int = 1) async throws {
+            let incoming = try page(numbers, words: words)
+            let delta = ConversationTailChanges(lens: "focus", fromSequence: numbers.lowerBound - 1,
+                coverage: .init(throughSequence: numbers.upperBound), upserts: incoming.page.items,
+                scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: incoming.page.items.map(\.key), removedKeys: [])],
+                removedKeys: [], invalidatedScopes: [], status: incoming.status)
+            let accepted = await model.applyTail(.changes(delta), using: service)
+            XCTAssertTrue(accepted)
+        }
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(1...300)), using: service)
+        model.setVisibleRows(["r290"])
+        let revision = model.scopeRevision
+        model.setThreadMoving(true)
+        try await append(301...305)
+        try await append(306...310)
+        XCTAssertEqual(model.items.first?.key, "r1")
+        XCTAssertEqual(model.items.last?.key, "r300")
+        XCTAssertNil(model.tailAfterSequence(transcript: true))
+        XCTAssertEqual(model.scopeRevision, revision)
+        XCTAssertNil(model.openReadBoundary(active: false))
+        XCTAssertEqual(model.openReadBoundary(active: true)?.throughSequence, 310)
+        model.setThreadMoving(false)
+        model.setThreadMoving(false)
+        XCTAssertEqual(model.scopeRevision, revision + 1)
+        model.beginTail()
+        model.setThreadMoving(true)
+        _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
+        XCTAssertEqual(model.items.first?.key, "r1", "A second drag started during the refresh")
+        model.setThreadMoving(false)
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
+        XCTAssertEqual(model.items.first?.key, "r11")
+        XCTAssertEqual(model.items.last?.key, "r310")
+        XCTAssertFalse(model.waitingForTrim)
+        model.setThreadMoving(true)
+        for n in stride(from: 311, to: 911, by: 100) {
+            try await append(n...(n + 99))
+        }
+        XCTAssertEqual(model.items.count, 300)
+        XCTAssertEqual(model.items.last?.key, "r310")
+        model.setThreadMoving(false)
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(811...910)), using: service)
+        XCTAssertTrue(model.hasNewerHistory)
+        try await append(911...911)
+        XCTAssertEqual(model.items.last?.key, "r310", "The reader must choose Latest to cross a gap")
+        model.conversationID = "conv_2"
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try page(1...4, words: 110_000)), using: service)
+        model.setThreadMoving(true)
+        try await append(5...5, words: 110_000)
+        XCTAssertEqual(model.items.count, 4)
+        XCTAssertTrue(model.waitingForTrim, "The byte budget can fill before the row limit")
+        XCTAssertEqual(model.openReadBoundary(active: true)?.throughSequence, 5)
+        model.lens = .full
+        XCTAssertFalse(model.waitingForTrim)
+        XCTAssertNil(model.openReadBoundary(active: true))
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")

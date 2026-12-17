@@ -98,7 +98,9 @@ intervals during updates and on background entry. Checkpoint encoding runs off t
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
-Older paging remains available; Latest returns to the current edge after trimming.
+Earlier messages restores the top row and its inset. A trim waits until the
+thread rests. The phone then requests one current page. If the two pages no
+longer overlap, Latest returns to the current edge.
 Collapsed conversations request status without transcript content; their preview
 follows those compact facts while preserving the latest unsent local message.
 
