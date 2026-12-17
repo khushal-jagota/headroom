@@ -41,7 +41,6 @@ import { observe_ticket_history } from '../../conversation/history/ticket_catalo
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
 import { observe_ticket_artifact_links } from '../../files/catalog/links.ts';
 import { observe_ticket_navigation } from '../../navigation/data/ticket_changes.ts';
-import { observe_ticket_resource_versions } from '../resource_versions.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
 import type { DecisionOperationResponse } from '../contracts.ts';
 
@@ -288,6 +287,18 @@ const check_ticket_assignment: TicketObserver = (_, change) => {
         : after.manager_kind === 'manager' && after.manager_id !== null)
     )
       throw new Error('invalid manager assignment');
+};
+
+/**
+ * The `apply()` observer that moves the revision an open Ticket workspace reads, for every Ticket
+ * a write changed. A new or removed blocker changes the blocked Ticket, so its revision moves too.
+ */
+const observe_ticket_resource_versions: TicketObserver = (tx, change) => {
+  for (const { ticket_id } of change.tickets)
+    tx.run(
+      "INSERT INTO resource_source_versions(source_kind,source_id,revision) VALUES ('workspace-ticket',?,1) ON CONFLICT(source_kind,source_id) DO UPDATE SET revision=revision+1",
+      [ticket_id],
+    );
 };
 
 /** The observers, in the order they run. The assignment check runs first, then attention. */

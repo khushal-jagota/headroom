@@ -5,11 +5,25 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { ArchiveMembers } from '../../../environments/release/logic/archive_members.ts';
-import { assemble_mac_runtime, build_mac_package } from './build.ts';
+import { executable_imports } from '../../../environments/release/testing/check_home_imports.ts';
+import { assemble_mac_runtime, build_mac_package, packaged_server_source } from './build.ts';
 import { extract_publication_archive } from './publication_main.ts';
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
-import { MAC_REQUIRED_FILES } from './configuration.ts';
+import { MAC_REQUIRED_FILES, MAC_STATIC_FILES } from './configuration.ts';
 import { mac_installation_assets, mac_launcher_bundle } from '../platform.ts';
+
+// CLI help stops before the shared Darwin and Linux executor commands load.
+test('executor commands only import source shipped in the standalone machine package', () => {
+  const files = executable_imports(join(import.meta.dirname, '../../../..'), [
+    'server/executor/machine/cli.ts',
+  ]);
+  const missing = [...files].filter(
+    (path) =>
+      !MAC_STATIC_FILES.includes(path) &&
+      !(path.startsWith('server/') && packaged_server_source(path.slice('server/'.length))),
+  );
+  expect(missing).toEqual([]);
+});
 
 test('Mac package carries the shared launcher, no account path, and refuses a non-Darwin Node', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-package-'));
