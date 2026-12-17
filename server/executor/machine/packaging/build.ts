@@ -92,6 +92,15 @@ export async function node_version(root: string): Promise<string> {
     throw new Error('Mac runtime needs Node 22.18+ or Node 24.');
   return numbers.join('.');
 }
+const excluded = new Set(['node_modules', 'testing', 'tests', '.git']);
+export function packaged_server_source(name: string): boolean {
+  return (
+    !name.split('/').some((part) => excluded.has(part)) &&
+    !name.endsWith('.test.ts') &&
+    name !== 'test_host.ts'
+  );
+}
+
 export async function assemble_mac_runtime(options: MacPackageOptions) {
   if (!/^[0-9a-f]{40}$/.test(options.revision))
     throw new Error('An exact source revision is required.');
@@ -127,19 +136,10 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
   await mkdir(output, { mode: 0o700 });
   const runtime = join(output, 'runtime');
   await mkdir(runtime);
-  const excluded = new Set(['node_modules', 'testing', 'tests', '.git']);
   await cp(join(source, 'server'), join(runtime, 'server'), {
     recursive: true,
     verbatimSymlinks: true,
-    filter: (path) => {
-      const name = relative(join(source, 'server'), path),
-        parts = name.split('/');
-      return (
-        !parts.some((part) => excluded.has(part)) &&
-        !name.endsWith('.test.ts') &&
-        name !== 'test_host.ts'
-      );
-    },
+    filter: (path) => packaged_server_source(relative(join(source, 'server'), path)),
   });
   await cp(modules, join(runtime, 'server/node_modules'), {
     recursive: true,
