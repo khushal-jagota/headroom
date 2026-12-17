@@ -1,7 +1,7 @@
 // Maintained by hand. It mirrors server/conversation/views/contracts.ts.
 import type { ConversationActivity } from "../../../../../server/conversation/activity.ts";
 export const VIEW_PROTOCOL_VERSION = 1;
-export const VIEW_PROJECTION_VERSION = 7;
+export const VIEW_PROJECTION_VERSION = 8;
 
 export type ConversationViewLens = "focus" | "full";
 
@@ -76,6 +76,29 @@ export interface PromptRowBody {
   sender: ViewPrincipal | null;
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
+  /** Present when the prompt opens or resumes a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
+}
+
+/** A Worker step opener, split: the decisions it carries, then the Worker brief. */
+export interface ViewWorkerStepOpener {
+  decisions: Array<ViewStepDecision>;
+  /** The opener's words after its decisions. Full shows them folded. Openers recorded before
+   *  decisions were recorded keep their whole text here, notes included. */
+  brief: string;
+}
+
+/** A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note. */
+export interface ViewStepDecision {
+  decision: "approve" | "send_back";
+  field_label: string;
+  decided_by: ViewPrincipal;
+  decided_by_label: string;
+  note: string | null;
+  /** The pictures and files sent with the note. */
+  attachments: Array<ViewMessagePiece>;
+  /** Focus shows the owner's decisions that carry a note. Full shows every decision. */
+  in_focus: boolean;
 }
 
 export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt";

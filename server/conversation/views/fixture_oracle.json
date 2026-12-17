@@ -7,7 +7,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -133,7 +133,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -361,48 +361,13 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
             "key": null
           },
           "items": [
-            {
-              "kind": "row",
-              "key": "e1",
-              "row_kind": "prompt",
-              "order": {
-                "sequence": 1,
-                "slot": 0
-              },
-              "source_sequence": 1,
-              "sender_message_id": null,
-              "changed_through_sequence": 1,
-              "created_at": 100,
-              "turn_key": null,
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "prompt",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "worker instruction"
-                    }
-                  ],
-                  "sender_label": "worker",
-                  "sender": {
-                    "kind": "ticket",
-                    "id": "fixture-worker"
-                  },
-                  "mode": "queue",
-                  "sent_at_unix_milliseconds": 100000
-                }
-              }
-            },
             {
               "kind": "turn",
               "key": "turn:e1",
@@ -597,14 +562,14 @@
               }
             }
           ],
-          "body_bytes": 857,
+          "body_bytes": 660,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -902,7 +867,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -960,41 +925,6 @@
               "is_latest": false
             },
             {
-              "kind": "row",
-              "key": "e3",
-              "row_kind": "prompt",
-              "order": {
-                "sequence": 3,
-                "slot": 0
-              },
-              "source_sequence": 3,
-              "sender_message_id": null,
-              "changed_through_sequence": 3,
-              "created_at": 102,
-              "turn_key": null,
-              "work_group_key": null,
-              "fold_rule": "never",
-              "body": {
-                "kind": "inline",
-                "value": {
-                  "kind": "prompt",
-                  "content": [
-                    {
-                      "piece": "text",
-                      "text": "Not owner"
-                    }
-                  ],
-                  "sender_label": "owner",
-                  "sender": {
-                    "kind": "ticket",
-                    "id": "fixture-worker"
-                  },
-                  "mode": "queue",
-                  "sent_at_unix_milliseconds": 102000
-                }
-              }
-            },
-            {
               "kind": "turn",
               "key": "turn:e3",
               "order": {
@@ -1038,14 +968,14 @@
               }
             }
           ],
-          "body_bytes": 437,
+          "body_bytes": 250,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1293,7 +1223,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1429,7 +1359,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1595,7 +1525,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1831,7 +1761,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2072,7 +2002,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2193,7 +2123,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2319,7 +2249,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2474,7 +2404,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2634,7 +2564,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2731,7 +2661,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3067,7 +2997,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3193,7 +3123,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3324,7 +3254,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3485,7 +3415,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 7,
+          "projection_version": 8,
           "lens": "full",
           "scope": {
             "kind": "timeline",

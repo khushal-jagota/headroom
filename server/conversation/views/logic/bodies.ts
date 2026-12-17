@@ -2,7 +2,13 @@
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
-import type { ConversationEventPayload, PromptEventPayload } from '../../events.ts';
+import type { Principal } from '../../../core/contracts.ts';
+import {
+  WORKER_STEP_SENDER_LABEL,
+  type ConversationEventPayload,
+  type PromptEventPayload,
+  type StepDecision,
+} from '../../events.ts';
 import type { MessageContent } from '../../message_content.ts';
 import {
   MessageFile,
@@ -21,6 +27,7 @@ import type {
   UserInputRowBody,
   ViewMessagePiece,
   ViewRowBody,
+  ViewWorkerStepOpener,
 } from '../contracts.ts';
 export function content_pieces(content: MessageContent): ViewMessagePiece[] {
   return content.map((piece) => {
@@ -64,28 +71,63 @@ export function sent_at_milliseconds(payload: PromptEventPayload, created_at: nu
   }
   return minted;
 }
+/** Whether a decision is one that Focus shows: the owner's, with a note or files. */
+function decision_in_focus(decision: StepDecision): boolean {
+  return (
+    decision.decided_by.kind === 'owner' &&
+    (decision.note !== null || decision.attachment_count > 0)
+  );
+}
+/** A prompt that opens or resumes a Ticket's Worker step. */
+export function is_worker_step_opener(payload: PromptEventPayload): boolean {
+  return payload.sender === null && payload.sender_label === WORKER_STEP_SENDER_LABEL;
+}
+/** The opener's words, as one text. */
+function opener_words(payload: PromptEventPayload): string {
+  return content_pieces(payload.content)
+    .flatMap((piece) => (piece.piece === 'text' ? [piece.text] : []))
+    .join('');
+}
+/** The words that an opener's decisions take up at the start of its words. */
+function decisions_prefix(payload: PromptEventPayload): string {
+  return payload.step_decisions.map((decision) => decision.worker_text + '\n\n').join('');
+}
 /**
- * Whether Focus shows this event. Focus is what was said between people and agents, what
- * needs the person, and the work that runs beside the turn: background tasks and subagents.
- * Steps, working notes, Panels' own system prompts and thread changes stay in Full.
- * The page query and the live tail use this rule for every client.
+ * The decisions an opener shows. Its words start with each decision's words and a blank line.
+ * An opener whose words do not start that way shows none, and is all brief.
+ */
+function shown_decisions(payload: PromptEventPayload): readonly StepDecision[] {
+  return opener_words(payload).startsWith(decisions_prefix(payload)) ? payload.step_decisions : [];
+}
+/** The owner's own message, including one recorded before prompts carried their sender. */
+function from_owner(payload: {
+  sender: Principal | null;
+  recipient: Principal | null;
+  sender_label: string;
+}) {
+  return (
+    payload.sender?.kind === 'owner' ||
+    (payload.sender === null && payload.recipient === null && payload.sender_label === 'owner')
+  );
+}
+/**
+ * Whether Focus shows this event. Focus is what the person said and decided, what was said to
+ * them, what needs them, and the work that runs beside the turn: background tasks and subagents.
+ * Messages between agents, steps, working notes, Worker briefs, Panels' own system prompts and
+ * thread changes stay in Full. The page query and the live tail use this rule for every client.
  */
 export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
     case 'prompt':
+      // A Worker step opener shows in Focus for the owner's decisions with a note.
+      if (is_worker_step_opener(payload)) return shown_decisions(payload).some(decision_in_focus);
+      return from_owner(payload);
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
     case 'prompt_discarded':
-      // The owner's messages, and messages from another agent: a Ticket, a Manager or the
-      // Chief. A prompt with no sender is Panels' own, unless it is an owner message
-      // recorded before prompts carried their sender.
-      return (
-        payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
-      );
+      return from_owner(payload);
     case 'message_to_owner':
       return payload.recipient.kind === 'owner';
-    case 'message_to_agent':
-      return true;
     case 'turn_ended':
       return payload.ending !== 'completed';
     case 'tool_call_started':
@@ -109,6 +151,42 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     default:
       return false;
   }
+}
+/**
+ * Whether a turn's opening row lets Focus show the turn and its "Worked for" line. This is
+ * the rule Focus used for opening rows before agent messages and decisions had their own
+ * rules, kept so that those rules move no turn line: any message from a person or an agent.
+ */
+export function opens_focus_turn(payload: ConversationEventPayload | undefined): boolean {
+  if (payload?.kind === 'prompt')
+    return (
+      payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
+    );
+  return payload?.kind === 'agent_turn_started';
+}
+/**
+ * An opener's decisions and the brief after them. Its pictures and files belong to the
+ * decisions, in order. An opener recorded before decisions were recorded is all brief.
+ */
+function worker_step_opener(source: PromptEventPayload): ViewWorkerStepOpener {
+  const shown = shown_decisions(source);
+  const words = opener_words(source);
+  if (shown.length === 0) return { decisions: [], brief: words };
+  const files = content_pieces(source.content).filter((piece) => piece.piece !== 'text');
+  const decisions = shown.map((decision, index) => ({
+    decision: decision.decision,
+    field_label: decision.field_label,
+    decided_by: decision.decided_by,
+    decided_by_label: decision.decided_by_label,
+    note: decision.note,
+    // The last decision keeps any file that the counts do not place.
+    attachments: files.splice(
+      0,
+      index === shown.length - 1 ? files.length : decision.attachment_count,
+    ),
+    in_focus: decision_in_focus(decision),
+  }));
+  return { decisions, brief: words.slice(decisions_prefix(source).length) };
 }
 export interface RowBodyOptions {
   created_at: number;
@@ -159,6 +237,7 @@ export function row_body(
         sender: source.sender,
         mode: source.mode,
         sent_at_unix_milliseconds: sent_at_milliseconds(source, created_at),
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_refused':
       return {

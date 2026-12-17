@@ -16,7 +16,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, ViewPrincipal } from './view/contracts';
+import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -58,6 +58,8 @@ export type TranscriptRow =
        *  clock — or the whole second the row was written in, for the messages whose
        *  senders minted no instant. */
       sentAtUnixMilliseconds: number;
+      /** The decisions and Worker brief of a prompt that opens a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;

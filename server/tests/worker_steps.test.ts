@@ -517,6 +517,19 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
       expect.objectContaining({ media_type: 'image/png', file_name: 'shot.png' }),
     ]),
   );
+  // The opener records who decided what, and where its words for that decision end.
+  const [, sent, sent_options] = vi.mocked(system.send).mock.calls.at(-1)!;
+  const [decision] = sent_options.step_decisions!;
+  expect(decision).toMatchObject({
+    decision: 'send_back',
+    field_label: 'What Changes',
+    proposal_id: proposed.proposal_id,
+    decided_by: OWNER,
+    note: 'See the screenshot.',
+    attachment_count: 1,
+  });
+  expect(sent[0]).toMatchObject({ text: expect.stringMatching(/^User sent back/) });
+  expect((sent[0] as { text: string }).text.startsWith(decision!.worker_text + '\n\n')).toBe(true);
 });
 // The old proposal path could close the attempt that held undelivered feedback. A subsequent
 // send-back keeps that feedback in order and carries each decision once.

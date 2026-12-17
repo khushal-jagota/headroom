@@ -1,7 +1,7 @@
 /** Turn boundaries enclose the rows that can share a heading or a run of calls. */
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
-import { sent_at_milliseconds } from './bodies.ts';
+import { opens_focus_turn, sent_at_milliseconds } from './bodies.ts';
 import type { ToolRunCounts } from '../../../../web/src/lib/conversation/toolRunKind.ts';
 import type { EventEffect } from '../projection_contracts.ts';
 
@@ -212,7 +212,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
         turn.focus_head =
           turn.focus_message_count > 0 ||
           payload.ending !== 'completed' ||
-          !!rows.get(turn.source_sequence)?.effect.focus_visible;
+          opens_focus_turn(rows.get(turn.source_sequence)?.payload);
         turn.changed_sequence = changed;
       }
     }

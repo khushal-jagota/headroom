@@ -50,6 +50,38 @@ const events: [ConversationEventKind, unknown][] = [
   ['turn_ended', { ending: 'completed', error_summary: null }],
 ];
 
+const BRIEF = 'Work ticket t_demo — Shorter header.';
+function decision(decided_by: object, note: string | null, attachment_count = 0) {
+  const who = (decided_by as { kind: string }).kind === 'owner' ? 'Khushal' : 'Chief';
+  return {
+    decision: 'send_back',
+    field_label: 'Wireframe',
+    proposal_id: 2,
+    decided_by,
+    decided_by_label: who,
+    note,
+    attachment_count,
+    worker_text:
+      `${who} sent back the Wireframe proposal #2` + (note ? ` with this note:\n${note}` : '.'),
+  };
+}
+/** A Worker step opener whose words are its decisions' words, then the brief. */
+function opener(decisions: ReturnType<typeof decision>[], files: object[] = []) {
+  return {
+    sender_label: 'loop',
+    content: [
+      {
+        piece: 'text',
+        text: [...decisions.map((each) => each.worker_text), BRIEF].join('\n\n'),
+      },
+      ...files,
+    ],
+    mode: 'queue',
+    system_generated: true,
+    ...(decisions.length ? { step_decisions: decisions } : {}),
+  };
+}
+
 function projected(recorded: [ConversationEventKind, unknown][] = events, backend = 'codex') {
   const database = database_fixture();
   const store = new ConversationStorePrimitives(database, { integer_now: () => 100 });
@@ -253,8 +285,13 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
         sender: chief,
       },
       false,
-      true,
+      false,
     ],
+    // Worker step openers: Focus shows the owner's decisions with a note, and no brief.
+    ['prompt', opener([decision(owner, 'Make it one line.')]), false, true],
+    ['prompt', opener([decision(chief, 'Make it one line.')]), false, false],
+    ['prompt', opener([decision(owner, null)]), false, false],
+    ['prompt', opener([]), false, false],
     [
       'prompt',
       { sender_label: 'Panels', content: [{ piece: 'text', text: 'x' }], mode: 'queue' },
@@ -270,7 +307,7 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
         recipient: chief,
       },
       false,
-      true,
+      false,
     ],
     ['safety_check_refused', { tool_call_id: 't', tool_name: 'Bash', reason: null }, false, true],
     ['background_task_started', { task_id: 'b', task_description: 'Watch' }, false, true],
@@ -416,14 +453,10 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'row' && item.row_kind !== 'tool_call' ? [item.row_kind] : [item.key],
       );
-    // Focus: the messages both ways and the subagent; the steps stay in Full.
-    expect(rows('focus')).toEqual([
-      'prompt',
-      'turn:e1',
-      'message_to_agent',
-      'message_to_agent',
-      'e12',
-    ]);
+    // Focus: the owner's message and the subagent. Messages between agents and the steps
+    // stay in Full.
+    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e12']);
+    expect(rows('full')).toContain('message_to_agent');
   });
 });
 
@@ -623,5 +656,112 @@ test('an agent-started turn owns its work and keeps background task history', ()
         ['e2', { value: { kind: 'background_task_started', task_status: 'completed' } }],
       ]);
     expect(new Selection(sql, 'c').latestTurn('full')?.key).toBe('turn:e5');
+  });
+});
+
+// Messages between agents and decisions follow their own Focus rules. No turn line moves:
+// a turn that only agents spoke in keeps its line, and a decision adds none.
+test('decisions split from their Worker brief, and every turn keeps its Focus line', () => {
+  const chief = { kind: 'chief', id: 'chief' };
+  const worker = { kind: 'ticket', id: 'w' };
+  const image = {
+    piece: 'image',
+    stored_file_id: 'f1',
+    media_type: 'image/png',
+    file_name: 'a.png',
+  };
+  const file = {
+    piece: 'file',
+    stored_file_id: 'f2',
+    media_type: 'text/plain',
+    file_name: 'b.txt',
+    byte_count: 3,
+  };
+  const ended: [ConversationEventKind, unknown] = [
+    'turn_ended',
+    { ending: 'completed', error_summary: null },
+  ];
+  const sent = (recipient: object): [ConversationEventKind, unknown] => [
+    'message_to_agent',
+    {
+      content: [{ piece: 'text', text: 'Is 44 px enough?' }],
+      sender_label: 'w',
+      sender: worker,
+      recipient,
+    },
+  ];
+  const database = projected([
+    // 1-3: the Chief's question opens a turn in which only agents speak.
+    [
+      'prompt',
+      {
+        sender_label: 'Chief',
+        content: [{ piece: 'text', text: 'Yes.' }],
+        mode: 'queue',
+        sender: chief,
+        recipient: worker,
+      },
+    ],
+    sent(chief),
+    ended,
+    // 4-5: a send-back from the owner and an approval from the Chief, with a file each.
+    [
+      'prompt',
+      opener([decision(owner, 'Make it one line.', 1), decision(chief, null, 1)], [image, file]),
+    ],
+    ended,
+    // 6-7: an opener recorded before decisions were recorded.
+    ['prompt', opener([])],
+    ended,
+  ]);
+  database.read((sql) => {
+    const keys = (lens: 'focus' | 'full') =>
+      read_page(sql, 'c', lens).items.flatMap((item) =>
+        item.kind === 'work_group' ? [] : [item.key],
+      );
+    // The first turn keeps its line in Focus, though its rows leave. The decision row shows
+    // without a line, as its turn showed none before.
+    expect(keys('focus')).toEqual(['turn:e1', 'e4']);
+    expect(keys('full')).toEqual([
+      'e1',
+      'turn:e1',
+      'e2',
+      'e3',
+      'e4',
+      'turn:e4',
+      'e5',
+      'e6',
+      'turn:e6',
+      'e7',
+    ]);
+    const body = (sequence: number) => {
+      const item = read_page(sql, 'c', 'full').items.find((each) => each.key === `e${sequence}`);
+      return item?.kind === 'row' && item.body.kind === 'inline' ? item.body.value : null;
+    };
+    expect(body(4)).toMatchObject({
+      kind: 'prompt',
+      worker_step: {
+        decisions: [
+          {
+            decision: 'send_back',
+            field_label: 'Wireframe',
+            decided_by: owner,
+            decided_by_label: 'Khushal',
+            note: 'Make it one line.',
+            attachments: [{ piece: 'image', stored_file_id: 'f1' }],
+            in_focus: true,
+          },
+          {
+            decided_by: chief,
+            note: null,
+            attachments: [{ piece: 'file', stored_file_id: 'f2' }],
+            in_focus: false,
+          },
+        ],
+        brief: BRIEF,
+      },
+    });
+    // An old opener is all brief, its note included.
+    expect(body(6)).toMatchObject({ worker_step: { decisions: [], brief: BRIEF } });
   });
 });

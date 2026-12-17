@@ -1,4 +1,7 @@
 import type { Principal } from '../core/contracts.ts';
+import { actor_name } from '../agent_identity/data.ts';
+import { WORKER_STEP_SENDER_LABEL, type StepDecision } from '../conversation/events.ts';
+import type { DecisionCommand, Ticket } from '../tickets/contracts.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
@@ -12,7 +15,7 @@ import { manual_start_exempt } from '../conversation/start_admission/index.ts';
  */
 import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
 import { automatic_ticket_admitted } from './automatic_work.ts';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
 import {
   PromptDeliveryStarted,
   PromptDeliveryQueued,
@@ -47,7 +50,6 @@ import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
 } from './logic/worker_step_prompt.ts';
-export const LOOP_SENDER_LABEL = 'loop';
 export type WorkerStepDeliveryFate =
   'started' | 'queued' | 'injected' | 'refused' | 'uncertain' | 'suppressed';
 export class WorkerStepStartResult {
@@ -89,6 +91,41 @@ export interface WorkerStepStartOptions {
   upload_service?: VideoUploadService;
 }
 /** The pictures and files a saved decision command carries. */
+/**
+ * What the opener's decision notes record about their decisions, for its prompt row. The record
+ * stops at a note whose decide operation is missing: its words and the rest stay in the brief.
+ */
+function step_decisions(
+  sql: ReadSql,
+  ticket: Ticket,
+  feedback: readonly {
+    model_text: string;
+    decision: { command_json: string; actor_kind: Principal['kind']; actor_id: string } | undefined;
+  }[],
+): StepDecision[] {
+  const recorded: StepDecision[] = [];
+  for (const row of feedback) {
+    if (row.decision === undefined) break;
+    const command = JSON.parse(row.decision.command_json) as Partial<DecisionCommand> & {
+      expected_proposal_revision?: number;
+    };
+    if (command.decision === undefined || command.field === undefined) break;
+    const decided_by = { kind: row.decision.actor_kind, id: row.decision.actor_id } as Principal;
+    const proposal_id = command.proposal_id ?? command.expected_proposal_revision ?? null;
+    recorded.push({
+      decision: command.decision,
+      field_label:
+        ticket.workflow.fields.find((field) => field.id === command.field)?.label ?? command.field,
+      proposal_id: proposal_id === null ? null : Number(proposal_id),
+      decided_by,
+      decided_by_label: actor_name(sql, decided_by),
+      note: command.message ?? null,
+      attachment_count: command.attachments?.length ?? 0,
+      worker_text: row.model_text,
+    });
+  }
+  return recorded;
+}
 function decision_attachments(command_json: string | null): SentPiece[] {
   if (command_json === null) return [];
   const command = JSON.parse(command_json) as { attachments?: SentPiece[] };
@@ -222,27 +259,28 @@ async function _admitted_start_ready_worker_step(
         database.write((sql) => {
           ensure_workspace_activity(sql, ticket_id, options.now());
         });
+        // The attempt's decision notes go first, each with the pictures and files its decide
+        // operation carried. The opener's prompt row records who decided what.
+        const feedback = database.read((sql) =>
+          step_attempts.decision_notes(sql, attempt_id).map((note) => ({
+            decision_id: note.operation_id,
+            model_text: note.text,
+            decision: sql.get<{
+              command_json: string;
+              actor_kind: Principal['kind'];
+              actor_id: string;
+            }>(
+              'SELECT command_json,actor_kind,actor_id FROM api_operations WHERE operation_id=? AND ticket_id=?',
+              [note.operation_id, ticket_id],
+            ),
+          })),
+        );
+        const recorded_decisions = database.read((sql) => step_decisions(sql, claimed, feedback));
         const delivered = await conversation_start.send_to_ticket_conversation(
           system,
           database,
           ticket_id,
           async (sending_into) => {
-            // The attempt's decision notes go first, each with the pictures and files its decide
-            // operation carried.
-            const feedback = database.read((sql) =>
-              step_attempts.decision_notes(sql, attempt_id).map((note) => ({
-                decision_id: note.operation_id,
-                model_text: note.text,
-                decision: sql.get<{
-                  command_json: string;
-                  actor_kind: Principal['kind'];
-                  actor_id: string;
-                }>(
-                  'SELECT command_json,actor_kind,actor_id FROM api_operations WHERE operation_id=? AND ticket_id=?',
-                  [note.operation_id, ticket_id],
-                ),
-              })),
-            );
             inline_budget.remaining = inline_image_budget(
               feedback.flatMap((row) => decision_attachments(row.decision?.command_json ?? null)),
             ).remaining;
@@ -286,9 +324,10 @@ async function _admitted_start_ready_worker_step(
           {
             conversation_id: claimed.conversation_id,
             created_conversation_id: conversation_start.new_conversation_id(),
-            sender_label: LOOP_SENDER_LABEL,
+            sender_label: WORKER_STEP_SENDER_LABEL,
             mode: conversation_is_running ? 'steer' : 'queue',
             sender_message_id,
+            step_decisions: recorded_decisions,
             recording_receipt: {
               sender_id: '',
               submission_id: sender_message_id,
@@ -405,7 +444,7 @@ export async function tell_a_worker_it_lost_its_memory(
           text_message_content(mid_step_memory_loss_prompt(ticket)),
           {
             conversation_id,
-            sender_label: LOOP_SENDER_LABEL,
+            sender_label: WORKER_STEP_SENDER_LABEL,
             mode: 'steer',
             sender_message_id,
             worker_type_registry: options.worker_type_registry,

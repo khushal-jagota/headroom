@@ -164,6 +164,29 @@ export class BackgroundTaskEndedEventPayload {
   }
 }
 
+/** The sender label of the prompt that opens or resumes a Ticket's Worker step. */
+export const WORKER_STEP_SENDER_LABEL = 'loop';
+
+/**
+ * A decision on a Ticket proposal, as the Worker step opener that carries it records it: what
+ * was decided, on which field, by whom, and the note. The opener's words for the Worker start
+ * with each decision's `worker_text`, in order, each followed by a blank line.
+ */
+export interface StepDecision {
+  readonly decision: 'approve' | 'send_back';
+  /** The field's label when the decision was made, such as "Wireframe". */
+  readonly field_label: string;
+  readonly proposal_id: number | null;
+  readonly decided_by: Principal;
+  /** The decider's name when the decision was made. */
+  readonly decided_by_label: string;
+  readonly note: string | null;
+  /** Pictures and files sent with the note. They follow the opener's words. */
+  readonly attachment_count: number;
+  /** This decision's words in the opener, exactly as the Worker received them. */
+  readonly worker_text: string;
+}
+
 export class PromptEventPayload {
   readonly kind = ConversationEventKind.prompt;
   readonly content: MessageContent;
@@ -176,6 +199,8 @@ export class PromptEventPayload {
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
+  /** The decisions a Worker step opener carries, in the order its words give them. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -187,6 +212,7 @@ export class PromptEventPayload {
     recovery_references?: readonly DeploymentRecoveryReference[];
     reconciles_sequence?: number | null;
     system_generated?: boolean;
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -202,6 +228,7 @@ export class PromptEventPayload {
     this.reconciles_sequence =
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 

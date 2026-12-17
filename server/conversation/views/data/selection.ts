@@ -257,6 +257,7 @@ export class Selection {
         case 'answer_applied':
         case 'dangerous_mode_released':
         case 'explicit_reply_missing':
+        case 'message_to_agent':
           continue;
         case 'tool_call_started':
           if (subagents?.kind !== 'completed_tool') continue;
@@ -268,7 +269,7 @@ export class Selection {
           condition =
             "AND kind IN ('prompt','turn_ended') AND " +
             (kind === 'prompt'
-              ? "(json_extract(payload,'$.sender.kind') IS NOT NULL OR json_extract(payload,'$.sender_label')='owner')"
+              ? "(json_extract(payload,'$.sender.kind') IS NOT NULL OR json_extract(payload,'$.sender_label')='owner' OR json_extract(payload,'$.step_decisions') IS NOT NULL)"
               : "json_extract(payload,'$.ending')<>'completed'");
       }
       const parameters = [this.id, kind, sequence];

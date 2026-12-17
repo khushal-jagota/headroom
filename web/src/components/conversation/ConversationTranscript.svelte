@@ -10,6 +10,7 @@
   import { MessageExits } from "../../lib/conversation/messageExits";
   import ViewItem from "./view/ViewItem.svelte";
   import UserMessage from "./UserMessage.svelte";
+  import WorkerStepMessage from "./WorkerStepMessage.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { reconcileDisplaySlots, type MessageDisplaySlot } from "../../lib/conversation/displaySlots";
   import MessagePieces from "./MessagePieces.svelte";
@@ -175,6 +176,8 @@
         hidden={lens !== "full"}
         {conversationId}
       />
+    {:else if item.row.kind === "prompt" && item.row.workerStep}
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if isPromptRow(item.row)}
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
