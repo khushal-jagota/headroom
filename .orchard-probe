@@ -24,9 +24,10 @@ test('Orchard review',async({browser})=>{
  try{
  for(const [name,version] of Object.entries(versions))servers.push({name,version,server:await version.startServer(opts)})
  for(const shape of ['5000','short']){
+ for(const lens of ['focus','full']){
  const targets=[]
  for(const {name,version,server} of servers){
-   const id='orchard'+shape
+   const id='orchard'+shape+lens
    const ticket=await createTicketConversation(server,{conversationId:id,title:'Orchard review'})
    console.log('seed',name,shape)
    await promisify(execFile)(process.execPath,['.orchard-seed.mjs',server.dbPath,id,shape,ticket,name],{cwd:version.REPO_ROOT,env:server.environment})
@@ -37,7 +38,6 @@ test('Orchard review',async({browser})=>{
    await post(server,'/api/test/signals/'+id+'/message',{kind:'ticket',id:ticket,label:'Orchard review',text:'The orchard survey is ready.'})
    targets.push({name,server,ticket,id})
  }
- for(const lens of ['focus','full']){
  const sessions=[]
  for(let trial=0;trial<repeat;trial++)for(const target of trial%2?[...targets].reverse():targets){
   const {name,server,ticket,id}=target
@@ -56,7 +56,7 @@ test('Orchard review',async({browser})=>{
        if(p?.conversation_id===id&&p.items.length&&!w.loaded){
         w.loaded={snapshot:t-w.began,seq:d.coverage.through_sequence,lens:p.lens,older:p.older,items:p.items.length}
        }
-       if(!w.target||w.arrived||!d?.coverage||d.coverage.through_sequence<w.expected)return
+       if(!w.target||w.arrived||d?.coverage?.through_sequence!==w.expected||(d.conversation_id??p?.conversation_id)!==id||(d.lens??p?.lens)!==lens)return
        const hasBody=w.target==='late'||JSON.stringify(d.upserts??p?.items??[]).includes(w.target)
        if(hasBody)w.arrived={socket:t-w.began,seq:d.coverage.through_sequence,kind:frame.kind}
      })}
@@ -81,6 +81,7 @@ test('Orchard review',async({browser})=>{
   const meta={name,lens,shape}
   save('open',{...meta,trial,...open})
   expect(open.lens).toBe(lens)
+  expect(open.seq).toBe(shape==='short'?5000:Number(shape))
   expect(open.older).toBeTruthy()
   await settleAnimations(page)
   await page.waitForFunction(()=>!document.querySelector('[data-conversation-dock-transition]'))
@@ -134,9 +135,9 @@ test('Orchard review',async({browser})=>{
        }
        requestAnimationFrame(frame)
      })
-     if(sent&&!(await sent).ok)throw Error('POST failed')
-     const entry=performance.getEntriesByType('resource').filter(e=>e.name.endsWith(end)).at(-1) as PerformanceResourceTiming
-     const result={...w.arrived,draw,http:entry?.responseEnd-entry?.requestStart,answer:entry?.responseEnd-w.began,status:entry?.responseStatus}
+     if(sent){const res=await sent;await res.text();if(!res.ok)throw Error('POST failed')}
+     const entry=performance.getEntriesByType('resource').filter(e=>e.name.endsWith(end)&&e.startTime>=w.began).at(-1) as PerformanceResourceTiming
+     const result={...w.arrived,draw,...(entry?{http:entry.responseEnd-entry.requestStart,answer:entry.responseEnd-w.began,status:entry.responseStatus}:{})}
      w.target=null
      if(late){
       const response=await fetch('/api/conversation/conversations/'+id+'/view/pages?lens=full&direction=newer')
@@ -149,14 +150,15 @@ test('Orchard review',async({browser})=>{
    },{marker,id,ticket,call,action,expected:session.seq+1})
    save(action,{name,shape,lens,r,...sample})
    expect(sample.seq).toBe(session.seq+1)
+   if(action==='send')expect(sample.status).toBe(200)
    session.seq=sample.seq
    await settleAnimations(page)
   }
   if(action==='reply')for(const {page,name} of sessions)await page.screenshot({path:join(dir,name+'-'+shape+'-'+lens+'.png')})
  }
  for(const {context} of sessions)await context.close()
- }
  for(const {server,id} of targets)await post(server,'/api/test/signals/'+id+'/finish')
+ }
  }
  }finally{for(const {version,server} of servers){
     await version.stopServer(server)
