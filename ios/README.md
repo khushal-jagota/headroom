@@ -664,7 +664,8 @@ item is quiet, and a failure says so in red. An item with more to show opens in 
 a card, with a copy button. A run of tool calls says what it did in one sentence, such as
 "Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
 asks, safety checks, commands, model changes and messages between agents are their own
-items. The words and icons are ported from the web's code, so both apps say the same thing.
+items. A request that still waits for the owner shows its answer card in place of its
+item. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
