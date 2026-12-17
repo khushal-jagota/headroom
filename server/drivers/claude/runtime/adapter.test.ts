@@ -32,7 +32,6 @@ import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../../testing/uncontained_supervision.ts';
-import { ClaudeBackground } from './background.ts';
 import {
   CLAUDE_BACKGROUND_HISTORY_LIMIT,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
@@ -663,49 +662,6 @@ it.each([null, 'existing-session'])(
   },
 );
 
-// The hand-back fixture never evicts a task or list UUID. A replay after both
-// histories roll over must not create another start or wake another turn.
-it('ignores a list and notice for an evicted agent run', async () => {
-  const report = vi.fn(async () => {});
-  const wake = vi.fn(async () => {});
-  const background = new ClaudeBackground({ report }, wake);
-  const task = { description: 'Archive', task_type: 'local_agent', run_id: 'r1' };
-  const list = (task_id: string) =>
-    background.take_background({
-      type: 'system',
-      subtype: 'background_tasks_changed',
-      uuid: 'list-' + task_id,
-      tasks: [{ ...task, task_id }],
-    });
-  const done = (task_id: string) =>
-    background.take_background({
-      type: 'system',
-      subtype: 'task_notification',
-      task_id,
-      run_id: task.run_id,
-      status: 'completed',
-    });
-  for (let i = 0; i <= CLAUDE_BACKGROUND_HISTORY_LIMIT; i++) {
-    const task_id = String(i);
-    await background.take_background({
-      ...task,
-      type: 'system',
-      subtype: 'task_started',
-      task_id,
-      is_backgrounded: true,
-    });
-    await list(task_id);
-    await done(task_id);
-  }
-  expect(wake).toHaveBeenCalledTimes(CLAUDE_BACKGROUND_HISTORY_LIMIT + 1);
-  report.mockClear();
-  wake.mockClear();
-  await list('0');
-  await done('0');
-  expect(report).not.toHaveBeenCalled();
-  expect(wake).not.toHaveBeenCalled();
-});
-
 // Risk: a root task hand-back after the prompted turn ends previously lost every event.
 // Recorded through the real driver capture tee with Claude 2.1.322 / Haiku on 2026-11-24.
 // The nested Bash task also finishes first. It must not start a parent turn.
@@ -747,14 +703,32 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
     const start = frames.find((f) => f.subtype === 'task_started')!;
     const done = frames.findLast((f) => f.subtype === 'task_notification')!;
     const emit = (value: ClaudeSdkMessage) => deliver({ value, done: false });
+    // Fill both bounded histories during the prompt. After the reply ends,
+    // a replay of the first list and notice must not start another turn.
+    const fill = CLAUDE_BACKGROUND_HISTORY_LIMIT + 1;
+    const membership = (task_id: string) => ({
+      ...list,
+      uuid: 'list-' + task_id,
+      tasks: [{ ...start, task_id, tool_use_id: undefined }],
+    });
+    for (let i = 0; i < fill; i++) {
+      const task_id = 'archive-' + i;
+      emit({ ...start, task_id, tool_use_id: task_id });
+      emit(membership(task_id));
+      emit({ ...done, task_id, tool_use_id: task_id });
+    }
     // Withhold the final list. The notification alone must end the run and wake the reply.
     for (const frame of frames)
       if (frame === list || frame.subtype !== 'background_tasks_changed') emit(frame);
     await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
     const tasks = () =>
-      reported.filter(
-        (e) => e instanceof BackgroundTaskStarted || e instanceof BackgroundTaskEnded,
-      );
+      reported
+        .filter((e) => e instanceof BackgroundTaskStarted || e instanceof BackgroundTaskEnded)
+        .slice(2 * fill);
+    emit(membership('archive-0'));
+    emit({ ...done, task_id: 'archive-0', tool_use_id: 'archive-0' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(start_agent_turn).toHaveBeenCalledOnce();
     expect(tasks()).toEqual([
       new BackgroundTaskStarted({
         task_id: String(start.task_id),
@@ -820,10 +794,10 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
     // A fresh list can restore membership before the start arrives. The
     // earlier omission must not end the run ahead of its actual notice.
     const relisted = { ...start, run_id: 'r7', tool_use_id: 'seventh' };
-    const membership = { ...list, tasks: [{ ...relisted, tool_use_id: undefined }] };
-    emit({ ...membership, uuid: 'listed' });
+    const seventh = { ...list, tasks: [{ ...relisted, tool_use_id: undefined }] };
+    emit({ ...seventh, uuid: 'listed' });
     emit({ ...empty, uuid: 'omitted' });
-    emit({ ...membership, uuid: 'relisted' });
+    emit({ ...seventh, uuid: 'relisted' });
     emit(relisted);
     emit({ ...done, run_id: 'r7', tool_use_id: 'seventh' });
     await vi.waitFor(() => expect(tasks()).toHaveLength(16));
