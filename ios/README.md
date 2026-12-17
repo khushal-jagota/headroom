@@ -657,9 +657,8 @@ to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
 Focus includes messages between agents in both directions, blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
-Earlier pages and deferred bodies load on demand. The thread draws no clock while a
-turn runs. When the turn and its background work end, “Worked for” follows the turn's
-last row. A stopped turn ends with its stopped line instead.
+Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
+settled work. Earlier messages in Focus exclude steps and work notes.
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Every item that is not a message is one 32-point row, drawn as the web draws it: a
 16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished

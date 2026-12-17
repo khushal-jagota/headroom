@@ -145,23 +145,33 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
-    /// The status line says a running turn. Its line joins the thread only when the turn and
-    /// its background work end, after the turn's last row.
-    func testFinishedTurnLineWaitsForBackgroundWorkThenEndsTheTurn() async throws {
-        let turn: [String: Any] = ["kind": "turn", "key": "turn:e1", "order": ["sequence": 1, "slot": 1], "settled": true,
-                                   "stopped": false, "ending": "completed", "duration_seconds": 30]
-        let answer: [String: Any] = ["kind": "row", "key": "e2", "row_kind": "agent_message", "turn_key": "turn:e1",
-                                     "order": ["sequence": 2, "slot": 0],
-                                     "body": ["kind": "inline", "value": ["kind": "agent_message", "to_owner": true, "content": [["piece": "text", "text": "Done"]]]]]
-        let work: [String: Any] = ["key": "turn:e1", "hidden_in_focus": false, "started_at_unix_milliseconds": 10000, "duration_seconds": 40]
+    func testFocusWorkTimingNeedsNoFullSnapshot() async throws {
+        let model = ConversationModel()
+        model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")
-        await service.setSnapshot(Self.snapshot([turn, answer], rest: ["background_work": work]))
-        let model = ConversationModel(); model.conversationID = "conv_1"
-        await model.refresh(using: service, transcript: true)
-        model.status?.activity = .background
-        XCTAssertEqual(model.rows.map(\.id), ["e2"])
-        model.status?.activity = .idle
-        XCTAssertEqual(model.rows.map(\.id), ["e2", "turn:e1"])
+        model.beginTail()
+        func apply(_ json: String) async throws {
+            let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(json.utf8))
+            let applied = await model.applyTail(.snapshot(snapshot), using: service)
+            XCTAssertTrue(applied)
+            await model.settleSideReads()
+        }
+        try await apply(#"""
+        {"coverage":{"through_sequence":5},"status":{"authority":"current","turn_running":false,
+          "rest":{"plan_progress":{},"latest_turn":{"key":"turn:e4","changed_through_sequence":5}}},
+          "page":{"items":[{"kind":"turn","key":"turn:e1","order":{"sequence":1,"slot":1},"changed_through_sequence":2},
+                           {"kind":"row","key":"e3","row_kind":"prompt","order":{"sequence":3,"slot":0}},
+                           {"kind":"turn","key":"turn:e4","order":{"sequence":4,"slot":1},"changed_through_sequence":5}]}}
+        """#)
+        XCTAssertNil(model.hiddenWorkTurn)
+        try await apply(#"""
+        {"coverage":{"through_sequence":9},"status":{"authority":"current","turn_running":false,
+          "rest":{"plan_progress":{},"background_work":{"key":"turn:e6","hidden_in_focus":true,
+          "started_at_unix_milliseconds":10000,"duration_seconds":40}}},"page":{"items":[]}}
+        """#)
+        XCTAssertEqual(model.hiddenWorkTurn?.durationSeconds, 40)
+        let reads = await service.requestedLenses
+        XCTAssertTrue(reads.isEmpty)
     }
 
     func testPreviewStatusDecodesPendingRequestsElapsedStartAndActivity() throws {
@@ -1820,26 +1830,32 @@ import UniformTypeIdentifiers
 
     // The old projection discarded every bodyless head and had no scoped reads.
     // These cases cover the wire-to-display boundary in the existing Foundation host.
-    func testStepsAndWorkNotesStayInFull() async throws {
+    func testStepsAndWorkNotesStayInFullWhenEarlierMessagesOpenInFocus() async throws {
         let fixture = Self.structuredProjection()
         let service = ConversationStub(fate: "started")
         await service.setSnapshot(Self.snapshot(fixture.timeline))
+        // Include real steps as well as their group so that the fold exercises both filters.
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn + fixture.calls, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let model = ConversationModel(); model.conversationID = "conv_1"
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.rows.map(\.id), ["latest", "turn"])
+        XCTAssertEqual(model.rows.map(\.id), ["turn", "latest"])
         let head = try XCTUnwrap(model.items.first { $0.key == "turn" })
+        await model.toggleScope(head, using: service)
+        XCTAssertEqual(model.rows.map(\.id), ["turn", "earlier", "latest"])
+        XCTAssertTrue(model.rows.last?.breakBefore == true)
+        await model.toggleScope(head, using: service)
+        XCTAssertEqual(model.rows.map(\.id), ["turn", "latest"])
 
         model.lens = .full
         await model.refresh(using: service, transcript: true)
         await model.loadScope(head, using: service)
-        XCTAssertEqual(model.rows.map(\.id), ["earlier", "narration", "group", "latest", "turn"])
+        XCTAssertEqual(model.rows.map(\.id), ["turn", "earlier", "narration", "group", "latest"])
         let group = try XCTUnwrap(model.items.first { $0.kind == "work_group" })
         let steps = try JSONSerialization.data(withJSONObject: ["items": fixture.calls, "older": NSNull()])
         try await service.setScope(.init(kind: "work_group", key: group.key), data: steps)
         await model.toggleScope(group, using: service)
-        XCTAssertEqual(model.rows.map(\.presentation), [.narration, .narration, .workGroup, .tool, .tool, .message, .turn])
+        XCTAssertEqual(model.rows.map(\.presentation), [.turn, .narration, .narration, .workGroup, .tool, .tool, .message])
     }
 
     func testFullScopeSurvivesReconnectAndReceivesScopedTailChanges() async throws {

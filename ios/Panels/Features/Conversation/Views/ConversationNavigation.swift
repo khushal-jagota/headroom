@@ -459,6 +459,13 @@ struct ConversationThread: View {
         guard let generic = body.answerSentence, let specific = body.answerSentence(machineName: name) else { return row.note }
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
+    /// Focus can show a task whose turn it hides: the turn's clock stands above that task.
+    private func workHead(_ turn: ConversationStatus.BackgroundWork) -> some View {
+        ConversationTurnClock(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
+                              settled: true, duration: nil, activityUnknown: activityUnknown)
+            .padding(.bottom, 16)
+    }
+
     var body: some View {
         let layout = model.threadLayout
         ScrollViewReader { proxy in
@@ -492,7 +499,12 @@ struct ConversationThread: View {
                             .padding(.bottom, 16)
                             .accessibilityIdentifier("conversation-transcript-loading")
                     }
+                    // Focus can show a task without its turn. Put the clock above the first such row.
+                    let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
+                        layout.shown.first { $0.item?.turnKey == turn.key }?.id
+                    }
                     ForEach(layout.shown) { row in
+                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
                         threadRow(row, layout: layout)
                     }
                     // Status also names requests outside the retained transcript.
@@ -505,6 +517,7 @@ struct ConversationThread: View {
                         ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
                             .padding(.top, 16).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
+                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn).padding(.top, 16) }
                 }
                 }.padding(.horizontal, 20).padding(.bottom, 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))

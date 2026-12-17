@@ -55,9 +55,25 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var turn: some View {
         if let item = row.item {
-            // Only a finished turn reaches the thread. Its background work can outlast it.
-            let work = model.status?.rest.backgroundWork.flatMap { $0.key == item.key ? $0 : nil }
-            ConversationStatusLineView(line: ConversationItemPresentation.workedLine(durationSeconds: work?.durationSeconds ?? item.durationSeconds), accent: false)
+            let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
+                                              settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
+            let head = clock.head
+            let folded = model.lens == .focus && item.settled == true && (item.foldedMessageCount ?? 0) > 0
+            Group {
+                if folded {
+                    // The one place to open what this turn said before its answer.
+                    Button { Task { await model.toggleScope(item, using: store.client) } } label: {
+                        ConversationStatusLineView(line: .init(mark: head.mark, words: head.words + " · " + ConversationItemPresentation.earlierMessages(item.foldedMessageCount ?? 0)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ConversationItemPressStyle())
+                    .frame(minHeight: 32)
+                    .accessibilityValue(row.scopeExpanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("conversation-turn-disclosure")
+                } else {
+                    clock
+                }
+            }
             scopeFooter(item)
         }
     }
@@ -423,6 +439,52 @@ struct ConversationCopyButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(copied ? "Copied" : "Copy")
+    }
+}
+
+/// "Working for 2m 14s" with the ring, counting from the moment the prompt landed.
+struct ConversationElapsedLine: View {
+    let startedAt: Int64?
+    var body: some View {
+        if let startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                ConversationStatusLineView(line: .init(mark: .ring, words: "Working for " + ConversationItemPresentation.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000)))))
+            }
+        } else {
+            ConversationStatusLineView(line: .init(mark: .ring, words: "Working"))
+        }
+    }
+}
+
+/// A turn's clock: "Working for 2m 14s" with the ring while the turn runs, or while its
+/// background work runs after the turn ended (the server's backgroundWork); then "Worked
+/// for 7m", from the work's own duration when the server gives one.
+struct ConversationTurnClock: View {
+    let model: ConversationModel
+    let key: String
+    let startedAt: Int64?
+    let settled: Bool
+    let duration: Double?
+    let activityUnknown: Bool
+
+    private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
+    private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
+    private var waitingFor: String? {
+        guard live, model.status?.activity == .waitingForYou else { return nil }
+        return model.status?.pendingUserInput != nil ? "Needs your answer"
+            : model.status?.pendingPermission != nil ? "Needs your approval" : ConversationActivity.waitingForYou.busyWords
+    }
+    var head: ConversationStatusLine {
+        ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,
+                                              activityUnknown: activityUnknown, waitingFor: waitingFor)
+    }
+    var body: some View {
+        if live, !activityUnknown, waitingFor == nil {
+            // Counts from the moment the prompt landed.
+            ConversationElapsedLine(startedAt: startedAt)
+        } else {
+            ConversationStatusLineView(line: head, accent: false)
+        }
     }
 }
 

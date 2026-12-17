@@ -547,9 +547,7 @@ import UniformTypeIdentifiers
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus? {
         didSet {
-            // A turn's line waits for its background work, so that work's end redraws the rows.
-            if oldValue?.requests != status?.requests || oldValue?.activity != status?.activity
-                || oldValue?.rest.backgroundWork != status?.rest.backgroundWork { projectionRevision += 1 }
+            if oldValue?.requests != status?.requests { projectionRevision += 1 }
         }
     }
     var hasUnread = false
@@ -858,10 +856,8 @@ import UniformTypeIdentifiers
             guard !supersededIDs.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
-                // Only a finished turn has a line in the thread: the status line says a running
-                // one, and a stopped turn ends with its stopped line.
-                let background = status?.activity == .background && status?.rest.backgroundWork?.key == item.key
-                guard item.settled == true, !background, item.stopped != true, item.ending != "interrupted" else { return nil }
+                if lens == .focus && item.settled == true && item.ending == "interrupted" { return nil }
+                if item.settled == true && item.stopped == true && (item.toolCallCount ?? 0) == 0 && (item.foldedMessageCount ?? 0) == 0 { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .turn, scopeExpanded: lens == .full || scope.map { expandedScopes.contains($0) } == true,
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
@@ -934,18 +930,6 @@ import UniformTypeIdentifiers
             ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
-        // A turn's line ends the turn: it stands after the turn's last row.
-        var lastOfTurn: [String: Int] = [:]
-        for (index, row) in combined.enumerated() { if let key = row.item?.turnKey { lastOfTurn[key] = index } }
-        var ended: [Int: [ConversationRow]] = [:]
-        var ordered: [ConversationRow] = []
-        for (index, row) in combined.enumerated() {
-            if row.presentation == .turn, let key = row.item?.key, let end = lastOfTurn[key], end > index {
-                ended[end, default: []].append(row)
-            } else { ordered.append(row) }
-            ordered.append(contentsOf: ended[index] ?? [])
-        }
-        combined = ordered
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         var previousAgentMessage = false
         for index in combined.indices {
@@ -1368,6 +1352,11 @@ import UniformTypeIdentifiers
     /// Tests run code here, in the wait between a read's answer and its admission.
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
+
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
+    }
 
     // MARK: Side reads
 
