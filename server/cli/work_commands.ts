@@ -756,10 +756,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         as_json,
         [
           `Agents working: ${scalar(result.running_conversations)}`,
-          ...result.agents.map((agent) => {
-            const owner = agent.kind === 'chief' ? 'Chief' : `${agent.kind} ${agent.id}`;
-            return `${owner} · ${agent.title} · ${agent.activity}`;
-          }),
+          ...result.agents.flatMap((agent) => [
+            `${agent.kind} · ${agent.title} · ${agent.machine_name} · ${agent.activity} · background tasks: ${scalar(agent.background_task_count)}`,
+            ...agent.background_tasks.map((task) => {
+              const age =
+                task.started_at === null ? 'age unknown' : `age ${age_text(task.started_at)}`;
+              return `  ${task.task_description} · ${age} · time without progress unknown`;
+            }),
+          ]),
         ].join('\n'),
       );
     }

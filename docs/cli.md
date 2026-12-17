@@ -33,7 +33,7 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
 
-`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief and the current activity (`starting`, `working`, `waiting_for_you`, or `background`). Use `--json` for the response from `GET /api/navigation/view/working-agents`.
+`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Panels cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
 
 **Review is one read.** `review` lists one row per [web Review card](review.md), oldest first. The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 

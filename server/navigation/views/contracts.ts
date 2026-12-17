@@ -44,7 +44,15 @@ export interface ReviewMessage {
   waiting_since: number;
 }
 
+export interface WorkingTask {
+  task_description: string;
+  started_at: number | null;
+}
 export interface WorkingAgent {
+  machine_id: string;
+  machine_name: string;
+  background_task_count: number;
+  background_tasks: WorkingTask[];
   conversation_id: string;
   kind: 'chief' | 'manager' | 'ticket';
   id: string;

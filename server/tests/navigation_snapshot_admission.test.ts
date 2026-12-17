@@ -1,3 +1,5 @@
+import { run } from '../cli/main.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
@@ -85,9 +87,13 @@ async function setup(
     });
   }
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
-  producer.bind_runtime(() =>
-    asking
-      ? { pending_permission_ask_ids: new Set(['ask']), pending_user_input_questions: new Map() }
+  const running = new Set<string>();
+  producer.bind_runtime((id) =>
+    asking || running.has(id)
+      ? {
+          pending_permission_ask_ids: new Set(asking ? ['ask'] : []),
+          pending_user_input_questions: new Map(),
+        }
       : null,
   );
   producer.initialize();
@@ -122,6 +128,7 @@ async function setup(
     app,
     database,
     ticketId,
+    running,
     admission,
     producer,
     navigation,
@@ -159,9 +166,63 @@ test('navigation_snapshot_admission', async () => {
   }
 });
 
+// Reuse the snapshot's loopback server to exercise CLI transport, numbers and JSON.
+async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string) {
+  const parent = manager(f.database, 'Design');
+  const ticket = create(f.database, { title: 'Check icons' });
+  const start = Math.floor(Date.now() / 1000) - 7200;
+  f.running.add('actual');
+  f.database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at,machine_id) VALUES('icons','codex','fixture','/synthetic','full',0,?)",
+      [ORIGINAL_MAC_MACHINE_ID],
+    );
+    start_conversation(tx, ticket.id, 'icons');
+    // Both the Manager and Chief refer to the same working conversation.
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'actual')", [
+      'manager_' + parent,
+    ]);
+    tx.run("INSERT INTO conversation_events VALUES('actual',1,'agent_message','{}',0)");
+    tx.run("INSERT INTO conversation_events VALUES('icons',1,'background_task_started',?,?)", [
+      JSON.stringify({ task_id: 'build', task_description: 'npm run build' }),
+      start,
+    ]);
+    tx.run(
+      "INSERT INTO conversation_background_tasks VALUES('icons','build','npm run build'),('icons','preview','Preview')",
+    );
+  });
+  expect(advance(f.database, ticket).stage).toBe('done');
+  const cli = (...args: string[]) =>
+    run(['agent', 'list', ...args], { PLAN_SERVER_URL: base, PLAN_ACTOR: 'chief' });
+  const data = JSON.parse((await cli('--json')).stdout);
+  const count = (await f.app.inject(snapshotPath)).json().content.counts.running_conversations;
+  expect(count).toBe(2);
+  expect(data.running_conversations).toBe(count);
+  expect(data.agents).toHaveLength(count);
+  expect(data.agents).toMatchObject([
+    { kind: 'chief', activity: 'working', background_task_count: 0 },
+    {
+      kind: 'ticket',
+      id: ticket.id,
+      activity: 'background',
+      machine_id: ticket.machine_id,
+      background_task_count: 2,
+      background_tasks: [
+        { task_description: 'npm run build', started_at: start },
+        { task_description: 'Preview', started_at: null },
+      ],
+    },
+  ]);
+  const human = (await cli()).stdout;
+  expect(human).toContain('Agents working: 2');
+  expect(human).toContain('ticket · Check icons · Home · background · background tasks: 2');
+  expect(human).toContain('npm run build · age 2h');
+  expect(human).toContain('Preview · age unknown');
+}
+
 // Distinct risk: inject bypasses Node's header parser. Reuse this fixture over loopback
 // to prove a large body survives the real HTTP boundary and both read admission gates.
-test('large POST snapshots remain reads during an update pause and stale screens', async () => {
+test('agent list agrees with navigation and large POST snapshots remain reads during update pauses', async () => {
   const f = await setup();
   const scope = {
     ...JSON.parse(decodeURIComponent(view)),
@@ -180,6 +241,7 @@ test('large POST snapshots remain reads during an update pause and stale screens
   expect(createDemoExposure().allows('POST', '/api/navigation/view/snapshot')).toBe(true);
   try {
     const base = await f.app.listen({ host: '127.0.0.1', port: 0 });
+    await checkAgentList(f, base);
     const read = () =>
       fetch(`${base}/api/navigation/view/snapshot`, {
         method: 'POST',
@@ -851,31 +913,29 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     const counts = (await f.app.inject(snapshotPath)).json().content.counts;
     expect(active.running_conversations).toBe(counts.running_conversations);
     expect(active.agents).toHaveLength(active.running_conversations);
-    expect(active.agents).toEqual(
-      expect.arrayContaining([
-        {
-          kind: 'chief',
-          id: 'chief',
-          title: 'Chief of Staff',
-          conversation_id: 'actual',
-          activity: 'waiting_for_you',
-        },
-        {
-          kind: 'ticket',
-          id: childMsg.id,
-          title: childMsg.title,
-          conversation_id: 'conv-child-msg',
-          activity: 'waiting_for_you',
-        },
-        {
-          kind: 'ticket',
-          id: childProp.id,
-          title: childProp.title,
-          conversation_id: 'conv-child-prop',
-          activity: 'waiting_for_you',
-        },
-      ]),
-    );
+    expect(active.agents).toMatchObject([
+      {
+        kind: 'chief',
+        id: 'chief',
+        title: 'Chief of Staff',
+        conversation_id: 'actual',
+        activity: 'waiting_for_you',
+      },
+      {
+        kind: 'ticket',
+        id: childMsg.id,
+        title: childMsg.title,
+        conversation_id: 'conv-child-msg',
+        activity: 'waiting_for_you',
+      },
+      {
+        kind: 'ticket',
+        id: childProp.id,
+        title: childProp.title,
+        conversation_id: 'conv-child-prop',
+        activity: 'waiting_for_you',
+      },
+    ]);
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     expect(ticketEntries()[0]).toMatchObject({
