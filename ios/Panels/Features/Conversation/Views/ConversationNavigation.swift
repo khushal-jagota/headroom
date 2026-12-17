@@ -682,10 +682,9 @@ struct ConversationThread: View {
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
-            // Measure the text below the gap, which can change on the first row.
             .onGeometryChange(for: ConversationReadingRow.Place.self) {
                 let onScreen = $0.frame(in: .scrollView(axis: .vertical))
-                let gap = layout.gapAbove[row.id] ?? 0
+                let gap = layout.textInset(for: row)
                 return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY + gap,
                                                     onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY,
                                                     gap: gap)

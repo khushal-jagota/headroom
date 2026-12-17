@@ -29,10 +29,12 @@ struct ConversationTranscriptRow: View {
     private var machineName: String? { store.machines.first { $0.machineId == model.presentedMachineId }?.name }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: ConversationThreadLayout.contentSpacing) {
             if row.breakBefore {
                 Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
-                    .padding(.top, 4).padding(.bottom, 10).accessibilityHidden(true)
+                    .padding(.top, 4)
+                    .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
+                    .accessibilityHidden(true)
             }
             switch row.presentation {
             case .turn: turn
