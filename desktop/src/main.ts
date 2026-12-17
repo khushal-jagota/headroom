@@ -37,6 +37,7 @@ import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindow
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
+import { focusWindow, handleWindowActivation } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
@@ -185,10 +186,7 @@ async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
   if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
   const window = await openScreensWindow(url.href);
-  if (!window) return;
-  if (window.isMinimized()) window.restore();
-  window.focus();
-  app.focus({ steal: true });
+  if (window) focusWindow(app, window);
 }
 
 /** The last screen if the app holds a server. Otherwise ask where the server lives. */
@@ -555,12 +553,10 @@ void app.whenReady().then(async () => {
   screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
   screenInterval.unref();
   holdNotificationStream(openRoute);
-  // A Mac app stays open with no window. A click on its Dock icon brings the window back.
-  app.on('activate', () => {
-    if (!mainWindow) {
-      if (serverAddress()) void openScreensWindow(lastScreenUrl());
-      else openWindow(ADDRESS_PAGE_URL);
-    }
+  // Dock activation and a direct second launch share the closed-window route.
+  handleWindowActivation(app, () => mainWindow, () => {
+    if (serverAddress()) void openScreensWindow(lastScreenUrl());
+    else openWindow(ADDRESS_PAGE_URL);
   });
 });
 

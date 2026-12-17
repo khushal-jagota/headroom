@@ -93,3 +93,25 @@ test('a failed native move explains the error and leaves the app usable', async 
     assert.match(native.messages[1].detail, /drag it into Applications/);
   });
 });
+
+test('a second launch brings back the original window without replacing its document', () => {
+  const { EventEmitter } = require('node:events');
+  const { handleWindowActivation } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const app = new EventEmitter();
+  let minimized = true, visible = false, focused = false, windowFocused = false, reopens = 0;
+  app.focus = () => { focused = true; };
+  let window = {
+    isMinimized: () => minimized,
+    restore: () => { minimized = false; },
+    isVisible: () => visible,
+    show: () => { visible = true; },
+    focus: () => { windowFocused = visible && !minimized; },
+  };
+  handleWindowActivation(app, () => window, () => reopens++);
+  app.emit('second-instance');
+  assert.ok(focused && windowFocused);
+  assert.equal(reopens, 0);
+  window = null;
+  app.emit('second-instance');
+  assert.equal(reopens, 1);
+});
