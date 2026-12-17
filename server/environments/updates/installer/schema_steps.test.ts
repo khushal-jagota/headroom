@@ -25,10 +25,12 @@ import {
   createReadAccess,
   SEED_STATEMENT_QUERY,
 } from '../../../core/database/index.ts';
+import { require_upgrade_assertions } from './testing/upgrade_assertions.ts';
 import {
   check_upgraded_home,
   manager_preparation,
-  manager_report,
+  check_saved_files,
+  prepare_legacy_home,
   populate_home,
   release_seeds,
 } from './testing/release_homes.ts';
@@ -504,48 +506,67 @@ it('node-v2 launches the schema child with the lock fd and refuses pending steps
   }));
 
 // The in-process step tests cannot catch a missed export, move or cleanup in the actual update.
-it('upgrades used release databases and files through startup and reverses the Manager move on rollback', async () => {
-  for (const seed of release_seeds()) {
-    const revision = seed.alembicRevision;
-    try {
-      await with_installer_children(async ({ root, request, lock, effects }) => {
-        const { database, data_directory: data, attempt_id } = request;
-        const before = populate_home(database, revision);
-        const entry = join(root, 'app/server/environments/updates/schema_step_main.ts');
-        symlinkSync(fileURLToPath(new URL('../schema_step_main.ts', import.meta.url)), entry);
-        mkdirSync(join(data, 'update-installer-' + attempt_id));
-        writeFileSync(join(data, 'update-barrier.json'), attempt_id);
-        if (revision === manager_preparation)
-          assert.throws(
-            () => move_served_folder(database, attempt_id, 'sprint-items', 'managers'),
-            /require a recorded rollback snapshot/,
-          );
-        const snapshot =
-          revision === application_schema_seed.alembicRevision
-            ? null
-            : await create_database_backup(database, request.backup_directory, FROM);
-        if (snapshot) new InstallationRecord(request).snapshot_taken(snapshot);
-        await effects.schema_steps(lock, snapshot !== null);
-        await check_upgraded_home(database, before);
+const seeds = release_seeds();
+const preparation = seeds.find((seed) => seed.alembicRevision === manager_preparation)!;
+const oldest = seeds.at(-1)!;
+// Also cover a direct upgrade with goals but no Manager folders, where the candidate owns the export.
+const upgrades = [
+  ...seeds.map((seed) => ({ seed, with_folders: true })),
+  { seed: oldest, with_folders: false },
+];
 
-        if (revision !== manager_preparation) return;
-        assert(snapshot);
-        pin_existing(root, FROM);
-        const main = join(release_path(root, FROM), 'server/environments/updates/restore_main.ts');
-        symlinkSync(fileURLToPath(new URL('../restore_main.ts', import.meta.url)), main);
-        await effects.restore(snapshot, lock);
-        require_schema_revision(database, revision);
-        assert.equal(
-          readFileSync(join(data, 'files/sprint-items/si_garden', manager_report), 'utf8'),
-          'report',
-        );
-        assert(!existsSync(join(data, 'files/managers')));
-      }, seed);
-    } catch (cause) {
-      throw new Error('Upgrade from ' + revision + ' failed', { cause });
+it(
+  'upgrades used release databases and files through startup and reverses the Manager move on rollback',
+  async () => {
+    require_upgrade_assertions(seeds[0].alembicRevision);
+    const failures: string[] = [];
+    for (const { seed, with_folders } of upgrades) {
+      const revision = seed.alembicRevision;
+      try {
+        await with_installer_children(async ({ root, request, lock, effects }) => {
+          const { database, data_directory: data, attempt_id } = request;
+          const before = populate_home(database, revision, with_folders);
+          const installed = with_folders
+            ? prepare_legacy_home(database, revision, preparation)
+            : revision;
+          const entry = join(root, 'app/server/environments/updates/schema_step_main.ts');
+          symlinkSync(fileURLToPath(new URL('../schema_step_main.ts', import.meta.url)), entry);
+          mkdirSync(join(data, 'update-installer-' + attempt_id));
+          writeFileSync(join(data, 'update-barrier.json'), attempt_id);
+          if (seed === preparation)
+            assert.throws(
+              () => move_served_folder(database, attempt_id, 'sprint-items', 'managers'),
+              /require a recorded rollback snapshot/,
+            );
+          const snapshot =
+            installed === application_schema_seed.alembicRevision
+              ? null
+              : await create_database_backup(database, request.backup_directory, FROM);
+          if (snapshot) new InstallationRecord(request).snapshot_taken(snapshot);
+          await effects.schema_steps(lock, snapshot !== null);
+          await check_upgraded_home(database, before);
+
+          // Roll back both an already prepared home and one that archived goals during preparation.
+          if (!with_folders || (seed !== preparation && seed !== oldest)) return;
+          assert(snapshot);
+          pin_existing(root, FROM);
+          const main = join(
+            release_path(root, FROM),
+            'server/environments/updates/restore_main.ts',
+          );
+          symlinkSync(fileURLToPath(new URL('../restore_main.ts', import.meta.url)), main);
+          await effects.restore(snapshot, lock);
+          require_schema_revision(database, installed);
+          check_saved_files(database, before.goals, true);
+        }, seed);
+      } catch (cause) {
+        failures.push(revision + (with_folders ? '' : ' (direct)') + ': ' + String(cause));
+      }
     }
-  }
-}, 60_000);
+    if (failures.length) throw new Error('Failed release upgrades\n' + failures.join('\n'));
+  },
+  upgrades.length * 15_000,
+);
 
 it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>
   with_installer_children(async ({ root, request, lock, effects }) => {
