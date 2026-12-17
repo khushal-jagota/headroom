@@ -20,7 +20,36 @@ export type DesktopUpdateView =
   | { phase: 'done'; status: DesktopServerStatus | null }
   | { phase: 'unavailable'; status: null };
 
+export type UpdateStep = Extract<DesktopUpdateView, { phase: 'running' | 'late' }>['step'];
+
+export interface ConfirmedUpdate {
+  version: 1;
+  savedAt: number;
+  address: string | null;
+  server: {
+    from: string;
+    to: string;
+    priorAttempt: string | null;
+    receipt: string | null;
+    deadline: string | null;
+    machines: Pick<MachineUpdateState, 'machine_id' | 'target_build_id'>[];
+    minimumBridge?: number;
+  } | null;
+  step: UpdateStep;
+  macTarget: string | null;
+  failure: Omit<Extract<DesktopUpdateView, { phase: 'failed' }>, 'status'> | null;
+  retryStep: UpdateStep | 'status' | null;
+}
+
+export interface UpdateStore {
+  load(address: string | null): ConfirmedUpdate | null;
+  save(record: ConfirmedUpdate): void;
+  clear(address: string | null): void;
+}
+
 export interface DesktopUpdateRun {
+  restore(installedVersion: string): void;
+  resume(): void;
   view(): DesktopUpdateView;
   loadOffer(): Promise<void>;
   confirm(): void;
@@ -46,7 +75,7 @@ export interface ShellUpdates {
   requireBridgeVersion(required: number): Promise<boolean>;
   available(): boolean;
   checkForOffer(): Promise<boolean>;
-  installForUpdate(requiredBridge?: number): Promise<boolean>;
+  installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void): Promise<boolean>;
   interceptQuit(): boolean;
   stop(): void;
 }
