@@ -293,6 +293,20 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
       false,
     ],
     ['model_changed', { model: 'm', reasoning_effort: null }, false, false],
+    ['agent_message', { content: [{ piece: 'text', text: 'Commentary' }] }, false, false],
+    [
+      'token_usage',
+      { input_tokens: 10, output_tokens: 5, cached_input_tokens: 2, cost_usd: 0.01 },
+      false,
+      false,
+    ],
+    ['context_compacted', {}, false, false],
+    [
+      'prompt',
+      { sender_label: 'owner', content: [{ piece: 'text', text: 'Legacy' }], mode: 'queue' },
+      false,
+      true,
+    ],
   ];
   for (const [kind, values, subagent, shown] of cases) {
     const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
@@ -329,7 +343,7 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
   });
 });
 
-// The pairing is order-dependent writer state: the record can land before the machine
+// The order matters. The record can land before the machine
 // reports its call. A subagent leaving its run is layout state no other test reaches.
 test('a send-message call stands behind its record, and a subagent stands alone', () => {
   const bash = (id: string, command: string) =>
