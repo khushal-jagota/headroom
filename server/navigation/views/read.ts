@@ -16,7 +16,7 @@ import { compact, digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
-import type { Key, WindowPosition } from './contracts.ts';
+import type { Key, WindowPosition, WorkingAgent, WorkingAgents } from './contracts.ts';
 import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
@@ -312,4 +312,23 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   if (Buffer.byteLength(compact(content)) > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');
   return [sourceCoverage, content];
+}
+
+export function workingAgents(sql: ReadSql): WorkingAgents {
+  continuity(sql);
+  // The counter counts a conversation once even if several current pointers refer to it.
+  const agents = sql.all<WorkingAgent>(`
+    SELECT c.conversation_id, owner.kind, owner.id,
+           coalesce(json_extract(owner.value,'$.title'),json_extract(owner.value,'$.label')) AS title,
+           json_extract(conversation.value,'$.attention.current.activity') AS activity
+    FROM navigation_view_current_conversations c
+    JOIN navigation_records conversation ON conversation.kind='conversation' AND conversation.id=c.conversation_id
+    JOIN navigation_records owner ON (owner.kind,owner.id) = (
+      SELECT kind,id FROM navigation_view_index
+      WHERE conversation_id=c.conversation_id AND kind IN ('chief','manager','ticket')
+      ORDER BY kind,id LIMIT 1
+    )
+    WHERE c.working=1
+    ORDER BY owner.kind,owner.id`);
+  return { running_conversations: agents.length, agents };
 }

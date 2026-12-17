@@ -88,6 +88,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
 
   const daily_time = 'Use server-local 24-hour HH:MM with digits 0–9.';
+  group('agent', 'Read agent activity.', 'everyone');
+  command('agent list', 'List the agents in the working count and their current activity.', [
+    json_output(),
+  ]);
   group('attention', 'Read where owner involvement went over selected dates.', 'data');
   command('attention setup-collection', 'Set up daily collection of attention figures.', [
     option('project_id', '--project <TEXT>', text, { required: true }),

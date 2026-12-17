@@ -1,3 +1,4 @@
+import type { ConversationActivity } from '../../conversation/activity.ts';
 import type { RecordKind } from '../../../web/src/lib/navigation/contracts.ts';
 export type Key = readonly [kind: string, id: string];
 /** Navigation records arrive from the canonical source derivation, not request bodies. */
@@ -41,4 +42,16 @@ export interface ReviewMessage {
   address_id: string;
   conversation: Fact;
   waiting_since: number;
+}
+
+export interface WorkingAgent {
+  conversation_id: string;
+  kind: 'chief' | 'manager' | 'ticket';
+  id: string;
+  title: string;
+  activity: ConversationActivity;
+}
+export interface WorkingAgents {
+  running_conversations: number;
+  agents: WorkingAgent[];
 }

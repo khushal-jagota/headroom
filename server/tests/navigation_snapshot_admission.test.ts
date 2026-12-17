@@ -846,6 +846,36 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         }),
       );
     settle(true);
+    // The global working count still includes both hidden Tickets and the Chief.
+    const active = (await f.app.inject('/api/navigation/view/working-agents')).json();
+    const counts = (await f.app.inject(snapshotPath)).json().content.counts;
+    expect(active.running_conversations).toBe(counts.running_conversations);
+    expect(active.agents).toHaveLength(active.running_conversations);
+    expect(active.agents).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'chief',
+          id: 'chief',
+          title: 'Chief of Staff',
+          conversation_id: 'actual',
+          activity: 'waiting_for_you',
+        },
+        {
+          kind: 'ticket',
+          id: childMsg.id,
+          title: childMsg.title,
+          conversation_id: 'conv-child-msg',
+          activity: 'waiting_for_you',
+        },
+        {
+          kind: 'ticket',
+          id: childProp.id,
+          title: childProp.title,
+          conversation_id: 'conv-child-prop',
+          activity: 'waiting_for_you',
+        },
+      ]),
+    );
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     expect(ticketEntries()[0]).toMatchObject({

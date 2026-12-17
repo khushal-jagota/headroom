@@ -1,4 +1,5 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
@@ -748,6 +749,20 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'recap':
       return recap(inv);
+    case 'agent list': {
+      const result: WorkingAgents = await send(inv, 'GET', '/api/navigation/view/working-agents');
+      return emit(
+        result,
+        as_json,
+        [
+          `Agents working: ${scalar(result.running_conversations)}`,
+          ...result.agents.map((agent) => {
+            const owner = agent.kind === 'chief' ? 'Chief' : `${agent.kind} ${agent.id}`;
+            return `${owner} · ${agent.title} · ${agent.activity}`;
+          }),
+        ].join('\n'),
+      );
+    }
     case 'review':
       return review(inv);
     case 'worker-type list':
