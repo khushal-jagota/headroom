@@ -32,7 +32,11 @@ import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../../testing/uncontained_supervision.ts';
-import { CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS } from './configuration.ts';
+import { ClaudeBackground } from './background.ts';
+import {
+  CLAUDE_BACKGROUND_HISTORY_LIMIT,
+  CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
+} from './configuration.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -470,6 +474,14 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
       session_id: null,
     });
     snapshot([idle, active, agent]);
+    emit({
+      ...agent,
+      type: 'system',
+      subtype: 'task_started',
+      is_backgrounded: true,
+      uuid: 'agent-start',
+      session_id: null,
+    });
     await vi.advanceTimersByTimeAsync(5 * hour);
     expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
       new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
@@ -650,6 +662,49 @@ it.each([null, 'existing-session'])(
     expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
   },
 );
+
+// The hand-back fixture never evicts a task or list UUID. A replay after both
+// histories roll over must not create another start or wake another turn.
+it('ignores a list and notice for an evicted agent run', async () => {
+  const report = vi.fn(async () => {});
+  const wake = vi.fn(async () => {});
+  const background = new ClaudeBackground({ report }, wake);
+  const task = { description: 'Archive', task_type: 'local_agent', run_id: 'r1' };
+  const list = (task_id: string) =>
+    background.take_background({
+      type: 'system',
+      subtype: 'background_tasks_changed',
+      uuid: 'list-' + task_id,
+      tasks: [{ ...task, task_id }],
+    });
+  const done = (task_id: string) =>
+    background.take_background({
+      type: 'system',
+      subtype: 'task_notification',
+      task_id,
+      run_id: task.run_id,
+      status: 'completed',
+    });
+  for (let i = 0; i <= CLAUDE_BACKGROUND_HISTORY_LIMIT; i++) {
+    const task_id = String(i);
+    await background.take_background({
+      ...task,
+      type: 'system',
+      subtype: 'task_started',
+      task_id,
+      is_backgrounded: true,
+    });
+    await list(task_id);
+    await done(task_id);
+  }
+  expect(wake).toHaveBeenCalledTimes(CLAUDE_BACKGROUND_HISTORY_LIMIT + 1);
+  report.mockClear();
+  wake.mockClear();
+  await list('0');
+  await done('0');
+  expect(report).not.toHaveBeenCalled();
+  expect(wake).not.toHaveBeenCalled();
+});
 
 // Risk: a root task hand-back after the prompted turn ends previously lost every event.
 // Recorded through the real driver capture tee with Claude 2.1.322 / Haiku on 2026-11-24.
@@ -919,6 +974,10 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   });
   try {
     state.deliver({ value: snapshot, done: false });
+    state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
     state.deliver({ value: notice, done: false });
     await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
     let cancelled = false;
@@ -960,6 +1019,10 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
   try {
     state.deliver({
       value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+      done: false,
+    });
+    state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
       done: false,
     });
     state.deliver({
@@ -1017,6 +1080,10 @@ it('a stale local steer releases the prior ending and autonomous activation', as
     ) as ClaudeSdkMessage[];
     native.deliver({
       value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+      done: false,
+    });
+    native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
       done: false,
     });
     native.deliver({
@@ -1089,6 +1156,10 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
     ) as ClaudeSdkMessage[];
     native.deliver({
       value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+      done: false,
+    });
+    native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
       done: false,
     });
     native.deliver({
@@ -1209,6 +1280,10 @@ it.each(['owned-first', 'background-first'] as const)(
         value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
         done: false,
       });
+      native.deliver({
+        value: frames.find((frame) => frame.subtype === 'task_started')!,
+        done: false,
+      });
       const notice = frames.findLast((frame) => frame.subtype === 'task_notification')!;
       native.deliver({ value: notice, done: false });
       await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -1268,9 +1343,10 @@ it.each(['owned-first', 'background-first'] as const)(
       // A distinct next task proves that clearing the old marker does not suppress future wakes.
       native.deliver({
         value: {
-          type: 'system',
-          subtype: 'background_tasks_changed',
-          tasks: [{ task_id: 'next', description: 'Next background task' }],
+          ...frames.find((frame) => frame.subtype === 'task_started')!,
+          task_id: 'next',
+          run_id: 'next-run',
+          description: 'Next background task',
         },
         done: false,
       });

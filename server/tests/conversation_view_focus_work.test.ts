@@ -640,6 +640,9 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ['turn_ended', { ending: 'completed' }],
       ['background_task_ended', { ...legacy, task_status: 'completed' }],
       ['background_task_started', { ...link, tool_call_id: 'next' }],
+      // A later provisional start cannot take the linked row's outcome.
+      ['background_task_started', link],
+      ['turn_ended', { ending: 'completed' }],
       ['background_task_ended', { ...link, task_status: 'failed' }],
     ],
     'claude',

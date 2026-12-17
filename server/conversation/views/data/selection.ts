@@ -32,7 +32,7 @@ const calls = "kind IN ('tool_call_started','tool_call_finished')";
 function read_task_positions(sql: ReadSql, id: string) {
   const starts = new Map<string, number>();
   const launches = new Map<string, number>();
-  const replacements = new Map<number, number>();
+  const linked_runs = new Map<string, number>();
   const previous = new Map<number, number>();
   const next = new Map<number, number>();
   const rows = sql.all<
@@ -50,11 +50,11 @@ function read_task_positions(sql: ReadSql, id: string) {
     if (kind === 'background_task_started') {
       if (tool_call_id) {
         launches.set(tool_call_id, sequence);
-        if (start !== undefined && run_id) {
-          replacements.set(start, sequence);
-          previous.set(sequence, start);
+        if (run_id) {
+          linked_runs.set(key, sequence);
+          if (start !== undefined) previous.set(sequence, start);
         }
-      }
+      } else if (linked_runs.has(key)) continue;
       starts.set(key, sequence);
     } else if (start !== undefined) {
       previous.set(sequence, start);
@@ -62,7 +62,7 @@ function read_task_positions(sql: ReadSql, id: string) {
       if (run_id || !next.has(start)) next.set(start, sequence);
     }
   }
-  return { launches, replacements, previous, next };
+  return { launches, linked_runs, previous, next };
 }
 
 export function message_sequence(
@@ -179,6 +179,16 @@ export class Selection {
         }
       }
       if (!effect.lookup_kind) continue;
+      // A provisional copy never owns the result of a linked run, even if
+      // the list arrived last. Leave the linked start in the open set.
+      if (payload.kind === 'background_task_started' && payload.run_id && !payload.tool_call_id) {
+        const linked = this.task_positions().linked_runs.get(effect.lookup_id!);
+        if (linked !== undefined) {
+          fact.removed = true;
+          fact.changed_sequence = Math.max(sequence, linked);
+          continue;
+        }
+      }
       const key = effect.lookup_kind + ':' + effect.lookup_id;
       if (effect.settlement) {
         const source = open.get(key);
@@ -232,11 +242,8 @@ export class Selection {
     // the launch result or a list already reported the same run.
     for (const fact of events) {
       const p = fact.payload;
-      let linked: number | undefined;
-      if (p.kind === 'tool_call_started' && fact.subagent)
-        linked = this.task_positions().launches.get(p.tool_call_id);
-      else if (p.kind === 'background_task_started' && p.run_id && !p.tool_call_id)
-        linked = this.task_positions().replacements.get(fact.sequence);
+      if (p.kind !== 'tool_call_started' || !fact.subagent) continue;
+      const linked = this.task_positions().launches.get(p.tool_call_id);
       if (linked !== undefined) {
         fact.removed = true;
         fact.changed_sequence = Math.max(fact.changed_sequence, linked);

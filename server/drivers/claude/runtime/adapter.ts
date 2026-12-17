@@ -697,7 +697,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     stop_waiting_for_steers(turn);
     settle_parked_asks(turn);
     try {
-      await this.background.flush_background_starts();
+      this.background.forget_foreground_tasks();
       await this.sink.report(
         turn.token,
         new B.TurnEnded({
@@ -859,7 +859,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       worker_ticket_id(this.resolved_start) !== null
         ? (this.client ?? undefined)
         : undefined;
-    if (await this.background.take_background(message, shell_client, this.turn !== null)) return;
+    if (await this.background.take_background(message, shell_client)) return;
     const turn = this.turn;
     if (!turn) {
       // A refused timer run's output is not late output of the turn before it.
