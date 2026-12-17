@@ -48,6 +48,10 @@ import SwiftUI
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
+    /// The Settings page's tab. The store holds it, so the Sidebar's Settings card can open
+    /// Settings at a tab and mark the one on screen. A server switch returns it to Config.
+    var settingsTab = AppStore.firstSettingsTab
+    static let firstSettingsTab = "Config"
     /// Workers running now, from the navigation stream's global counts. Nil unless the stream
     /// is following changes: a count saved with the checkpoint is not shown as current.
     var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
@@ -150,6 +154,7 @@ import SwiftUI
         SettingsServerAddress.save(baseURL)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
+        settingsTab = AppStore.firstSettingsTab
         errors = [:]
         updateScope(opening: false)
         restore()

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
-    @State private var section = "Config"
+    private var section: String { store.settingsTab }
     @State private var notificationEditor = NotificationPreferenceEditor()
     @State private var dangerousModeEditor = DangerousModeEditor()
     private var workerResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
@@ -28,7 +28,7 @@ struct SettingsView: View {
         List {
             SettingsPlaces()
             Section {
-                Picker("Settings", selection: $section) {
+                Picker("Settings", selection: Binding(get: { store.settingsTab }, set: { store.settingsTab = $0 })) {
                     Text("Config").tag("Config")
                     Text("Scheduled").tag("Scheduled")
                     Text("Notifications").tag("Notifications")
