@@ -509,6 +509,11 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'simulator.clone' && response.unconfirmed != null)
+    fail_validation(
+      inv,
+      'The Mac did not confirm the clone. Check the simulator inventory before you retry.',
+    );
   if (payload.operation === 'message.attach' && response.unconfirmed != null)
     fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);

@@ -1,4 +1,5 @@
 /** Local presence and the independently scheduled lease to the VPS. */
+import type { SimulatorClones } from '../simulators/clones.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -133,6 +134,7 @@ export class MachinePresence {
   }
 }
 export interface MachineLeaseOptions {
+  readonly simulators?: Pick<SimulatorClones, 'ticket_ids'>;
   readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states'>;
   readonly workspace_root: string;
   readonly presence: MachinePresence;
@@ -283,7 +285,9 @@ export class MachineLeaseLoop {
     const { runner, client, workspace_root, warn } = this.options;
     const signal = this.cancellation.signal;
     try {
-      const ids = await local_workspace_ticket_ids(workspace_root);
+      const folders = await local_workspace_ticket_ids(workspace_root);
+      const clones = await this.options.simulators?.ticket_ids();
+      const ids = clones?.length ? [...new Set([...folders, ...clones])].sort() : folders;
       signal.throwIfAborted();
       // The home is asked at most once a minute while the listed folders stay the same, and at
       // once when the list changes. A kept answer only lets a pass skip: before cleanup acts, it

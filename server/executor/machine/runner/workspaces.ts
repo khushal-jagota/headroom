@@ -29,7 +29,7 @@ export function same_workspace(
 
 export interface MachineWorkspaceCleanupDependencies extends Pick<
   MachineRunnerOptions,
-  'workspace_git' | 'retire_workspace'
+  'workspace_git' | 'retire_workspace' | 'simulators'
 > {
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
@@ -116,45 +116,50 @@ export class MachineWorkspaceCleanup {
   async cleanup(states: readonly WorkspaceState[], now: number): Promise<void> {
     const { paths, workspace_home, workspace_lock, workspace_git, native_children } =
       this.dependencies;
-    const result = await cleanup_local_workspaces(
-      paths.ticket_folders,
-      new Map(states.map((state) => [state.ticket_id, state])),
-      now,
-      {
-        git_execution: workspace_git,
-        mirror_root: join(paths.root, 'cache', 'git-mirrors'),
-        npm_dependency_cache_root: npm_dependency_cache_root(paths.root),
-        // The server's own Ticket folder can be shared with the server, which writes its own report.
-        report_path: join(paths.root, 'ticket-workspaces-cleanup.json'),
-        extra_roots: [join(workspace_home, 'panels-session-evidence')],
-        active_ticket_ids: new Set(
-          native_children
-            .retained_children()
-            .filter((child) => this.busy(child))
-            .flatMap((child) => {
-              const ticket_id = child_ticket_id(child.owner);
-              return ticket_id === null ? [] : [ticket_id];
-            }),
-        ),
-        guard_in_place: (ticket_id, change) =>
-          workspace_lock.run(async () => {
-            if (this.local_hold(ticket_id)) return false;
-            await change();
-            return true;
+    const by_ticket = new Map(states.map((state) => [state.ticket_id, state]));
+    const result = await cleanup_local_workspaces(paths.ticket_folders, by_ticket, now, {
+      git_execution: workspace_git,
+      mirror_root: join(paths.root, 'cache', 'git-mirrors'),
+      npm_dependency_cache_root: npm_dependency_cache_root(paths.root),
+      // The server's own Ticket folder can be shared with the server, which writes its own report.
+      report_path: join(paths.root, 'ticket-workspaces-cleanup.json'),
+      extra_roots: [join(workspace_home, 'panels-session-evidence')],
+      active_ticket_ids: new Set(
+        native_children
+          .retained_children()
+          .filter((child) => this.busy(child))
+          .flatMap((child) => {
+            const ticket_id = child_ticket_id(child.owner);
+            return ticket_id === null ? [] : [ticket_id];
           }),
-        guard_retirement: (path, state, workspace, detach, inspect) =>
-          workspace_lock.run(async () => {
-            if (!same_workspace(read_workspace_identity(path), workspace))
-              return 'workspace ownership changed';
-            const hold =
-              (await this.prepare_cleanup(state, workspace, inspect)) ??
-              this.local_hold(state.ticket_id);
-            if (hold) return hold;
-            detach();
-            return null;
-          }),
-      },
-    );
+      ),
+      guard_in_place: (ticket_id, change) =>
+        workspace_lock.run(async () => {
+          if (this.local_hold(ticket_id)) return false;
+          await change();
+          return true;
+        }),
+      guard_retirement: (path, state, workspace, detach, inspect) =>
+        workspace_lock.run(async () => {
+          if (!same_workspace(read_workspace_identity(path), workspace))
+            return 'workspace ownership changed';
+          const hold =
+            (await this.prepare_cleanup(state, workspace, inspect)) ??
+            this.local_hold(state.ticket_id);
+          if (hold) return hold;
+          detach();
+          return null;
+        }),
+    });
     this.reporter.report(result.skipped);
+    await this.dependencies.simulators?.cleanup(by_ticket, (state, workspace, inspect) =>
+      workspace_lock.run(async () => {
+        if (this.local_hold(state.ticket_id)) return;
+        const act = await inspect();
+        if (!act) return;
+        if (!(await this.dependencies.retire_workspace(state, workspace))) return;
+        if (!this.local_hold(state.ticket_id)) await act();
+      }),
+    );
   }
 }

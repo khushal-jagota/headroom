@@ -277,7 +277,12 @@ export async function localize_start(
     workspace_folder: folder.workspace_folder,
     workspace_path_policy: WorkspacePathPolicy.absolute,
     role_materials: new ConversationRoleMaterials({
-      role_text: (resolved.role_materials?.role_text ?? '') + folder.role_text,
+      role_text:
+        (resolved.role_materials?.role_text ?? '') +
+        folder.role_text +
+        (folder.managed_ticket_folder !== null && platform() === 'darwin'
+          ? '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.'
+          : ''),
       identity_environment_variables: [...identity],
     }),
   });

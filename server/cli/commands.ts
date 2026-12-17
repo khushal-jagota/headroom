@@ -727,6 +727,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
+  command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
+    argument('source', '<SOURCE_UDID>', uuid),
+    json_output(),
+  ]);
+
   group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
   const preview_ticket = () =>
     option('ticket_id', '--ticket <TICKET_ID>', text, {
