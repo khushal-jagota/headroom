@@ -4,6 +4,8 @@ import type { ConversationEventKind } from '../../events.ts';
 import {
   FACT_REBUILD_BYTES,
   FACT_REBUILD_EVENTS,
+  FACT_REBUILD_FIRST_RETRY_MS,
+  FACT_REBUILD_MAX_RETRY_MS,
   WRITE_LOCK_RETRY_MILLISECONDS,
 } from '../../runtime/configuration.ts';
 import { conversation_event_payload_from_canonical_json } from '../codec.ts';
@@ -83,6 +85,7 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
   let after = '';
   let current: string | undefined;
   let timer: NodeJS.Timeout;
+  let retry = FACT_REBUILD_FIRST_RETRY_MS;
   function schedule(delay = 0) {
     timer = setTimeout(tick, delay).unref();
   }
@@ -106,6 +109,7 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
           changeSignal: 'silent',
           busyTimeoutMs: 0,
         });
+        retry = FACT_REBUILD_FIRST_RETRY_MS;
         if (!more) {
           after = id;
           current = undefined;
@@ -113,13 +117,18 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
         schedule();
       });
     } catch (error) {
-      if (save_error_kind(error) === 'transient') return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
+      const kind = save_error_kind(error);
+      if (kind === 'transient') return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
       console.error('Conversation facts rebuild failed', current, error);
-      if (current && save_error_kind(error) === 'permanent') {
+      if (current && kind === 'permanent') {
         after = current;
         current = undefined;
-        schedule();
+        return schedule();
       }
+      // A database-wide failure cannot be attributed to this conversation.
+      // Keep the cursor and retry without holding the writer or admission.
+      schedule(retry);
+      retry = Math.min(2 * retry, FACT_REBUILD_MAX_RETRY_MS);
     }
   }
   schedule();

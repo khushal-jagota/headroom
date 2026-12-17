@@ -17,7 +17,7 @@ import {
 } from '../logic/layout.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
 import { fact_progress } from '../../record/data/facts.ts';
-import { read_items, read_calls, type Fact } from './items.ts';
+import { TRANSCRIPT_KINDS, read_items, read_calls, type Fact } from './items.ts';
 import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 
 type Position = { sequence: number };
@@ -208,13 +208,13 @@ export class Selection {
       `SELECT sequence,created_at,kind,
         CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload
         FROM conversation_events
-      WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND kind NOT IN ('plan_updated','dangerous_mode_released','explicit_reply_missing') ORDER BY sequence`,
+      WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND ${TRANSCRIPT_KINDS} ORDER BY sequence`,
       [this.id, first, last],
     );
     return this.decode_sources(facts);
   }
   private decode_sources(facts: Fact[]) {
-    return facts.map((row, index): Source => {
+    return facts.map((row): Source => {
       const payload = decode(row.kind, row.payload);
       const subagent =
         (payload.kind === 'tool_call_started' || payload.kind === 'background_task_started') &&
@@ -229,8 +229,7 @@ export class Selection {
         settlement_sequence: row.result_sequence ?? null,
         tool_status: row.outcome ?? null,
         changed_sequence: row.result_sequence ?? row.sequence,
-        skipped_calls:
-          index && row.ordinal ? Math.abs(row.ordinal - facts[index - 1].ordinal!) - 1 : 0,
+        skipped_calls: row.skipped_calls ?? 0,
         removed: false,
       };
     });

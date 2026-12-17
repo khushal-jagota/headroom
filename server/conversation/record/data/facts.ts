@@ -27,9 +27,8 @@ function record_result(
   status: string,
 ) {
   const start = tx.get<{ sequence: number }>(
-    `SELECT sequence FROM conversation_events
-    WHERE conversation_id=? AND kind IN ('tool_call_started','tool_call_finished')
-    AND kind='tool_call_started' AND json_extract(payload,'$.tool_call_id')=? AND sequence<?
+    `SELECT sequence FROM conversation_fact_items
+    WHERE conversation_id=? AND tool_call_id=? AND sequence<?
     ORDER BY sequence DESC LIMIT 1`,
     [id, call, sequence],
   );
@@ -81,12 +80,13 @@ export function append_facts(
       }
       tx.run(
         `INSERT INTO conversation_fact_items
-        (conversation_id,sequence,ordinal,kind,title,tool_kind,command,input_object) VALUES(?,?,?,?,?,?,?,?)`,
+        (conversation_id,sequence,ordinal,kind,tool_call_id,title,tool_kind,command,input_object) VALUES(?,?,?,?,?,?,?,?,?)`,
         [
           id,
           sequence,
           ++ordinal,
           payload.kind,
+          tool?.tool_call_id ?? null,
           tool?.title ?? null,
           tool?.tool_kind ?? null,
           command,

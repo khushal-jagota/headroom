@@ -104,6 +104,11 @@ function compare_history() {
       ]);
     add('agent_turn_started', { reason: 'Harvest' });
     for (let i = 0; i < 2 * HISTORY_PAGE_ITEMS + 3; i++) {
+      if (i === HISTORY_PAGE_ITEMS) {
+        add('plan_updated', { entries: [{ text: 'Harvest', status: 'in_progress' }] });
+        add('dangerous_mode_released', { ask_id: 'basket' });
+        add('explicit_reply_missing', { prompt_sender: { kind: 'owner', id: 'owner' } });
+      }
       const tool_call_id = 'tree' + i;
       add('tool_call_started', {
         tool_call_id,

@@ -7,10 +7,19 @@ export interface Fact {
   kind: ConversationEventKind;
   created_at: number;
   payload: string;
-  ordinal?: number;
+  skipped_calls?: number;
   result_sequence?: number | null;
   outcome?: 'completed' | 'failed' | null;
 }
+
+// These events have no transcript row. Keep their positions in the facts so
+// that a change to the reader never requires a rebuild.
+const metadata = new Set<ConversationEventKind>([
+  'plan_updated',
+  'dangerous_mode_released',
+  'explicit_reply_missing',
+]);
+export const TRANSCRIPT_KINDS = `kind NOT IN ('${[...metadata].join("','")}')`;
 
 const columns = `i.ordinal,i.sequence,i.kind,i.result_sequence,i.outcome,e.created_at,
   CASE WHEN i.kind='tool_call_finished' THEN json_remove(e.payload,'$.detail') ELSE e.payload END AS payload`;
@@ -39,7 +48,7 @@ export function read_items(
   if (!count || count <= HISTORY_PAGE_ITEMS) {
     return sql.all<Fact>(
       `SELECT ${columns} FROM ${join}
-      WHERE i.conversation_id=? AND i.sequence BETWEEN ? AND ? ORDER BY i.sequence`,
+      WHERE i.conversation_id=? AND i.sequence BETWEEN ? AND ? AND i.${TRANSCRIPT_KINDS} ORDER BY i.sequence`,
       range,
     );
   }
@@ -73,11 +82,16 @@ export function read_items(
     ordinals.add(ordinal);
     if (ordinal < end) ordinals.add(ordinal + 1);
   }
-  return sql.all<Fact>(
+  const selected = sql.all<Fact & { ordinal: number }>(
     `SELECT ${columns} FROM json_each(?) j CROSS JOIN ${join}
     WHERE i.conversation_id=? AND i.ordinal=j.value ORDER BY i.sequence`,
     [JSON.stringify([...ordinals]), id],
   );
+  // Calculate gaps before removing metadata. Otherwise an omitted metadata
+  // item between calls would count as another tool call.
+  for (let i = 1; i < selected.length; i++)
+    selected[i].skipped_calls = selected[i].ordinal - selected[i - 1].ordinal - 1;
+  return selected.filter((item) => !metadata.has(item.kind));
 }
 
 export function read_calls(
