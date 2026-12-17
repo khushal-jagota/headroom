@@ -733,13 +733,40 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
       tasks: [{ ...start, run_id: 'r3', tool_use_id: undefined }],
     });
     emit(empty);
+    // An older entry for r2 cannot close r3 or mask the removal of another task.
+    const other = { ...start, task_id: 'other', run_id: 'only', tool_use_id: 'other-tool' };
+    emit(other);
+    emit({ ...list, uuid: 'both', tasks: [{ ...start, run_id: 'r3' }, other] });
+    emit({ ...list, uuid: 'stale-entry', tasks: [{ ...start, run_id: 'r2' }] });
     emit({ ...done, run_id: 'r3', tool_use_id: 'third', status: 'stopped' });
-    await vi.waitFor(() => expect(tasks()).toHaveLength(6));
+    // The result can precede both the start and the first list. A duplicate
+    // must not finish the run twice, or reopen it when the list catches up.
+    const early = { ...done, run_id: 'r4', tool_use_id: 'fourth', status: 'failed' };
+    emit(early);
+    emit(early);
+    emit({ ...start, run_id: 'r4', tool_use_id: 'fourth' });
+    emit(early);
+    emit({ ...list, uuid: 'after-early', tasks: [{ ...start, run_id: 'r4' }] });
+    // A provisional list must not consume the link from a later start.
+    emit({ ...done, run_id: 'r5', tool_use_id: undefined });
+    emit({
+      ...list,
+      uuid: 'before-link',
+      tasks: [{ ...start, run_id: 'r5', tool_use_id: undefined }],
+    });
+    emit({ ...start, run_id: 'r5', tool_use_id: 'fifth' });
+    await vi.waitFor(() => expect(tasks()).toHaveLength(12));
     expect(tasks().slice(2)).toMatchObject([
       { run_id: 'r2', tool_call_id: 'second' },
       { run_id: 'r2', task_status: 'failed' },
       { run_id: 'r3', tool_call_id: 'third' },
+      { task_id: 'other', tool_call_id: 'other-tool' },
+      { task_id: 'other', task_status: 'unreported' },
       { run_id: 'r3', task_status: 'stopped' },
+      { run_id: 'r4', tool_call_id: 'fourth' },
+      { run_id: 'r4', task_status: 'failed' },
+      { run_id: 'r5', tool_call_id: 'fifth' },
+      { run_id: 'r5', task_status: 'completed' },
     ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',

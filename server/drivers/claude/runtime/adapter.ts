@@ -158,7 +158,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.message_files = options.message_files;
     this.client_factory = options.client_factory ?? claude_sdk_client;
     this.events = new ClaudeEvents(this.sink);
-    this.background = new ClaudeBackground(this.sink);
+    this.background = new ClaudeBackground(this.sink, (reason, id, run) =>
+      this.activate_turn(reason, id, run, false),
+    );
     this.asks = new ClaudeAsks(this.sink, () => this.turn);
   }
   async confirm_cli_compatible(): Promise<void> {
@@ -758,6 +760,50 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.background.forget_background_tasks();
     await this.sink.report(null, new B.BackendStreamEnded());
   }
+  private async activate_turn(
+    wake_reason: string,
+    task_id: string,
+    run_id: string | null,
+    native_timer: boolean,
+  ) {
+    if (this.turn !== null || this.agent_turn_activation !== null) return;
+    this.background.commands.set_turn_active(true);
+    const pending = (async () => {
+      const token = await this.sink.start_agent_turn?.(wake_reason, this.reader_cancel?.signal, {
+        native_timer,
+      });
+      if (token !== null && token !== undefined && !this.wire_broken && this.turn === null)
+        this.set_turn(new TurnInFlight(token));
+    })();
+    // A timer command's own result carries no origin. Its lifecycle frame names it.
+    const activation = {
+      promise: pending,
+      task_id,
+      run_id,
+    };
+    this.agent_turn_activation = activation;
+    try {
+      await pending;
+      if (
+        native_timer &&
+        this.turn === null &&
+        !this.wire_broken &&
+        !this.reader_cancel?.signal.aborted &&
+        this.sink.admits_native_timers?.() === true
+      )
+        await this.refuse_timer_command(task_id);
+    } catch (error) {
+      if (this.agent_turn_activation === activation) this.agent_turn_activation = null;
+      throw error;
+    } finally {
+      if (this.turn === null) this.background.commands.set_turn_active(false);
+      if (
+        this.agent_turn_activation === activation &&
+        (this.turn !== null || this.wire_broken || this.reader_cancel?.signal.aborted)
+      )
+        this.agent_turn_activation = null;
+    }
+  }
   private async take_in(message: ClaudeSdkMessage): Promise<void> {
     validate_message(message);
     // These facts also arrive before a turn or after its final result. In particular,
@@ -801,45 +847,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     )
       this.settle_refused_timer_command();
     const timer_reason = timer_turn_reason(message);
-    const wake_reason = timer_reason ?? this.background.agent_turn_reason(message);
-    if (this.turn === null && this.agent_turn_activation === null && wake_reason !== null) {
-      this.background.commands.set_turn_active(true);
-      const pending = (async () => {
-        const token = await this.sink.start_agent_turn?.(wake_reason, this.reader_cancel?.signal, {
-          native_timer: timer_reason !== null,
-        });
-        if (token !== null && token !== undefined && !this.wire_broken && this.turn === null)
-          this.set_turn(new TurnInFlight(token));
-      })();
-      // A timer command's own result carries no origin. Its lifecycle frame names it.
-      const activation = {
-        promise: pending,
-        task_id: String(timer_reason === null ? message.task_id : message.command_uuid),
-        run_id: typeof message.run_id === 'string' ? message.run_id : null,
-      };
-      this.agent_turn_activation = activation;
-      try {
-        await pending;
-        if (
-          timer_reason !== null &&
-          this.turn === null &&
-          !this.wire_broken &&
-          !this.reader_cancel?.signal.aborted &&
-          this.sink.admits_native_timers?.() === true
-        )
-          await this.refuse_timer_command(String(message.command_uuid));
-      } catch (error) {
-        if (this.agent_turn_activation === activation) this.agent_turn_activation = null;
-        throw error;
-      } finally {
-        if (this.turn === null) this.background.commands.set_turn_active(false);
-        if (
-          this.agent_turn_activation === activation &&
-          (this.turn !== null || this.wire_broken || this.reader_cancel?.signal.aborted)
-        )
-          this.agent_turn_activation = null;
-      }
-    }
+    if (timer_reason !== null)
+      await this.activate_turn(
+        timer_reason,
+        String(message.command_uuid),
+        typeof message.run_id === 'string' ? message.run_id : null,
+        true,
+      );
     const shell_client =
       message.subtype === 'background_tasks_changed' &&
       worker_ticket_id(this.resolved_start) !== null

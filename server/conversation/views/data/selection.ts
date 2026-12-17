@@ -27,8 +27,43 @@ interface Fact {
 type Position = { sequence: number };
 const calls = "kind IN ('tool_call_started','tool_call_finished')";
 
-// Match the task/run pair in event_effect, including older records without a run.
-const task_identity = `json_array(json_extract(payload,'$.task_id'),json_extract(payload,'$.run_id'))`;
+// A link or outcome can arrive in a different turn. Read only the task
+// identities and positions once per selection, never once per launch.
+function read_task_positions(sql: ReadSql, id: string) {
+  const starts = new Map<string, number>();
+  const launches = new Map<string, number>();
+  const replacements = new Map<number, number>();
+  const previous = new Map<number, number>();
+  const next = new Map<number, number>();
+  const rows = sql.all<
+    Position & { kind: string; task: string; run_id: string | null; tool_call_id: string | null }
+  >(
+    `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
+      json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
+     FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
+     ORDER BY sequence`,
+    [id],
+  );
+  for (const { sequence, kind, task, run_id, tool_call_id } of rows) {
+    const key = JSON.stringify([task, run_id]);
+    const start = starts.get(key);
+    if (kind === 'background_task_started') {
+      if (tool_call_id) {
+        launches.set(tool_call_id, sequence);
+        if (start !== undefined && run_id) {
+          replacements.set(start, sequence);
+          previous.set(sequence, start);
+        }
+      }
+      starts.set(key, sequence);
+    } else if (start !== undefined) {
+      previous.set(sequence, start);
+      // A late outcome supersedes an unreported removal for this run.
+      if (run_id || !next.has(start)) next.set(start, sequence);
+    }
+  }
+  return { launches, replacements, previous, next };
+}
 
 export function message_sequence(
   sql: ReadSql,
@@ -51,6 +86,10 @@ export class Selection {
   readonly backend: BackendInstanceId;
   readonly latest: number;
   private head?: Segment;
+  private tasks?: ReturnType<typeof read_task_positions>;
+  private task_positions() {
+    return (this.tasks ??= read_task_positions(this.sql, this.id));
+  }
   private prior?: OpenTurn;
   constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
     this.prior = prior;
@@ -78,7 +117,7 @@ export class Selection {
   }
   // These identities can outlive a turn. In particular a task can finish after
   // another turn starts. Only unmatched ends and still-open starts need the seek.
-  private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean, exactRun = false) {
+  private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind, lookup_id } = fact.effect;
     let predicate: string;
     switch (lookup_kind) {
@@ -86,15 +125,16 @@ export class Selection {
         predicate = `${calls} AND kind='tool_call_${previous ? 'started' : 'finished'}' AND json_extract(payload,'$.tool_call_id')=?`;
         break;
       case 'background_task':
-        predicate = `kind='background_task_${previous ? 'started' : 'ended'}' AND ${task_identity}=?`;
-        break;
+        return (previous ? this.task_positions().previous : this.task_positions().next).get(
+          fact.sequence,
+        );
       case 'credential_request':
         predicate = "kind='credential_request' AND json_extract(payload,'$.request.request_id')=?";
         break;
       default:
         return;
     }
-    const first = lookup_kind === 'credential_request' ? previous : !previous && !exactRun;
+    const first = lookup_kind === 'credential_request' ? previous : !previous;
     const match = this.sql.get<Position>(
       `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${predicate}
       AND sequence${previous ? '<' : '>'}? ORDER BY sequence ${first ? 'ASC' : 'DESC'} LIMIT 1`,
@@ -182,7 +222,7 @@ export class Selection {
           fact.effect.lookup_kind !== 'credential_request'
         )
           continue;
-        const next = this.partner(fact, false, exactRun);
+        const next = this.partner(fact, false);
         if (next !== undefined) {
           fact.settlement_sequence = next;
           fact.changed_sequence = next;
@@ -192,18 +232,14 @@ export class Selection {
     // the launch result or a list already reported the same run.
     for (const fact of events) {
       const p = fact.payload;
-      const tool = p.kind === 'tool_call_started' && fact.subagent;
-      const provisional = p.kind === 'background_task_started' && p.run_id && !p.tool_call_id;
-      if (!tool && !provisional) continue;
-      const linked = this.sql.get<Position>(
-        `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='background_task_started'
-         AND json_extract(payload,'$.tool_call_id') IS NOT NULL AND ${tool ? "json_extract(payload,'$.tool_call_id')" : task_identity}=?
-         ORDER BY sequence DESC LIMIT 1`,
-        [this.id, fact.effect.lookup_id],
-      );
-      if (linked) {
+      let linked: number | undefined;
+      if (p.kind === 'tool_call_started' && fact.subagent)
+        linked = this.task_positions().launches.get(p.tool_call_id);
+      else if (p.kind === 'background_task_started' && p.run_id && !p.tool_call_id)
+        linked = this.task_positions().replacements.get(fact.sequence);
+      if (linked !== undefined) {
         fact.removed = true;
-        fact.changed_sequence = Math.max(fact.changed_sequence, linked.sequence);
+        fact.changed_sequence = Math.max(fact.changed_sequence, linked);
       }
     }
     return layout(first, last, events, prior);
