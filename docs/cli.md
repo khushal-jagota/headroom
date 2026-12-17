@@ -2,7 +2,7 @@
 
 `panels` is Panels's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
 
-Agents use it for three jobs. They talk to someone. They work on their own record: a Worker reads its Ticket, files its proposal, and writes its recap. And the Chief and Managers supervise what is below them: they see what needs whom, decide proposals, and create and steer Tickets. The rest of the tree serves pages and data, owner configuration, and the host.
+Agents contact each other directly and create Tickets. Workers file proposals and write recaps. The Chief and Managers supervise work and decide proposals. The rest of the tree serves pages and data, owner configuration, and the host.
 
 ## Who is calling
 
@@ -17,7 +17,7 @@ If an operation has no dedicated command, `panels api METHOD PATH --input-json F
 A command is `panels <thing> <action>`. The things are the things in the product: Ticket, Manager, Review, page. No group is named for a role. Each job has one command.
 
 - **For everyone.** `send-message` addresses the owner, the Chief, a Ticket's Worker, or a Manager through the [conversation](conversations.md) door. It needs exactly one recipient, and it prints the message's ID with the answer: accepted for delivery, or recorded for the owner. An accepted message that waits for an absent machine also names it, for example `accepted for delivery · <id> · Waiting for Build host`. `recap` writes the recap of whoever calls it: a Worker's Ticket, a Manager, or the Chief.
-- **For a Worker, on its own Ticket.** `ticket show` reads the Ticket and its workflow guide. `ticket propose` files the proposal for the current Stage.
+- **For a Worker.** `ticket show` reads its Ticket and guide. `ticket propose` files the current proposal. For a handoff, `ticket create` requires a [written Brief](tickets.md#how-a-stage-advances) and an explicit `ceiling_holder`. The ceiling must stay at Brief.
 - **For the Chief and Managers, on what is below them.** `review` reads the queue that waits on the owner. `ticket list`, `ticket show`, and `ticket history` read Tickets and what was said. `ticket approve` and `ticket send-back` decide a parked proposal. `ticket create`, `edit`, and `schema` make and correct Tickets. `ticket backlog`, `resume`, `delete`, `block`, `unblock`, and `assign` steer them. `ticket restart-worker` and `recheck-worker-cleanup` repair a stalled Worker. `ticket request-recap` and `manager request-recap` ask for a fresh recap. `manager reset` and `chief reset` start a fresh session and keep files and notes. `manager list`, `show`, `create`, `configure`, `set`, `delete`, and `artifact` keep the Managers. Among agents, only a Chief can use `panels manager settle`. The owner and Chief can publish [previews](previews.md). Use `panels machine move-work <MACHINE_ID> --ticket <id>` to move a Ticket under you. The owner and Chief can also move a Manager, the Chief or all eligible work.
 - **Pages and data.** `page` reads and edits Manager and Chief documents. `measure`, `dataset`, and `measure-source` maintain [project measures](measures.md). `credential` lists and requests [credentials](credentials.md). `attention` reads [historical attention](attention.md). `connection records` lists why live streams closed, by time and device (see [live updates](live-updates.md)). `project` and `machine` read and edit the catalog and the named destinations.
 - **Skills and Worker types.** The server allows only the owner and the Chief to write through [`skill`](skills.md) and [`worker-type`](worker-types.md). Before the Chief changes a skill, even through a preset, the owner must explicitly approve the exact change in chat.
@@ -51,7 +51,7 @@ Use `--from owner` to filter by sender role. Dates use UTC. `--since` includes t
 
 Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/events?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
 
-**Decisions pin what was read.** `ticket approve` requires the next ceiling unless approval completes the Ticket. Use `--holder` to name the owner or the [direct supervisor](tickets.md#ceiling-holder-and-assignment). Without it, approval into Consequences keeps the current eligible holder. Otherwise the command uses the caller if eligible or asks for an explicit choice. Only Brief approval accepts `--kickoff-title`. The [approval and rename](tickets.md#how-a-stage-advances) take effect together. `ticket send-back` carries guidance into the Worker's prompt. A separate message does not replace that guidance. Both commands use the proposal ID from their own read or from `--proposal-id` for a proposal the caller inspected earlier.
+**Decisions pin what was read.** `ticket approve` requires the next ceiling unless approval completes the Ticket. Use `--holder` to name the owner or the [direct supervisor](tickets.md#ceiling-holder-and-assignment). Without it, approval into Consequences keeps the current eligible holder. Otherwise the command uses the caller if eligible or asks for an explicit choice. Only Brief approval accepts `--kickoff-title`. The [approval and rename](tickets.md#how-a-stage-advances) take effect together. `ticket approve --note TEXT` and `ticket send-back --message TEXT` carry instructions with the [Review decision](review.md). The Worker receives them in the next step’s prompt. Approval notes are optional. Both commands use the proposal ID from their own read or from `--proposal-id` for a proposal the caller inspected earlier.
 
 `ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
@@ -96,4 +96,4 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 - Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/measures/cli/`. The routes they call are in each domain's `routes.ts`.
 - `server/skills/staleness.ts`: the skill check, which reads `create_commands`.
 
-_Last verified: 2026-11-27._
+_Last verified: 2026-12-17._

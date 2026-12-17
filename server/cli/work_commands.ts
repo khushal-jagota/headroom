@@ -384,6 +384,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     decision: 'approve',
     field,
     proposal_id,
+    ...(v.note != null ? { message: v.note } : {}),
     ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
     ...(!final_approval ? drop_none({ next_ceiling: v.ceiling, next_holder }) : {}),
   });

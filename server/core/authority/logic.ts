@@ -98,6 +98,8 @@ export function commandTarget(
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
     if (!id) {
+      // A Worker submits its own Brief. The creation writer checks the assignment and ceiling.
+      if (actor.kind === 'ticket' && method === 'POST' && !section) return owned(actor);
       const parent = workTarget('manager' in body ? body.manager : defaultSupervisor(actor));
       return parent.kind === 'manager' ? owned({ kind: 'manager', id: parent.id }) : panels;
     }

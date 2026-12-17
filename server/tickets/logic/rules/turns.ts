@@ -5,15 +5,18 @@
  */
 
 export interface TurnFacts {
+  readonly awaits_worker_brief_review: boolean;
   readonly is_terminal: boolean;
   readonly is_backlogged: boolean;
   /** An unfinished Ticket blocks this one. */
   readonly is_blocked: boolean;
 }
-export type TurnRefusal = 'ticket_is_done' | 'ticket_is_backlogged' | 'ticket_is_blocked';
+export type TurnRefusal =
+  'brief_awaits_decision' | 'ticket_is_done' | 'ticket_is_backlogged' | 'ticket_is_blocked';
 
 /** What a refusal says after "the Ticket", for the sender that it refused. */
 export const TURN_REFUSAL_TEXT: Readonly<Record<TurnRefusal, string>> = {
+  brief_awaits_decision: 'needs a decision on the Brief from another Worker before its first turn',
   ticket_is_done: 'is Done',
   ticket_is_backlogged: 'is in the backlog',
   ticket_is_blocked: 'is blocked',
@@ -21,6 +24,8 @@ export const TURN_REFUSAL_TEXT: Readonly<Record<TurnRefusal, string>> = {
 
 /** A direct message from a supervisor can reach paused work. */
 export function may_start_turn(facts: TurnFacts, supervises: boolean): TurnRefusal | null {
+  // A message can start a turn without a step. It cannot replace the first review.
+  if (facts.awaits_worker_brief_review) return 'brief_awaits_decision';
   if (supervises) return null;
   if (facts.is_terminal) return 'ticket_is_done';
   if (facts.is_backlogged) return 'ticket_is_backlogged';

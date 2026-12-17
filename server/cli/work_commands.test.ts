@@ -438,7 +438,15 @@ test('approve respects the review assignment, refuses me, and send-back sends it
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
+      [
+        'ticket',
+        'approve',
+        't_cli',
+        '--ceiling',
+        'needs_consequences',
+        '--note',
+        'Check the merge.\nKeep the branch.',
+      ],
       chief,
     );
     expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
@@ -448,6 +456,7 @@ test('approve respects the review assignment, refuses me, and send-back sends it
       field: 'implementation',
       proposal_id: 2,
       next_ceiling: 'needs_consequences',
+      message: 'Check the merge.\nKeep the branch.',
     });
     const onward = [
       'ticket',

@@ -911,6 +911,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description:
         'Choose owner or the direct supervisor (chief or the assigned Manager id). If Consequences comes next, the current eligible holder stays. Otherwise the caller is the default if eligible. If neither applies, name a holder.',
     }),
+    option('note', '--note <TEXT>', text, {
+      description: 'Include instructions for the Worker in the approval.',
+    }),
     option('kickoff_title', '--kickoff-title <TEXT>', text, {
       description: 'Retitle the Ticket while approving its brief.',
     }),
@@ -939,13 +942,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('ticket create', 'Create one Ticket from a JSON object.', [
-    json_input(),
-    option('machine_id', '--machine-id <MACHINE_ID>', text, {
-      description: 'Destination from panels machine list. Default: the home.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'ticket create',
+    'Create one Ticket from JSON. Workers must supply a Brief and name its reviewer.',
+    [
+      json_input(),
+      option('machine_id', '--machine-id <MACHINE_ID>', text, {
+        description: 'Destination from panels machine list. Default: the home.',
+      }),
+      json_output(),
+    ],
+  );
   command('ticket delete', 'Delete one Ticket permanently.', [
     TICKET_ID(),
     option('force', '--force', boolean, {
