@@ -11,7 +11,7 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late'].includes(scenario ?? ''))
+  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const bundle = '/Applications/Panels.app';
@@ -23,8 +23,9 @@ const logPath = join(evidence, 'proof.log');
 const log = (text: string) => appendFileSync(logPath, `${new Date().toISOString()} ${text.trimEnd()}\n`);
 const from = 'a'.repeat(40);
 const to = 'c'.repeat(40);
-const quit = scenario === 'quit' || scenario === 'quit-late';
-const late = scenario === 'late' || scenario === 'quit-late';
+const lostReply = scenario === 'quit-late' || scenario === 'disconnect';
+const quit = scenario === 'quit' || lostReply;
+const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const archiveName = 'Panels-mac-arm64.zip';
 
@@ -122,12 +123,14 @@ const peer = createServer((request, response) => {
         }
         log('server accepted selected release');
         stage = 'server';
-        if (scenario === 'quit-late') {
+        if (lostReply) {
           offline = true;
-          // Hold a partial reply until the process quits. Closing a reused
-          // socket before any headers can trigger a transport-level retry.
-          response.writeHead(200, { 'Content-Type': 'application/json' });
-          response.write('{"attempt":');
+          if (scenario === 'disconnect') response.destroy();
+          else {
+            // Hold the partial receipt until the process quits.
+            response.writeHead(200, { 'Content-Type': 'application/json' });
+            response.write('{"attempt":');
+          }
         } else send({ attempt: { ...receipt, state: 'installing' } });
       });
       break;
@@ -255,7 +258,11 @@ try {
   if (combined) {
     await until(() => stage === 'server', 'server attempt');
     assertStillA();
-    if (scenario === 'quit-late') await reopen();
+    if (scenario === 'disconnect') {
+      await until(() => missedPolls > 0 || posts > 1, 'read-only recovery after a lost reply');
+      assert.equal(posts, 1, 'the dropped socket must not replay the accepted POST');
+    }
+    if (lostReply) await reopen();
     stage = 'machine';
     log('server completed, machine still updates');
     await page.getByText('Waiting for machine updates').waitFor();

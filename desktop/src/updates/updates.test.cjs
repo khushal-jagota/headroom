@@ -584,18 +584,16 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
   assert.equal(run.dismiss(), true);
 });
 
-test('a disconnect after successful headers counts as a lost reply', async () => {
+test('a disconnect after successful headers counts as a lost reply', async t => {
   const Module = require('node:module');
   const load = Module._load;
   const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/server.js');
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
+  }));
   Module._load = function(request, parent, ...rest) {
-    if (parent?.filename === path) {
-      if (request === '../client_identity') return { desktopIdentityHeaders: () => ({}) };
-      if (request === 'electron') return { net: { fetch: async () => ({
-        ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
-      }) } };
-    }
+    if (parent?.filename === path && request === '../client_identity') return { desktopIdentityHeaders: () => ({}) };
     return load.call(this, request, parent, ...rest);
   };
   try {
