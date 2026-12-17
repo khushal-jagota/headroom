@@ -23,24 +23,17 @@ struct ConversationThreadLayout {
     /// turn's gap marks where it starts and where it ends. Inside one turn, rows stay together.
     /// Apart from that, only the person's own message stands a turn's gap from what is around
     /// it, and a message keeps its time-and-Copy room under it.
-    private enum Beat { case own, head, work, prose, other }
-
-    /// The server's turn is the one boundary of a piece of work: "Worked for" heads it, and the
-    /// turn's gap marks where it starts and where it ends. Inside one turn, rows stay together.
-    /// Apart from that, only the person's own message stands a turn's gap from what is around
-    /// it, and a message keeps its time-and-Copy room under it.
-    init(rows: [ConversationRow], lens: ConversationLens) {
+    ///
+    /// `openedTurns` maps each turn's opening sequence to the turn, from every item held,
+    /// including a turn whose head is not drawn: the server places a turn at the row that opens
+    /// it, and that row belongs to it.
+    init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:]) {
         var groups: [String: String] = [:]
         for row in rows where row.presentation == .workGroup { if let key = row.item?.key { groups[key] = row.id } }
         for row in rows {
             if row.presentation == .tool, let key = row.item?.workGroupKey, let group = groups[key] {
                 steps[group, default: []].append(row)
             } else { shown.append(row) }
-        }
-        // The server places a turn at the row that opens it, and that row belongs to it.
-        var openedTurns: [Int: String] = [:]
-        for row in rows where row.presentation == .turn {
-            if let item = row.item, let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
         var previous: Beat?
         var previousTurn: String?
@@ -71,10 +64,11 @@ struct ConversationThreadLayout {
     }
 
     private static func beat(_ row: ConversationRow) -> Beat {
-        if row.own { return .own }
-        // The agent's text still arriving.
-        if row.item == nil { return .other }
+        // The agent's text still arriving keeps a turn's gap above and below it, as before.
+        if row.own || row.item == nil { return .own }
         let kind = row.body?.kind ?? row.item?.rowKind ?? ""
+        // A message whose body has not been read yet is taken to be the person's, as on the web.
+        if row.body == nil, kind.hasPrefix("prompt") { return .own }
         switch row.presentation {
         case .turn: return .head
         case .workGroup, .tool, .credential, .ticket: return .work

@@ -817,7 +817,11 @@ import UniformTypeIdentifiers
         let revision = projectionRevision
         guard projectedRevision != revision else { return }
         projectedRows = projectRows()
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens)
+        var openedTurns: [Int: String] = [:]
+        for item in items where item.kind == "turn" {
+            if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
+        }
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns)
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
