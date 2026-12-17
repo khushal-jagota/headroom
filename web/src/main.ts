@@ -9,6 +9,11 @@ if (location.protocol === "panels:" && location.host === "setup") {
   void import("./desktop/DesktopUpdate.svelte").then(({ default: Update }) => {
     mount(Update, { target: document.getElementById("app")! });
   });
+} else if (window.parent !== window && location.search === "?desktop-preview") {
+  window.addEventListener("message", event => {
+    if (event.source !== parent || event.origin !== "panels://app") return;
+    void import("./lib/desktopPreview").then(({ hostDesktopPreview }) => hostDesktopPreview(event));
+  });
 } else {
   void import("./startApp");
 }

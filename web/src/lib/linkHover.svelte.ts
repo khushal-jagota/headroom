@@ -12,6 +12,7 @@
  */
 import { untrack } from "svelte";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
+import { appPreview, panelsOrigin } from "./appPreview";
 import { parseShellDestination } from "./shellDestination";
 
 /** What the pop-up says about one link. */
@@ -73,6 +74,7 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (preview) return fileDescription(preview, names);
   const destination = parseShellDestination(hash);
   const selection = destination.workspace?.selection;
+  if (destination.workspace?.openFile?.kind === "app-preview") return screen("App preview");
   if (destination.workspace?.openFile) return fileDescription(destination.workspace.openFile, names);
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
@@ -94,6 +96,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
     const to = decodeURIComponent(url.pathname);
     return { what: to || "Email", detail: "Email address", where: "Opens your email app", address: null, file: null };
   }
+  if (appPreview(url.href, panelsOrigin() || page.origin)) return screen("App preview");
   if (url.origin === page.origin) {
     if (url.pathname.startsWith("/files/")) {
       const target = targetFromHref(url.pathname + url.search + url.hash);

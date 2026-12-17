@@ -21,7 +21,7 @@
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
   import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ViewerTarget } from "../lib/filePreview";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import ChiefConversation from "../components/ChiefConversation.svelte";
@@ -189,10 +189,7 @@
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
   let resizing = $state(false);
-  // The sidebar hides from the top card's button (⌃⌘S), and an open artifact covers the whole
-  // window, sidebar included. The grid track animates only while it hides or shows, so a
-  // resize from the grip stays immediate. An artifact's own coming and going never slides it:
-  // the file fades over the whole window, and the sidebar steps aside behind it at once.
+  // Only a sidebar toggle animates the grid track. A resize from the grip stays immediate.
   const railHidden = $derived(stageSidebar.hidden);
   let railMoving = $state(false);
   let railHiddenBefore: boolean | null = null;
@@ -335,7 +332,7 @@
     if (next !== null) { event.preventDefault(); setWidth(next); }
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
   }
-  function openFileOnTicket(file: ManagedFileTarget | null): void {
+  function openFileOnTicket(file: ViewerTarget | null): void {
     window.location.hash = workspaceAddress(address.selection, address.view, file, address.selectedConversationId);
   }
   function selectCard(id: string, insideItemId: string | null): void {
@@ -541,8 +538,7 @@
      follows the grip at once. Hidden, nothing slides away: each card narrows into the sidebar
      button and its fill fades, as the top card's does, while what it holds fades out (the
      cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
-     card re-wraps while it closes. An open artifact covers the whole window, and the sidebar
-     steps aside behind it at once. */
+     card re-wraps while it closes. */
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); transition:width var(--motion-slow) var(--motion-ease); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }

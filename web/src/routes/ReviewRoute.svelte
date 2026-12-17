@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack, setContext } from "svelte";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
@@ -360,7 +360,7 @@
     }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'left' : 'drop');
   }
 
-  let heldFile = $state<ManagedFileTarget | null>(null);
+  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
     keep: (file) => { heldFile = file; },
@@ -472,6 +472,8 @@
     }
     // While the stage picker is open, the keys are its own.
     if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
+    // The full-width viewer hides its decisions. A key must not activate a hidden button.
+    if (artifact.shown && !button?.getClientRects().length) return null;
     return button && !button.disabled ? button : null;
   }
 

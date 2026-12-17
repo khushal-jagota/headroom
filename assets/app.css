@@ -4743,7 +4743,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-artifact])) { padding-top: var(--stage-card-height); }
   .destination-pane--document { padding-top: 0; }
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
@@ -4751,11 +4751,25 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  /* An artifact's or a file's own bar stands directly under the top line, so nothing fades over it. */
-  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .stage-top-line::after { display: none; }
-  /* An open Review artifact makes the card inert. The card's lifted line goes with it, so its
-   * actions cannot act behind the artifact. */
-  .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .stage-top-line .stage-top-line-content { visibility: hidden; }
+  /* Put the viewer's own toolbar in the top row. The document underneath keeps
+     its scroll area and the sidebar button keeps its place beside the toolbar. */
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
+  [data-review-root]:has([data-review-artifact]) > [data-deck-scroll] { margin-top: var(--stage-card-height); }
+  :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
+  .ticket-artifact-bar {
+    flex: none;
+    height: var(--stage-card-height);
+    padding: 0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start);
+    background: var(--surface-1);
+    border: 0;
+  }
+  .ticket-artifact-bar button { -webkit-app-region: no-drag; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-bar { padding-left: calc(var(--stage-chip-width) + var(--space-3)); }
+  /* Only the full-width viewer covers the resting controls. Leave the dock mounted
+     and measured so the draft and the page beneath it keep their positions. */
+  .board-workspace-shell--rail-hidden .ticket-artifact { bottom: 0; }
+  .board-workspace-shell--rail-hidden :is(.ticket-page, .manager-page):has(.ticket-artifact:not([data-artifact-waiting]))[data-conversation-dock-state="rest"] > .conversation-layer { visibility: hidden; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
 /* In the desktop app, full-window layers keep their own controls out of the drag region: the

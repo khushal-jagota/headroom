@@ -12,39 +12,14 @@
  * piece that touches a frame is `watchArtifactFrame`.
  */
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
-import { flushSync, untrack } from "svelte";
-import type { LinkClick } from "./linkClick";
+import { flushSync } from "svelte";
+import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
-/** How many viewers are open, and whether the reader brought the sidebar back over one.
- *
- * An open viewer covers the whole window, so the sidebar steps aside while one is open and
- * returns when the last one closes. On desktop the sidebar button and ⌃⌘S bring it back
- * over the viewer; each new viewer starts without it. */
-export const artifactViewerWindow = $state({ open: 0, sidebarShown: false });
-
-/** Count a viewer as open until the returned function is called. The page lays out again
- *  around the first viewer and after the last one, and that change jumps: the viewer is
- *  the motion the reader sees, never the page moving under it. */
-export function artifactViewerOpened(): () => void {
-  untrack(() => {
-    if (artifactViewerWindow.open === 0) {
-      artifactViewerWindow.sidebarShown = false;
-      holdLayoutJumpBriefly();
-    }
-    artifactViewerWindow.open += 1;
-  });
-  return () => untrack(() => {
-    artifactViewerWindow.open -= 1;
-    if (artifactViewerWindow.open === 0) holdLayoutJumpBriefly();
-  });
-}
-
 /* --- The fade ---------------------------------------------------------------------------
- * The file comes and goes as one layer over the whole window, and it fades. Nothing under it
+ * The file comes and goes as a layer over the document, and it fades. Nothing under it
  * slides: the browser's view transition keeps a picture of the screen as it was, the page
- * changes its layout at once behind that picture (the sidebar steps aside, the conversation
- * returns to rest), and the new screen fades in over the picture. Closing is the same the
+ * returns the conversation to rest behind that picture, and the new screen fades in. Closing is the same the
  * other way: the picture of the file fades out over the page, already back in place.
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
@@ -368,6 +343,7 @@ export function watchArtifactFrame(
   frame: HTMLIFrameElement,
   handlers: {
     changed: (state: FrameState) => void;
+    openPreview?: (url: URL) => boolean;
     link: (action: "outside" | "inside", url: URL) => void;
     key: (action: "page" | "back" | "forward", event: KeyboardEvent) => void;
     desktop: boolean;
@@ -385,8 +361,13 @@ export function watchArtifactFrame(
     if (!anchor) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
+    const isDownload = anchor.hasAttribute("download");
+    if (!isDownload && isPlainLinkClick({ href: url.href }, event) && handlers.openPreview?.(url)) {
+      event.preventDefault();
+      return;
+    }
     const action = frameLinkAction(
-      { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload: anchor.hasAttribute("download") },
+      { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload },
       event,
       window.location,
       handlers.desktop

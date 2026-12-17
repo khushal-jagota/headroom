@@ -51,7 +51,7 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
   import { proposalContentIdentity } from "../lib/review/proposalState";
-  import { type ManagedFileTarget } from "../lib/filePreview";
+  import { type ViewerTarget } from "../lib/filePreview";
   import PageLine from "../components/pageHeader/PageLine.svelte";
   import PageRecap from "../components/pageHeader/PageRecap.svelte";
 
@@ -66,8 +66,8 @@
   }: {
     id: string;
     requestedConversationId?: string | null;
-    openFile?: ManagedFileTarget | null;
-    onOpenFile?: ((file: ManagedFileTarget | null) => void) | null;
+    openFile?: ViewerTarget | null;
+    onOpenFile?: ((file: ViewerTarget | null) => void) | null;
   } = $props();
   const stableId = untrack(() => id);
 
@@ -174,7 +174,7 @@
   const dismissOutsideConversation = dismissal.surface;
 
   /** The artifact this screen is showing, kept in the address when the host keeps one. */
-  let heldFile = $state<ManagedFileTarget | null>(null);
+  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => (onOpenFile ? openFile : heldFile),
     keep: (file) => { if (onOpenFile) onOpenFile(file); else heldFile = file; },
