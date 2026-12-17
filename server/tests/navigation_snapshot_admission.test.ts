@@ -169,6 +169,9 @@ test('navigation_snapshot_admission', async () => {
 // Reuse the snapshot's loopback server to exercise CLI transport, numbers and JSON.
 async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string) {
   const parent = manager(f.database, 'Design');
+  const other = manager(f.database, 'Research');
+  const preview = 'Preview ' + 'large file '.repeat(15).trimEnd();
+  f.running.add('research');
   const ticket = create(f.database, { title: 'Check icons' });
   const start = Math.floor(Date.now() / 1000) - 7200;
   f.running.add('actual');
@@ -178,6 +181,12 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
       [ORIGINAL_MAC_MACHINE_ID],
     );
     start_conversation(tx, ticket.id, 'icons');
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES('research','codex','fixture','/synthetic','full',0)",
+    );
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'research')", [
+      'manager_' + other,
+    ]);
     // Both the Manager and Chief refer to the same working conversation.
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'actual')", [
       'manager_' + parent,
@@ -188,15 +197,20 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
       start,
     ]);
     tx.run(
-      "INSERT INTO conversation_background_tasks VALUES('icons','build','npm run build'),('icons','preview','Preview')",
+      "INSERT INTO conversation_background_tasks VALUES('icons','build','npm run build'),('icons','preview',?)",
+      [preview],
     );
   });
   expect(advance(f.database, ticket).stage).toBe('done');
+  // Lose one conversation record while its working pointer and owner remain.
+  f.database.write((tx) =>
+    tx.run("DELETE FROM navigation_records WHERE kind='conversation' AND id='research'"),
+  );
   const cli = (...args: string[]) =>
     run(['agent', 'list', ...args], { PLAN_SERVER_URL: base, PLAN_ACTOR: 'chief' });
   const data = JSON.parse((await cli('--json')).stdout);
   const count = (await f.app.inject(snapshotPath)).json().content.counts.running_conversations;
-  expect(count).toBe(2);
+  expect(count).toBe(3);
   expect(data.running_conversations).toBe(count);
   expect(data.agents).toHaveLength(count);
   expect(data.agents).toMatchObject([
@@ -209,15 +223,28 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
       background_task_count: 2,
       background_tasks: [
         { task_description: 'npm run build', started_at: start },
-        { task_description: 'Preview', started_at: null },
+        { task_description: preview, started_at: null },
       ],
+    },
+    {
+      kind: 'manager',
+      id: other,
+      title: 'Research',
+      conversation_id: 'research',
+      machine_name: 'Home',
+      activity: null,
+      reason: 'Missing activity',
     },
   ]);
   const human = (await cli()).stdout;
-  expect(human).toContain('Agents working: 2');
+  expect(human).toContain('Agents working: 3');
+  expect(human).toContain('chief · Chief of Staff · Home · working · background tasks: 0');
+  expect(human).toContain(
+    'manager · Research · Home · unknown · background tasks: 0 · Missing activity (research)',
+  );
   expect(human).toContain('ticket · Check icons · Home · background · background tasks: 2');
   expect(human).toContain('npm run build · age 2h');
-  expect(human).toContain('Preview · age unknown');
+  expect(human).toContain(preview.slice(0, 119) + '… · age unknown');
 }
 
 // Distinct risk: inject bypasses Node's header parser. Reuse this fixture over loopback

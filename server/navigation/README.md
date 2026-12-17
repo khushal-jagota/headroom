@@ -6,7 +6,7 @@ Navigation owns every record derivation and one shared view engine. Later domain
 
 ## Working agents
 
-`GET /api/navigation/view/working-agents` reads the stored `running_conversations` count and lists each active conversation once, even for Done Tickets or settled Managers. The list uses the canonical owner, the current machine and the same activity that navigation receives. Each row includes the number of live background tasks and their descriptions. A task's `started_at` is the latest recorded start in Unix seconds, or null if unknown. Panels records no per-task progress timestamp, so age alone cannot establish a stall.
+`GET /api/navigation/view/working-agents` reads the stored `running_conversations` count and lists each active conversation once, even for Done Tickets or settled Managers. The list uses the canonical owner, the current machine and the same activity that navigation receives. If an agent record is incomplete, the row keeps its conversation ID and known details. Unknown fields are null and `reason` names the missing details. Each row includes the number of live background tasks and their descriptions. A task's `started_at` is the latest recorded start in Unix seconds, or null if unknown. Panels records no per-task progress timestamp, so age alone cannot establish a stall.
 
 ## Ordering and bounded reads
 

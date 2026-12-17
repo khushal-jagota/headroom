@@ -1,4 +1,5 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
@@ -757,11 +758,18 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         [
           `Agents working: ${scalar(result.running_conversations)}`,
           ...result.agents.flatMap((agent) => [
-            `${agent.kind} · ${agent.title} · ${agent.machine_name} · ${agent.activity} · background tasks: ${scalar(agent.background_task_count)}`,
+            [
+              agent.kind ?? 'unknown',
+              agent.title ?? agent.id ?? 'unknown',
+              agent.machine_name ?? agent.machine_id ?? 'unknown',
+              agent.activity ?? 'unknown',
+              `background tasks: ${scalar(agent.background_task_count)}`,
+              ...(agent.reason ? [`${agent.reason} (${agent.conversation_id})`] : []),
+            ].join(' · '),
             ...agent.background_tasks.map((task) => {
               const age =
                 task.started_at === null ? 'age unknown' : `age ${age_text(task.started_at)}`;
-              return `  ${task.task_description} · ${age} · time without progress unknown`;
+              return `  ${capped_failure_text(task.task_description, 120)} · ${age} · time without progress unknown`;
             }),
           ]),
         ].join('\n'),

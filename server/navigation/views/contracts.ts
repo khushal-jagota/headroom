@@ -49,15 +49,16 @@ export interface WorkingTask {
   started_at: number | null;
 }
 export interface WorkingAgent {
-  machine_id: string;
-  machine_name: string;
+  reason: string | null;
+  machine_id: string | null;
+  machine_name: string | null;
   background_task_count: number;
   background_tasks: WorkingTask[];
   conversation_id: string;
-  kind: 'chief' | 'manager' | 'ticket';
-  id: string;
-  title: string;
-  activity: ConversationActivity;
+  kind: 'chief' | 'manager' | 'ticket' | null;
+  id: string | null;
+  title: string | null;
+  activity: ConversationActivity | null;
 }
 export interface WorkingAgents {
   running_conversations: number;

@@ -1,7 +1,6 @@
 /** Bounded closures over the shared navigation projection. */
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
-import { read_machine } from '../../machines/data.ts';
 import { redacted_failure_text } from '../../conversation/logic/backend_events.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type {
@@ -346,24 +345,34 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
     'SELECT conversation_id FROM navigation_view_current_conversations WHERE working=1 ORDER BY conversation_id',
   );
   const agents = current.map(({ conversation_id }) => {
-    const owner = canonical_principal(sql, conversation_id);
-    const machine_id = conversation_machine_id(sql, conversation_id);
-    if (!owner || owner.kind === 'owner' || owner.kind === 'unidentified' || !machine_id)
-      throw new NavigationUnavailable('working conversation has no agent or machine');
-    const { kind, id } = owner;
-    const source = record(sql, [kind, id]);
+    const principal = canonical_principal(sql, conversation_id);
+    const owner =
+      principal && principal.kind !== 'owner' && principal.kind !== 'unidentified'
+        ? { kind: principal.kind, id: principal.id }
+        : null;
+    const source = owner && record(sql, [owner.kind, owner.id]);
+    const title = (owner?.kind === 'chief' ? source?.label : source?.title) ?? null;
     const conversation = record(sql, ['conversation', conversation_id]);
-    if (!source || !conversation)
-      throw new NavigationUnavailable('working agent records are incomplete');
+    const activity = conversation?.attention?.current?.activity ?? null;
+    const machine_id = conversation_machine_id(sql, conversation_id);
+    const machine_name =
+      sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [machine_id])
+        ?.name ?? null;
+    const missing = [];
+    if (!owner) missing.push('owner');
+    else if (title === null) missing.push('title');
+    if (activity === null) missing.push('activity');
+    if (machine_name === null) missing.push('machine');
     const background_tasks = workingTasks(sql, conversation_id);
     return {
       conversation_id,
-      kind,
-      id,
-      title: kind === 'chief' ? source.label : source.title,
-      activity: conversation.attention.current.activity,
+      kind: owner?.kind ?? null,
+      id: owner?.id ?? null,
+      title,
+      activity,
       machine_id,
-      machine_name: read_machine(sql, machine_id).name,
+      machine_name,
+      reason: missing.length ? `Missing ${missing.join(', ')}` : null,
       background_task_count: background_tasks.length,
       background_tasks,
     };
