@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { ArchiveMembers } from '../../../environments/release/logic/archive_members.ts';
 import { executable_imports } from '../../../environments/release/testing/check_home_imports.ts';
 import { assemble_mac_runtime, build_mac_package, packaged_server_source } from './build.ts';
@@ -13,14 +14,21 @@ import { MAC_REQUIRED_FILES, MAC_STATIC_FILES } from './configuration.ts';
 import { mac_installation_assets, mac_launcher_bundle } from '../platform.ts';
 
 // CLI help stops before the shared Darwin and Linux executor commands load.
-test('executor commands only import source shipped in the standalone machine package', () => {
+test('executor commands only import non-web source shipped on both Mac and Linux', () => {
   const files = executable_imports(join(import.meta.dirname, '../../../..'), [
     'server/executor/machine/cli.ts',
   ]);
+  // Linux exports the whole tree, then removes web dependencies and driver-specific paths.
+  // Reject all web sources even when the Linux archive contains them.
+  const linux_pruned = BUILT_IN_MANIFESTS.flatMap(
+    ({ manifest }) => manifest.install?.linux_pruned_paths ?? [],
+  );
   const missing = [...files].filter(
     (path) =>
-      !MAC_STATIC_FILES.includes(path) &&
-      !(path.startsWith('server/') && packaged_server_source(path.slice('server/'.length))),
+      path.startsWith('web/') ||
+      linux_pruned.some((name) => path === name || path.startsWith(name + '/')) ||
+      (!MAC_STATIC_FILES.includes(path) &&
+        !(path.startsWith('server/') && packaged_server_source(path.slice('server/'.length)))),
   );
   expect(missing).toEqual([]);
 });
