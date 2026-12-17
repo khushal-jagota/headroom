@@ -10,6 +10,7 @@
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
+  import { shownConnection } from "./lib/connectionSign";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
@@ -146,7 +147,7 @@
     updateError = null;
     updateSession = { ...updateSession, continued: updates.data?.attempt?.attempt_id ?? null };
   }
-  const update = $derived(updatePresentation({ status: updates.data, connection: $connectionStatus,
+  const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
     macAvailable, success: updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
@@ -298,7 +299,7 @@
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
-  <main class="shell-content" class:update-dimmed={update.dimmed}>
+  <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
@@ -339,7 +340,7 @@
 {/snippet}
 
 {#snippet updateCard()}
-  <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health}
+  <ShellStatus connectionState={$shownConnection} navigationHealth={navigation.state.health}
     showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
     actionError={updateError}
     oninstall={openUpdate}
@@ -367,7 +368,6 @@
 
 <style>
   .shell-content :global(.board-workspace-right) { transition: opacity var(--motion-slow) var(--motion-ease); }
-  .shell-content.update-dimmed :global(.board-workspace-right) { opacity: .5; }
   /* A read that fails while Panels restarts is the update, which the card already says. */
   @media (prefers-reduced-motion: reduce) {
     .shell-content :global(.board-workspace-right) { transition: none; }

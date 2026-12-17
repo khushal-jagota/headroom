@@ -3,6 +3,7 @@
   // limits. Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
   import { onMount } from "svelte";
   import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { shownReadError } from "../../lib/connectionSign";
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import UsageHeader from "../usage/UsageHeader.svelte";
@@ -45,10 +46,10 @@
   const summary = $derived(merged?.summary ?? null);
   const machineNotices = $derived(joinedMachines.flatMap((item, index) => {
     const read = joinedRecorded[index];
-    if (!read?.error) return [];
+    if (!read || !shownReadError(read.error, read.data !== undefined)) return [];
     return [{ machineId: item.machine_id, text: read.data
-      ? `${item.name} could not refresh. ${read.error.message} Showing its saved totals.`
-      : `${item.name} is not in these totals. ${read.error.message}` }];
+      ? `${item.name} could not refresh. ${read.error?.message} Showing its saved totals.`
+      : `${item.name} is not in these totals. ${read.error?.message}` }];
   }));
   // Limits belong to provider accounts, not machines: the server reads them by account.
   const limits = createQuery(() => ({ ...queries.usageAccounts(), enabled: tab === "limits" }));
@@ -97,7 +98,7 @@
 <section class="usage-settings" data-screen="usage">
     {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
     {#if tab === "limits"}
-      {#if limits.error}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
+      {#if shownReadError(limits.error, limits.data !== undefined)}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
       <p class="observed" aria-live="polite" title={limits.data?.observed_at && !limits.data.refresh.running ? new Date(limits.data.observed_at).toLocaleString() : undefined}>{limits.data ? observedLine(limits.data, now) : ""}</p>
       <SkeletonRegion shape="rows" loading={drivers === undefined || (limits.isPending && !limits.error)} loadingText="Reading subscription limits…">
         {#if drivers !== undefined && limits.data}<UsageLedger accounts={limits.data.accounts} {drivers} {now} />{/if}

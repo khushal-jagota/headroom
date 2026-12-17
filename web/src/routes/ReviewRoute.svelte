@@ -97,7 +97,9 @@
 
   // Query has finished its first read (whether available, empty, or unavailable).
   const queueLoaded = $derived(!reviewQueueQuery.isPending);
-  const queueAvailable = $derived(projected.available && !reviewQueueQuery.isError);
+  // A failed read keeps the queue already on screen: the open card and file stay. Review is
+  // unavailable only when it never had a queue, or when the server says so.
+  const queueAvailable = $derived(projected.available && !(reviewQueueQuery.isError && reviewQueueQuery.data === undefined));
   const finalSummary = $derived<ReviewSummary | null>(queueAvailable ? projected.summary : null);
 
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
