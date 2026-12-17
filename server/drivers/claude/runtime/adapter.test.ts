@@ -11,6 +11,8 @@ import { expect, it, vi } from 'vitest';
 import { ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import {
   AgentMessageCompleted,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   BackendStreamEnded,
   BackendSteerAccepted,
   BackendSpawnFailed,
@@ -204,6 +206,7 @@ async function live_child(
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
     admits_native_timers?: boolean;
+    worker?: boolean;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -246,7 +249,15 @@ async function live_child(
     backend_key: parse_backend_instance_id('claude'),
     model: 'haiku',
     reasoning_effort: 'low',
-    role_materials: null,
+    role_materials: options.worker
+      ? {
+          role_text: 'Worker',
+          identity_environment_variables: [
+            ['PLAN_ACTOR', 'worker'],
+            ['PLAN_TICKET_ID', 'synthetic'],
+          ],
+        }
+      : null,
     workspace_folder: '/synthetic/workspace',
     workspace_path_policy: 'absolute',
     access: 'full',
@@ -392,10 +403,12 @@ it('ends the turn broken after a cancel that Claude never settles, ignoring its 
 async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
+  worker = false,
 ) {
   const prompt_uuids: string[] = [];
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
+    worker,
     client: {
       ...client,
       watch_user_message: (uuid) => void prompt_uuids.push(uuid),
@@ -422,6 +435,80 @@ async function child_with_named_results(
   };
   return { ...live, prompt_uuids, result };
 }
+
+// The old mapper test could not see a new turn or a stop that Claude accepted without
+// removing the task. Exercise both through the existing SDK client and native snapshots.
+it('restarts shell clocks after a Worker turn and retries only a shell Claude still lists', async () => {
+  const hour = 60 * 60 * 1000;
+  const idle = { task_id: 'idle', description: 'Quiet', task_type: 'local_bash' };
+  const active = { task_id: 'active', description: 'Busy', task_type: 'local_bash' };
+  const agent = { task_id: 'agent', description: 'Other', task_type: 'local_agent' };
+  const stop_task = vi.fn(async () => {});
+  let size = 0;
+  const task_output_bytes = async (id: string) => {
+    if (id === 'idle' && size > 0) throw new Error('Output unavailable');
+    return id === 'active' ? size : 0;
+  };
+  const state = await child_with_named_results(
+    'shell-timeout',
+    { stop_task, task_output_bytes },
+    true,
+  );
+  const emit = (message: ClaudeSdkMessage) => state.deliver({ value: message, done: false });
+  const snapshot = (tasks: unknown[]) =>
+    emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  const ends = () => state.reported.filter((event) => event instanceof BackgroundTaskEnded);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 'not-live',
+      description: 'Untracked',
+      uuid: 'notice',
+      session_id: null,
+    });
+    snapshot([idle, active, agent]);
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
+      new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
+      new BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
+      new BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
+    ]);
+    await state.prompt(1, 'low');
+    await vi.advanceTimersByTimeAsync(7 * hour);
+    expect(stop_task).not.toHaveBeenCalled();
+    state.result('end', [state.prompt_uuids[0]!]);
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(stop_task).not.toHaveBeenCalled();
+    size = 100;
+    snapshot([idle, active, agent]);
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(stop_task).toHaveBeenCalledExactlyOnceWith('idle');
+    expect(ends()).toEqual([]);
+    snapshot([idle, active, agent]);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(stop_task.mock.calls).toEqual([['idle'], ['idle']]);
+    emit({ type: 'system', subtype: 'task_updated', task_id: 'idle', patch: { status: 'killed' } });
+    emit({
+      type: 'system',
+      subtype: 'task_updated',
+      task_id: 'active',
+      patch: { status: 'killed' },
+    });
+    snapshot([{ ...agent, ambient: true }]);
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(stop_task).toHaveBeenCalledTimes(2);
+    expect(ends()).toEqual([
+      new BackgroundTaskEnded({ task_id: 'idle', task_status: 'timed_out' }),
+      new BackgroundTaskEnded({ task_id: 'active', task_status: 'killed' }),
+      new BackgroundTaskEnded({ task_id: 'agent', task_status: 'ambient' }),
+    ]);
+  } finally {
+    vi.useRealTimers();
+    await state.child.stop();
+  }
+});
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
 // with an empty result after the Panels prompt is queued. That result ended the Panels turn,

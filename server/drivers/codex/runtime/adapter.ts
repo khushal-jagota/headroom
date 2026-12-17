@@ -363,6 +363,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       throw error;
     }
   }
+  private set_turn(turn: TurnInFlight | null): void {
+    this.turn = turn;
+    this.background_commands.set_turn_active(turn !== null);
+  }
   async write_prompt(
     token: B.TurnToken,
     content: MessageContent,
@@ -387,7 +391,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       reasoning_effort: this.reasoning_effort,
     };
     const turn = new TurnInFlight(token, this.stderr_next_turn, this.login_generation());
-    this.turn = turn;
+    this.set_turn(turn);
     let invocation: CatalogInvocation | null;
     let native: boolean;
     let parameters: Record<string, unknown> = {};
@@ -433,7 +437,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       }
     } catch (error) {
       // No native request starts until all prompt preparation succeeds.
-      if (this.turn === turn) this.turn = null;
+      if (this.turn === turn) this.set_turn(null);
       throw error instanceof B.PromptWriteRefused
         ? error
         : new B.PromptWriteRefused(text(error), { cause: error });
@@ -444,7 +448,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         : await this.start_turn(parameters, turn, effort);
     } catch (error) {
       if (error instanceof B.PromptWriteFailed || error instanceof B.BackendPromptRejected) {
-        if (this.turn === turn) this.turn = null;
+        if (this.turn === turn) this.set_turn(null);
       }
       throw error;
     }
@@ -644,7 +648,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     try {
       await this.coordinator.close();
       const turn = this.turn;
-      this.turn = null;
+      this.set_turn(null);
       if (turn !== null)
         await observe_promise(this.settle_asks(turn), ASK_WITHDRAWAL_TIMEOUT_SECONDS * 1000);
     } finally {
@@ -887,7 +891,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       throw error;
     }
     await this.sink.report(turn.token, new B.CommandReplyReported({ reply_text: message }));
-    if (this.turn === turn) this.turn = null;
+    if (this.turn === turn) this.set_turn(null);
     await this.sink.report(
       turn.token,
       new B.TurnEnded({
@@ -926,7 +930,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     for (const [id, command] of this.commands)
       if (command.turn_id === turn.turn_id)
         await this.start_background(id, command.description, command.process_id);
-    this.turn = null;
+    this.set_turn(null);
     this.stderr_next_turn = this.client.standard_error_bytes_so_far();
     await this.complete_messages(turn);
     await this.settle_asks(turn);
@@ -996,16 +1000,23 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.background_tasks.add(id);
     if (process_id && worker_ticket_id(this.resolved_start) !== null) {
       this.background_commands.watch(id, async () => {
-        const { terminated } = P.ThreadBackgroundTerminalsTerminateResponse.read(
-          await this.client.request(
+        let terminated = false;
+        try {
+          const reply = await this.client.request(
             'thread/backgroundTerminals/terminate',
             { threadId: this.bound_thread(), processId: process_id },
             { poison_wire_on_timeout: false },
-          ),
-        );
-        if (!terminated) throw new Error('Codex did not confirm the command stop');
-        this.commands.delete(id);
-        await this.end_background(id, 'stopped');
+          );
+          terminated = P.ThreadBackgroundTerminalsTerminateResponse.read(reply).terminated;
+          if (!terminated) throw new Error('Codex did not confirm the command stop');
+        } finally {
+          if (terminated) {
+            this.commands.delete(id);
+            await this.end_background(id, 'timed_out');
+          } else if (!this.commands.has(id)) {
+            await this.end_background(id, 'failed');
+          }
+        }
       });
     }
     await this.sink.report(
@@ -1089,6 +1100,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           await this.start_background(id, command.command, command.processId);
       } else {
         this.commands.delete(id);
+        // Codex can send "failed" before the terminate reply. The same reader handles both,
+        // so leave that ending for the receipt instead of waiting here and blocking the reply.
+        if (command.status === 'failed' && this.background_commands.stopping(id)) return;
         await this.end_background(id, command.status);
       }
     }
@@ -1112,21 +1126,29 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       case 'turn/started': {
         const value = notification as P.TurnStartedNotification;
         if (this.turn === null && !this.agent_turn_cancel.signal.aborted) {
-          const token = await this.sink.start_agent_turn?.(
-            'Codex started a turn without a Panels prompt',
-            this.agent_turn_cancel.signal,
-          );
-          if (
-            token !== null &&
-            token !== undefined &&
-            !this.agent_turn_cancel.signal.aborted &&
-            this.turn === null
-          )
-            this.turn = new TurnInFlight(
-              token,
-              this.client.standard_error_bytes_so_far(),
-              this.login_generation(),
+          // The native turn is already running while Panels admits it.
+          this.background_commands.set_turn_active(true);
+          try {
+            const token = await this.sink.start_agent_turn?.(
+              'Codex started a turn without a Panels prompt',
+              this.agent_turn_cancel.signal,
             );
+            if (
+              token !== null &&
+              token !== undefined &&
+              !this.agent_turn_cancel.signal.aborted &&
+              this.turn === null
+            )
+              this.set_turn(
+                new TurnInFlight(
+                  token,
+                  this.client.standard_error_bytes_so_far(),
+                  this.login_generation(),
+                ),
+              );
+          } finally {
+            if (this.turn === null) this.background_commands.set_turn_active(false);
+          }
         }
         const turn = this.turn;
         if (turn === null || value.threadId !== this.thread_id) return;
@@ -1362,7 +1384,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     if (turn === null) return;
     // The failed request owns an unacknowledged start. It is not an admitted turn ending.
     if (turn.awaiting_start_response) return;
-    this.turn = null;
+    this.set_turn(null);
     turn.parked_asks.clear();
     turn.parked_user_inputs.clear();
     await this.complete_messages(turn);

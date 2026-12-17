@@ -424,6 +424,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     return one_user_message();
   }
+  private set_turn(turn: TurnInFlight | null): void {
+    this.turn = turn;
+    this.events.commands.set_turn_active(turn !== null);
+  }
   async write_prompt(
     turn_token: B.TurnToken,
     content: MessageContent,
@@ -467,7 +471,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (automatic || native_command) {
       const asked = await this.query_argument(delivered);
       await this.apply_reasoning_effort(client, reasoning_effort);
-      this.turn = new TurnInFlight(turn_token, automatic);
+      this.set_turn(new TurnInFlight(turn_token, automatic));
       try {
         await client.query(asked);
       } catch (error) {
@@ -482,7 +486,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     const turn = new TurnInFlight(turn_token);
     turn.prompt_uuid = uuid;
     turn.sent_user_message_uuids.add(uuid);
-    this.turn = turn;
+    this.set_turn(turn);
     client.watch_user_message(uuid);
     let failure: unknown = null;
     try {
@@ -495,7 +499,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     const reason = failure === null ? '' : `: ${error_text(failure)}`;
     const cause = failure === null ? undefined : { cause: failure };
     if (admission === false) {
-      if (this.turn === turn) this.turn = null;
+      if (this.turn === turn) this.set_turn(null);
       throw new B.BackendPromptRejected(`claude refused the user message${reason}`, cause);
     }
     if (admission !== true) {
@@ -647,7 +651,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.break_wire('this child is being shut down');
     this.events.forget_background_tasks();
     const turn = this.turn;
-    this.turn = null;
+    this.set_turn(null);
     this.last_ended_turn = null;
     if (turn) {
       stop_waiting_for_steers(turn);
@@ -683,9 +687,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     error_summary: string | null,
   ): Promise<void> {
     if (this.turn !== turn) return;
-    this.turn = null;
+    this.set_turn(null);
     this.last_ended_turn = turn;
-    this.watch_background_commands();
     stop_waiting_for_steers(turn);
     settle_parked_asks(turn);
     try {
@@ -751,15 +754,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.events.forget_background_tasks();
     await this.sink.report(null, new B.BackendStreamEnded());
   }
-  private watch_background_commands(): void {
-    if (
-      !this.turn &&
-      !this.wire_broken &&
-      this.client &&
-      worker_ticket_id(this.resolved_start) !== null
-    )
-      this.events.watch_shell_tasks(this.client);
-  }
   private async take_in(message: ClaudeSdkMessage): Promise<void> {
     validate_message(message);
     // These facts also arrive before a turn or after its final result. In particular,
@@ -805,12 +799,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     const timer_reason = timer_turn_reason(message);
     const wake_reason = timer_reason ?? this.events.agent_turn_reason(message);
     if (this.turn === null && this.agent_turn_activation === null && wake_reason !== null) {
+      this.events.commands.set_turn_active(true);
       const pending = (async () => {
         const token = await this.sink.start_agent_turn?.(wake_reason, this.reader_cancel?.signal, {
           native_timer: timer_reason !== null,
         });
         if (token !== null && token !== undefined && !this.wire_broken && this.turn === null)
-          this.turn = new TurnInFlight(token);
+          this.set_turn(new TurnInFlight(token));
       })();
       // A timer command's own result carries no origin. Its lifecycle frame names it.
       const activation = {
@@ -833,6 +828,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         if (this.agent_turn_activation === activation) this.agent_turn_activation = null;
         throw error;
       } finally {
+        if (this.turn === null) this.events.commands.set_turn_active(false);
         if (
           this.agent_turn_activation === activation &&
           (this.turn !== null || this.wire_broken || this.reader_cancel?.signal.aborted)
@@ -840,10 +836,12 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
           this.agent_turn_activation = null;
       }
     }
-    if (await this.events.take_background(message)) {
-      if (message.subtype === 'background_tasks_changed') this.watch_background_commands();
-      return;
-    }
+    const shell_client =
+      message.subtype === 'background_tasks_changed' &&
+      worker_ticket_id(this.resolved_start) !== null
+        ? (this.client ?? undefined)
+        : undefined;
+    if (await this.events.take_background(message, shell_client)) return;
     const turn = this.turn;
     if (!turn) {
       // A refused timer run's output is not late output of the turn before it.

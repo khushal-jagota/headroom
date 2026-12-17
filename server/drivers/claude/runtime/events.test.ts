@@ -1,6 +1,6 @@
 import { encode_safety_refusal } from '../../../conversation/safety_refusal.ts';
 /** Mapper risks are below the SDK/core connection already covered by the direct driver. */
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
 import { ClaudeEvents, validate_message } from './events.ts';
 import { TurnInFlight } from './turn.ts';
@@ -99,55 +99,6 @@ it('attributes streamed tool text and preserves a late parent message through un
     new B.ToolCallProgress({ tool_call_id: 'owned-tool', detail: 'progress' }),
   );
   expect(events[1].event).toMatchObject({ content: [{ text: 'late' }] });
-});
-// A stop request alone does not remove a Claude task. Check the authoritative snapshot
-// alongside a busy shell, a subagent and a task that becomes ambient.
-it('times out only a quiet shell and waits for Claude to remove it', async () => {
-  const { mapper, events } = fixture();
-  const idle = { task_id: 'idle', description: 'Quiet', task_type: 'local_bash' };
-  const active = { task_id: 'active', description: 'Busy', task_type: 'local_bash' };
-  const agent = { task_id: 'agent', description: 'Other', task_type: 'local_agent' };
-  const stop_task = vi.fn(async () => {});
-  let size = 0;
-  const task_output_bytes = async (id: string) => {
-    if (id === 'idle' && size > 0) throw new Error('Output unavailable');
-    return id === 'active' ? size : 0;
-  };
-  const snapshot = async (tasks: unknown[]) => {
-    await mapper.take_background({ type: 'system', subtype: 'background_tasks_changed', tasks });
-    mapper.watch_shell_tasks({ stop_task, task_output_bytes });
-  };
-  vi.useFakeTimers();
-  try {
-    await mapper.take_background({ type: 'system', subtype: 'task_started', task_id: 'not-live' });
-    expect(events).toEqual([]);
-    await snapshot([idle, active, agent]);
-    await vi.advanceTimersByTimeAsync(5 * 60 * 60 * 1000);
-    size = 100;
-    await snapshot([idle, active, agent]);
-    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-    expect(stop_task).toHaveBeenCalledExactlyOnceWith('idle');
-    expect(events.some(({ event }) => event instanceof B.BackgroundTaskEnded)).toBe(false);
-    await mapper.take_background({
-      type: 'system',
-      subtype: 'task_updated',
-      task_id: 'active',
-      patch: { status: 'killed' },
-    });
-    await snapshot([{ ...agent, ambient: true }]);
-    expect(events.map(({ event }) => event)).toEqual([
-      new B.BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
-      new B.BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
-      new B.BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
-      new B.BackgroundTaskEnded({ task_id: 'idle', task_status: 'timed_out' }),
-      new B.BackgroundTaskEnded({ task_id: 'active', task_status: 'killed' }),
-      new B.BackgroundTaskEnded({ task_id: 'agent', task_status: 'ambient' }),
-    ]);
-    expect(events.every(({ turn }) => turn === null)).toBe(true);
-  } finally {
-    mapper.forget_background_tasks();
-    vi.useRealTimers();
-  }
 });
 it('rejects missing consumed fields before native facts can reach the sink', () => {
   expect(() =>

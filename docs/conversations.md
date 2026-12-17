@@ -204,7 +204,9 @@ A Claude start on a machine that times out during initialization can recover bef
 
 An agent can start a background task, such as a long test run, that outlives its turn. Panels records task starts and ends in history, and the conversation draws each task as one row that runs and then completes. The work clock runs from the start of the turn through the last task. The server matches each task to its original turn and supplies the start and total in conversation status. A new turn has its own clock. A live task keeps the child active. Stop and the composer still follow the turn alone.
 
-After a Worker turn ends, each background shell command has its own idle limit. Panels tracks output from Codex terminals and task progress or output size from Claude. At the limit, Panels asks the backend to stop that command. Once the backend confirms the stop, the conversation shows “Timed out” and Panels sends the Worker the command and reason. This rule excludes subagents and monitors. Ticket completion does not stop a Worker.
+Claude and Codex Workers give each background shell command its own idle clock between turns. A new turn cancels the clock. A fresh clock starts when the turn ends. The driver keeps these clocks in memory. If a server restart also restarts the driver, each task the backend reports again gets a fresh clock. This can delay a timeout but cannot cause an early stop. A driver that stays up across a home restart keeps its clocks.
+
+Codex terminal output, Claude task progress and changes in Claude output size reset the clock. At the idle limit, Panels asks the backend to stop that command and repeats the request if the command stays live. Once the backend confirms the stop, the conversation shows “Timed out” and Panels sends the Worker the command and reason. This rule excludes subagents and monitors. Ticket completion does not stop a Worker.
 
 If the child goes away first, Panels asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
 

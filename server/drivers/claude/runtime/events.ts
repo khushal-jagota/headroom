@@ -211,23 +211,13 @@ export function result_matches_background_task(
 export class ClaudeEvents {
   private readonly sink: B.BackendEventSink;
   private live_background_tasks = new Map<string, string>();
-  private readonly shell_tasks = new Set<string>();
-  private readonly commands = new BackgroundCommands();
+  readonly commands = new BackgroundCommands();
   private readonly background_endings = new Map<string, string>();
   constructor(sink: B.BackendEventSink) {
     this.sink = sink;
   }
-  watch_shell_tasks(client: Pick<ClaudeSdkClient, 'stop_task' | 'task_output_bytes'>): void {
-    for (const id of this.shell_tasks)
-      this.commands.watch(
-        id,
-        () => client.stop_task(id),
-        () => client.task_output_bytes(id),
-      );
-  }
   forget_background_tasks(): void {
     this.commands.clear();
-    this.shell_tasks.clear();
     this.live_background_tasks.clear();
     this.background_endings.clear();
   }
@@ -237,7 +227,10 @@ export class ClaudeEvents {
     if (description === undefined) return null;
     return `Background task "${description}" ${String(message.status)}`;
   }
-  async take_background(message: ClaudeSdkMessage): Promise<boolean> {
+  async take_background(
+    message: ClaudeSdkMessage,
+    client?: Pick<ClaudeSdkClient, 'stop_task' | 'task_output_bytes'>,
+  ): Promise<boolean> {
     if (message.type !== 'system') return false;
     if (message.subtype === 'task_notification' || message.subtype === 'task_updated') {
       const status =
@@ -258,7 +251,6 @@ export class ClaudeEvents {
     if (message.subtype !== 'background_tasks_changed') return false;
     const live = new Map<string, string>();
     const ambient = new Set<string>();
-    this.shell_tasks.clear();
     for (const value of Array.isArray(message.tasks) ? message.tasks : []) {
       const task = record(value);
       if (!task || typeof task.task_id !== 'string' || typeof task.description !== 'string')
@@ -266,7 +258,14 @@ export class ClaudeEvents {
       if (task.ambient === true) ambient.add(task.task_id);
       else {
         live.set(task.task_id, task.description);
-        if (task.task_type === 'local_bash') this.shell_tasks.add(task.task_id);
+        if (client && task.task_type === 'local_bash') {
+          const id = task.task_id;
+          this.commands.watch(
+            id,
+            () => client.stop_task(id),
+            () => client.task_output_bytes(id),
+          );
+        }
       }
     }
     const previous = this.live_background_tasks;
