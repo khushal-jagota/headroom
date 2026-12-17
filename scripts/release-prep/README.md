@@ -112,3 +112,18 @@ For a packaged upgrade, start the private supervisor on the prior installed exec
 For the bounded Linux cleanup check, copy the workspace machine marker into the private files root after copying Ticket logs and artifacts. Run `python3 -I scripts/release-prep/cache_sample.py prepare COPY_ROOT REPORT` before starting the private machine. Keep REPORT private inside the worktree. Run the same command with `inspect` immediately before Install and again after the first candidate pass. Check counts as well as equality. The sample takes up to four ended checkout-free caches and one control each for active and backlogged work. Inspect reports alongside the lease timestamps from `watch_update.py`. The time between pending and removed reports covers the deletion phase. The first lease to the removed report bounds the full pass when cleanup follows that lease.
 
 The old page observer distinguishes a mounted collapsed pane, a connected socket and an expanded transcript. Report the first connected Chief pane separately from a full open. The next-offer test in `post_update_browser.mjs` substitutes Update status for HTTP and WebSocket reads, preserving the socket sequence. It uses a real Skip on the private Review queue before simulating a later Update.
+
+## First release with saved conversation facts
+
+Before publication, rehearse the upgrade and rollback on an authorized sanitized copy of the previous release.
+Keep the copy isolated from the live home.
+
+1. Record event counts, the last sequence and sample pages in Focus and Full.
+2. Run the real installer and measure the pause until the home accepts sends.
+3. Check the same pages before and after the background build catches up.
+4. Check a new send and a late tool result during the build.
+5. On a fresh copy, force a failed health trial before acceptance.
+6. Check that the installer restores the previous home and its snapshot.
+7. Compare the original event counts, sequences and pages on the restored home.
+
+Attach both outcomes and the pause to the release review. A failed or absent rehearsal blocks publication.

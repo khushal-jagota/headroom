@@ -298,7 +298,9 @@ The notebook feeds attention: messages to the owner, open asks, and failures bec
 
 After each application save, Panels updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
-The notebook holds the events in order. When a pane opens, the server reads the turns around the requested page. It applies the same Focus and Full rules for the web, Mac and iPhone. A display change needs no rewrite of past conversations. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
+The notebook holds the events in order. Panels also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it.
+
+After an update, Panels can rebuild these facts in the background. Each conversation reads from the notebook until its facts catch up. The server applies the same Focus and Full rules for web, Mac and iPhone when it reads a page. A display change needs no rewrite. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 
 ## Decisions that shape it
 

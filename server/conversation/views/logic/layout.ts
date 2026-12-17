@@ -17,6 +17,7 @@ export interface Source {
   changed_sequence: number;
   removed: boolean;
   skipped_calls?: number;
+  first_finish?: number;
 }
 export interface RowRecord extends Source {
   row_kind: ViewRowKind;
@@ -73,12 +74,12 @@ export interface Segment {
 
 // A command can arrive on either side of the message it sent. An unmatched
 // finish releases the command, so a failed invocation stays visible.
-function pair_messages(events: Source[]) {
+function pair_messages(events: Source[], last: number) {
   const calls = new Map<string, Source>();
   let messages = 0;
   function expire(through: number) {
     for (const [id, call] of calls)
-      if (call.settlement_sequence && call.settlement_sequence <= through) calls.delete(id);
+      if (call.first_finish && call.first_finish <= through) calls.delete(id);
   }
   for (const event of events) {
     const p = event.payload;
@@ -101,7 +102,7 @@ function pair_messages(events: Source[]) {
       } else messages++;
     }
   }
-  expire(events.at(-1)?.sequence ?? 0);
+  expire(last);
   return calls.size > 0;
 }
 
@@ -117,7 +118,7 @@ export interface OpenTurn {
 }
 
 export function layout(first: number, last: number, events: Source[], prior?: OpenTurn): Segment {
-  const pending_send = pair_messages(events);
+  const pending_send = pair_messages(events, last);
   const rows = new Map<number, RowRecord>(prior?.rows),
     groups = new Map<string, GroupRecord>();
   const candidates: Candidate[] = [];

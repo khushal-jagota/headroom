@@ -119,6 +119,22 @@ function compare_history() {
         });
     }
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
+    // A repeated finish cannot pair an already failed send with a later message.
+    add('tool_call_started', {
+      tool_call_id: 'send',
+      title: 'Bash',
+      tool_kind: 'execute',
+      detail: '{"command":"panels send-message --chief"}',
+    });
+    const failed = { tool_call_id: 'send', tool_call_status: 'failed', detail: 'no route' };
+    add('tool_call_finished', failed);
+    add('message_to_owner', {
+      sender: { kind: 'ticket', id: 'w' },
+      sender_label: 'Worker',
+      recipient: { kind: 'owner', id: 'owner' },
+      content: [{ piece: 'text', text: 'Another message' }],
+    });
+    add('tool_call_finished', failed);
     add('turn_ended', { ending: 'completed' });
     add('tool_call_finished', {
       tool_call_id: 'tree10',
@@ -174,6 +190,13 @@ function compare_history() {
   while (database.write((tx) => build_facts_batch(tx, id))) {
     /* resume */
   }
+  expect(
+    database.read((sql) =>
+      sql.get(
+        "SELECT result_sequence,outcome FROM conversation_fact_items WHERE sequence=22 AND conversation_id='orchard'",
+      ),
+    ),
+  ).toEqual({ result_sequence: n, outcome: 'failed' });
   expect(pages()).toEqual(raw);
   database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
   while (database.write((tx) => build_facts_batch(tx, id))) {

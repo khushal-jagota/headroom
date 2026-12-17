@@ -134,7 +134,12 @@ export class Selection {
         }
       }
       if (!effect.lookup_kind) continue;
-      if (this.saved && !prior && effect.lookup_kind === 'tool') continue;
+      if (this.saved && !prior && effect.lookup_kind === 'tool') {
+        // A provider can repeat a terminal update. The first finish releases
+        // a send command, while the final outcome supplies the tool body.
+        if (fact.sends_message) fact.first_finish = this.partner(fact, false);
+        continue;
+      }
       const key = effect.lookup_kind + ':' + effect.lookup_id;
       if (effect.settlement) {
         const source = open.get(key);
@@ -220,7 +225,8 @@ export class Selection {
         settlement_sequence: row.result_sequence ?? null,
         tool_status: row.outcome ?? null,
         changed_sequence: row.result_sequence ?? row.sequence,
-        skipped_calls: index && row.ordinal ? row.ordinal - facts[index - 1].ordinal! - 1 : 0,
+        skipped_calls:
+          index && row.ordinal ? Math.abs(row.ordinal - facts[index - 1].ordinal!) - 1 : 0,
         removed: false,
       };
     });
@@ -348,6 +354,19 @@ export class Selection {
         : null;
     for (const e of events) {
       switch (e.payload.kind) {
+        case 'prompt': {
+          // A new steer extends this turn. A replacement can remove a prior
+          // row and must go through the ordinary layout and repair pass.
+          const p = e.payload;
+          if (
+            p.mode !== 'steer' ||
+            p.reconciles_sequence ||
+            (p.sender_message_id &&
+              message_sequence(this.sql, this.id, p.sender_message_id, e.sequence))
+          )
+            return;
+          break;
+        }
         case 'tool_call_started':
           if (e.sends_message) return;
           tool = e.payload.tool_call_id;
@@ -374,7 +393,7 @@ export class Selection {
   newest() {
     return (this.head ??=
       (this.prior && this.prior.last <= this.latest ? this.extend(this.prior) : undefined) ??
-      this.at(this.latest));
+      (this.latest ? this.batch(this.latest, true, 1, undefined, this.prior?.last)[0] : undefined));
   }
   *recent(lens: ConversationViewLens) {
     const newest = this.newest();
@@ -463,7 +482,9 @@ export class Selection {
     const visited = new Set<number>();
     if (after >= this.latest) return;
     const current =
-      this.head && after >= this.head.first - 1 && !this.head.compact
+      this.head &&
+      after >= this.head.first - 1 &&
+      (!this.head.compact || this.prior?.last === after)
         ? [this.head]
         : this.segments(after + 1, false, undefined, after);
     for (const s of current) {
@@ -483,7 +504,13 @@ export class Selection {
             message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,
           );
         if (effect.reconciles_sequence) prior.add(effect.reconciles_sequence);
-        if (effect.settlement)
+        if (this.saved && effect.lookup_kind === 'tool' && effect.settlement) {
+          const linked = this.sql.get<Position>(
+            'SELECT sequence FROM conversation_fact_items WHERE conversation_id=? AND result_sequence=?',
+            [this.id, row.sequence],
+          );
+          if (linked) prior.add(linked.sequence);
+        } else if (effect.settlement)
           prior.add(this.partner({ sequence: row.sequence, effect }, true) ?? 0);
         if (payload.kind === 'answer_applied')
           prior.add(
