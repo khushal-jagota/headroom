@@ -1,4 +1,6 @@
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
+import { SimulatorClones } from '../simulators/clones.ts';
+import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -164,7 +166,18 @@ export class MachineHostService {
       environment: adapters.environment,
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
+    const simulators =
+      process.platform === 'darwin'
+        ? new SimulatorClones(
+            configuration.paths,
+            mac_simctl(this.child_processes),
+            identity.executor_incarnation,
+            (ticket_id, issuer) =>
+              this.client.workspace_states([ticket_id], this.controller.signal, issuer),
+          )
+        : undefined;
     this.runner = new MachineRunner({
+      simulators,
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
@@ -233,6 +246,7 @@ export class MachineHostService {
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
     this.gateway = new AgentGateway({
+      simulators,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
@@ -300,6 +314,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({
+      simulators,
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
       presence: this.presence,

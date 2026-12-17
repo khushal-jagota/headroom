@@ -5,7 +5,7 @@ import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/r
 import { upload_message_files } from './message_attachments.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { executor_client_settings } from '../core/environment.ts';
-import { send, send_text, emit, fail_validation, json } from './http.ts';
+import { executor_request, send, send_text, emit, fail_validation, json } from './http.ts';
 import { read_json_input, read_named_file, read_text } from './input.ts';
 import { part, parse_part_names, project_record, render_text } from './record_projection.ts';
 import type { RecordParts } from './record_projection.ts';
@@ -679,6 +679,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
   const as_json = v.as_json;
   let data: Body;
   switch (path) {
+    case 'simulator clone':
+      if (!executor_client_settings(inv.environment).root)
+        fail_validation(inv, 'Run this command as a Mac Ticket Worker.');
+      data = await executor_request(inv, 'write', {
+        operation: 'simulator.clone',
+        arguments: { source: v.source },
+      });
+      return emit(data, as_json, data.udid);
     case 'message status':
       data = await send(inv, 'GET', `/api/messages/${quote(v.message_id)}/status`);
       return emit(

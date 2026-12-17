@@ -24,10 +24,14 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     await chmod(join(root, 't_dddddddd'), 0o000);
     const asked: string[][] = [];
     const cleaned: number[] = [];
+    const clone_owners: string[] = [];
+    let offline = false;
     const options = {
+      simulators: { ticket_ids: async () => clone_owners },
       client: {
         async workspace_states(ids: readonly string[]) {
           asked.push([...ids]);
+          if (offline) throw new Error('Home unreachable');
           return { states: [], at_vps_ms: 1_700_000_000_000 };
         },
       },
@@ -39,7 +43,7 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
         },
       },
       warn: (message: string) => {
-        throw new Error(message);
+        if (!offline) throw new Error(message);
       },
     } as unknown as MachineLeaseOptions;
     const loop = new MachineLeaseLoop(options);
@@ -81,6 +85,16 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     expect(asked).toHaveLength(5);
     expect(cleaned).toHaveLength(4);
     expect(cleaned.at(-1)).toBeGreaterThanOrEqual(before_empty);
+
+    // Clone records outlive the folder. Ask for the logs-only and absent owners again on reconnect.
+    clone_owners.push('t_aaaaaaaa', 't_bbbbbbbb');
+    offline = true;
+    await pass();
+    expect(cleaned).toHaveLength(4);
+    offline = false;
+    await pass();
+    expect(asked.at(-1)).toEqual(clone_owners);
+    expect(cleaned).toHaveLength(5);
   } finally {
     await chmod(join(root, 't_dddddddd'), 0o700).catch(() => {});
     await rm(root, { recursive: true, force: true });

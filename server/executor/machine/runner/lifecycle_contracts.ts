@@ -1,4 +1,5 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
+import type { SimulatorClones } from '../simulators/clones.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
@@ -61,6 +62,7 @@ export interface MachineRunnerEventsContract {
   ): Promise<void>;
 }
 export interface MachineRunnerOptions {
+  readonly simulators?: Pick<SimulatorClones, 'cleanup'>;
   readonly incarnation: string;
   readonly native: Omit<
     MachineNativeChildrenOptions,

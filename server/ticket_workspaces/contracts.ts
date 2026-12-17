@@ -52,6 +52,7 @@ export interface WorkspaceOptions {
 export interface WorkspaceCleanupOptions extends WorkspaceOptions {
   /** Where the pass writes its report. Defaults to beside the Ticket folder. */
   report_path?: string;
+  expired_simulator_records?: readonly { ticket_id: string; udid: string }[];
   measure_size?: boolean;
   /** The machine's npm dependency cache. Cleanup removes its entries unused for 30 days. */
   npm_dependency_cache_root?: string;

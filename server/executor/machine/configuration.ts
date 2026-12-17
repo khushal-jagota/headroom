@@ -27,6 +27,8 @@ export const MAX_TOOL_DETAIL_CHARACTERS = 64 * 1024;
 export const FILE_MODIFIED_WINDOW_NS = 2_000_000_000;
 export const FILE_CHUNK_BYTES = 256 * 1024;
 export const TRANSFER_CHUNK_BYTES = 64 * 1024;
+// Keep a week of retries after the normal seven-day Ticket folder lifetime.
+export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
 export const CLI_READ_RETRY_SECONDS = 1;

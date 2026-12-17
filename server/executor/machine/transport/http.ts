@@ -360,15 +360,20 @@ export class MachineHttpClient {
   async workspace_states(
     ticket_ids: readonly string[],
     signal?: AbortSignal,
+    simulator_issuer?: string,
   ): Promise<WorkspaceStatesReply> {
     const reply = await this.compressed_json(
       {
         loop: 'reads',
         method: 'POST',
         path: '/api/executor/workspaces/states',
-        body: encode_bounded({ ticket_ids: [...ticket_ids] }, 'WorkspaceStatesRequest', {
-          limit: settings.MAX_WORKSPACE_STATES_BYTES,
-        }),
+        body: encode_bounded(
+          { ticket_ids: [...ticket_ids], ...(simulator_issuer ? { simulator_issuer } : {}) },
+          'WorkspaceStatesRequest',
+          {
+            limit: settings.MAX_WORKSPACE_STATES_BYTES,
+          },
+        ),
         timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
         signal,
       },

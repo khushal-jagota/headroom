@@ -22,6 +22,7 @@ import {
   workspace_identity,
 } from '../ticket_workspaces/filesystem.ts';
 import { create, fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
+import { accept_lease_in_transaction } from './home_presence_store.ts';
 import { HomeExecutorRegistry } from './registry.ts';
 
 const identity = {
@@ -46,7 +47,8 @@ async function machine_code_endpoint() {
   );
   database.read((sql) => registry.load(sql));
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
-  await endpoint.presence.accept_lease({
+  const lease = {
+    simulator_public_key: 'first public key',
     identity,
     process_id: 123,
     mac_wall_clock_ms: Date.now(),
@@ -58,18 +60,22 @@ async function machine_code_endpoint() {
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
-  });
+  };
+  await endpoint.presence.accept_lease(lease);
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
-  return { database, registry, endpoint, ticket };
+  return { database, registry, endpoint, ticket, lease };
 }
 
 test('machine code retires an adopted workspace only after its old process record is retired', async () => {
-  const { database, registry, endpoint, ticket } = await machine_code_endpoint();
+  const { database, registry, endpoint, ticket, lease } = await machine_code_endpoint();
   const workspace = {
     machine_id: '22222222222242228222222222222222',
     workspace_id: '33333333333343338333333333333333',
   };
   try {
+    // A failed trial with no assignments can yield its handoff to the fallback.
+    const fallback = { ...lease, simulator_public_key: 'fallback' };
+    await endpoint.presence.accept_lease(fallback);
     database.write((tx) => {
       tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [ticket.id]);
       // The server ran this conversation before the switch, and machine code resumed it.
@@ -90,6 +96,13 @@ test('machine code retires an adopted workspace only after its old process recor
         [identity.executor_incarnation, ticket.id],
       );
     });
+    // A later lease cannot replace the verification key for the original Worker assignment.
+    await endpoint.presence.accept_lease({ ...lease, simulator_public_key: 'replacement' });
+    const query = { ticket_ids: [ticket.id], simulator_issuer: identity.executor_incarnation };
+    expect(
+      (await endpoint.workspace_states(identity, { ...query, ticket_ids: ['t_aaaaaaaa'] }))
+        .simulator_public_key,
+    ).toBeUndefined();
     const state = database.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id]))[0]!;
     expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
       authorized: false,
@@ -102,6 +115,14 @@ test('machine code retires an adopted workspace only after its old process recor
     expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
       authorized: true,
     });
+    // The next process must recover the original key, even after the Worker has stopped.
+    const restarted = { ...identity, executor_incarnation: crypto.randomUUID() };
+    database.write((tx) =>
+      accept_lease_in_transaction(tx, { ...lease, identity: restarted }, now * 1000),
+    );
+    expect((await endpoint.workspace_states(restarted, query)).simulator_public_key).toBe(
+      fallback.simulator_public_key,
+    );
   } finally {
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
   }
@@ -215,6 +236,9 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         [identity.executor_incarnation, ticket.id],
       );
       apply(tx, 'delete', server_era.id, { principal: OWNER, now });
+      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=NULL WHERE ticket_id=?', [
+        server_era.id,
+      ]);
       tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [
         foreign_ended.id,
       ]);
@@ -230,6 +254,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
       ].sort(),
     );
     const state = reply.states.find((item) => item.ticket_id === server_era.id)!;
+    expect(state.ended_at).toBeNull();
     expect(
       await endpoint.retire_workspace(identity, state, {
         machine_id: data_tree,
