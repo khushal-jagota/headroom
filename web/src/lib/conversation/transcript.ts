@@ -532,6 +532,16 @@ export function promptLabelFor(
   return ownSenderLabel !== null && senderLabel === ownSenderLabel ? null : senderLabel;
 }
 
+/** Whether the person wrote this message: it is drawn as their bubble, with its time and
+ *  Copy row. A message from another agent or from Panels is one item row instead. */
+export function isOwnMessage(
+  sender: { kind: string } | null | undefined,
+  senderLabel: string,
+  ownSenderLabel: string | null
+): boolean {
+  return sender?.kind === 'owner' || promptLabelFor(senderLabel, ownSenderLabel) === null;
+}
+
 /** The ask that is waiting for a person right now, as the rows tell it.
  *
  * The snapshot answers this at the moment it was fetched. The rows answer it now, which

@@ -931,12 +931,17 @@ import UniformTypeIdentifiers
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
+        // An agent message straight after an agent message in the same turn draws a short break
+        // (ConversationThreadLayout gives it the break's gap).
         var previousAgentMessage = false
+        var previousTurn: String?
         for index in combined.indices {
             let row = combined[index]
             let agentMessage = !row.own && (row.body?.kind == "agent_message" || row.id == liveRow?.id)
-            combined[index].breakBefore = previousAgentMessage && (agentMessage || row.body?.kind == "agent_turn_started")
+            let turn = row.id == liveRow?.id ? liveTurnKey : row.item?.turnKey
+            combined[index].breakBefore = previousAgentMessage && agentMessage && turn == previousTurn
             previousAgentMessage = agentMessage
+            previousTurn = turn
         }
         return combined
     }
