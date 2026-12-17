@@ -47,7 +47,9 @@ Do not volunteer progress, completion, or a reminder that they hold a gate. Put 
 
 If the owner speaks to you, reply to them. A direct answer is ordinary conversation and needs no permission.
 
-When the current approved step creates a Ticket, load and follow `panels-ticket-creation`; this Worker skill still owns the current Stage's authority and approved scope.
+If the approved step calls for a new Ticket, follow `panels-ticket-creation` and create the Ticket yourself. Supply a written Brief and leave the ceiling at Brief. Assign the Ticket to the Chief or your own Manager. Choose the owner or the assigned supervisor as `ceiling_holder`. If you need information from another agent, use `panels send-message` to contact that agent directly.
+
+Message your supervisor only with a question you cannot answer yourself or a decision you need. Do not send status, merge reports or "no action needed" notes: put results in your proposal. To agree something with another Ticket, message that Ticket directly.
 
 ## Communication Principles:
 

@@ -312,7 +312,7 @@ test('a Worker cannot decide another Ticket or hold a review', () => {
     expect(dump(db)).toEqual(before);
   }
 });
-test('implicit_creator_holder_is_validated_against_assignment', () => {
+test('creation checks the default holder and limits Worker handoffs to the current supervisor or Chief', () => {
   const db = fixture(),
     id = manager(db, 'Direct Manager'),
     m: Principal = { kind: 'manager', id },
@@ -348,4 +348,24 @@ test('implicit_creator_holder_is_validated_against_assignment', () => {
   });
   expect(t.manager_id).toBe(id);
   expect(t.ceiling_holder).toEqual(m);
+
+  // The holder alone cannot tell whether the creator works under this Manager.
+  const handoff = { principal: worker(t.id), manager_id: id, settle_kickoff: false };
+  for (const stated_holder of [m, OWNER]) {
+    const child = create(db, { ...handoff, stated_holder, stated_ceiling: 'brief' });
+    expect(child.ceiling_holder).toEqual(stated_holder);
+    // No automatic step is due, but a message can also start a turn.
+    const contact = () =>
+      db.read((sql) => data.refuse_message_the_ticket_would_drop(sql, child.id, handoff.principal));
+    expect(contact).toThrow('decision on the Brief');
+    accept(db, child, 'brief');
+    expect(contact).not.toThrow();
+    expect(
+      db.read((sql) => authority.isAbove(sql, handoff.principal, { kind: 'ticket', id: child.id })),
+    ).toBe(false);
+  }
+  const other = manager(db, 'Other Manager');
+  expect(() => create(db, { ...handoff, manager_id: other, stated_holder: OWNER })).toThrow(
+    'own Manager',
+  );
 });

@@ -34,12 +34,14 @@ Ticket             Work belonging to the Ticket
 
 A Ticket sits under its supervisor. Its Worker can file a proposal and cannot approve it. The [holder](tickets.md#ceiling-holder-and-assignment) receives the review. The owner, Chief and current Manager can decide it even when the owner holds it.
 
-Creating a Ticket acts on the selected supervisor’s work. A handoff acts on the Ticket under its current supervisor. Its Manager can hand it away and immediately loses control. The new Manager gains control. A machine move changes where the work runs and leaves that relationship intact.
+A Worker can submit a [new Ticket at Brief](tickets.md#how-a-stage-advances) to the Chief or its own Manager. Creation gives the Worker no authority over the new Ticket. Other creators need authority over the selected supervisor’s work.
+
+A handoff acts on the Ticket under its current supervisor. Its Manager can hand it away and immediately loses control. The new Manager gains control. A machine move changes where the work runs and leaves that relationship intact.
 
 ## What an action affects
 
 - **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
-- **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. A message speaks for its sender and grants no control over either party. Only the uploader can attach a file, and only to its original destination.
+- **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. Any identified agent can message another agent directly. A message grants no control over either party. Only the uploader can attach a file, and only to its original destination.
 - **[Measure sources](measures.md)** and their outputs follow the saved source owner. A Worker can build a source under its Ticket. After a Manager takes it over the Worker loses access. A Manager also owns the manual measures it creates.
 - **Panels itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. [Dangerous mode](conversations.md#dangerous-mode) is stricter: only the owner can turn it on or off. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
 
@@ -59,4 +61,4 @@ The owner and Chief can request any agent’s recap. A Manager can request one f
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
-_Last verified: 2026-12-16._
+_Last verified: 2026-12-17._
