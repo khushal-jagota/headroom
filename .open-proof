@@ -1,4 +1,4 @@
-import { test,expect } from './support/fixtures.ts'
+import { test,expect,settleAnimations } from './support/fixtures.ts'
 import {createTicketConversation,post} from './support/conversation.ts'
 import {startServer,stopServer} from '../../.baseline/tests/e2e/support/server.ts'
 import {execFileSync} from 'node:child_process'
@@ -19,10 +19,10 @@ test('browser reading probe',async({signalServer,browser})=>{
  execFileSync(process.execPath,['.seed.mjs',server.dbPath,id,String(n),name],{cwd:name==='staging'?staging.environment.PLAN_APP_ROOT||join(process.cwd(),'../..','.baseline'):join(process.cwd(),'../..'),env:server.environment,stdio:'inherit'})
  targets.push({name,server,ticket})
  }
- for(let r=0;r<17;r++)for(const target of r%2?[...targets].reverse():targets){
+ for(let r=0;r<25;r++)for(const target of r%2?[...targets].reverse():targets){
  const {server,ticket,name}=target
  const context=await browser.newContext({viewport:{width:1280,height:800}})
- const page=await context.newPage()
+ const page=await context.newPage();page.setDefaultTimeout(12000)
  await page.addInitScript(id=>{
   localStorage.setItem('panels.conversation.lens.'+id,'focus')
   const w=window as any
@@ -39,7 +39,7 @@ test('browser reading probe',async({signalServer,browser})=>{
  await page.goto(server.base+'/#/workspace/'+ticket)
  await page.locator('[data-conversation-rest-bar]').waitFor({timeout:15000})
  await page.waitForFunction(()=>((window as any).__plannerDebug?.sseReconciliations??0)>=1)
- await page.evaluate(async()=>{await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))})
+ await settleAnimations(page)
  const result=await page.evaluate(n=>new Promise((resolve,reject)=>{
   const w=window as any;w.began=performance.now()
   document.querySelector<HTMLElement>('[data-conversation-expand]')!.click()
@@ -56,7 +56,7 @@ test('browser reading probe',async({signalServer,browser})=>{
  all.push({name,id,r,...result})
  writeFileSync(join(dir,'samples.json'),JSON.stringify(all))
  expect(result.first).toBeGreaterThan(0)
- if(r===16&&id==='long'){
+ if(r===24&&id==='long'){
  await page.screenshot({path:join(dir,name+'-open.png')})
  const t=page.locator('[data-conversation-thread]')
  const response=page.waitForResponse(r=>r.url().includes('/view/pages')&&r.status()===200,{timeout:12000})
