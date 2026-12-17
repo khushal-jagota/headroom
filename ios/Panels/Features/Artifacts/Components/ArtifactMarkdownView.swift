@@ -62,7 +62,18 @@ struct PanelsMarkdown: View {
             case .rule: Divider().overlay(PanelsTheme.Web.border)
             case .code:
                 if let chart = block.chart { ArtifactChartView(chart: chart) }
-                else {
+                else if textSize == .conversation {
+                    // A code block in the conversation: the well, radius 12, 12.5-point mono,
+                    // and an icon-only copy button at its top right.
+                    ScrollView(.horizontal) {
+                        PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: PanelsTheme.Item.codeSize * scale, weight: .regular), color: UIColor(PanelsTheme.Web.text))
+                            .padding(.vertical, PanelsTheme.Space.md).padding(.leading, PanelsTheme.Space.lg).padding(.trailing, 40)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
+                    .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
+                } else {
                     ScrollView(.horizontal) {
                         PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
                     }.background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))

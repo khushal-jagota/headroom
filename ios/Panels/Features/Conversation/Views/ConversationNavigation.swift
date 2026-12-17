@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import PhotosUI
 
@@ -422,13 +423,13 @@ private struct ConversationSurface: View {
 }
 
 struct ConversationThread: View {
-    @State private var refusedNote: (note: String, retryID: String?, failedID: String?, editableID: String?)?
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var readOnly = false
     var active = false
     @State private var appeared = false
     @State private var visibleRowIDs: Set<String> = []
+    @State private var choosingModel = false
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.status?.requests ?? []
     }
@@ -458,90 +459,61 @@ struct ConversationThread: View {
         guard let generic = body.answerSentence, let specific = body.answerSentence(machineName: name) else { return row.note }
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
-    /// The server refused this message. Like Messages: a red mark that offers Try Again.
-    private func refusedMark(note: String, retryID: String?, failedID: String?, editableID: String?) -> some View {
-        Button { refusedNote = (note, retryID, failedID, editableID) } label: {
-            Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .disabled(model.sending || model.preparingPhoto)
-        .accessibilityLabel("Not delivered")
-        .accessibilityHint(note)
-        .accessibilityIdentifier("conversation.refused")
-    }
+    /// Focus can show a task whose turn it hides: the turn's clock stands above that task.
     private func workHead(_ turn: ConversationStatus.BackgroundWork) -> some View {
-        HStack(spacing: 8) {
-            ConversationWorkLabel(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
-                                  settled: true, duration: nil, activityUnknown: activityUnknown)
-        }
-        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-        .padding(.bottom, 20)
+        ConversationTurnClock(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
+                              settled: true, duration: nil, activityUnknown: activityUnknown)
+            .padding(.bottom, 16)
     }
 
     var body: some View {
+        let layout = model.threadLayout
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if model.status?.diagnosticsExpired == true {
-                        Text("Some diagnostic history expired.")
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20).accessibilityIdentifier("conversation-diagnostics-expired")
+                        ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
+                            .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
                     }
                     if model.older != nil {
                         Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
-                            .disabled(model.loadingOlder).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 20)
+                            .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                            .disabled(model.loadingOlder).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
                     }
                     // Until the server's rows arrive, the chat says so. It never passes off the
                     // phone's own unsent messages as the whole conversation.
                     if model.items.isEmpty, model.transcriptLoading || model.transcriptReadFailed {
-                        HStack(spacing: 8) {
-                            if !model.transcriptReadFailed { RingSpinner(size: .compact) }
-                            Text(model.transcriptReadFailed ? "Messages did not load. The app tries again." : "Loading messages")
-                        }
-                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
-                        .accessibilityIdentifier("conversation-transcript-loading")
+                        ConversationStatusLineView(line: .init(mark: .icon(.info), words: model.transcriptReadFailed ? "Messages did not load. The app tries again." : "Loading messages"))
+                            .padding(.bottom, 16)
+                            .accessibilityIdentifier("conversation-transcript-loading")
                     }
                     // Focus can show a task without its turn. Put the clock above the first such row.
-                    let rows = model.rows
                     let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
-                        rows.first { $0.item?.turnKey == turn.key }?.id
+                        layout.shown.first { $0.item?.turnKey == turn.key }?.id
                     }
-                    ForEach(rows) { row in
-                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn) }
-                        threadRow(row)
+                    ForEach(layout.shown) { row in
+                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
+                        threadRow(row, layout: layout)
                     }
                     // Status also names requests outside the retained transcript.
                     ForEach(requests, id: \.rowKey) { request in
-                        if !rows.contains(where: { $0.item?.key == request.rowKey }) {
-                            askCard(request).id(request.rowKey)
+                        if !layout.shown.contains(where: { $0.item?.key == request.rowKey }) {
+                            askCard(request).id(request.rowKey).padding(.top, 16)
                         }
                     }
                     if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
-                        Text("Stopped before it finished")
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
+                        ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
+                            .padding(.top, 16).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn) }
-                    if model.lens == .full, model.status?.activity == .background {
-                        ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
-                            HStack(spacing: 8) {
-                                if !activityUnknown { RingSpinner(size: .compact) }
-                                Text("Background task: " + task.taskDescription)
-                            }
-                            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
-                            .padding(.bottom, 20)
-                            .accessibilityIdentifier("conversation-background-task")
-                        }
-                    }
+                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn).padding(.top, 16) }
                 }
-                }.padding(.horizontal, 20).padding(.bottom, 12)
+                }.padding(.horizontal, 20).padding(.bottom, 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
+            .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .safeAreaInset(edge: .bottom) {
                 if let request = requests.first(where: { pending in !visibleRowIDs.contains(pending.rowKey) && model.rows.contains(where: { $0.item?.key == pending.rowKey }) }) {
                     Button(request.kind == "permission" ? "Show permission request" : "Show question") {
@@ -549,21 +521,6 @@ struct ConversationThread: View {
                     }
                     .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
                 }
-            }
-            .confirmationDialog(refusedNote?.note ?? "", isPresented: Binding(get: { refusedNote != nil }, set: { if !$0 { refusedNote = nil } }), titleVisibility: .visible) {
-                if let id = refusedNote?.retryID {
-                    Button("Try Again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
-                        .accessibilityIdentifier("conversation.retry")
-                }
-                if let id = refusedNote?.editableID {
-                    Button("Edit") { model.editFailed(id) }
-                        .accessibilityIdentifier("conversation.edit-failed")
-                }
-                if let id = refusedNote?.failedID {
-                    Button("Remove", role: .destructive) { model.removeFailed(id) }
-                        .accessibilityIdentifier("conversation.remove-failed")
-                }
-                Button("Cancel", role: .cancel) { refusedNote = nil }
             }
             .onAppear { appeared = true }
             .onDisappear { appeared = false; visibleRowIDs = []; model.setVisibleRows([]); model.credentialDrafts.clearSecrets() }
@@ -659,20 +616,24 @@ struct ConversationThread: View {
         .reviewArtifactLinks(dock: .conversation(owner))
     }
 
-    @ViewBuilder private func threadRow(_ row: ConversationRow) -> some View {
-        HStack {
-            if row.own { Spacer(minLength: 28) }
-            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
-                editableID: readOnly ? nil : row.editableID) }
-            if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
-                askCard(request)
-            } else {
-                ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
-                    .layoutPriority(1)
+    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
+        VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                if row.own { Spacer(minLength: 28) }
+                // A live permission request or question is answered here, in its card.
+                if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
+                    askCard(request)
+                } else {
+                    ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
+                                              answerNote: note(row), readOnly: readOnly, steps: layout.steps[row.id] ?? [],
+                                              chooseModel: readOnly ? nil : { choosingModel = true })
+                        .layoutPriority(1)
+                }
+                if !row.own { Spacer(minLength: 0) }
             }
-            if !row.own { Spacer(minLength: 0) }
+            if row.own, let note = row.note { ownMessageNote(row, note: note) }
         }
-            .padding(.bottom, row.presentation == .workGroup && row.item?.entryCount == 1 && model.bodyErrors[row.item?.key ?? ""] == nil ? 0 : 20)
+            .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
             .onScrollVisibilityChange(threshold: 0.01) { visible in
                 if visible { visibleRowIDs.insert(row.id) }
@@ -960,5 +921,54 @@ struct ConversationCamera: UIViewControllerRepresentable {
             } else if let image = info[.originalImage] as? UIImage { completed(.photo(image)) }
             else { completed(nil) }
         }
+    }
+}
+
+extension ConversationThread {
+    /// What became of the person's message, under its bubble. One that did not go out says
+    /// "Not delivered · <reason>", offers Try again, and keeps the rest in "…".
+    @ViewBuilder func ownMessageNote(_ row: ConversationRow, note: String) -> some View {
+        let line = ConversationItemPresentation.undeliveredLine(note)
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            // The dot is part of the words, so it stays beside them when they wrap.
+            Group {
+                if line.failed {
+                    Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
+                } else { Text(line.words) }
+            }
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(line.words)
+            if line.failed, !readOnly {
+                if let id = row.retryID {
+                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                        .disabled(model.sending || model.preparingPhoto)
+                        .accessibilityIdentifier("conversation.retry")
+                }
+                Menu {
+                    if let id = row.editableID {
+                        Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
+                    }
+                    if ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                        Button("Choose another model") { choosingModel = true }
+                    }
+                    Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
+                    if let id = row.failedID {
+                        Button("Dismiss", role: .destructive) { model.removeFailed(id) }.accessibilityIdentifier("conversation.remove-failed")
+                    }
+                } label: {
+                    ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
+                        .frame(width: 32, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("More actions for this message")
+                .accessibilityIdentifier("conversation.message-menu")
+            }
+        }
+        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")
     }
 }

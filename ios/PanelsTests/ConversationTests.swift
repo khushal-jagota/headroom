@@ -242,16 +242,20 @@ import UniformTypeIdentifiers
         ]
         model.items = try items.map { try APIClient.decoder().decode(ConversationItem.self, from: Data($0.utf8)) }
         let json = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p1","row_key":"p","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}}"#
-        func notes(_ status: String) throws -> [String] {
+        // What each ask row says: only a request the status names waits.
+        func labels(_ status: String) throws -> [String] {
             model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8))
-            return model.rows.compactMap(\.note)
+            return model.rows.compactMap { row in
+                row.body.map { ConversationItemPresentation.ask($0, current: model.isCurrentRequest($0, rowKey: row.item?.key ?? ""), activityUnknown: false, machine: nil).label }
+            }
         }
         let neutral = ["Permission request", "Question"]
-        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
-        XCTAssertEqual(try notes(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Awaiting an answer"])
-        XCTAssertEqual(try notes(json.replacingOccurrences(of: "current", with: "stale")), neutral)
-        XCTAssertEqual(try notes(json), ["Awaiting an answer", "Awaiting an answer"])
-        XCTAssertEqual(try notes(json.replacingOccurrences(of: "true", with: "false")), neutral)
+        let waiting = ["Needs your permission", "Needs your answer"]
+        XCTAssertEqual(try labels(json), waiting)
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "current", with: "stale")), neutral)
+        XCTAssertEqual(try labels(json), waiting)
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
     }
 
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
@@ -627,6 +631,101 @@ import UniformTypeIdentifiers
         XCTAssertEqual(page.items.map(\.key), ["e1", "e2"])
         XCTAssertEqual(page.items.last?.body?.value?.text, ConversationItem.unsupportedText)
     }
+    /// The phone says the same words as the web for the same tool calls. The cases are
+    /// web/tests/tool-call-presentation.test.ts; the Swift port has no other check.
+    func testToolCallsAndRunsSayWhatTheWebSays() throws {
+        func call(_ title: String, _ kind: String, _ started: String?, _ detail: String?, _ status: String = "completed") throws -> ConversationToolCall {
+            var body: [String: Any] = ["kind": "tool_call", "title": title, "tool_kind": kind, "status": status]
+            if let started { body["started_detail"] = started }
+            if let detail { body["detail"] = detail }
+            return ConversationToolCall(try APIClient.decoder().decode(ConversationBody.self, from: JSONSerialization.data(withJSONObject: body)))
+        }
+        func said(_ c: ConversationToolCall) -> [String?] { let l = ConversationToolPresentation.line(c); return [l.label, l.preview, l.ended] }
+        XCTAssertEqual(said(try call("bash -lc 'go test ./internal/push/...'", "execute", "/w", "ok")), ["Ran", "go test ./internal/push/...", nil])
+        XCTAssertEqual(said(try call("Read", "Read", #"{"file_path":"/srv/panels/server/conversation/record/data/store.ts"}"#, "1\tx")), ["Read", "…/data/store.ts", nil])
+        XCTAssertEqual(said(try call("Write", "Write", #"{"file_path":"/srv/p/web/src/x/search.ts"}"#, "File created successfully at: /srv/p/web/src/x/search.ts")), ["Created", "…/x/search.ts", nil])
+        XCTAssertEqual(said(try call("WebFetch", "WebFetch", #"{"url":"https://www.sqlite.org/fts5.html#the_bm25_function","prompt":"x"}"#, "y"))[0...1], ["Fetched", "sqlite.org/fts5.html#the_bm25_function"])
+        XCTAssertEqual(said(try call("mcp__github__search_code", "other", #"{"q":"x"}"#, "hit"))[0...1], ["Used", "github · search_code"])
+        let todos = #"{"todos":[{"content":"Schema step","status":"completed","activeForm":"Writing the schema step"},{"content":"Ranking query","status":"in_progress","activeForm":"Writing the query"},{"content":"Route","status":"pending","activeForm":"Adding the route"}]}"#
+        let todo = ConversationToolPresentation.line(try call("TodoWrite", "think", todos, "Todos have been modified successfully."))
+        XCTAssertEqual([todo.label, todo.preview], ["Updated to-dos", "1 of 3 done · Writing the query"])
+        XCTAssertEqual(todo.ownDetail, .some("✓ Schema step\n→ Ranking query\n○ Route"))
+        XCTAssertFalse(todo.previewIsLiteral)
+        // A search that exits 1 with no output found nothing; one that said why failed.
+        XCTAssertEqual(said(try call("bash -lc 'rg -n \"rate|limit\" server/share'", "execute", "/w", "", "failed"))[2], "No matches")
+        XCTAssertEqual(said(try call("rg x missing/", "execute", "/w", "rg: missing/: No such file or directory", "failed"))[2], "Failed")
+        XCTAssertEqual(said(try call("go test ./...", "execute", "/w", nil, "running"))[0], "Running")
+        XCTAssertTrue(ConversationToolPresentation.line(try call("Task", "think", #"{"description":"Find the flaky test"}"#, "ok")).subagent)
+
+        let run = [try call("npm test", "execute", nil, "ok"), try call("git status", "execute", nil, "ok"),
+                   try call("Read", "read", #"{"file_path":"/a/b.ts"}"#, "ok")]
+        XCTAssertEqual(ConversationToolPresentation.runSentence(calls: run, total: 3, counted: nil).sentence, "Ran 2 commands, read 1 file")
+        XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: nil).sentence, "5 tool calls")
+        // A closed run the phone holds none of reads the server's count (call_summary in the wire corpus).
+        let corpus = try conversationCorpus()
+        let groups = try corpus.filter { $0.key.hasPrefix("page:") }.flatMap { try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: $0.value)).items }
+        let counted = try XCTUnwrap(groups.compactMap(\.callSummary).first)
+        let total = counted.kinds.reduce(0) { $0 + $1.count }
+        let closed = ConversationToolPresentation.runSentence(calls: [], total: total, counted: counted)
+        XCTAssertEqual([closed.sentence, String(closed.failed)], ["Ran 1 command, read 1 file", "1"])
+
+        // Edges, from the web's run phrases and summary limit (toolCallPresentation/index.ts).
+        func sentence(_ calls: [ConversationToolCall]) -> String { ConversationToolPresentation.runSentence(calls: calls, total: calls.count, counted: nil).sentence }
+        XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [], total: 0, counted: nil).sentence, "0 tool calls")
+        let edit = try call("Edit", "edit", #"{"file_path":"/a/c.ts"}"#, "ok")
+        let grep = try call("Grep", "search", #"{"pattern":"x"}"#, "Found 1 file")
+        XCTAssertEqual(sentence(run + [edit, grep]), "Ran 2 commands, read 1 file, edited 1 file, 1 other step")
+        let mcp = try call("mcp__weather__forecast", "other", #"{"city":"x"}"#, "ok")
+        XCTAssertEqual(sentence([mcp, mcp]), "Used 2 tools")
+        XCTAssertEqual(sentence([run[0], mcp]), "Ran 1 command, 1 other step")
+        let fetch = try call("WebFetch", "fetch", #"{"url":"https://example.com/a"}"#, "y")
+        let delete = try call("Delete", "delete", #"{"file_path":"/a/old.ts"}"#, "ok")
+        XCTAssertEqual(sentence([grep, grep, fetch, fetch, delete, delete]), "Searched 2 times, fetched 2 pages, deleted 2 files")
+        let long = "npm run test -- --reporter=verbose --coverage --testNamePattern='conversation item rows read as one sentence'"
+        let longLine = ConversationToolPresentation.line(try call("Bash", "execute", #"{"command":"\#(long)"}"#, "ok"))
+        XCTAssertEqual(longLine.preview, String(long.prefix(79)).trimmingCharacters(in: .whitespaces) + "…")
+        XCTAssertEqual(longLine.preview?.count, 80)
+        let two = "update Wren/Export/ExportImporter.swift\nupdate WrenTests/ExportTests.swift"
+        XCTAssertEqual(said(try call("Change 2 files", "edit", two, two))[0...1], ["Edited 2 files", "ExportImporter.swift, ExportTests.swift"])
+        XCTAssertEqual(said(try call("Change Wren/Export/ExportV2Writer.swift", "edit", "add Wren/Export/ExportV2Writer.swift", "add Wren/Export/ExportV2Writer.swift"))[0...1],
+                       ["Created", "Wren/Export/ExportV2Writer.swift"])
+        // A count that lags a live run keeps its failures, and the row keeps its last counted line.
+        let lagging = ConversationItem.CallSummary(kinds: [.init(kind: "execute", count: 4)], failedCount: 2)
+        let live = ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: lagging)
+        XCTAssertEqual([live.sentence, String(live.failed)], ["5 tool calls", "2"])
+        let memo = ConversationRunLineMemo()
+        XCTAssertEqual(memo.line(ConversationToolPresentation.runSentence(calls: [], total: 4, counted: lagging)).sentence, "Ran 4 commands")
+        XCTAssertEqual(memo.line(live).sentence, "Ran 4 commands")
+        XCTAssertEqual(memo.line(live).failed, 2)
+    }
+
+    /// Full keeps a live run's newest call and any call still running, so the run's line keeps
+    /// a step to name and its ring while newer rows are on their way.
+    func testLiveRunKeepsItsNewestAndRunningCalls() throws {
+        func item(_ value: [String: Any]) throws -> ConversationItem {
+            try APIClient.decoder().decode(ConversationItem.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        func call(_ key: String, _ sequence: Int, _ status: String) throws -> ConversationItem {
+            try item(["kind": "row", "key": key, "row_kind": "tool_call", "turn_key": "turn", "work_group_key": "group",
+                      "order": ["sequence": sequence, "slot": 1],
+                      "body": ["kind": "inline", "value": ["kind": "tool_call", "title": "Step \(key)", "status": status]]])
+        }
+        func group(latest: String, settled: Bool) throws -> ConversationItem {
+            try item(["kind": "work_group", "key": "group", "turn_key": "turn", "order": ["sequence": 1, "slot": 0],
+                      "entry_count": 5, "latest_entry_key": latest, "settled": settled])
+        }
+        let model = ConversationModel(); model.lens = .full
+        // The named newest call has not arrived: the newest at hand stays, with the one still running.
+        model.items = [try group(latest: "e5", settled: false), try call("e2", 2, "running"), try call("e3", 3, "completed"), try call("e4", 4, "completed")]
+        XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e4"])
+        // The named call arrives finished; the earlier call still runs and keeps the ring.
+        model.items.append(try call("e5", 5, "completed"))
+        XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e5"])
+        // A settled run keeps its calls in its card.
+        model.items[0] = try group(latest: "e5", settled: true)
+        XCTAssertEqual(model.rows.map(\.id), ["group"])
+    }
+
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")

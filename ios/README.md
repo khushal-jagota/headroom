@@ -284,7 +284,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ConversationOperationTests/testOperationsAgainstLocalStub` | Open a conversation, read, reply, and paste and send one image. |
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
-| `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try Again resends a refused message once. |
+| `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
 | `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
 
 Discover the native tests before a release run. Discovery must find all five
@@ -621,9 +621,10 @@ microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
-share one visual identity and position. Only a refusal shows: a red mark that
-offers Try Again in place. Suppressed delivery says why the message was not
-delivered. A message the server holds, such as attachments or a model change
+share one visual identity and position. Only a refusal shows: a "Not delivered"
+line with its reason under the message, Try again, and a "…" menu with Edit, Choose
+another model when the model was the reason, Copy error and Dismiss. Suppressed
+delivery says why the message was not delivered. A message the server holds, such as attachments or a model change
 waiting for the turn to end, appears above the composer with the server's reason,
 Steer in and removal, including after relaunch. Receipts settle delivery even when
 the corresponding row falls outside the loaded window.
@@ -656,10 +657,17 @@ Focus includes messages between agents in both directions, blocked safety checks
 background tasks and subagents. Each task keeps one row through completion.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
-Full reads the turn and tool-run scopes, preserves narration and system history,
-and opens native tool disclosures for details. Short 28-point separators are two
-points thick between adjacent agent messages. In Full, each continuing background
-task has its own description and ring after the turn ends. Conversation prose, code,
+Full reads the turn and tool-run scopes and preserves narration and system history.
+Every item that is not a message is one 32-point row, drawn as the web draws it: a
+16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
+item is quiet, and a failure says so in red. An item with more to show opens in place onto
+a card, with a copy button. A run of tool calls says what it did in one sentence, such as
+"Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
+asks, safety checks, commands, model changes and messages between agents are their own
+items. A request that still waits for the owner shows its answer card in place of its
+item. The words and icons are ported from the web's code, so both apps say the same thing.
+Spacing follows the web: 32 points between turns, 16 between blocks, none between work
+items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
 use 20 points, status uses 15 points, and attribution stays compact at 13 points. Review card styles are unchanged.
 
@@ -681,8 +689,10 @@ key in secure text entry, or one entry per named field, and a file field takes a
 Files and keeps only its text. Under each typed key it shows the length that the server's
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
-shows the outcome. If the agent refused delivery, Retry delivery sends the outcome
-again without the key. An uncertain result asks the owner to check the conversation.
+is one item, such as "API key saved", with the result's delivery. If the agent refused
+delivery, Retry delivery sends the outcome again without the key. An uncertain result asks
+the owner to check the conversation. In the thread, a pending request is a "Needs a key"
+item that opens onto the form.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
@@ -878,7 +888,7 @@ top padding.
 
 All app loading indicators use the same ring: a two-point stroke, a 30%-opacity
 track, and a solid quarter-circle arc, turning once every 900 ms at constant
-speed. Working marks and compact controls are 14 points; small controls are 16;
+speed. Conversation items are 12 points; working marks and compact controls are 14; small controls are 16;
 other loading states and pull-to-refresh are 20. The colours come from the theme:
 accent by default, faint for conversation activity, and ink on filled actions.
 Reduce Motion keeps the ring and arc still. Unread dots still take precedence
