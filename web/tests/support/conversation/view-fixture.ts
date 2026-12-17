@@ -10,10 +10,10 @@ export function viewSnapshot(id:string,lens:ConversationViewLens,rows:FixtureEve
     if(row.kind==='message_to_owner'||row.kind==='agent_message'){
       if(lens==='focus'&&row.kind==='agent_message')continue;
       body={kind:'agent_message',content:[{piece:'text',text:String(row.payload.text??'')}],to_owner:row.kind==='message_to_owner'};
-    }else if(row.kind==='prompt')body={kind:'prompt',content:[{piece:'text',text:String(row.payload.text??'')}],sender_label:String(row.payload.sender_label??'owner'),mode:'queue',sent_at_unix_milliseconds:row.created_at};
+    }else if(row.kind==='prompt')body={kind:'prompt',content:[{piece:'text',text:String(row.payload.text??'')}],sender_label:String(row.payload.sender_label??'owner'),sender:null,mode:'queue',sent_at_unix_milliseconds:row.created_at};
     else if(row.kind==='tool_call_started'){
       if(lens==='focus')continue;
-      body={kind:'tool_call',tool_call_id:String(row.payload.tool_call_id),title:String(row.payload.title),tool_kind:String(row.payload.tool_kind),detail:null,started_detail:null,capped_detail_sequence:null,status:'running'};
+      body={kind:'tool_call',tool_call_id:String(row.payload.tool_call_id),title:String(row.payload.title),tool_kind:String(row.payload.tool_kind),detail:null,started_detail:null,capped_detail_sequence:null,status:'running',launches_subagent:false};
     }else throw new Error('Unsupported fixture event '+row.kind);
     items.push({kind:'row',key:'row:'+row.sequence,row_kind:body.kind,order:{sequence:row.sequence,slot:0},source_sequence:row.sequence,sender_message_id:null,changed_through_sequence:row.sequence,created_at:row.created_at,turn_key:null,work_group_key:null,fold_rule:'never',body:{kind:'inline',value:body}});
   }

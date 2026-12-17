@@ -45,7 +45,7 @@ import { worker_conversation_role_materials } from '../runtime/logic/conversatio
 import { canonical_ticket_execution_refusal } from '../tickets/execution_admission.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { conversation_machine_refusal } from '../machines/conversation_machine.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import {
   reconcile,
   import_captured_turns,

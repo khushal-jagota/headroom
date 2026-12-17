@@ -192,7 +192,7 @@ describe("a run of tool calls, said as one line", () => {
       row({ title: "npm test" }), row({ title: "git status" }),
       row({ title: "Read", toolKind: "read", startedDetail: JSON.stringify({ file_path: "/a/b.ts" }) })
     ]);
-    expect(summary.sentence).toBe("Ran 2 commands and read 1 file");
+    expect(summary.sentence).toBe("Ran 2 commands, read 1 file");
     expect(summary.failedCount).toBe(0);
     expect(summary.running).toBeNull();
   });

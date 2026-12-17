@@ -136,11 +136,6 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
       }
       throw error;
     });
-    // Only the Chief publishes previews, and it names the Ticket whose app it publishes.
-    const chief = (request: Parameters<AreaServices['identity']>[0]): void => {
-      if (services.identity(request).principal.kind !== 'chief')
-        throw new PlannerError('agent_forbidden', 'Only the Chief publishes previews.');
-    };
     const object_body = (body: unknown): Record<string, unknown> => {
       if (body === undefined || body === null)
         throw new HttpError(422, [
@@ -165,14 +160,12 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
     const queried = (request: { query: unknown }): string =>
       ticket_id((request.query as Record<string, unknown> | undefined)?.ticket_id);
     app.post('/api/previews/prepare', async (request) => {
-      chief(request);
       const body = object_body(request.body);
       if (Object.keys(body).some((key) => key !== 'ticket_id'))
         throw new PlannerError('validation', 'prepare takes one Ticket');
       return service.prepare(ticket_id(body.ticket_id));
     });
     app.post('/api/previews/register', async (request) => {
-      chief(request);
       const body = object_body(request.body);
       if (
         Object.keys(body).some((key) => key !== 'ticket_id' && key !== 'port') ||
@@ -182,11 +175,9 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
       return service.register(ticket_id(body.ticket_id), body.port as number);
     });
     app.get('/api/previews', async (request) => {
-      chief(request);
       return service.show(queried(request));
     });
     app.delete('/api/previews', async (request) => {
-      chief(request);
       const record = service.stop(queried(request));
       if (record) transport.revoke(record.generation);
       return result(record);

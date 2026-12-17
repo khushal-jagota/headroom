@@ -141,6 +141,7 @@ export class MachineRunner implements MachineRunnerContract {
     this.lifetime = lifetime;
     this.retirement = retirement;
     this.workspaces = new MachineWorkspaceCleanup({
+      simulators: options.simulators,
       paths: options.native.paths,
       workspace_home: options.native.workspace_home,
       workspace_lock,

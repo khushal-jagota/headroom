@@ -64,7 +64,16 @@ test('replay joins live publication without a hole and bounded tails reset safel
   };
   // Each frame as text, so that the assertions read what a subscriber receives.
   const frames = (async function* () {
-    for await (const frame of conversation_view_frames(runtime, id, 'full', true, null, []))
+    for await (const frame of conversation_view_frames(
+      runtime,
+      id,
+      'full',
+      true,
+      null,
+      [],
+      {},
+      true,
+    ))
       yield frame ? `event: ${frame.event}\ndata: ${frame.data}\n\n` : ': keep-alive\n\n';
   })();
   try {
@@ -74,6 +83,7 @@ test('replay joins live publication without a hole and bounded tails reset safel
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');
+    expect(repeated.value).toContain('"status_delta":{}');
     for (const row of store.append_events(id, [
       new CommandReplyEventPayload({ reply_text: 'After replay' }),
     ])) {

@@ -208,11 +208,11 @@ const COPIED_MS = 1500;
 const SVG = "http://www.w3.org/2000/svg";
 type CopyWords = "Copy" | "Copied" | "Selected";
 const COPY_GLYPHS = {
-  copy: ["M5.75 5.75h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-6.5a1 1 0 0 1 1-1Z", "M10.75 5.75V3.75a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"],
+  copy: ["M7 5.5h5A1.5 1.5 0 0 1 13.5 7v5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 12V7A1.5 1.5 0 0 1 7 5.5Z", "M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"],
   check: ["m3.5 8.5 3 3 6-7"],
 } as const;
 
-/** Put a header on one rendered `<pre>`: its language and a copy button. The `<pre>` and
+/** Put a header on one rendered `<pre>`: its language and an icon-only copy button. The `<pre>` and
  *  every text node inside it are kept, moved into a frame rather than rebuilt. */
 export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: () => void } {
   const doc = pre.ownerDocument;
@@ -232,18 +232,18 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
   copy.type = "button";
   copy.className = "button button--ghost markdown-code-copy";
   copy.title = "Copy this code";
-  // A glyph and its word: the copy mark, then a check once the code is on the clipboard.
+  // An icon only: the copy mark, then a check once the code is on the clipboard. Its words
+  // are its accessible name.
   const glyph = doc.createElementNS(SVG, "svg");
   glyph.setAttribute("class", "markdown-code-copy-glyph");
   glyph.setAttribute("viewBox", "0 0 16 16");
   glyph.setAttribute("aria-hidden", "true");
-  const word = doc.createElement("span");
-  copy.append(glyph, word);
+  copy.append(glyph);
   const show = (words: CopyWords) => {
     glyph.replaceChildren(...COPY_GLYPHS[words === "Copied" ? "check" : "copy"].map(d => {
       const path = doc.createElementNS(SVG, "path"); path.setAttribute("d", d); return path;
     }));
-    word.textContent = words;
+    copy.setAttribute("aria-label", words);
   };
   show("Copy");
   head.append(label, copy);

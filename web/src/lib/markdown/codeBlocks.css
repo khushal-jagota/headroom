@@ -12,24 +12,24 @@
   --code-syntax-deleted: var(--cv-danger);
 }
 
-/* A code block is a Surface: one frame holding a quiet header (the language, Copy) over the
- * code, which scrolls sideways inside the frame instead of widening anything around it. Its
- * gaps are the prose's block gaps (app.css). */
+/* A code block sits on the well: the language on a quiet 32 px row over the code, an
+ * icon-only Copy at the top right, and the code, which scrolls sideways inside the frame
+ * instead of widening anything around it. Its gaps are the prose's block gaps (app.css). */
 .chat-thread .markdown .markdown-code {
+  position: relative;
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-r-lg);
-  background: var(--cv-code-surface);
+  background: var(--cv-well);
   overflow: hidden;
 }
 
 .chat-thread .markdown .markdown-code > pre {
   margin: 0;
-  padding: var(--cv-s1) var(--cv-s4) var(--cv-s3);
+  padding: 0 14px var(--cv-s3);
   border-radius: 0;
   background: transparent;
-  color: var(--cv-code-ink);
+  color: var(--cv-t2);
   font-family: var(--cv-mono);
   font-size: var(--cv-type-code);
   line-height: var(--cv-leading-code);
@@ -42,19 +42,17 @@
   color: inherit;
 }
 
-/* The header: the language in the detail tone and Copy, a quiet button. */
+/* The language row: 32 tall, the language in the detail tone; it leaves Copy its corner. */
 .chat-thread .markdown .markdown-code-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--cv-s2);
-  min-height: 40px;
-  padding: var(--cv-s1) var(--cv-s1) 0 var(--cv-s4);
+  height: 32px;
+  padding: 0 40px 0 14px;
   color: var(--cv-t3);
   font-family: var(--cv-font);
-  font-size: var(--cv-type-code);
+  font-size: var(--cv-type-caption);
   font-weight: var(--cv-weight-body);
-  line-height: var(--cv-leading-code);
+  line-height: var(--cv-leading-caption);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -66,37 +64,43 @@
   white-space: nowrap;
 }
 
+/* Copy: an icon button, 24 px, 4 px from the top and 6 px from the right. */
 .chat-thread .markdown .markdown-code-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--cv-r-pill);
-  color: var(--cv-quiet-ink);
-  font-family: var(--cv-font);
-  font-size: var(--cv-type-code);
-  font-weight: var(--cv-weight-label);
-  line-height: var(--cv-leading-code);
+  position: absolute;
+  top: var(--cv-s1);
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--cv-r-md);
+  background: transparent;
+  color: var(--cv-t3);
   transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
 }
 .chat-thread .markdown .markdown-code-copy:hover {
   background: var(--cv-control);
-  color: var(--cv-ink);
+  color: var(--cv-t1);
 }
 .chat-thread .markdown .markdown-code-copy:focus-visible {
   outline: var(--cv-focus-width) solid var(--cv-accent);
-  outline-offset: var(--cv-focus-offset);
+  outline-offset: calc(var(--cv-focus-width) * -1);
 }
 .chat-thread .markdown .markdown-code-copy-glyph {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+/* On a touch screen Copy is a 32 px target, centred on the language row. */
+@media (pointer: coarse) {
+  .chat-thread .markdown .markdown-code-copy { top: 0; right: 2px; width: 32px; height: 32px; }
+  .chat-thread .markdown .markdown-code-copy-glyph { width: 16px; height: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-thread .markdown .markdown-code-copy { transition: none; }
@@ -113,5 +117,5 @@
 ::highlight(panels-code-deleted) { color: var(--code-syntax-deleted); }
 
 @media (forced-colors: active) {
-  .chat-thread .markdown .markdown-code { border-color: CanvasText; }
+  .chat-thread .markdown .markdown-code { border: 1px solid CanvasText; }
 }

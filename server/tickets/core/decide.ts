@@ -26,10 +26,11 @@ import {
 import { HttpError } from '../../core/http/errors.ts';
 import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
 import { approval_keeps_holder } from '../logic/rules/review.ts';
-import { validate_revision_guidance } from '../logic/admission.ts';
+import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',
+  'title_too_long',
   'scope_missing',
   'scope_invalid',
   'not_found',
@@ -101,12 +102,16 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
     'proposal_id',
     'message',
     'attachments',
-    ...(decision === 'approve' ? ['next_ceiling', 'next_holder'] : []),
+    ...(decision === 'approve' ? ['next_ceiling', 'next_holder', 'kickoff_title'] : []),
   ];
   if (Object.keys(raw).some((key) => !allowed.includes(key)))
     throw validation('unknown decision command fields');
   if (typeof raw.field !== 'string') throw validation('field must be text');
   identity(raw.field, 'field');
+  if (Object.hasOwn(raw, 'kickoff_title')) {
+    if (raw.field !== 'brief') throw validation('kickoff_title only applies to Brief approval');
+    if (typeof raw.kickoff_title !== 'string') throw validation('kickoff_title must be text');
+  }
   const supplied = raw.proposal_id;
   const revision =
     supplied instanceof JsonNumber
@@ -121,10 +126,12 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
   for (const name of ['next_ceiling', 'message'])
     if (Object.hasOwn(raw, name) && raw[name] !== null && typeof raw[name] !== 'string')
       throw validation(`${name} must be text or null`);
-  if (typeof raw.message === 'string') validate_revision_guidance(raw.message);
   if (Object.hasOwn(raw, 'attachments')) attachments(raw.attachments);
   if (Object.hasOwn(raw, 'next_holder')) holder(raw.next_holder);
-  return { ...raw, proposal_id: revision } as DecisionCommand;
+  const command = { ...raw, proposal_id: revision } as DecisionCommand;
+  if (typeof command.message === 'string' && !has_revision_attachments(command))
+    validate_revision_guidance(command.message);
+  return command;
 }
 const encoded = (value: unknown): string =>
   stringify_python_json(value, { sort_keys: true, compact: true, ensure_ascii: false });
@@ -178,6 +185,7 @@ function transition(
     result = data.accept_proposal(tx, ticket.id, command.field, {
       principal: actor,
       now,
+      kickoff_title: command.kickoff_title,
       next_ceiling: command.next_ceiling ?? null,
       next_holder,
       proposal_id: command.proposal_id,
@@ -190,7 +198,9 @@ function transition(
     result = data.reject_proposal(tx, ticket.id, {
       principal: actor,
       now,
-      message: command.message ?? null,
+      // Preserve the submitted command for retries. An empty note adds no words to the prompt.
+      message: command.message || null,
+      has_attachments: has_revision_attachments(command),
       proposal_id: command.proposal_id,
       decision_id: operation_id,
     });
@@ -260,13 +270,13 @@ export function apply(
       const ids = new Set<string>();
       for (const piece of command.attachments ?? []) {
         if (piece.piece !== 'attachment_upload' && piece.piece !== 'video_upload') continue;
-        if (!uploads || actor.kind !== 'owner')
-          throw validation('Uploaded decision attachments require owner upload admission.');
+        if (!uploads) throw validation('Uploaded decision attachments require upload admission.');
         const id = piece.upload_id as string;
         if (ids.has(id)) throw validation('An upload can appear only once in a decision.');
         ids.add(id);
         try {
           uploads.preflight(
+            actor,
             id,
             { kind: 'ticket', id: ticket_id, expected_conversation_id: current.conversation_id },
             'decision-upload:' + operation_id,

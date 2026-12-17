@@ -73,14 +73,22 @@ describe("current model variants in the shared picker", () => {
 });
 
 describe("drivers, marks and reasoning in the picker", () => {
-  it("lists the backends in the drivers' order, with their labels and marks", () => {
-    const view = picker([]);
-    expect(view.backends.map((backend) => [backend.key, backend.name])).toEqual([
-      ["codex", "Codex"], ["claude", "Claude"]
+  it("lists driver marks in order and names a local agent only on its machine", () => {
+    const drivers = [...DRIVERS, { ...DRIVERS[0]!, driver_kind: "local", label: "Local", machine_named: true }];
+    const input = { drivers, model: null, reasoningEffort: null, backendKey: "codex" };
+    const installed = card({ backend_key: "local", available_models: [
+      { model_id: "machine-choice", display_name: "My agent", enabled: true }
+    ] });
+    const view = resolveModelPicker({ ...input, backends: [installed] });
+    expect(view.backends.map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
+      ["codex", "Codex", "icon"], ["claude", "Claude", "icon"], ["local", "My agent", "icon"]
     ]);
-    expect(view.backends.map((backend) => backend.mark.kind)).toEqual(["icon", "icon"]);
     expect(view.backendName).toBe("Codex");
     expect(view.backendMark).toEqual(view.backends[0].mark);
+    const backends = [card({ backend_key: "local", installed: false })];
+    expect(resolveModelPicker({ ...input, backends }).backends.map(b => b.key)).toEqual(["codex", "claude"]);
+    expect(resolveModelPicker({ ...input, backends, backendKey: "local" }).backends.at(-1))
+      .toMatchObject({ selected: true, unavailableReason: "Local is not installed." });
   });
 
   it("appends a saved Hermes key with its capitalised name, initials and a reason", () => {

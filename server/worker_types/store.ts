@@ -10,7 +10,7 @@ import type {
   TicketWorkflowDefinition,
 } from './contracts.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
-import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
+import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
@@ -148,13 +148,17 @@ export function read_definitions(sql: ReadSql): WorkerTypeDefinition[] {
     )
     .map((row) => definition_from_json(row.definition_json));
 }
-export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+export function find_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition | null {
   const row = sql.get<{ definition_json: string }>(
     'SELECT definition_json FROM worker_types WHERE worker_type = ?',
     [worker_type],
   );
-  if (!row) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
-  return definition_from_json(row.definition_json);
+  return row ? definition_from_json(row.definition_json) : null;
+}
+export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+  const definition = find_definition(sql, worker_type);
+  if (!definition) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
+  return definition;
 }
 export function write_definition(
   tx: TransactionSql,
@@ -163,13 +167,13 @@ export function write_definition(
 ): void {
   validate_definition(
     definition,
+    'new',
     new Set(
       tx
         .all<{ skill_name: string }>('SELECT skill_name FROM managed_skills ORDER BY skill_name')
         .map((r) => r.skill_name),
     ),
   );
-  validate_completion_stage(definition);
   const position = tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM worker_types',
   )!.next;
@@ -243,9 +247,8 @@ function workflow_from_dict(
     fields: p.fields.map(field),
     specialist_skill,
   };
-  validate_workflow(result);
+  validate_workflow(result, saved ? 'saved' : 'new');
   if (!saved) {
-    validate_completion_stage(result);
     const manifest = workflow_manifest(result, worker_type, profile);
     if (record(raw))
       for (const key of derived) {

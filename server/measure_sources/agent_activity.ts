@@ -1,5 +1,6 @@
 /** Read only aggregate work facts from the home that admitted the source run. */
 import type { ReadSql } from '../core/database/contracts.ts';
+import { activity_roles, PROMPT_START, MAINTENANCE } from './activity_sql.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { default_instance_id_for_driver } from '../drivers/core/identity.ts';
 import { AUTOMATIC_COMPACTION_PROMPT } from '../conversation/runtime/configuration.ts';
@@ -65,34 +66,8 @@ function periods_for(raw: unknown, now: number): Period[] {
     }));
 }
 
-// Use role identity for retained past sessions. Canonical associations also cover legacy
-// conversations that predate role markers, and project assignment comes from current records.
-const ROLES = `
-  WITH identities AS MATERIALIZED (
-    SELECT c.conversation_id, c.backend_key, tc.ticket_id,
-      (SELECT owner_id FROM conversation_history_catalog h
-       WHERE h.conversation_id=c.conversation_id AND h.owner_kind='manager' LIMIT 1) AS history_manager,
-      (SELECT json_extract(value,'$[1]') FROM json_each(c.identity_environment_variables)
-       WHERE json_extract(value,'$[0]')='PLAN_ACTOR') AS role,
-      (SELECT json_extract(value,'$[1]') FROM json_each(c.identity_environment_variables)
-       WHERE json_extract(value,'$[0]')='PLAN_TICKET_ID') AS role_ticket,
-      (SELECT agent_key FROM agents a WHERE a.conversation_id=c.conversation_id LIMIT 1) AS current_agent
-    FROM conversations c LEFT JOIN ticket_conversations tc USING(conversation_id)
-    WHERE c.created_at<=? AND c.latest_sequence>0
-  ), ownership AS (
-    SELECT *, coalesce(ticket_id, CASE WHEN role='worker' THEN role_ticket END) AS worker,
-      coalesce(history_manager, CASE WHEN current_agent GLOB 'manager_*' THEN substr(current_agent,9) END) AS manager
-    FROM identities
-  ), tracked AS MATERIALIZED (
-    SELECT c.conversation_id, c.backend_key,
-      CASE WHEN worker IS NOT NULL THEN 'worker:'||worker
-           WHEN manager IS NOT NULL THEN 'manager:'||manager ELSE 'chief' END AS agent,
-      CASE WHEN worker IS NOT NULL THEN t.project_id ELSE m.project_id END AS project_id
-    FROM ownership c LEFT JOIN tickets t ON t.id=c.worker LEFT JOIN managers m ON m.id=c.manager
-    WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='chief_of_staff'
-  )`;
+const ROLES = `WITH ${activity_roles('all')}`;
 
-// Extra prompts in one accepted batch are adjacent records with the same timestamp.
 function read_turns(sql: ReadSql, now: number, first: number, end: number): Turn[] {
   return sql.all<Turn>(
     ROLES +
@@ -100,19 +75,12 @@ function read_turns(sql: ReadSql, now: number, first: number, end: number): Turn
     boundaries AS (
       SELECT e.conversation_id, e.kind, e.created_at AS start,
         CASE WHEN e.kind='prompt' THEN
-          coalesce(json_extract(e.payload,'$.system_generated'),0)=1
-          AND coalesce(json_extract(e.payload,'$.text'),'')=?
+          ${MAINTENANCE}
           ELSE 0 END AS maintenance,
         lead(e.kind) OVER turns AS next_kind, lead(e.created_at) OVER turns AS next_at
       FROM tracked c JOIN conversation_events e USING(conversation_id)
       WHERE e.created_at<=? AND (e.kind IN ('agent_turn_started','turn_ended') OR
-        (e.kind='prompt' AND coalesce(json_extract(e.payload,'$.mode'),'')<>'steer'
-          AND NOT EXISTS (
-            SELECT 1 FROM conversation_events p
-            WHERE p.conversation_id=e.conversation_id AND p.sequence=e.sequence-1
-              AND p.created_at=e.created_at AND p.kind='prompt'
-              AND coalesce(json_extract(p.payload,'$.mode'),'')<>'steer'
-          )))
+        (${PROMPT_START}))
       WINDOW turns AS (PARTITION BY e.conversation_id ORDER BY e.sequence)
     )
     SELECT c.agent,c.project_id,b.start,CASE WHEN b.next_kind='turn_ended' THEN b.next_at END AS end

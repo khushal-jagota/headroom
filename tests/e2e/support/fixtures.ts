@@ -10,6 +10,9 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
+import { HOME_MACHINE_ID } from '../../../server/execution_identity.ts';
+import { seed_machine_lease } from '../../../server/machines/fixture.ts';
+import { withDatabase } from './agents.ts';
 import {
   WAIT_MS,
   serverLogTail,
@@ -42,6 +45,9 @@ export const test = base.extend<Fixtures>({
     await use(async (options) => {
       const handle = await startServer(options);
       handles.push(handle);
+      // The bare server has no executor. Keep its machine away with a known provider list.
+      if (options?.host !== 'test_host')
+        withDatabase(handle, (db) => db.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID, 0)));
       return handle;
     });
     for (const [index, handle] of handles.entries()) {

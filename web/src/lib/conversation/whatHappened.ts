@@ -75,6 +75,8 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: PROMPT_DISCARDED_SENTENCE };
     case "agent_message":
       return { who: null, text: oneLine(messageContentText(row.content)) };
+    case "message_to_agent":
+      return { who: null, text: oneLine(messageContentText(row.content)) };
     case "streaming_agent_message":
       return { who: null, text: oneLine(row.text) };
     case "tool_call":

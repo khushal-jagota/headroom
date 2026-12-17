@@ -35,14 +35,13 @@ export function supervision_receipt(
   const users = remaining.filter((s) => auto.includes(s) && s.ownership_mode === 'user');
   if (users.length)
     parts.push(
-      'User involvement is required at ' +
+      'Paired stages with automatic proposal acceptance: ' +
         users.map((s) => s.label).join(', ') +
-        ', even though its proposals auto-accept.',
+        '.',
     );
   if (review) {
     parts.push(`First parks for review at ${review.label}, with ${o.review_recipient}.`);
-    if (review.ownership_mode === 'user')
-      parts.push(`${review.label} requires user involvement before its proposal review.`);
+    if (review.ownership_mode === 'user') parts.push(`${review.label} is a Paired stage.`);
   }
   return { supervision_receipt: parts.join(' ') };
 }

@@ -27,7 +27,7 @@ browser endpoint nor the browser encryption keys.
 | awaiting_reply | Chief of Staff / The revised proposal is ready for review. | Read or reply |
 | awaiting_answer | iOS app · Needs an answer / A worker is waiting. Open Panels to answer the question. | Answer |
 | awaiting_approval | iOS app / What Changes waits for your approval. | Decide on the proposal |
-| assigned | iOS app · Assigned / The next stage is yours. Open Panels to complete it. | Complete the stage |
+| assigned | Panels / iOS app has a Paired stage. | Work with the Worker |
 | errored | iOS launch · Error / Something failed. Open Panels to inspect the error. | Inspect and decide what to do |
 
 These are payload examples, not generated claims about a live ticket. The sender
@@ -306,7 +306,7 @@ No `.p8` key belongs in the archive, project, or build inputs.
 
 1. Check that the server release with the launcher fix is live after Chief coordinates the restart.
 2. Open the signed app against the canonical server through Tailscale.
-3. Allow notifications under Settings (the gear in the Sidebar) → Notifications.
+3. Allow notifications under the Sidebar's Settings icon → Notifications.
 4. Check that the app reports **This device is registered for notifications**.
 5. Check the server's device count, bundle ID, and environment without printing its token.
 6. Enable the notification preference for the chosen attention event.

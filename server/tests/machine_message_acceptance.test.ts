@@ -23,7 +23,7 @@ import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
-import { machine_lease_request } from '../machines/testing/lease.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
@@ -249,6 +249,7 @@ async function join_machine(): Promise<void> {
     }),
   ]);
   await server!.wait_for_presence();
+  await prepare_worker();
 }
 
 beforeAll(async () => {
@@ -286,8 +287,10 @@ beforeAll(async () => {
       ['chief_of_staff', chief_conversation],
     ),
   );
+}, 90_000);
 
-  // The Worker's conversation is linked. Its launch starts with the Worker step below.
+async function prepare_worker() {
+  assert.ok(server);
   const ticket = server.context.database.write((tx) =>
     apply(tx, 'create', {
       title: 'Wren launch',
@@ -316,7 +319,7 @@ beforeAll(async () => {
       now: server!.context.clock.nowUnix(),
     }),
   );
-}, 90_000);
+}
 
 afterAll(async () => {
   try {

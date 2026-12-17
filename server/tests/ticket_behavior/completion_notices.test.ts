@@ -74,7 +74,7 @@ test('the Manager hears about automatic acceptance but never receives its own ap
   expect(notices[0]!.text).toContain('Panels accepted automatically. Automatic result.');
 });
 
-test('a completion notice reaches the Chief while the finished Ticket is backlogged', async () => {
+test('final approval during a pause marks the Ticket Done and notifies the Chief', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_consequences' });
   await open_final_stage(world, [ticket]);
@@ -82,6 +82,10 @@ test('a completion notice reaches the Chief while the finished Ticket is backlog
   expect((await world.owner.backlog(ticket)).status).toBe(200);
   expect((await world.owner.approve(ticket)).status).toBe(200);
   await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ stage: 'done', is_backlogged: true });
+  expect(await world.ticket(ticket)).toMatchObject({
+    stage: 'done',
+    is_backlogged: true,
+    needs: 'done',
+  });
   expect(world.take()).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
 });

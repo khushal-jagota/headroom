@@ -1,3 +1,6 @@
+import { admitMessage } from '../core/authority/intake.ts';
+import { isAbove } from '../core/authority/service.ts';
+import { workTarget, sameAuthor } from '../core/authority/logic.ts';
 import { require_recipient_available } from './data/lifecycles.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 /** Resolve a Panels recipient through its canonical conversation send door. */
@@ -11,7 +14,11 @@ import type {
   NativeMessageOperation,
   PromptDeliveryMode,
 } from '../conversation/contracts.ts';
-import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/contracts.ts';
+import {
+  PromptDeliveryQueued,
+  PromptDeliveryRefused,
+  PromptDeliveryStarted,
+} from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import {
@@ -64,6 +71,41 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   }
   return null;
 }
+/**
+ * An agent's message to another agent is also kept in the sender's own conversation, so its
+ * thread shows what it sent ("Message sent to Chief") and, when Panels could not deliver
+ * it, why. A sender with no conversation, Panels' own messages and the owner keep none. The
+ * message was already delivered or refused, so a record that fails does not fail the send.
+ */
+async function record_in_sender_conversation(
+  conversations: ConversationSystem,
+  database: Database,
+  caller: Principal,
+  sender: Principal | null,
+  recipient: Principal,
+  label: string,
+  content: ConversationMessageContent,
+  options: SendMessageOptions,
+  delivery_failure: string | null,
+): Promise<void> {
+  if (sender === null || sender.kind === 'owner' || sender.kind === 'unidentified') return;
+  try {
+    const conversation_id = sender_conversation_id(database, caller);
+    if (conversation_id === null) return;
+    // Content that names files is made for the conversation that holds it.
+    const resolved = typeof content === 'function' ? await content(conversation_id) : content;
+    await conversations.record_message_to_agent(conversation_id, resolved, {
+      sender_label: label,
+      sender,
+      recipient,
+      sender_message_id: options.sender_message_id ?? null,
+      sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
+      delivery_failure,
+    });
+  } catch (error) {
+    console.error('Recording a sent message in its sender conversation failed', error);
+  }
+}
 export function sender_conversation_link_key(database: Database, sender: Principal): string {
   if (sender.kind === 'ticket') return `ticket:${sender.id}`;
   if (sender.kind === 'chief') return `agent:${CHIEF_SETTINGS_KEY}`;
@@ -113,15 +155,10 @@ async function send_message_owned(
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;
-  const kinds = new Set(['owner', 'chief', 'manager', 'ticket']);
-  const caller_may_send =
-    kinds.has(caller.kind) || (caller.kind === 'unidentified' && recipient.kind === 'chief');
-  if (!caller_may_send || !kinds.has(recipient.kind)) {
-    throw new PlannerError('validation', 'unsupported message principal kind');
-  }
+  admitMessage(caller, recipient);
   const system_message = options.system_message ?? false;
-  if (options.owner_read_through_sequence != null && (caller.kind !== 'owner' || system_message)) {
-    throw new Error('only the owner can acknowledge messages with a reply');
+  if (options.owner_read_through_sequence != null && system_message) {
+    throw new Error('this sender cannot acknowledge messages with a reply');
   }
   if (system_message && recipient.kind === 'owner') {
     throw new PlannerError('validation', 'a system message cannot be addressed to the owner');
@@ -149,7 +186,7 @@ async function send_message_owned(
   const sender = system_message ? null : caller;
   const admission = options.admission ?? null;
   if (recipient.kind === 'owner') {
-    if (caller.kind === 'owner') {
+    if (sameAuthor(caller, recipient)) {
       throw new PlannerError('validation', 'the owner cannot send a message to the owner');
     }
     const record = async () => {
@@ -199,10 +236,7 @@ async function send_message_owned(
         .conversation_link_lock(`ticket:${recipient.id}`)
         .run(async () => {
           const ticket = database.read((sql) => read_ticket(sql, recipient.id));
-          const target =
-            options.conversation_id != null && caller.kind === 'owner'
-              ? options.conversation_id
-              : ticket.conversation_id;
+          const target = options.conversation_id ?? ticket.conversation_id;
           if (admission !== null) {
             const prior = await admission.preflight(
               database.read((sql) => read_ticket(sql, recipient.id).conversation_id),
@@ -238,10 +272,7 @@ async function send_message_owned(
             if (prior !== null) return prior;
           }
           const current = conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
-          const target =
-            options.conversation_id != null && caller.kind === 'owner'
-              ? options.conversation_id
-              : current;
+          const target = options.conversation_id ?? current;
           const pick = pick_against(target, () =>
             database.read(conversation_start.chief_run_choice),
           );
@@ -279,10 +310,7 @@ async function send_message_owned(
               const prior = await admission.preflight(current);
               if (prior !== null) return prior;
             }
-            const target =
-              options.conversation_id != null && caller.kind === 'owner'
-                ? options.conversation_id
-                : current;
+            const target = options.conversation_id ?? current;
             const pick = pick_against(target, () => conversation_start.manager_run_choice(item));
             const resolved = conversation_start.manager_resolve(database, item, pick);
             const explicit_choice = pick !== null;
@@ -310,7 +338,7 @@ async function send_message_owned(
               },
             );
             if (
-              caller.kind === 'owner' &&
+              database.read((sql) => isAbove(sql, caller, workTarget(recipient))) &&
               ((current === null && result.conversation_id !== null) ||
                 (explicit_choice &&
                   (result.fate instanceof PromptDeliveryStarted ||
@@ -331,10 +359,33 @@ async function send_message_owned(
     }
   } catch (error) {
     admission?.abort_before_dispatch();
+    await record_in_sender_conversation(
+      conversations,
+      database,
+      caller,
+      sender,
+      recipient,
+      label,
+      content,
+      options,
+      error instanceof Error ? error.message : String(error),
+    );
     throw error;
   }
+  // A repeated send returns the first answer, which already has its record.
   if ('recipient' in delivered) return delivered;
   admission?.finish(delivered.fate);
+  await record_in_sender_conversation(
+    conversations,
+    database,
+    caller,
+    sender,
+    recipient,
+    label,
+    content,
+    options,
+    delivered.fate instanceof PromptDeliveryRefused ? delivered.fate.refusal_reason : null,
+  );
   return {
     recipient,
     conversation_id: delivered.conversation_id,

@@ -1,4 +1,3 @@
-import { copy_environment } from '../../../core/environment.ts';
 /** One process-owned device-code sign-in. Evidence is drained before the final login read. */
 import { randomBytes } from 'node:crypto';
 import { observe_promise } from '../../../core/promise_observer.ts';
@@ -297,7 +296,7 @@ export class CodexSignInService implements DriverSignInController {
     await session.client.start({
       argv,
       environment: child_environment({
-        overrides: Object.entries(copy_environment(this.options.environment ?? {})),
+        inherited: this.options.environment ?? process.env,
       }),
       working_directory: homedir(),
     });

@@ -92,7 +92,14 @@ test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to
 
 test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   const configured = '/synthetic/configured-claude';
-  const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured });
+  const launch = claude_launch({
+    CLAUDE_CONFIG_DIR: configured,
+    ANTHROPIC_API_KEY: 'selected',
+    OPENAI_API_KEY: 'other',
+  });
+  expect(launch.environment.get('ANTHROPIC_API_KEY')).toBe('selected');
+  expect(launch.environment.has('OPENAI_API_KEY')).toBe(false);
+  expect(launch.environment.has('CODEX_HOME')).toBe(false);
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
@@ -107,7 +114,11 @@ test('the shared Linux executor host still names the resolved Claude folder', ()
 test('a backend this build has no driver for is refused, not launched as another', () => {
   const host = mac_host({});
   const kinds = host.drivers.map((driver) => driver.driver_kind);
-  expect(kinds).toEqual(BUILT_IN_DRIVERS.map((driver) => driver.driver_kind));
+  expect(kinds).toEqual(
+    BUILT_IN_DRIVERS.filter((driver) => !driver.client.machine_named).map(
+      (driver) => driver.driver_kind,
+    ),
+  );
   expect(kinds).not.toContain('hermes');
   const start = { backend_key: 'hermes' } as ResolvedConversationStart;
   expect(() => host.factory(start)).toThrow(BackendSpawnFailed);

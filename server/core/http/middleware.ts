@@ -187,7 +187,7 @@ export function installMiddleware(
         reply.raw.once('close', close);
       };
       // The old shell follows the accepted update through the new home's bridge floor.
-      // These routes keep the update contract and the owner authorization checks.
+      // These routes keep the update contract and the same authority checks.
       const desktop_recovery =
         ((path === '/api/meta' || path === '/api/updates') &&
           ['GET', 'HEAD'].includes(request.method)) ||

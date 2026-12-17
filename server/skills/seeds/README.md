@@ -7,7 +7,7 @@ The authority is the `managed_skills` row in the running database. Panels writes
 edit here changes a fresh install only, and no running agent will read it.
 
 To change what a running agent reads, write the exact text and hand it to the owner or the
-Chief. Every skill write is owner-only.
+Chief. The owner can edit directly. The Chief needs the owner’s explicit approval in chat for the exact text before editing.
 
 Add a file here when a new Worker type ships, so a fresh install starts with its specialist
 skill.

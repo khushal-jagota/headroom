@@ -78,8 +78,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, raw, done) => {
     done(null, raw);
   });
-  const options = (request: Parameters<AreaServices['identity']>[0]) => ({
-    principal: services.identity(request).principal,
+  const options = () => ({
     now: services.clock.nowUnix(),
     key_path: services.config.credential_key_path,
   });
@@ -104,8 +103,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return services.database.read((sql) => data.list_metadata(sql, limit, offset));
   });
   app.post('/credentials', async (request) => {
-    const settings = options(request);
-    actions.require_plaintext_owner(settings.principal);
+    const settings = options();
     const raw = private_body(request.body, ['scheme', 'name', 'auth_kind', 'secret']);
     if (
       raw.scheme !== 'local' ||
@@ -125,8 +123,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put<{ Params: { credential_id: string } }>(
     '/credentials/:credential_id/secret',
     async (request) => {
-      const settings = options(request);
-      actions.require_plaintext_owner(settings.principal);
+      const settings = options();
       const raw = private_body(request.body, ['expected_revision', 'secret']);
       return services.database.write((tx) => {
         const metadata = data.read_metadata(tx, request.params.credential_id);
@@ -143,8 +140,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.patch<{ Params: { credential_id: string } }>(
     '/credentials/:credential_id',
     async (request) => {
-      const settings = options(request);
-      actions.require_plaintext_owner(settings.principal);
+      const settings = options();
       const raw = private_body(request.body, ['name', 'expected_revision']);
       const name = text(raw.name, MAX_NAME_LENGTH);
       const expected = revision(raw.expected_revision);

@@ -13,8 +13,8 @@ struct ConversationComposer: View {
     var statusNote: String?
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
-    /// Off where the words go somewhere that takes no pictures or files, such as an ask's answer.
-    var attaches = true
+    var answeringQuestion = false
+    private var sendLabel: String { answeringQuestion ? "Send answer" : "Send message" }
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,6 +42,8 @@ struct ConversationComposer: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
         .onAppear { speech.shown(by: inputID) }
+        // A sent message the server refuses later comes back to this composer with its reason.
+        .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }
         .onDisappear { speech.hidden(by: inputID) }
     }
 
@@ -77,7 +79,7 @@ struct ConversationComposer: View {
             HStack {
                 Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
                 if retryReply {
-                    Button("Retry reply") { Haptics.light(); sendReply?() }
+                    Button("Retry reply") { Haptics.play(.tap); sendReply?() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -129,7 +131,7 @@ struct ConversationComposer: View {
     private var controls: some View {
             HStack(spacing: 0) {
                 if speech.recording || speech.transcribing || speech.starting {
-                    Button { speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
+                    Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
                         Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                     } else {
@@ -145,16 +147,14 @@ struct ConversationComposer: View {
                     }
                     Spacer(minLength: 0)
                 } else {
-                    if attaches {
-                        AttachmentMenu(model: model, command: {
-                            model.draft = "/"; textEntry?.requestFocus(inputID)
-                        }) {
-                            Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                                .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Add attachment or command")
+                    AttachmentMenu(model: model, command: answeringQuestion ? nil : {
+                        model.draft = "/"; textEntry?.requestFocus(inputID)
+                    }) {
+                        Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
+                            .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel(answeringQuestion ? "Add attachment" : "Add attachment or command")
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }
@@ -173,7 +173,7 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
                     || model.failedAttachment != nil || (card && replySendDisabled))
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -193,23 +193,25 @@ struct ConversationComposer: View {
             .disabled(capturingSpeech).allowsHitTesting(!capturingSpeech)
             .accessibilityHidden(capturingSpeech)
             .textFieldStyle(.plain).accessibilityIdentifier("conversation-input")
-            .modifier(ImagePaste(model: model, enabled: attaches))
+            .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
     }
     private func primaryAction() {
-        if speech.recording { speech.stop() }
+        if speech.recording { Haptics.play(.press); speech.stop() }
         else if card || !model.attachments.isEmpty {
-            Haptics.light()
+            // Review's reply plays its own outcome; a send the model refuses without a
+            // reason (already sending, a photo still preparing) stays silent.
             if let sendReply { sendReply(); return }
+            let shownError = model.error
             Task {
                 let accepted = await model.send(to: owner, using: store.client)
-                if accepted { Haptics.success() } else { Haptics.error() }
+                if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
             }
         } else if stopsTurn, let id = model.conversationID {
-            Haptics.light()
+            Haptics.play(.press)
             Task {
                 do { try await store.client.interruptConversation(id); await model.refresh(using: store.client, transcript: true) }
-                catch { model.error = error.localizedDescription }
+                catch { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         } else { startVoice() }
     }
@@ -221,8 +223,9 @@ struct ConversationComposer: View {
             Task { @MainActor in
                 if let data {
                     let fileName = (name as NSString).pathExtension.isEmpty ? name + "." + (type.preferredFilenameExtension ?? "png") : name
-                    await model.attach(data, type: type, fileName: fileName)
-                } else if let error { model.error = error.localizedDescription }
+                    let shown = model.error
+                    if await model.attach(data, type: type, fileName: fileName) == false { Haptics.playError(shown: shown, now: model.error) }
+                } else if let error { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
     }
@@ -323,7 +326,7 @@ struct ConversationAttachmentTile: View {
         }
         .overlay(alignment: .topTrailing) {
             if let remove {
-                Button { Haptics.light(); remove() } label: {
+                Button { Haptics.play(.tap); remove() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(PanelsTheme.text)
                         .frame(width: 22, height: 22).background(PanelsTheme.surface, in: Circle())
                         .overlay(Circle().stroke(PanelsTheme.border))

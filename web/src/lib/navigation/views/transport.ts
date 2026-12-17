@@ -11,7 +11,7 @@ export function createViewTransport() {
     },
     /** `error` is this feed's own failure. `dropped` is the socket's, which the connection card reports. */
     connect(view:ViewRequest,callbacks:{frame(value:ViewFrame):void;error():void;dropped():void},signal:AbortSignal):ViewConnection {
-      const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view)}},{
+      const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view),window_deltas:'true'}},{
         frame(event,data){
           if(!['snapshot','patch','rescope','checkpoint','reset'].includes(event))return;
           try{callbacks.frame(data as ViewFrame);}catch{stop();callbacks.error();}

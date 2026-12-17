@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
+import AskItem from "../src/components/conversation/items/AskItem.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
 import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
@@ -61,11 +62,44 @@ describe("the permission ask", () => {
     expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
 
-  it("still answers an ask that offered nothing, with the answers Panels supplies", () => {
-    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, options: [] }, onAnswer: () => {} } });
-    const order = [...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1]);
-    expect(order).toEqual(["allow_once", "reject_once"]);
-    expect(body).toContain('data-conversation-ask-supplied="false"');
+  it("never substitutes a broader grant or invents an answer when one-time approval is absent", () => {
+    const options = [
+      { option_id: "plan_bypass", option_kind: "allow_plan_bypass", label: "Bypass plan once" },
+      ...ask.options.slice(0, 2)
+    ];
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, options }, onAnswer: () => {} } });
+    expect([...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map(match => match[1]))
+      .toEqual(["plan_bypass", "always", "deny"]);
+    expect(body).not.toContain('aria-keyshortcuts="1"');
+    expect(body).not.toContain('data-conversation-ask-emphasis="primary"');
+  });
+});
+
+// Risk: the thread's record of a permission names what was granted. A denial, or a grant for
+// the session, read as "allowed once" would misstate what the agent may now do.
+describe("the permission ask in the thread", () => {
+  const permissionRow = {
+    key: "p1", kind: "permission_ask" as const, sequence: 1, createdAt: 1, askId: ask.askId, title: ask.title,
+    detail: command, options: ask.options, state: "answered" as const, deadReason: null, answeredOptionLabel: "Deny"
+  };
+
+  it("waits as one still accent row, then records what the chosen option granted, by its kind", () => {
+    const said = (answeredOptionLabel: string, options: typeof ask.options = ask.options) =>
+      render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, options, answeredOptionLabel } } }).body;
+    expect(said("Allow once")).toContain(">Permission allowed once<");
+    expect(said("Always allow uploads")).toContain(">Permission always allowed<");
+    expect(said("Deny")).toContain(">Permission denied<");
+    expect(said("Bypass plan once", [{ option_id: "b", label: "Bypass plan once", option_kind: "allow_plan_bypass" }]))
+      .toContain(">Permission · Bypass plan once<");
+    const live = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, state: "live" as const, answeredOptionLabel: null } } }).body;
+    expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
+    expect(live).toContain("is-waiting");
+    expect(live).toContain(">Needs your permission<");
+    expect(live).not.toContain("<button");
+    const answered = render(AskItem, { props: { conversationId: "c", row: permissionRow } }).body;
+    expect(answered).toMatch(/data-conversation-ask-state="answered"/);
+    expect(answered).toContain(`>${ask.title}<`);
+    expect(answered).toMatch(/<button type="button" class="cv-item-row[^"]*" aria-expanded="false"/);
   });
 });
 
@@ -172,12 +206,15 @@ describe("the credential request", () => {
     expect(body).toContain("Key name");
     expect(body).toContain("How to get a key");
     expect(body).not.toMatch(/>\?<\/button>/);
-    expect(body).toMatch(/class="cv-button cv-button--primary[^"]*"[^>]*>Save key</);
+    // The open card's row: the ring and "Needs a key", in the accent, before the form.
+    expect(body).toMatch(/class="key-request[^"]*is-open[^"]*is-waiting/);
+    expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*data-conversation-live-mark[^]*>Needs a key<\/span>/);
+    expect(body).toMatch(/class="k-btn prim[^"]*"[^>]*>Save key</);
   });
 
   it("holds Save until there is a key, as a question holds Next until there is an answer", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
-    expect(body).toMatch(/<button[^>]*class="cv-button cv-button--primary[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
+    expect(body).toMatch(/<button[^>]*class="k-btn prim[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 
   // Risk: a fields request renders the single API key input, so the owner cannot enter a .p8.
@@ -199,14 +236,16 @@ describe("the credential request", () => {
     expect(body).toMatch(/<button[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 
-  it("keeps a settled request a quiet line, without the ask label", () => {
+  it("keeps a settled request one still row, without the ask label or the form", () => {
     const { body } = render(ConversationCredentialRequestCard, {
       props: { request: { ...request, state: "rejected" } }
     });
     expect(body).not.toContain("Needs a key");
-    expect(body).not.toMatch(/class="key-request[^"]*is-ask/);
-    // The shared system line with its trailing dot, in the Decline button's word.
-    expect(body.replace(/<!--[^]*?-->/g, "")).toMatch(/<div class="cv-system-line[^"]*"[^>]*data-credential-record[^]*>Sentry API key · <span class="saved-name[^"]*">SENTRY_AUTH_TOKEN<\/span> · Declined</);
+    expect(body).not.toMatch(/class="key-request[^"]*is-(open|waiting)/);
+    expect(body).not.toContain("<input");
+    expect(body).not.toContain("<button");
+    // One row: the key's icon, then what happened in the Decline button's word, then the provider.
+    expect(body.replace(/<!--[^]*?-->/g, "")).toMatch(/<div class="k-row is-still[^"]*"[^>]*data-credential-record[^>]*><span class="k-icon-slot[^]*>API key declined<\/span> <span class="k-row-preview[^"]*"[^>]*>Sentry<\/span>/);
     expect(body).not.toContain("Rejected");
   });
 });

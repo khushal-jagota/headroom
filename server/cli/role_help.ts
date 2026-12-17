@@ -23,6 +23,8 @@ const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STEER = [
   'ticket schema',
   'ticket create',
+  'ticket assign',
+  'machine move-work',
   'ticket edit',
   'ticket block',
   'ticket unblock',
@@ -34,13 +36,14 @@ const STEER = [
 ];
 /** A Manager acts on its own record and on the Tickets assigned to it. */
 const MANAGER_CARD: Card = [
+  ['Diagnostics', ['conversation cancellations']],
   READS,
   DECIDE,
   ['Create and steer', STEER],
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Talk', ['send-message', 'message status']],
 ];
-/** The Chief also moves Tickets and creates, asks, and deletes Managers. */
+/** The Chief also creates, asks, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
@@ -49,7 +52,6 @@ const CHIEF_CARD: Card = [
     'Create and steer',
     [
       ...STEER,
-      'ticket assign',
       'manager create',
       'manager configure',
       'manager order',

@@ -70,15 +70,17 @@ export function create_machine_catalog(options: {
   const sources = options.host.drivers.map((driver) => ({
     instance_id: driver.instance_id,
     executable_name: driver.manifest.executable.name,
+    home: driver.manifest.home,
     source: driver.executor.catalog(driver.host, custody),
   }));
   const snapshots = new BackendSnapshotService({
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, source }) => ({
+    sources: sources.map(({ instance_id, executable_name, home, source }) => ({
       instance_id,
       executable_name,
+      home,
       status: source.status,
     })),
   });

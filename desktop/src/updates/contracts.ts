@@ -13,7 +13,8 @@ export interface VerifiedDesktopUpdate {
 export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
 
 export type DesktopUpdateView =
-  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer }
+  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null }
+  | { phase: 'check_issue'; status: DesktopServerStatus | null; detail: string; retry: boolean }
   | { phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines' }
   | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; mac: boolean }
   | { phase: 'done'; status: DesktopServerStatus | null }
@@ -23,7 +24,7 @@ export interface DesktopUpdateRun {
   view(): DesktopUpdateView;
   loadOffer(): Promise<void>;
   confirm(): void;
-  retry(): void;
+  retry(): Promise<void>;
   dismiss(): boolean;
   current(): boolean;
   stop(): void;

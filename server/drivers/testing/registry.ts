@@ -15,7 +15,10 @@ import type { DriverStatus } from '../core/status.ts';
 /** What a test may change on a scripted instance while its conversations run. */
 export interface ScriptedInstanceControls {
   readonly capabilities: {
-    readonly sessions: { supportsModelSwitchInSession: boolean };
+    readonly sessions: {
+      supportsModelSwitchInSession: boolean;
+      fixesDangerousModeAtStart?: boolean;
+    };
     readonly turns: { supportsActiveSteering: boolean; wakesOnBackgroundCompletion: boolean };
   };
   plan_selection_transition: DriverInstance['plan_selection_transition'];

@@ -10,7 +10,8 @@ import { TestClock } from './clock.ts';
 import { PlannerError } from './contracts.ts';
 import { registerArea } from './authority/register.ts';
 import type { Database } from './database/index.ts';
-import { indexHtml, mountStatic, sendFile } from './http/static.ts';
+import { service_worker_script } from '../notifications/service_worker.ts';
+import { indexHtml, mountStatic } from './http/static.ts';
 import type { HomeUpdateTrial } from '../environments/updates/home_trial.ts';
 
 export async function registerCoreRoutes(
@@ -69,11 +70,11 @@ export async function registerCoreRoutes(
       .header('cache-control', 'no-cache, must-revalidate')
       .send(await indexHtml(root, config.app_sha)),
   );
-  app.get('/service-worker.js', async (request, reply) =>
-    sendFile(request, reply, join(root, 'static/service-worker.js'), {
-      mime: 'application/javascript',
-      cache: 'no-cache',
-    }),
+  app.get('/service-worker.js', async (_request, reply) =>
+    reply
+      .header('content-type', 'application/javascript')
+      .header('cache-control', 'no-cache')
+      .send(await service_worker_script()),
   );
   if (existsSync(join(root, 'web/dist')))
     await mountStatic(app, '/_app', join(root, 'web/dist'), true);

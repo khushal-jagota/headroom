@@ -153,6 +153,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       return {
         ...cursor(result.rows, action.decoded ?? false),
         command_count: result.command_count,
+        warm_repository: result.warm_repository,
         fresh_count: result.rows.length,
       };
     }

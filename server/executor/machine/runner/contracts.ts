@@ -79,8 +79,8 @@ export interface MachineNativeChildrenOptions {
 }
 export interface MachineNativeChildrenContract {
   readonly admission_stopped: boolean;
-  /** Under the child lock, invoking runs immediately before native.start.
-   * Throw MachineChildAdmissionRefused to withdraw before native invocation. */
+  /** Under the child lock, invoking commits admission before native.start, or before the
+   * thread request if the transport starts during checkout. Withdrawal can refuse until then. */
   start(
     reference: ChildReference,
     input: StartRun,

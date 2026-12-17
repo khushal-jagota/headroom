@@ -20,12 +20,14 @@ export const ConversationEventKind = {
   prompt_discarded: 'prompt_discarded',
   agent_message: 'agent_message',
   message_to_owner: 'message_to_owner',
+  message_to_agent: 'message_to_agent',
   retired_explicit_reply_missing: 'explicit_reply_missing',
   tool_call_started: 'tool_call_started',
   tool_call_finished: 'tool_call_finished',
   permission_asked: 'permission_asked',
   permission_answered: 'permission_answered',
   answer_applied: 'answer_applied',
+  dangerous_mode_released: 'dangerous_mode_released',
   user_input_requested: 'user_input_requested',
   user_input_answered: 'user_input_answered',
   user_input_failed: 'user_input_failed',
@@ -364,6 +366,39 @@ export class RetiredExplicitReplyMissingEventPayload {
   }
 }
 
+/** A message this conversation's agent sent to another agent: a Ticket, a Manager or the
+ *  Chief. The recipient's conversation receives it as a prompt; this is the sender's record. */
+export class MessageToAgentEventPayload {
+  readonly kind = ConversationEventKind.message_to_agent;
+  readonly content: MessageContent;
+  readonly sender: Principal;
+  readonly recipient: Principal;
+  readonly sender_label: string;
+  readonly sender_message_id: string | null;
+  readonly sent_at_unix_milliseconds: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  readonly delivery_failure: string | null;
+  constructor(values: {
+    content: MessageContent;
+    sender: Principal;
+    recipient: Principal;
+    sender_label: string;
+    sender_message_id?: string | null;
+    sent_at_unix_milliseconds?: number | null;
+    delivery_failure?: string | null;
+  }) {
+    this.content = values.content;
+    this.sender = values.sender;
+    this.recipient = values.recipient;
+    this.sender_label = values.sender_label;
+    this.sender_message_id =
+      values.sender_message_id === undefined ? null : values.sender_message_id;
+    this.sent_at_unix_milliseconds =
+      values.sent_at_unix_milliseconds === undefined ? null : values.sent_at_unix_milliseconds;
+    this.delivery_failure = values.delivery_failure ?? null;
+  }
+}
+
 export class ToolCallStartedEventPayload {
   readonly kind = ConversationEventKind.tool_call_started;
   readonly tool_call_id: string;
@@ -406,18 +441,27 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
+  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+   * so the ask waits for no one and raises no alert. */
+  readonly dangerous_mode_option_id: string | null;
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
+    dangerous_mode_option_id?: string | null;
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
+    this.dangerous_mode_option_id = values.dangerous_mode_option_id ?? null;
   }
 }
 
@@ -429,18 +473,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** Dangerous mode gave this answer. No person chose it. */
+  readonly answered_by_dangerous_mode: boolean;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    answered_by_dangerous_mode?: boolean;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
   }
 }
 
@@ -449,6 +497,18 @@ export class AnswerAppliedEventPayload {
   readonly answer_id: string;
   constructor(values: { answer_id: string }) {
     this.answer_id = values.answer_id;
+  }
+}
+
+/**
+ * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
+ * failed. From here the ask waits for a person, with its alert and Review card.
+ */
+export class DangerousModeReleasedEventPayload {
+  readonly kind = ConversationEventKind.dangerous_mode_released;
+  readonly ask_id: string;
+  constructor(values: { ask_id: string }) {
+    this.ask_id = values.ask_id;
   }
 }
 
@@ -639,6 +699,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
+  | DangerousModeReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload
@@ -650,6 +711,7 @@ export type ConversationEventPayload =
   | SystemNoticeEventPayload
   | CommandReplyEventPayload
   | SafetyCheckRefusedEventPayload
+  | MessageToAgentEventPayload
   | TicketCreatedEventPayload
   | TurnEndedEventPayload;
 
@@ -666,6 +728,7 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'command_reply',
   'safety_check_refused',
   'system_notice',
+  'message_to_agent',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,

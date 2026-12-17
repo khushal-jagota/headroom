@@ -17,6 +17,7 @@ import { admission as measure_admission } from './measures/routes.ts';
 import { configure_measure_resources } from './measures/resource_versions.ts';
 import { routes as headlines } from './pages/routes.ts';
 import { routes as attention } from './attention/routes.ts';
+import { work_activity_routes } from './measure_sources/work_activity_routes.ts';
 import { routes as conversationHistory } from './conversation/history/routes.ts';
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
@@ -35,6 +36,7 @@ import { routes as workMoves } from './work_moves/routes.ts';
 import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
+import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
@@ -48,6 +50,7 @@ import type { ConversationViewRuntime } from './conversation/views/routes.ts';
 import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
+import { ticket_start_resources } from './tickets/resource_versions.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
@@ -113,6 +116,7 @@ export function createAreasRuntime(
       },
     };
   }
+  let ticketStarts: ResourceProvider;
   const conversation = createConversationRuntime();
   const previews = createPreviewRoutes();
   let publication: SignalPublicationCoordinator | undefined;
@@ -180,6 +184,7 @@ export function createAreasRuntime(
       database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
       configure_conversation_start(database, config);
+      ticketStarts = ticket_start_resources(database);
       configure_chief_resources(config);
       configure_manager_resources(clock);
       configure_measure_resources(clock);
@@ -206,6 +211,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: datasets, admission: measure_admission },
         { prefix: '/api', routes: headlines },
         { prefix: '/api', routes: attention },
+        { prefix: '/api', routes: work_activity_routes },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },
@@ -214,6 +220,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
+        { prefix: '/api', routes: dangerous_mode },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: conversation_routes },
         { prefix: '/api', routes: membership },
@@ -222,7 +229,11 @@ export function createAreasRuntime(
         { prefix: '/api', routes: workerSettings },
         {
           prefix: '/api',
-          routes: createResourceRoutes([...resourceProviders, ...additionalResourceProviders()]),
+          routes: createResourceRoutes([
+            ...resourceProviders,
+            ticketStarts,
+            ...additionalResourceProviders(),
+          ]),
         },
         { prefix: '/api/navigation/view', routes: navigation!.routes },
         { prefix: '/api/conversation', routes: conversation.routes },

@@ -4,7 +4,11 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
-import { WORKTREE_DIRECTORY, ticket_worktree } from '../../files/logic/ticket_folder.ts';
+import {
+  BUILD_CACHE_DIRECTORY,
+  WORKTREE_DIRECTORY,
+  ticket_worktree,
+} from '../../files/logic/ticket_folder.ts';
 import type {
   WorkspaceMarker,
   WorkspaceOptions,
@@ -125,7 +129,8 @@ async function workspace_safety_problem(
   } catch (error) {
     return `cannot inspect workspace: ${String(error)}`;
   }
-  const match = ticket_match.exec(root.split(sep).at(-1)!);
+  const owner_root = basename(root) === BUILD_CACHE_DIRECTORY ? dirname(root) : root;
+  const match = ticket_match.exec(basename(owner_root));
   // A checkout that names another Ticket can be that Ticket's work, live on another machine.
   if (match)
     try {
@@ -348,7 +353,7 @@ export async function clear_served_files(
  * Every directory is opened without following its final component. Descendant
  * names resolve through that held descriptor even if an ancestor is replaced.
  */
-async function remove_anchored(
+export async function remove_anchored(
   root: string,
   signal?: AbortSignal,
   identity?: { dev: number; ino: number },
@@ -377,6 +382,7 @@ async function remove_anchored(
           throw new Error('Workspace ancestor directory changed before removal');
       }
     }
+    const attached_parent = await parent.stat();
     async function remove_entry(
       parent: FileHandle,
       name: string,
@@ -385,6 +391,8 @@ async function remove_anchored(
       signal?.throwIfAborted();
       const path = `${fd_path(parent)}/${name}`;
       const expected = await lstat(path);
+      if (expected.dev !== attached_parent.dev)
+        throw new Error('Workspace removal cannot cross a filesystem boundary');
       if (identity && (expected.dev !== identity.dev || expected.ino !== identity.ino))
         throw new Error('Workspace directory identity changed before removal');
       if (!expected.isDirectory()) {
@@ -408,7 +416,6 @@ async function remove_anchored(
       }
     }
     if (parent_identity) {
-      const attached_parent = await parent.stat();
       if (
         attached_parent.dev !== parent_identity.dev ||
         attached_parent.ino !== parent_identity.ino

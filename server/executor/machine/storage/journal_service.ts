@@ -19,6 +19,7 @@ import type {
   JournalWorkerMessage,
   ReaderDescriptor,
   CursorRowDescriptor,
+  PollCursorDescriptor,
 } from './journal_worker_contracts.ts';
 import type {
   AsyncCommandJournal,
@@ -134,6 +135,7 @@ class Cursor<T> implements JournalCursor<T> {
     reader: (value: ReaderDescriptor) => Reader,
   ) => T;
   readonly command_count: number;
+  readonly warm_repository: string | undefined;
   private readonly readers = new Set<Reader>();
   private issued = 0;
   private readonly fresh_count: number | undefined;
@@ -154,12 +156,18 @@ class Cursor<T> implements JournalCursor<T> {
     service: CommandJournal,
     id: number,
     map: (row: CursorRowDescriptor, reader: (value: ReaderDescriptor) => Reader) => T,
-    fresh?: { command_count: number; fresh_count: number; abandonable?: boolean },
+    fresh?: {
+      warm_repository?: string | undefined;
+      command_count: number;
+      fresh_count: number;
+      abandonable?: boolean;
+    },
   ) {
     this.service = service;
     this.id = id;
     this.map = map;
     this.command_count = fresh?.command_count ?? 0;
+    this.warm_repository = fresh?.warm_repository;
     this.fresh_count = fresh?.fresh_count;
     this.abandonable = fresh?.abandonable ?? false;
     if (this.fresh_count && !this.abandonable)
@@ -585,7 +593,7 @@ export class CommandJournal implements AsyncCommandJournal {
     incarnation: string,
     polled_after: number,
     decoded: boolean,
-  ): Promise<{ cursor: number; command_count: number; fresh_count: number }> {
+  ): Promise<PollCursorDescriptor> {
     if (
       bytes.length > MAX_MAILBOX_POLL_BYTES ||
       (typeof bytes === 'string' && Buffer.byteLength(bytes) > MAX_MAILBOX_POLL_BYTES)
@@ -600,7 +608,7 @@ export class CommandJournal implements AsyncCommandJournal {
           incarnation,
           after: polled_after,
           ...(decoded ? { decoded: true as const } : {}),
-        })) as { cursor: number; command_count: number; fresh_count: number };
+        })) as PollCursorDescriptor;
         return value;
       },
       JOURNAL_INPUT_BYTES,

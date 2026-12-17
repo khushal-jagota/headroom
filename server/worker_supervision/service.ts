@@ -34,7 +34,7 @@ import {
 } from './inspection.ts';
 import * as records from './records.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
-import { local_process_identity } from './identity.ts';
+import { read_launch_process, local_process_identity } from './identity.ts';
 import { cleanup_transport } from '../platform_runtime/darwin/launchd/transport.ts';
 import { app_launcher_start_budget } from '../platform_runtime/darwin/launchd/configuration.ts';
 import { launch_step_summary } from '../platform_runtime/darwin/launchd/steps.ts';
@@ -201,8 +201,10 @@ export class WorkerSupervisor {
       }
       const owner = runtime.jobs
         ? null
-        : (await context.primitives.snapshot(runtime.clock() + INSPECTION_SECONDS)).get(
+        : await read_launch_process(
+            context.primitives,
             process.pid,
+            runtime.clock() + INSPECTION_SECONDS,
           );
       if (!runtime.jobs && !owner)
         throw new Error(`${words.subject} supervisor identity is unavailable`);
@@ -310,8 +312,8 @@ export class WorkerSupervisor {
               throw new Error('Worker launch registered a different root');
             return;
           }
-          const first = (await this.#runtime.primitives.snapshot(deadline)).get(pid);
-          const second = (await this.#runtime.primitives.snapshot(deadline)).get(pid);
+          const first = await read_launch_process(this.#runtime.primitives, pid, deadline);
+          const second = await read_launch_process(this.#runtime.primitives, pid, deadline);
           if (first && same_process(first, second) && first.parent === process.pid) {
             Object.assign(record, { root: first, processes: [first], state: 'spawned' });
             await records.write(this.path, record);

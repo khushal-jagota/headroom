@@ -106,8 +106,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.waitingOnPage) return { state: 'waiting', text: waitingWords(facts.waitingOnPage), mark: 'dot' };
   if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
-  if (facts.activity === 'working') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
-  if (facts.activity === 'background') return { state: 'working', text: 'Working in the background', mark: 'spinner' };
+  if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Interrupted', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
@@ -126,24 +125,19 @@ export function waitingWords(kind: AskWaitingFor): string {
     : 'Needs you';
 }
 
-/** The states the opened pane's top bar says. Each state is said once, in one place: working
- * by the running turn's own line, waiting by the ask docked over the composer, a failure by its
- * callout or note in the thread, an interruption by its callout. The top bar says only what the
- * thread has no place for: a machine still being set up, or one Panels cannot read, and a past
- * conversation. */
-const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['setting-up', 'offline', 'read-only']);
+const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'setting-up', 'offline', 'read-only']);
 export type PaneHeadStatus = ConversationStateReading;
 export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | null {
-  const reading = conversationState(facts);
+  // The open thread draws the failure at the message or turn. Its clock still runs.
+  const reading = conversationState({ ...facts, waitingOnPage: null, failure: facts.activity === 'background' ? null : facts.failure });
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 
 /** The dock's status line says one of five things: the agent working, waiting on the person's
  * answer or approval, being set up, idle, or a machine Panels cannot read, which it says with
- * no motion and no clock. A proposal on the page and a failure each say themselves on the page
- * or in the transcript, so the line does not. */
+ * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
-  | { kind: 'working'; clock: string | null }
+  | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
@@ -152,7 +146,9 @@ export function dockStatusFrom(facts: {
   turnClock: string | null;
 }): DockStatus {
   if (facts.offline) return { kind: 'offline', clock: null };
-  const state = conversationState({ ...facts.conversation, waitingOnPage: null }).state;
+  const { state, text } = conversationState({ ...facts.conversation, waitingOnPage: null });
+  if ((state === 'failed' || state === 'undelivered') && facts.conversation.activity === 'background')
+    return { kind: 'working', clock: facts.turnClock, failure: text };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
   if (state === 'setting-up') return { kind: 'setting-up', clock: null };
   if (state === 'working') return { kind: 'working', clock: facts.turnClock };

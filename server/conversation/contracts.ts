@@ -148,6 +148,9 @@ export class ResolvedConversationStart {
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
+  /** The owner's Dangerous mode was on when this process started. A backend that Panels
+   * normally keeps from acting without approval starts in its own full-access mode. */
+  readonly dangerous_mode: boolean;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -157,6 +160,7 @@ export class ResolvedConversationStart {
     workspace_folder: string;
     access: ConversationAccess;
     workspace_path_policy?: WorkspacePathPolicy;
+    dangerous_mode?: boolean;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -169,6 +173,7 @@ export class ResolvedConversationStart {
       values.workspace_path_policy === undefined
         ? WorkspacePathPolicy.home_relative
         : values.workspace_path_policy;
+    this.dangerous_mode = values.dangerous_mode ?? false;
   }
 }
 export class DeploymentRecoveryReference {
@@ -347,6 +352,17 @@ export interface RecordMessageToOwnerOptions {
   recording_receipt?: NativeMessageOperation | null;
 }
 
+/** The sender's own record of a message its agent sent to another agent. */
+export interface RecordMessageToAgentOptions {
+  sender_label: string;
+  sender: Principal;
+  recipient: Principal;
+  sender_message_id?: string | null;
+  sent_at_unix_milliseconds?: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  delivery_failure: string | null;
+}
+
 export interface ConversationSystem {
   /** Runs a domain write and saves the events it returns to one chat, in one transaction. */
   record_events_transaction?<T>(
@@ -383,6 +399,11 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
   ): Promise<void>;
+  record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: RecordMessageToAgentOptions,
+  ): Promise<void>;
   interrupt(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
@@ -410,6 +431,8 @@ export interface ConversationSystem {
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
+  /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
+  settle_permission_asks_for_dangerous_mode?(): Promise<void>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 

@@ -652,6 +652,83 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: "after")?.note, "", "An accepted message carries no note")
     }
+    /// The phone once showed only its own sent messages, a day old: they waited in the outbox
+    /// for late refusals and drew whenever their rows were not on screen. A message whose row
+    /// reached the screen once never draws again by itself, even with no saved copy of the chat.
+    func testSentMessageThatReachedTheTranscriptNeverDrawsAgainByItself() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        try LocalStore.shared.outgoing.enqueue(message("seen"), server: shared)
+        try LocalStore.shared.outgoing.enqueue(message("unseen", at: 2), server: shared)
+        await Outbox.shared.drain(api: api)
+        XCTAssertEqual(Outbox.shared.work(shared, id: "seen")?.state, .sent)
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        // A message queued on another device has no outbox record here.
+        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"desk","sender_message_id":"desk","text":"desk"}]}"#
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        func prompt(_ id: String, _ sequence: Int) -> [String: Any] {
+            ["kind": "row", "key": "e\(sequence)", "sender_message_id": id, "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+             "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": id]]]]]
+        }
+        OfflineProtocol.state.viewItems = [prompt("seen", 3), prompt("desk", 4)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["seen", "desk", "unseen"], "The server's rows, then the message it has not shown yet")
+        // A busy turn moves the window past both rows. Neither comes back as a bubble.
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e9", "source_sequence": 9, "order": ["sequence": 9, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "agent_message", "content": [["piece": "text", "text": "Later reply"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.text), ["Later reply", "unseen"])
+        await LocalStore.shared.flushCache()
+        try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
+        let reopened = ConversationModel()
+        reopened.conversationID = "conversation"
+        reopened.restore(owner: .ticket("ticket"), api: api)
+        XCTAssertEqual(reopened.rows.map(\.id), ["unseen"], "Only a message the server has not shown draws before its rows arrive")
+        XCTAssertTrue(reopened.transcriptLoading, "The chat says that its messages are loading")
+    }
+
+    /// A message sent from another screen can enter this chat's outbox after its row arrived.
+    /// It settles when the outbox loads, so it never draws again by itself after a reopen.
+    /// The settled list keeps it however many other messages settled that day.
+    func testSentMessageSettlesWhenTheOutboxLoadsAfterItsRow() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        let now = Date().timeIntervalSince1970
+        let busy = Dictionary(uniqueKeysWithValues: (0..<400).map { ("other-\($0)", now) })
+        try LocalStore.shared.put(server: shared, kind: "settled-messages", id: "conversation", data: JSONEncoder().encode(busy))
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "late", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "late"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        try LocalStore.shared.outgoing.enqueue(message("late"), server: shared)
+        await Outbox.shared.drain(api: api)
+        XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .sent)
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["late"], "The server's row alone")
+        await LocalStore.shared.flushCache()
+        try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
+        let reopened = ConversationModel()
+        reopened.conversationID = "conversation"
+        reopened.restore(owner: .ticket("ticket"), api: api)
+        XCTAssertEqual(reopened.rows.map(\.id), [], "The message does not come back as a local bubble")
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.
@@ -977,6 +1054,68 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
+    func testUpgradeRestoresWaitingAskIDBeforeAnotherAnswerCanBeSaved() throws {
+        let work = PendingWork(id: "old-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: question)
+        try store.outgoing.enqueue(work, server: server)
+        // The optional metadata column is empty after upgrading an older store.
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        let context = ModelContext(container)
+        let old = try XCTUnwrap(context.fetch(FetchDescriptor<OutgoingMetadata>()).first)
+        old.askID = nil
+        try context.save()
+        XCTAssertNil(try store.outgoing.summary(server: server, id: work.id)?.askID)
+
+        let outbox = relaunch()
+        let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
+        let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
+                             questions: question.questions)
+        try store.outgoing.enqueue(.init(id: "next-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: next), server: server)
+        XCTAssertEqual(outbox.entries(server).compactMap { $0.askAnswer?.request.id }, ["request-1", "request-2"])
+    }
+
+    func testVideoAnswerRetriesTheSameUploadOnItsOwnQuestion() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "palette.mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        let video = try XCTUnwrap(message.message?.content.last)
+        answer.questions.append(.init(id: "sample", prompt: "Sample?", answers: [], labels: [], attachments: [video]))
+        var outbox = Outbox(store: store)
+        let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.loseAnswerBeforeSave = true
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation])
+        for body in OfflineProtocol.state.answerBodies {
+            let fields = try XCTUnwrap(body["answers"] as? [String: [String: Any]])
+            XCTAssertNil(fields["colourChoice"]?["attachments"])
+            XCTAssertEqual(fields["sample"]?["attachments"] as? [[String: String]],
+                           [["piece": "attachment_upload", "upload_id": "upload-1"]])
+        }
+    }
+
+    func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
+        let outbox = Outbox(store: store)
+        OfflineProtocol.state.answerFate = "refused"
+        let permission = AskAnswer(conversationID: "conversation", request: .permission(askID: "a", optionID: "once"),
+            questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
+        var withFile = question
+        withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        for answer in [permission, withFile] {
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+            XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
+        }
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
     func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"

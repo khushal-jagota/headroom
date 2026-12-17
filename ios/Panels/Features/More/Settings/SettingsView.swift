@@ -2,12 +2,14 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
-    @State private var section = "Config"
+    private var section: String { store.settingsTab }
     @State private var notificationEditor = NotificationPreferenceEditor()
+    @State private var dangerousModeEditor = DangerousModeEditor()
     private var workerResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var scheduleResource: ResourceHandle<SettingsSchedules> { store.resources.handle(SettingsResources.schedules) }
     private var notificationResource: ResourceHandle<SettingsNotifications> { store.resources.handle(SettingsResources.notifications) }
+    private var dangerousModeResource: ResourceHandle<SettingsDangerousMode> { store.resources.handle(SettingsResources.dangerousMode) }
     private var workers: SettingsWorkers? { workerResource.value }
     private var skills: [ManagedSkill] { skillResource.value?.skills ?? [] }
     private var schedules: [SettingsSchedule]? { scheduleResource.value?.schedules }
@@ -26,7 +28,7 @@ struct SettingsView: View {
         List {
             SettingsPlaces()
             Section {
-                Picker("Settings", selection: $section) {
+                Picker("Settings", selection: Binding(get: { store.settingsTab }, set: { store.settingsTab = $0 })) {
                     Text("Config").tag("Config")
                     Text("Scheduled").tag("Scheduled")
                     Text("Notifications").tag("Notifications")
@@ -40,7 +42,7 @@ struct SettingsView: View {
             default: notificationPreferences
             }
             Section {
-                Button { Haptics.light(); showingServer = true } label: {
+                Button { showingServer = true } label: {
                     LabeledContent("Server", value: store.baseURL.host ?? store.baseURL.absoluteString)
                 }.foregroundStyle(PanelsTheme.text).systemCopyText(store.baseURL.absoluteString)
             }.listRowBackground(PanelsTheme.raised)
@@ -48,11 +50,12 @@ struct SettingsView: View {
         .panelsNavigationTitle("Settings").panelsScreen()
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
+        .resourceDemand(dangerousModeResource, active: section == "Config")
         .resourceDemand(scheduleResource, active: section == "Scheduled")
         .resourceDemand(notificationResource, active: section == "Notifications")
         .panelsRefreshable { await load() }
-        .onChange(of: section) { _, _ in Haptics.selection() }
-        .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError() }
+        .onChange(of: section) { _, _ in Haptics.play(.selection) }
+        .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError(); dangerousModeEditor.resetError() }
         .sheet(isPresented: $showingServer) {
             ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
         }
@@ -89,8 +92,32 @@ struct SettingsView: View {
                     }
                 } header: { MoreSelectableText("Workers", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
+            if let error = dangerousModeEditor.error {
+                Section {
+                    LoadErrorView(message: error) {
+                        await dangerousModeEditor.retry(using: store.client, resources: store.resources)
+                    }
+                }
+            }
+            if let dangerousMode = dangerousModeResource.value {
+                Section {
+                    Toggle(isOn: Binding(get: { dangerousMode.enabled }, set: { enabled in
+                        Task { await dangerousModeEditor.save(enabled: enabled, using: store.client, resources: store.resources) }
+                    })) {
+                        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                            Text("Dangerous mode").font(PanelsTheme.TypeScale.itemTitle).foregroundStyle(PanelsTheme.error)
+                            Text(Self.dangerousModeWarning).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                        }
+                    }
+                    .tint(PanelsTheme.error)
+                    .systemCopyText("Dangerous mode\n" + Self.dangerousModeWarning)
+                    .disabled(dangerousModeEditor.isSaving)
+                    .accessibilityIdentifier("settings-dangerous-mode")
+                } header: { MoreSelectableText("Permissions", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+            }
         }
     }
+    private static let dangerousModeWarning = "Every agent, on every machine, gets full access, and Panels allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
     private var scheduled: some View {
         Group {
             if let schedules {
@@ -111,7 +138,7 @@ struct SettingsView: View {
                                     MoreSelectableValue("Worker", value: schedule.workerType.replacingOccurrences(of: "_", with: " ").capitalized)
                                 }.listRowBackground(PanelsTheme.raised)
                                 if !schedule.kickoffNote.isEmpty { Section { MoreSelectableText(schedule.kickoffNote) } header: { MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised) }
-                            }.panelsNavigationTitle(schedule.title).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.light() }
+                            }.panelsNavigationTitle(schedule.title).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(schedule.title).font(PanelsTheme.TypeScale.itemTitle)
@@ -140,9 +167,12 @@ struct SettingsView: View {
                     Section {
                         ForEach(subject.types) { preference in
                             Toggle(isOn: Binding(get: { preference.enabled }, set: { enabled in
+                                let shown = notificationEditor.error
                                 Task {
                                     await notificationEditor.save(subjectKey: subject.key, type: preference.id, enabled: enabled,
                                                                   using: store.client, resources: store.resources)
+                                    // The switch plays its own tap; only a failed save adds one.
+                                    Haptics.playError(shown: shown, now: notificationEditor.error)
                                 }
                             })) {
                                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
@@ -165,7 +195,8 @@ struct SettingsView: View {
         case "Config":
             async let workers: Void = workerResource.refresh()
             async let skills: Void = skillResource.refresh()
-            _ = await (workers, skills)
+            async let dangerousMode: Void = dangerousModeResource.refresh()
+            _ = await (workers, skills, dangerousMode)
         case "Scheduled": await scheduleResource.refresh()
         default: await notificationResource.refresh()
         }
@@ -191,7 +222,7 @@ private struct SettingsAgentDetail: View {
             }
             Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
                 .listRowBackground(PanelsTheme.raised)
-        }.panelsNavigationTitle(title).panelsScreen().onAppear { Haptics.light() }
+        }.panelsNavigationTitle(title).panelsScreen().onAppear { Haptics.play(.tap) }
     }
 }
 private struct SettingsSkillDetail: View {
@@ -202,7 +233,7 @@ private struct SettingsSkillDetail: View {
                 MoreSelectableText(skill.description, style: .title3, weight: .medium)
                 MoreSelectableText(skill.markdownBody)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
-        }.panelsNavigationTitle(skill.name).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.light() }
+        }.panelsNavigationTitle(skill.name).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
     }
 }
 
@@ -236,15 +267,15 @@ struct ServerAddressSheet: View {
             }.panelsNavigationTitle(isFirstLaunch ? "Connect to Panels" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
                 .toolbar {
                     if !isFirstLaunch {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { Haptics.light(); dismiss() } }
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isFirstLaunch ? "Continue" : "Save") {
                             guard let url = SettingsServerAddress.validated(address) else {
-                                error = "Enter an HTTPS server address without a path."; return
+                                error = "Enter an HTTPS server address without a path."; Haptics.play(.error); return
                             }
                             save(url)
-                            Haptics.success()
+                            Haptics.play(.success)
                             if !isFirstLaunch { dismiss() }
                         }
                     }

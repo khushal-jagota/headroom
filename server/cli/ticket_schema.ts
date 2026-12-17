@@ -9,13 +9,14 @@ import {
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   workflow:
-    'Custom workflow: label, guidance, stages and fields. Consequences is optional. A workflow from ticket show can be copied with matching derived values.',
+    'For presets and custom workflows, needs_brief must come first and gate the first field, brief. Consequences is optional. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match.',
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
-  brief: 'Required. What the Ticket is for, in Markdown.',
+  brief:
+    'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same ceiling applies to both authors.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
   starting_branch:
     'Remote branch for the initial checkout and default pull request target, or null.',
@@ -26,7 +27,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
   ceiling: 'The Stage where proposals start waiting for a person. Default: the brief.',
   ceiling_holder:
-    'Who decides at the ceiling: {"kind":"owner","id":"owner"}, the Chief, or a Manager. Default: the creator.',
+    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
 };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',

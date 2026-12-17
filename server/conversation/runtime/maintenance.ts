@@ -33,7 +33,7 @@ function automatic_compaction_is_due(
   state: ConversationState,
 ): boolean {
   return (
-    !state.child_is_quarantined &&
+    !state.dispatch_blocked &&
     due_for_automatic_compaction(host, state.record.conversation_id).length > 0
   );
 }
@@ -139,6 +139,7 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
       await state.lock.run(async () => {
         const child = state.child;
         if (child === null || state.phase !== 'idle') return;
+        if (state.stop_hold !== null) return;
         const was_quarantined = state.child_is_quarantined;
         if (!was_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;
@@ -268,12 +269,6 @@ export async function detach_children(
       'Backend children did not detach cleanly',
     );
 }
-
-export const UNPROTECTED_NATIVE_TIMER_NOTICE =
-  'Panels cannot keep this session alive for the timer that you scheduled, because every timer ' +
-  'slot on this machine is in use. The timer can still fire while this session stays active. ' +
-  'After 30 minutes without activity, Panels stops this session, and the timer cannot fire. ' +
-  'If you need the timer, schedule it again later.';
 
 export const TIMER_RUN_STOPPED_NOTICE =
   'A timer that you scheduled fired while Panels was starting another turn. Panels did not ' +

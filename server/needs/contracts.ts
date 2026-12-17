@@ -51,9 +51,8 @@ export interface DerivedNeed {
   readonly summary: string | null;
 }
 
-/** An owner notice names the Ticket where the owner reads it. Other notices name their agent. */
 export interface NoticeRecipient {
-  readonly kind: 'owner' | 'chief' | 'manager' | 'ticket';
+  readonly kind: 'chief' | 'manager' | 'ticket';
   readonly id: string;
 }
 

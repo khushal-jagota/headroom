@@ -1,0 +1,4866 @@
+{
+ "page:focus:timeline:stopped=false": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 29,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 28,
+    "tool_call_count": 2,
+    "folded_message_count": 0,
+    "latest_message_key": "e26",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 23,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e24",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 24,
+     "slot": 0
+    },
+    "source_sequence": 24,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 123,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e30",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 30,
+     "slot": 0
+    },
+    "source_sequence": 30,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 30,
+    "created_at": 129,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e31",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 31,
+     "slot": 0
+    },
+    "source_sequence": 31,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 31,
+    "created_at": 130,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e33",
+    "order": {
+     "sequence": 33,
+     "slot": 1
+    },
+    "changed_through_sequence": 36,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e36",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 36,
+     "slot": 0
+    },
+    "source_sequence": 36,
+    "sender_message_id": null,
+    "changed_through_sequence": 36,
+    "created_at": 135,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e37",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 37,
+     "slot": 0
+    },
+    "source_sequence": 37,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e37",
+    "order": {
+     "sequence": 37,
+     "slot": 1
+    },
+    "changed_through_sequence": 41,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": null,
+    "changed_through_sequence": 40,
+    "created_at": 138,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 41,
+    "created_at": 140,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e42",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 42,
+     "slot": 0
+    },
+    "source_sequence": 42,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 42,
+    "created_at": 141,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   }
+  ],
+  "body_bytes": 4615,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:timeline:stopped=true": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 29,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 28,
+    "tool_call_count": 2,
+    "folded_message_count": 0,
+    "latest_message_key": "e26",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 23,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e24",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 24,
+     "slot": 0
+    },
+    "source_sequence": 24,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 123,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e30",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 30,
+     "slot": 0
+    },
+    "source_sequence": 30,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 30,
+    "created_at": 129,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e31",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 31,
+     "slot": 0
+    },
+    "source_sequence": 31,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 31,
+    "created_at": 130,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e33",
+    "order": {
+     "sequence": 33,
+     "slot": 1
+    },
+    "changed_through_sequence": 36,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e36",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 36,
+     "slot": 0
+    },
+    "source_sequence": 36,
+    "sender_message_id": null,
+    "changed_through_sequence": 36,
+    "created_at": 135,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e37",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 37,
+     "slot": 0
+    },
+    "source_sequence": 37,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e37",
+    "order": {
+     "sequence": 37,
+     "slot": 1
+    },
+    "changed_through_sequence": 41,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": null,
+    "changed_through_sequence": 40,
+    "created_at": 138,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 41,
+    "created_at": 140,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e42",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 42,
+     "slot": 0
+    },
+    "source_sequence": 42,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 42,
+    "created_at": 141,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   }
+  ],
+  "body_bytes": 4615,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:turn:turn:e1": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e1"
+  },
+  "items": [
+   {
+    "kind": "work_group",
+    "key": "work:e4",
+    "order": {
+     "sequence": 4,
+     "slot": 0
+    },
+    "changed_through_sequence": 29,
+    "turn_key": "turn:e1",
+    "entry_count": 2,
+    "latest_entry_key": "e6",
+    "settled": true
+   }
+  ],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:turn:turn:e33": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e33"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:turn:turn:e37": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e37"
+  },
+  "items": [
+   {
+    "kind": "work_group",
+    "key": "work:e38",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "changed_through_sequence": 41,
+    "turn_key": "turn:e37",
+    "entry_count": 1,
+    "latest_entry_key": "e38",
+    "settled": true
+   }
+  ],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:turn:turn:e42": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e42"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:work_group:work:e4": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e4"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e4",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 4,
+     "slot": 1
+    },
+    "source_sequence": 4,
+    "sender_message_id": null,
+    "changed_through_sequence": 5,
+    "created_at": 103,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc1",
+      "title": "Run tests",
+      "tool_kind": "execute",
+      "detail": "ok",
+      "started_detail": "npm test",
+      "capped_detail_sequence": null,
+      "status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e6",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 6,
+     "slot": 1
+    },
+    "source_sequence": 6,
+    "sender_message_id": null,
+    "changed_through_sequence": 7,
+    "created_at": 105,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc2",
+      "title": "Read",
+      "tool_kind": "read",
+      "detail": null,
+      "started_detail": null,
+      "capped_detail_sequence": null,
+      "status": "failed",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 387,
+  "older": null,
+  "newer": null
+ },
+ "page:focus:work_group:work:e38": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "focus",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e38"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 38,
+     "slot": 1
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e37",
+    "work_group_key": "work:e38",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc4",
+      "title": "Unfinished",
+      "tool_kind": "execute",
+      "detail": "sleep",
+      "started_detail": "sleep",
+      "capped_detail_sequence": null,
+      "status": "running",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 201,
+  "older": null,
+  "newer": null
+ },
+ "status:focus:running=true": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "prompt",
+    "sender_label": "You",
+    "excerpt": "Fourth, still running"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "working",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": true,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:focus:running=false": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "turn_stopped"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "idle",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": false,
+  "stopped_without_ending": true,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:focus:running=null": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "prompt",
+    "sender_label": "You",
+    "excerpt": "Fourth, still running"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "unknown",
+  "activity": null,
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": null,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "page:full:timeline:stopped=false": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 29,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 28,
+    "tool_call_count": 2,
+    "folded_message_count": 1,
+    "latest_message_key": "e28",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e3",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 3,
+     "slot": 0
+    },
+    "source_sequence": 3,
+    "sender_message_id": null,
+    "changed_through_sequence": 3,
+    "created_at": 102,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Commentary"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "work_group",
+    "key": "work:e4",
+    "order": {
+     "sequence": 4,
+     "slot": 0
+    },
+    "changed_through_sequence": 29,
+    "turn_key": "turn:e1",
+    "entry_count": 2,
+    "latest_entry_key": "e6",
+    "settled": true,
+    "call_summary": {
+     "kinds": [
+      {
+       "kind": "execute",
+       "count": 1
+      },
+      {
+       "kind": "read",
+       "count": 1
+      }
+     ],
+     "failed_count": 1
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e14",
+    "row_kind": "model_changed",
+    "order": {
+     "sequence": 14,
+     "slot": 0
+    },
+    "source_sequence": 14,
+    "sender_message_id": null,
+    "changed_through_sequence": 14,
+    "created_at": 113,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "model_changed",
+      "model": "gpt-x",
+      "reasoning_effort": "high"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e15",
+    "row_kind": "token_usage",
+    "order": {
+     "sequence": 15,
+     "slot": 0
+    },
+    "source_sequence": 15,
+    "sender_message_id": null,
+    "changed_through_sequence": 15,
+    "created_at": 114,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "token_usage",
+      "input_tokens": 1000,
+      "output_tokens": 200,
+      "cached_input_tokens": 50,
+      "cost_usd": 0.0123
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e16",
+    "row_kind": "context_compacted",
+    "order": {
+     "sequence": 16,
+     "slot": 0
+    },
+    "source_sequence": 16,
+    "sender_message_id": null,
+    "changed_through_sequence": 16,
+    "created_at": 115,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "context_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 23,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e24",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 24,
+     "slot": 0
+    },
+    "source_sequence": 24,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 123,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e28",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 28,
+     "slot": 0
+    },
+    "source_sequence": 28,
+    "sender_message_id": null,
+    "changed_through_sequence": 28,
+    "created_at": 127,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Final answer"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e29",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 29,
+     "slot": 0
+    },
+    "source_sequence": 29,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 128,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "completed",
+      "error_summary": null,
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e30",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 30,
+     "slot": 0
+    },
+    "source_sequence": 30,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 30,
+    "created_at": 129,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e31",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 31,
+     "slot": 0
+    },
+    "source_sequence": 31,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 31,
+    "created_at": 130,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e33",
+    "order": {
+     "sequence": 33,
+     "slot": 1
+    },
+    "changed_through_sequence": 36,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e35",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e35",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 35,
+     "slot": 0
+    },
+    "source_sequence": 35,
+    "sender_message_id": null,
+    "changed_through_sequence": 35,
+    "created_at": 134,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Reply then failure"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e36",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 36,
+     "slot": 0
+    },
+    "source_sequence": 36,
+    "sender_message_id": null,
+    "changed_through_sequence": 36,
+    "created_at": 135,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e37",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 37,
+     "slot": 0
+    },
+    "source_sequence": 37,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e37",
+    "order": {
+     "sequence": 37,
+     "slot": 1
+    },
+    "changed_through_sequence": 41,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "work_group",
+    "key": "work:e38",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "changed_through_sequence": 41,
+    "turn_key": "turn:e37",
+    "entry_count": 1,
+    "latest_entry_key": "e38",
+    "settled": true
+   },
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 38,
+     "slot": 1
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e37",
+    "work_group_key": "work:e38",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc4",
+      "title": "Unfinished",
+      "tool_kind": "execute",
+      "detail": "sleep",
+      "started_detail": "sleep",
+      "capped_detail_sequence": null,
+      "status": "running",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": null,
+    "changed_through_sequence": 40,
+    "created_at": 138,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 41,
+    "created_at": 140,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e42",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 42,
+     "slot": 0
+    },
+    "source_sequence": 42,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 42,
+    "created_at": 141,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e43",
+    "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e43",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 43,
+     "slot": 0
+    },
+    "source_sequence": 43,
+    "sender_message_id": null,
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Working on it"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 5486,
+  "older": null,
+  "newer": null
+ },
+ "page:full:timeline:stopped=true": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 29,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 28,
+    "tool_call_count": 2,
+    "folded_message_count": 1,
+    "latest_message_key": "e28",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e3",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 3,
+     "slot": 0
+    },
+    "source_sequence": 3,
+    "sender_message_id": null,
+    "changed_through_sequence": 3,
+    "created_at": 102,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Commentary"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "work_group",
+    "key": "work:e4",
+    "order": {
+     "sequence": 4,
+     "slot": 0
+    },
+    "changed_through_sequence": 29,
+    "turn_key": "turn:e1",
+    "entry_count": 2,
+    "latest_entry_key": "e6",
+    "settled": true,
+    "call_summary": {
+     "kinds": [
+      {
+       "kind": "execute",
+       "count": 1
+      },
+      {
+       "kind": "read",
+       "count": 1
+      }
+     ],
+     "failed_count": 1
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e14",
+    "row_kind": "model_changed",
+    "order": {
+     "sequence": 14,
+     "slot": 0
+    },
+    "source_sequence": 14,
+    "sender_message_id": null,
+    "changed_through_sequence": 14,
+    "created_at": 113,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "model_changed",
+      "model": "gpt-x",
+      "reasoning_effort": "high"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e15",
+    "row_kind": "token_usage",
+    "order": {
+     "sequence": 15,
+     "slot": 0
+    },
+    "source_sequence": 15,
+    "sender_message_id": null,
+    "changed_through_sequence": 15,
+    "created_at": 114,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "token_usage",
+      "input_tokens": 1000,
+      "output_tokens": 200,
+      "cached_input_tokens": 50,
+      "cost_usd": 0.0123
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e16",
+    "row_kind": "context_compacted",
+    "order": {
+     "sequence": 16,
+     "slot": 0
+    },
+    "source_sequence": 16,
+    "sender_message_id": null,
+    "changed_through_sequence": 16,
+    "created_at": 115,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "context_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 23,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e24",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 24,
+     "slot": 0
+    },
+    "source_sequence": 24,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 123,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e28",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 28,
+     "slot": 0
+    },
+    "source_sequence": 28,
+    "sender_message_id": null,
+    "changed_through_sequence": 28,
+    "created_at": 127,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Final answer"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e29",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 29,
+     "slot": 0
+    },
+    "source_sequence": 29,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 128,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "completed",
+      "error_summary": null,
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e30",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 30,
+     "slot": 0
+    },
+    "source_sequence": 30,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 30,
+    "created_at": 129,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e31",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 31,
+     "slot": 0
+    },
+    "source_sequence": 31,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 31,
+    "created_at": 130,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e33",
+    "order": {
+     "sequence": 33,
+     "slot": 1
+    },
+    "changed_through_sequence": 36,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e35",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e35",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 35,
+     "slot": 0
+    },
+    "source_sequence": 35,
+    "sender_message_id": null,
+    "changed_through_sequence": 35,
+    "created_at": 134,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Reply then failure"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e36",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 36,
+     "slot": 0
+    },
+    "source_sequence": 36,
+    "sender_message_id": null,
+    "changed_through_sequence": 36,
+    "created_at": 135,
+    "turn_key": "turn:e33",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e37",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 37,
+     "slot": 0
+    },
+    "source_sequence": 37,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e37",
+    "order": {
+     "sequence": 37,
+     "slot": 1
+    },
+    "changed_through_sequence": 41,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "work_group",
+    "key": "work:e38",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "changed_through_sequence": 41,
+    "turn_key": "turn:e37",
+    "entry_count": 1,
+    "latest_entry_key": "e38",
+    "settled": true
+   },
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 38,
+     "slot": 1
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e37",
+    "work_group_key": "work:e38",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc4",
+      "title": "Unfinished",
+      "tool_kind": "execute",
+      "detail": "sleep",
+      "started_detail": "sleep",
+      "capped_detail_sequence": null,
+      "status": "running",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": null,
+    "changed_through_sequence": 40,
+    "created_at": 138,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 41,
+    "created_at": 140,
+    "turn_key": "turn:e37",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e42",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 42,
+     "slot": 0
+    },
+    "source_sequence": 42,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 42,
+    "created_at": 141,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e43",
+    "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e43",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 43,
+     "slot": 0
+    },
+    "source_sequence": 43,
+    "sender_message_id": null,
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Working on it"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 5486,
+  "older": null,
+  "newer": null
+ },
+ "page:full:turn:turn:e1": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e1"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e3",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 3,
+     "slot": 0
+    },
+    "source_sequence": 3,
+    "sender_message_id": null,
+    "changed_through_sequence": 3,
+    "created_at": 102,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "earlier_message",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Commentary"
+       }
+      ],
+      "to_owner": false
+     }
+    }
+   },
+   {
+    "kind": "work_group",
+    "key": "work:e4",
+    "order": {
+     "sequence": 4,
+     "slot": 0
+    },
+    "changed_through_sequence": 29,
+    "turn_key": "turn:e1",
+    "entry_count": 2,
+    "latest_entry_key": "e6",
+    "settled": true,
+    "call_summary": {
+     "kinds": [
+      {
+       "kind": "execute",
+       "count": 1
+      },
+      {
+       "kind": "read",
+       "count": 1
+      }
+     ],
+     "failed_count": 1
+    }
+   }
+  ],
+  "body_bytes": 90,
+  "older": null,
+  "newer": null
+ },
+ "page:full:turn:turn:e33": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e33"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:full:turn:turn:e37": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e37"
+  },
+  "items": [
+   {
+    "kind": "work_group",
+    "key": "work:e38",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "changed_through_sequence": 41,
+    "turn_key": "turn:e37",
+    "entry_count": 1,
+    "latest_entry_key": "e38",
+    "settled": true
+   }
+  ],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:full:turn:turn:e42": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e42"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:full:work_group:work:e4": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e4"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e4",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 4,
+     "slot": 1
+    },
+    "source_sequence": 4,
+    "sender_message_id": null,
+    "changed_through_sequence": 5,
+    "created_at": 103,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc1",
+      "title": "Run tests",
+      "tool_kind": "execute",
+      "detail": "ok",
+      "started_detail": "npm test",
+      "capped_detail_sequence": null,
+      "status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e6",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 6,
+     "slot": 1
+    },
+    "source_sequence": 6,
+    "sender_message_id": null,
+    "changed_through_sequence": 7,
+    "created_at": 105,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc2",
+      "title": "Read",
+      "tool_kind": "read",
+      "detail": null,
+      "started_detail": null,
+      "capped_detail_sequence": null,
+      "status": "failed",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 387,
+  "older": null,
+  "newer": null
+ },
+ "page:full:work_group:work:e38": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 7,
+  "lens": "full",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e38"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 38,
+     "slot": 1
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e37",
+    "work_group_key": "work:e38",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc4",
+      "title": "Unfinished",
+      "tool_kind": "execute",
+      "detail": "sleep",
+      "started_detail": "sleep",
+      "capped_detail_sequence": null,
+      "status": "running",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 201,
+  "older": null,
+  "newer": null
+ },
+ "status:full:running=true": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "agent_message",
+    "sender_label": null,
+    "excerpt": "Working on it"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e43",
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "working",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": true,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:full:running=false": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "turn_stopped"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e43",
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "idle",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": false,
+  "stopped_without_ending": true,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:full:running=null": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "agent_message",
+    "sender_label": null,
+    "excerpt": "Working on it"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e42",
+    "order": {
+     "sequence": 42,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": "e43",
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 26,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "unknown",
+  "activity": null,
+  "diagnostics_expired": false,
+  "turn_key": "turn:e42",
+  "turn_running": null,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "held_prompts": [
+  {
+   "held_prompt_id": "held-0",
+   "sender_message_id": "held-message-0",
+   "text": "Plain words"
+  },
+  {
+   "held_prompt_id": "held-1",
+   "sender_message_id": "held-message-1",
+   "content": [
+    {
+     "piece": "text",
+     "text": "Words and a file"
+    },
+    {
+     "piece": "file",
+     "stored_file_id": "f-doc",
+     "media_type": "application/pdf",
+     "file_name": "notes.pdf",
+     "byte_count": 2048
+    }
+   ]
+  }
+ ]
+}

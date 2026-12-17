@@ -240,7 +240,7 @@ export function read_source(sql: ReadSql, id: string): Source {
     scope: { project_id: String(r.project_id), account: String(r.account) },
     responsible: {
       kind,
-      id: kind === 'chief' ? 'chief' : String(r.responsible_manager_id),
+      id: kind === 'chief' ? 'chief' : String(r.responsible_manager_id ?? r.responsible_ticket_id),
     } as Principal,
     enabled: Boolean(r.enabled),
   };
@@ -257,15 +257,23 @@ export function bump_source(sql: TransactionSql, id: string, now: number): void 
 export function source_responsible(sql: ReadSql, id: string): Principal {
   return read_source(sql, id).responsible;
 }
-export function measure_source(
+export function output_owner(
   sql: ReadSql,
   kind: 'measures' | 'datasets',
   id: string,
-): string | null {
-  if (kind === 'measures') return read_measure(sql, id).source_id;
+): Principal | null {
+  if (kind === 'measures') {
+    const row = sql.get<{ source_id: string | null; manual_manager_id: string | null }>(
+      'SELECT source_id,manual_manager_id FROM measures WHERE id=?',
+      [id],
+    );
+    if (!row) throw new PlannerError('not_found', 'measure not found');
+    if (row.source_id) return source_responsible(sql, row.source_id);
+    return row.manual_manager_id ? { kind: 'manager', id: row.manual_manager_id } : null;
+  }
   const row = sql.get<{ source_id: string }>('SELECT source_id FROM datasets WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'dataset not found');
-  return row.source_id;
+  return source_responsible(sql, row.source_id);
 }
 export function read_health(sql: ReadSql, ids: string[], _now: number) {
   return [...new Set(ids)].map((id) => {

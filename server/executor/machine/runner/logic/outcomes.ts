@@ -4,6 +4,7 @@ import { is_record as is_json_object } from '../../../../core/records.ts';
 import {
   BackendPromptRejected,
   BackendSpawnFailed,
+  SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
   PromptWriteRefused,
@@ -30,6 +31,7 @@ const refusals = [
   [MachineChildAdmissionRefused, '_CommandAdmissionRefused'],
   [BackendPromptRejected, 'BackendPromptRejected'],
   [BackendSpawnFailed, 'BackendSpawnFailed'],
+  [SessionContinuityFailed, 'SessionContinuityFailed'],
   [SessionLoadFailed, 'SessionLoadFailed'],
   [NeedsRebind, 'NeedsRebind'],
   [PromptWriteRefused, 'PromptWriteRefused'],

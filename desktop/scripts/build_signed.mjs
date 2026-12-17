@@ -12,6 +12,8 @@ const [version, outputArgument, proofFeedArgument] = process.argv.slice(2);
 if (!version || !/^\d+\.\d+\.\d+$/.test(version) || !outputArgument)
   throw new Error('Usage: build_signed.mjs VERSION OUTPUT [PRIVATE_PROOF_FEED_URL]');
 const output = resolve(outputArgument);
+// The signer resolves entitlement paths from its working directory.
+process.chdir(desktop);
 let proofFeed;
 if (proofFeedArgument) {
   const url = new URL(proofFeedArgument);

@@ -92,6 +92,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     access: 'full' as const,
     workspace_folder: '/private/fixture',
     workspace_path_policy: 'home_relative' as const,
+    dangerous_mode: false,
     role_materials: {
       role_text: 'Manager',
       identity_environment_variables: [
@@ -143,7 +144,11 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     };
     expect(await runs.put(old_start)).toBe(true);
     expect((await mailbox.poll(identity, 0, 0)).commands).toEqual([]);
-    await child.start(resolved_start, { vendor_session_cursor: 'retained-provider-session' });
+    const starting = child.start(resolved_start, {
+      vendor_session_cursor: 'retained-provider-session',
+      require_session_load: true,
+    });
+    await vi.waitFor(() => expect(runs.start_command(child.reference)).not.toBeNull());
     const { commands } = await mailbox.poll(identity, 0, 0);
     expect(commands.map((row) => row.child_command?.arguments)).toMatchObject([
       {
@@ -152,6 +157,20 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         vendor_session_cursor: 'retained-provider-session',
       },
     ]);
+    // A home restart must observe this exact start before rewriting a never-run prompt.
+    const start = commands[0].child_command!;
+    const restored = runs.recover(child.reference)!;
+    const failure = {
+      command_id: start.command_id,
+      child: start.child,
+      disposition: 'refused' as const,
+      result: { error_type: 'SessionContinuityFailed', error_message: 'Saved history is empty.' },
+    };
+    const { SessionContinuityFailed } = await import('../conversation/backends/contracts.ts');
+    const refused = expect(starting).rejects.toBeInstanceOf(SessionContinuityFailed);
+    await mailbox.finish_by_proof(start.command_id, failure);
+    await refused;
+    await expect(restored.observe_session_load()).rejects.toBeInstanceOf(SessionContinuityFailed);
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(stop), presence.stop(stop), mailbox.stop(stop)]);
@@ -232,7 +251,8 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
 
 // Reuse the real core/record fixture without a provider process or artifact transport.
 // Earlier acknowledgement tests cannot prove that mailbox placement stays pending.
-async function remote_fixture(early_result = false) {
+async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'normal') {
+  const early_result = scenario === 'early';
   const { for_every_built_in_backend, registry_of_factories } =
     await import('../drivers/testing/registry.ts');
   const { MachineRemoteChild } = await import('./home_remote_child.ts');
@@ -250,6 +270,7 @@ async function remote_fixture(early_result = false) {
   let may_have_sent = false;
   let present = true;
   const commands: import('./home_remote_child.ts').RemoteChildCommands = {
+    start_command: () => null,
     async put(command) {
       if (command.operation === 'write_prompt') {
         prompts.push(command);
@@ -317,6 +338,31 @@ async function remote_fixture(early_result = false) {
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   await f.start();
+  if (scenario === 'after_stop') {
+    // The original child retired and the replacement loaded the session before this write.
+    const { record_cancellation, finish_cancellation } =
+      await import('../conversation/cancellations.ts');
+    const turn = { conversation_id: 'core', turn_number: 1 };
+    const cancel = record_cancellation(
+      f.database,
+      turn,
+      { ...reference, child_id: 'retired' },
+      'cancel',
+      { reason: 'explicit_interrupt' },
+      1,
+    );
+    finish_cancellation(f.database, cancel, 'uncertain', 2);
+    f.store.transition_lifecycle('core', [
+      {
+        kind: 'attempt',
+        identity: cancel.id,
+        turn_number: 1,
+        operation: 'cancel',
+        status: 'unknown',
+        provider_identity: cancel.id,
+      },
+    ]);
+  }
   expect(
     f.core.start_admission.try_start(await f.core.automatic_start_request('sender', 'core')),
   ).toBe(true);
@@ -432,8 +478,11 @@ test.each([
 ] as const)(
   'remote admission waits for native %s without an artifact receipt',
   async (disposition, result, fate, status) => {
-    const f = await remote_fixture();
+    // For proven acceptance, commit before waiter registration. The waiter must reread the receipt.
+    const early = 'agent_acceptance_proven' in result && result.agent_acceptance_proven;
+    const f = await remote_fixture(early ? 'early' : 'normal');
     try {
+      expect(f.mailbox.has_waiter(f.command.command_id)).toBe(!early);
       expect(f.state.phase).toBe('starting');
       expect(await f.core.is_running('core')).toBe(false);
       expect(
@@ -478,29 +527,6 @@ test.each([
     }
   },
 );
-
-// A native reply can commit before the initial put observer returns. The result
-// wait must reread that durable result instead of missing its notification.
-test('a proven native result before waiter registration still completes its receipt', async () => {
-  const f = await remote_fixture(true);
-  try {
-    expect(f.mailbox.has_waiter(f.command.command_id)).toBe(false);
-    const fate = await f.finish({
-      command_id: f.command.command_id,
-      child: f.reference,
-      disposition: 'succeeded',
-      result: {
-        kind: 'prompt_accepted',
-        composed_content_delivered: true,
-        agent_acceptance_proven: true,
-      },
-    });
-    expect(fate.constructor.name).toBe('PromptDeliveryStarted');
-    expect(await f.core.is_running('core')).toBe(true);
-  } finally {
-    await f.close();
-  }
-});
 
 // A fetched prompt lacks a result, but Stop must still withdraw observation.
 test('cancel unblocks fetched remote admission without claiming non-delivery', async () => {
@@ -1121,10 +1147,10 @@ test('attachment answers refuse old or unknown executor identity before any nati
 });
 
 // Gap: native wait tests do not reconstruct a pending submission after Home recovery.
-// Reuse their core/mailbox fixture. No second native input or additional process host.
-test('a late result after recovery settles its original submission without another native prompt', async () => {
+// Restart before the replacement's receipt. Only its committed start supersedes the old Stop.
+test('a retained admission after Stop releases the next queued message without replay', async () => {
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
-  const f = await remote_fixture();
+  const f = await remote_fixture('after_stop');
   const envelope = {
     command_id: f.command.command_id,
     command_sequence: 1,
@@ -1173,18 +1199,24 @@ test('a late result after recovery settles its original submission without anoth
       },
     });
     await admitted.promise;
-    await f
-      .finish({
-        command_id: f.command.command_id,
-        child: f.reference,
-        disposition: 'succeeded',
-        result: {
-          kind: 'prompt_accepted',
-          composed_content_delivered: true,
-          agent_acceptance_proven: true,
-        },
-      })
-      .catch(() => {});
+    expect(restarted.core.conversations.get('core')!.dispatch_blocked).toBe(true);
+    const accept = (target: typeof f.command) =>
+      f
+        .finish(
+          {
+            command_id: target.command_id,
+            child: f.reference,
+            disposition: 'succeeded',
+            result: {
+              kind: 'prompt_accepted',
+              composed_content_delivered: true,
+              agent_acceptance_proven: true,
+            },
+          },
+          target,
+        )
+        .catch(() => {}); // The original observer detached before the result.
+    await accept(f.command);
     await vi.waitFor(() =>
       expect(restarted.store.sender_message_outcome('core', 'sender')?.payload.kind).toBe('prompt'),
     );
@@ -1200,6 +1232,23 @@ test('a late result after recovery settles its original submission without anoth
         ]),
       )?.state,
     ).toBe('delivered');
+    const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    await accept(f.prompts[1]);
+    await vi.waitFor(() =>
+      expect(
+        restarted.store.sender_message_outcome('core', 'offline-correction')?.payload.kind,
+      ).toBe('prompt'),
+    );
+    expect(
+      restarted.store
+        .read_events_after('core', 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
+    ).toEqual(['sender', 'offline-correction']);
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
@@ -1213,7 +1262,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
     await import('../message_delivery/data/recipient_deliveries.ts');
   const { refused_row } = await import('../conversation/runtime/messages.ts');
   const { PromptDeliveryRefusalReason } = await import('../conversation/contracts.ts');
-  const f = await remote_fixture();
+  const f = await remote_fixture('after_stop');
   const envelope = {
     command_id: f.command.command_id,
     command_sequence: 1,
@@ -1278,6 +1327,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
             'sender_message_id' in event.payload && event.payload.sender_message_id === 'sender',
         ),
     ).toHaveLength(1);
+    expect(restarted.core.conversations.get('core')!.dispatch_blocked).toBe(true);
     expect(f.prompts).toHaveLength(1);
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });

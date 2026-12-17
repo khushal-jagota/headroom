@@ -65,8 +65,11 @@ export class ScreenController {
         }
         const digest = meta.screens.sha256;
         this.store.waiting = isDigest(meta.waiting_screens?.sha256) ? meta.waiting_screens.sha256 : null;
+        // A check that downloads nothing needs no second read: the first one is still current.
+        let fetched = false;
         const download = async (value: string): Promise<void> => {
           if (this.store.verify(value)) return;
+          fetched = true;
           const response = await this.dependencies.request(`/api/screens/${value}`, AbortSignal.timeout(SCREEN_REQUEST_TIMEOUT_MS));
           if (!response.ok) throw new Error('Screen download unavailable');
           const length = Number(response.headers.get('content-length'));
@@ -79,7 +82,7 @@ export class ScreenController {
         if (digest !== this.store.rejected) {
           await download(digest);
           if (!current()) return;
-          const latest = await this.meta();
+          const latest = fetched ? await this.meta() : meta;
           if (!current() || latest.screens?.sha256 !== digest || latest.app_sha !== meta.app_sha) return;
           const floor = latest.compatibility?.desktop_shell?.minimum_bridge_version;
           if (typeof floor !== 'number' || !Number.isSafeInteger(floor) || floor < 1) throw new Error('Server bridge floor unavailable');
@@ -90,8 +93,10 @@ export class ScreenController {
             const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.screenRecovery;
             let prepared = false;
             let activated = false;
-            try {
-              if (replacing && this.dependencies.prepareActivation) {
+            // Nothing to replace: the active copy is this digest and revision, and no server
+            // update or recovery waits. The confirming read below would change nothing.
+            if (replacing) try {
+              if (this.dependencies.prepareActivation) {
                 prepared = true;
                 if (!await this.dependencies.prepareActivation()) return;
               }

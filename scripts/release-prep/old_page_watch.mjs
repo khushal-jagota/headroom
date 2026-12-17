@@ -1,12 +1,13 @@
 // Keep one page open on the Chief while the COPY updates from the live release to the candidate.
 // Records, every 250 ms, only changes of: the screens' boot SHA (meta panels-app-sha), the route,
-// the status card, the update dimming, and the streams that the page opened (EventSource and
+// the status card, and the streams that the page opened (EventSource and
 // WebSocket, by path). Also records navigations, API answers of 400 or more, and failed requests.
 // It shows whether a page from the live release reloads onto the candidate's screens by itself.
 // Ends after DURATION_S, or earlier when STOP_FILE exists.
 // Usage: PLAYWRIGHT_FROM=<dir> node old_page_watch.mjs PORT DURATION_S OUT_DIR [STOP_FILE]
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 const [port, duration, out, stopFile] = process.argv.slice(2);
 if (port === '8767') throw new Error('never the live port');
@@ -15,7 +16,8 @@ const base = `http://127.0.0.1:${port}/`;
 const MASK = `*{color:transparent!important;text-shadow:none!important}img,video,canvas{visibility:hidden!important}
 [data-shell-status] *{color:revert!important}`;
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+await restrict_to_rehearsal_origin(context, base);
 await context.addInitScript(() => {
   const log = (window.__streams = []);
   const path = (url) => { try { return new URL(String(url), location.href).pathname; } catch { return String(url); } };
@@ -43,12 +45,12 @@ const read = () => page.evaluate(() => {
   return {
     boot_sha: document.querySelector('meta[name="panels-app-sha"]')?.content ?? null,
     route: location.hash,
+    chief_view: location.hash.includes('/chief-of-staff') && !!document.querySelector('[data-conversation-pane]'),
     card_open: !!slot?.hasAttribute('data-open'),
     connection_state: card?.getAttribute('data-connection-state') ?? null,
     status_state: card?.getAttribute('data-status-state') ?? null,
     word: card?.querySelector('.status-word')?.textContent?.trim() ?? null,
     detail: card?.querySelector('.status-detail')?.textContent?.trim() ?? null,
-    dimmed: !!main?.classList.contains('update-dimmed'),
     updating_class: !!main?.classList.contains('update-in-progress'),
     open_streams: open,
   };

@@ -272,11 +272,20 @@ export class HomeExecutor {
             identity.executor_incarnation,
             this.machine_id,
           );
+          // Only the same machine can recover its previous executors' verification keys.
+          const key =
+            request.simulator_issuer &&
+            request.ticket_ids.length === 1 &&
+            sql.get<{ simulator_public_key: string | null }>(
+              "SELECT i.simulator_public_key FROM executor_incarnations i JOIN executor_child_assignments a USING(executor_incarnation) WHERE i.machine_id=? AND i.executor_incarnation=? AND a.principal_kind='ticket' AND a.principal_id=? LIMIT 1",
+              [this.machine_id, request.simulator_issuer, request.ticket_ids[0]!],
+            )?.simulator_public_key;
           // Each Ticket is answered on its own. A deleted Ticket reads as deleted, so its
           // folder goes. An ended Ticket of another machine is answered too, so the home's
           // served copy of its files follows the seven-day clock. Another machine's live
           // Ticket is left out, and only its folder waits.
           return {
+            ...(key ? { simulator_public_key: key } : {}),
             states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter(
               (state) =>
                 state.deleted || state.ended_at !== null || this.owns_ticket(sql, state.ticket_id),
@@ -443,7 +452,7 @@ export class HomeExecutor {
     identity: ExecutorIdentity,
     after: WireValue<'WaitingConversation'>['oldest_sequence'],
     wait_seconds: number,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; local?: boolean } = {},
   ): Promise<WireValue<'MailboxPollReply'>> {
     this.admit();
     if (after < 0 || !(wait_seconds >= 0 && wait_seconds <= COMMAND_POLL_HOLD_SECONDS))

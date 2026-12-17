@@ -18,7 +18,7 @@ The full MIT copyright and permission notice is retained in [T3-LICENSE](T3-LICE
   Each driver's transcript parser lives in its own package, as
   `drivers/<kind>/runtime/transcript_parser.ts`, and its `transcript_usage.ts`
   names the homes it reads. `grokTranscriptParser.ts` reads the owner's own Grok
-  CLI transcripts: Grok is a usage source, not a driver.
+  CLI transcripts. The historical `grok` usage key differs from the conversation driver key.
 - A source is `lines` or `files`. A line parser carries state from line to line
   and across scans. A whole-file parser lists its own files with a fingerprint
   each, and a file is read again only when its fingerprint changes. The parser

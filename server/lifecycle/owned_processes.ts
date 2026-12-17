@@ -22,7 +22,7 @@ import {
 } from './configuration.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { CONTROL_TIMEOUT_SECONDS } from '../conversation/worker_unit/configuration.ts';
-import { worker_unit_prefix } from '../core/config.ts';
+import { worker_unit_prefix } from '../core/environment.ts';
 
 /** Native exit and stream closure are separate facts. Never signal a retired PID. */
 export class ChildLifetime {

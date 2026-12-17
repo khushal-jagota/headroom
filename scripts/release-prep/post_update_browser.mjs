@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { update_card } from '../../server/environments/updates/logic/card.ts';
+import { restrict_to_rehearsal_origin } from './loopback_browser.mjs';
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM + '/package.json')('playwright');
 const [port, sha, out] = process.argv.slice(2);
@@ -17,7 +18,8 @@ assert.equal(current.attempt?.state, 'done');
 const browser = await chromium.launch({ headless: true });
 const evidence = { sha, review: {}, update: { fixture: 'browser-only update responses' } };
 try {
-  const review = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const review = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  await restrict_to_rehearsal_origin(review.context(), base);
   let liveChanges = 0;
   review.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/api/live') return;
@@ -52,7 +54,8 @@ try {
   };
   await review.close();
 
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  await restrict_to_rehearsal_origin(page.context(), base);
   const target = 'f'.repeat(40);
   const attempt = {
     attempt_id: 'rehearsal-next-offer', from_sha: sha, to_sha: target,

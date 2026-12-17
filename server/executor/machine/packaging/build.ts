@@ -8,6 +8,7 @@ import {
   readdir,
   readlink,
   realpath,
+  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -20,6 +21,7 @@ import {
   PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES,
 } from '../../../environments/release/configuration.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
+import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -90,6 +92,15 @@ export async function node_version(root: string): Promise<string> {
     throw new Error('Mac runtime needs Node 22.18+ or Node 24.');
   return numbers.join('.');
 }
+const excluded = new Set(['node_modules', 'testing', 'tests', '.git']);
+export function packaged_server_source(name: string): boolean {
+  return (
+    !name.split('/').some((part) => excluded.has(part)) &&
+    !name.endsWith('.test.ts') &&
+    name !== 'test_host.ts'
+  );
+}
+
 export async function assemble_mac_runtime(options: MacPackageOptions) {
   if (!/^[0-9a-f]{40}$/.test(options.revision))
     throw new Error('An exact source revision is required.');
@@ -125,25 +136,21 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
   await mkdir(output, { mode: 0o700 });
   const runtime = join(output, 'runtime');
   await mkdir(runtime);
-  const excluded = new Set(['node_modules', 'testing', 'tests', '.git']);
   await cp(join(source, 'server'), join(runtime, 'server'), {
     recursive: true,
     verbatimSymlinks: true,
-    filter: (path) => {
-      const name = relative(join(source, 'server'), path),
-        parts = name.split('/');
-      return (
-        !parts.some((part) => excluded.has(part)) &&
-        !name.endsWith('.test.ts') &&
-        name !== 'test_host.ts'
-      );
-    },
+    filter: (path) => packaged_server_source(relative(join(source, 'server'), path)),
   });
   await cp(modules, join(runtime, 'server/node_modules'), {
     recursive: true,
     verbatimSymlinks: true,
     filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
   });
+  // Each driver names the packages the Mac executor never loads, such as a bundled CLI.
+  for (const path of BUILT_IN_MANIFESTS.flatMap(
+    ({ manifest }) => manifest.install?.darwin_executor_pruned_paths ?? [],
+  ))
+    await rm(join(runtime, path), { recursive: true, force: true });
   await mkdir(join(runtime, 'node/bin'), { recursive: true });
   await cp(join(node, 'bin/node'), join(runtime, 'node/bin/node'));
   await cp(join(node, 'LICENSE'), join(runtime, 'node/LICENSE'));

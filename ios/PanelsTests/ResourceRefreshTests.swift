@@ -579,7 +579,7 @@ private struct RefreshFixture {
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
         case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
-        case "/api/review/queue": body = ["available": true, "installation_id": "installed", "running_worker_count": 0,
+        case "/api/review/queue": body = ["available": true, "installation_id": "installed",
                                           "counts": ["new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0],
                                           "entries": []] as [String: Any]
         default: throw URLError(.unsupportedURL)
@@ -707,6 +707,49 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         shared.stop()
     }
 
+    func testReopenWithHeldVersionChecksAndReadsOnlyAChangedBody() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/reopened"))
+        let plain = shared.handle(ResourceRegistration<String>(key: "/api/plain", versioned: false, signalRefreshInterval: 0.01))
+        defer { plain.release(); shared.stop() }
+        plain.acquire(); handle.acquire()
+        try await until { await transport.count == 2 }
+        await shared.reconcile()
+        try await until { await transport.count == 3 }
+        handle.release()
+        try await Task.sleep(for: .milliseconds(30))
+        let probes = await transport.probeBatches.count
+        handle.acquire()
+        try await until { await transport.probeBatches.count == probes + 1 }
+        for _ in 0..<10 { await Task.yield() }
+        let unchangedReads = await transport.readKeys
+        XCTAssertEqual(unchangedReads.count, 3, "An open reads neither an unchanged held copy nor a due plain entry")
+        handle.release()
+        await transport.setRevision("2")
+        handle.acquire()
+        try await until { let keys = await transport.readKeys; return keys.count == 4 && keys.last == "/api/reopened" }
+        try await until { handle.value == "2" }
+        handle.release()
+    }
+
+    func testInvalidatedCopyIsReadEvenWhenTheCheckReturnsTheHeldRevision() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/invalidated"))
+        handle.acquire(); defer { handle.release(); shared.stop() }
+        try await until { handle.value == "1" }
+        // A mutation marks the copy stale, and its read fails. The stored revision does not move.
+        await transport.failReads()
+        shared.invalidate(["/api/invalidated"])
+        try await until { handle.failure != nil }
+        await transport.recover(); await transport.setBody("changed")
+        handle.entry.retryAt = .distantPast
+        await shared.reconcile()
+        try await until { handle.value == "changed" }
+        XCTAssertFalse(handle.isStale)
+    }
+
     func testQueuedRecoveryDoesNotIssueReadsAfterStop() async throws {
         let transport = OwnerTransport()
         let shared = owner(transport, api: APIClient(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session))
@@ -783,7 +826,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(Set(keys), ["/api/headlines", "/api/managers/A/page"])
         XCTAssertEqual(handles[2].value, "1")
     }
-    func testBurstCoalescesReconciliationAndBoundsProbeBatchesAndReads() async throws {
+    func testBurstCoalescesReconciliationBoundsProbeBatchesAndStartsReadsAtOnce() async throws {
         let transport = OwnerTransport(); await transport.delayReads()
         let owner = self.owner(transport)
         let handles = (0..<65).map { owner.handle(ResourceRegistration<String>(key: "/api/resource/\($0)")) }
@@ -798,7 +841,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let batches = await transport.probeBatches, concurrency = await transport.maxConcurrent
         XCTAssertEqual(batches.count, 4, "A burst retains one active and one pending reconciliation")
         XCTAssertTrue(batches.allSatisfy { $0.count <= 64 })
-        XCTAssertLessThanOrEqual(concurrency, 3)
+        XCTAssertGreaterThan(concurrency, 3, "A demanded read never waits behind other reads")
         XCTAssertTrue(handles.allSatisfy { $0.value == "1" })
     }
     func testDeadlineResumesAfterDemandReleaseAndReacquisition() async throws {
@@ -942,24 +985,42 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(handle.entry.publication, publication, "Equal accepted bytes retain the typed value and publication")
     }
 
+    #if DEBUG
     func testPlainSignalFallbackIsTrailingBoundedAndCatalogsStayQuiet() async throws {
         let transport = OwnerTransport()
         let actual = owner(transport)
+        let start = Date(timeIntervalSince1970: 1_000)
+        let deadline = start.addingTimeInterval(0.05)
+        var now = start
+        let (ticks, tick) = AsyncStream<Void>.makeStream()
+        defer { tick.finish() }
+        actual.fallbackClock = (now: { now }, sleepUntil: { date in
+            XCTAssertEqual(date, deadline, "The first read sets the trailing deadline")
+            for await _ in ticks { break }
+        })
         let volatile = actual.handle(ResourceRegistration<String>(key: "/api/volatile", versioned: false, signalRefreshInterval: 0.05))
         let catalog = actual.handle(ResourceRegistration<String>(key: "/api/catalog", versioned: false))
         volatile.acquire(); catalog.acquire()
         defer { volatile.release(); catalog.release(); actual.stop() }
         await volatile.refresh(); await catalog.refresh()
-        let count = await transport.count
+        await transport.clearReads()
         await transport.setRevision("2")
         await actual.reconcile()
-        let immediateCount = await transport.count
-        XCTAssertEqual(immediateCount, count, "An early change queues one trailing fallback")
-        try await until { volatile.value == "2" }
+        let fallback = try XCTUnwrap(volatile.entry.fallback)
+        now = start.addingTimeInterval(0.049)
+        await actual.reconcile()
+        XCTAssertEqual(volatile.entry.fallback, fallback, "A second signal keeps the original deadline")
+        let earlyReads = await transport.readKeys
+        XCTAssertEqual(earlyReads, [])
+        now = deadline
+        tick.yield()
+        await fallback.value
+        XCTAssertEqual(volatile.value, "2")
         XCTAssertEqual(catalog.value, "1", "A catalog without signal demand waits for mount/reconnect/manual refresh")
-        let finalCount = await transport.count
-        XCTAssertEqual(finalCount, count + 1)
+        let reads = await transport.readKeys
+        XCTAssertEqual(reads, [volatile.key])
     }
+    #endif
 
     func testTerminalFailureDiscardsBodyButTransientFailureRetainsIt() async throws {
         let transport = OwnerTransport()

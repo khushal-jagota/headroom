@@ -14,12 +14,6 @@ export function applyFrame(previous:ViewSnapshot | undefined,frame:ViewFrame):Vi
       || previous.coverage.revision!==frame.previous_coverage.revision
       || frame.previous_content_version!==previous.content_version) throw new Error('Obsolete view rescope');
     const content=patched(previous,frame);
-    if(frame.window_order) {
-      // Unchanged windows stay as the page holds them.
-      const sent=new Map(frame.windows.map(window=>[window.window_id,window]));
-      const held=new Map(previous.content.windows.map(window=>[window.window_id,window]));
-      content.windows=frame.window_order.map(id=>{const window=sent.get(id)??held.get(id);if(!window)throw new Error('View rescope window gap');return window;});
-    }
     return {...previous,view_id:frame.view_id,scope_generation:frame.scope_generation,coverage:frame.coverage,content_version:frame.content_version,content};
   }
   if(!previous || previous.mode!=='current' || !sameAuthority(previous.authority,frame.authority)
@@ -37,5 +31,12 @@ function patched(previous:ViewSnapshot,frame:ViewPatch|ViewRescope):ViewSnapshot
   const records=new Map(previous.content.records.map(row=>[recordKey(row),row]));
   for(const key of frame.evictions) records.delete(recordKey(key));
   for(const row of frame.upserts) records.set(recordKey(row),row);
-  return {records:[...records.values()],windows:frame.windows,counts:frame.counts};
+  let windows=frame.windows;
+  if(frame.window_order) {
+    // Unchanged windows stay as the page holds them.
+    const sent=new Map(frame.windows.map(window=>[window.window_id,window]));
+    const held=new Map(previous.content.windows.map(window=>[window.window_id,window]));
+    windows=frame.window_order.map(id=>{const window=sent.get(id)??held.get(id);if(!window)throw new Error('View window gap');return window;});
+  }
+  return {records:[...records.values()],windows,counts:frame.counts};
 }

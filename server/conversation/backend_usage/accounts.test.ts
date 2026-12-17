@@ -6,7 +6,7 @@
  */
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
-import { seed_machine_lease } from '../../machines/testing/lease.ts';
+import { seed_machine_lease } from '../../machines/fixture.ts';
 import { BackendStateStore, save_machine_model_list } from '../backend_state.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
@@ -59,18 +59,42 @@ const failed = {
 };
 const account = { account_label: 'Owner@Example.com', account_detail: 'max plan via claude.ai' };
 
-test('one account on two machines is one entry, and the one refresh reports it while it waits', async () => {
+test('machines share usage by account and keep failures with the account they checked', async () => {
   const database = fixture();
+  const state = new BackendStateStore(database);
+  const read = () => database.read((sql) => read_usage_accounts(sql, state.usage_refresh.view()));
+  const first_figures = figures(40, '2026-12-01T10:00:00Z');
+  state.keep_vps_model_list(card(account.account_label));
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
+  state.keep_usage_result(failed, HOME_MACHINE_ID, account);
+
+  // The only machine with figures switches accounts before it checks the new account's usage.
+  const other = { ...account, account_label: 'other@example.com' };
+  state.keep_vps_model_list(card(other.account_label));
+  const by_label = (label: string) =>
+    read().accounts.find((entry) => entry.account_label === label);
+  expect(by_label(account.account_label)).toMatchObject({
+    windows: [{ used_percent: 40 }],
+    failure: { outcome: 'failed' },
+  });
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({
+    account_label: other.account_label,
+    windows: [],
+    failure: null,
+  });
+
+  // The new account's first check fails after the machine has switched back.
+  state.keep_vps_model_list(card(account.account_label));
+  state.keep_usage_result(failed, HOME_MACHINE_ID, other);
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({ failure: null });
+  expect(by_label(other.account_label)?.failure?.outcome).toBe('failed');
+
   database.write((tx) => {
     seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID);
-    save_machine_model_list(tx, HOME_MACHINE_ID, card('Owner@Example.com'));
     save_machine_model_list(tx, ORIGINAL_MAC_MACHINE_ID, card('owner@example.com'));
   });
-  const state = new BackendStateStore(database);
-  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
   state.keep_usage_result(figures(55.5, '2026-12-01T11:00:00Z'), ORIGINAL_MAC_MACHINE_ID, account);
-  const read = () => database.read((sql) => read_usage_accounts(sql, state.usage_refresh.view()));
-
   const [merged] = read().accounts;
   expect(read().accounts).toHaveLength(1);
   expect(merged).toMatchObject({

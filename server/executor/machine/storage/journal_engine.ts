@@ -170,7 +170,7 @@ export class JournalEngine {
     incarnation: string,
     after: number,
     recorded_at: number,
-  ): { rows: EncodedJournalRow[]; command_count: number } {
+  ): { rows: EncodedJournalRow[]; command_count: number; warm_repository: string | undefined } {
     const reply = this.protocol.decode_json(raw, 'MailboxPollReply');
     const rows = this.write((tx) => {
       const cursor = tx.get<{ value: number }>(
@@ -212,7 +212,7 @@ export class JournalEngine {
       }
       return fresh;
     });
-    return { rows, command_count: reply.commands.length };
+    return { rows, command_count: reply.commands.length, warm_repository: reply.warm_repository };
   }
   result_of(id: string): Buffer | null {
     const row = this.db().read((sql) =>

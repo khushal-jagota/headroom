@@ -26,6 +26,7 @@ import {
   type ServerHandle,
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 
 async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false, conversation = 'reply-proof'): Promise<string> {
   const project = await api.post(server, '/api/projects', { name: `Reply proof ${conversation}` });
@@ -67,33 +68,28 @@ const WATCH = () => {
   requestAnimationFrame(tick);
 };
 
-test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_turn_ends', async ({ signalServer, newContext }) => {
-  const server = signalServer;
-  await ticketMessage(server, false);
-  const context = await newContext();
-  const modes: string[] = [];
-  await context.route(/\/conversation\/send$/, async (route) => {
-    modes.push(route.request().postDataJSON().mode);
-    await route.continue();
-  });
-  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await page.locator('[data-review-send]').click();
-  // The turn never finishes in this test. Only a steer lets the card leave.
-  await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  expect(modes).toEqual(['steer']);
-});
-
 test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warning', async ({ signalServer, newContext }) => {
   const server = signalServer;
-  await ticketMessage(server, true, true);
+  await ticketMessage(server, true, true, 'artifact-first');
+  await ticketMessage(server, true, true, 'artifact-next');
+  const queue = await api.get(server, '/api/review/queue');
+  const nextId: string = queue.entries[1].messages[0].conversation_id;
   const context = await newContext();
+  await keepHttpRequests(context);
+  // Gate the second message before Review can prepare it. Only a browser sees
+  // the temporary renders as the footer closes and the next card takes over.
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await context.route(new RegExp(`/conversation/conversations/${nextId}$`), async route => {
+    await pending;
+    await route.continue();
+  });
   await context.addInitScript(WATCH);
   await context.route(/\/conversation\/send$/, (route) =>
-    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'The agent is not taking messages.' }) }));
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'The agent is not taking messages.' }) }), { times: 2 });
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
+  await settleAnimations(page);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
@@ -113,6 +109,25 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
+
+  // The retry now reaches the server. An abandoned render once kept this card
+  // hidden forever. Its own unfinished read must still hold it until release.
+  const front = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const next = front.locator(`[data-review-card][data-conversation-id="${nextId}"]`);
+  try {
+    await bar.locator('[data-review-send]').click();
+    await expect(next).toHaveAttribute('data-review-loaded', 'false');
+    await expect(page.locator('[data-artifact-bar]')).toHaveCount(0);
+    await expect(front.locator('.review-ticket-title')).toBeVisible();
+    await expect(next).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(next).toBeVisible();
+  const reply = next.locator('[data-review-reply]');
+  await expect(reply).toBeEnabled();
+  await reply.fill('Next reply');
+  await expect(reply).toHaveValue('Next reply');
 });
 
 // A reply under an artifact uses the same animated field in a separate footer.
@@ -162,6 +177,7 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   const server = signalServer;
   const ticket = await ticketMessage(server, false);
   const context = await newContext();
+  await keepHttpRequests(context);
   await context.addInitScript(() => {
     const shows: string[] = [];
     (window as unknown as { __shows: string[] }).__shows = shows;

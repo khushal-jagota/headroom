@@ -1,4 +1,3 @@
-import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { newId } from '../core/ids.ts';
@@ -20,10 +19,6 @@ import {
 } from './logic/validation.ts';
 import { FileCredentialCipher } from './store.ts';
 
-export function require_plaintext_owner(principal: Principal): void {
-  if (principal.kind !== 'owner')
-    throw new PlannerError('agent_forbidden', 'only the owner can submit credential secrets');
-}
 function check_revision(metadata: CredentialMetadata, expected: number): void {
   if (!Number.isInteger(expected) || metadata.revision !== expected)
     throw new PlannerError('stale_claim', 'credential changed');
@@ -43,7 +38,6 @@ function require_unused_name(
     throw invalid('credential reference already exists');
 }
 export interface CredentialWriteOptions {
-  principal: Principal;
   now: number;
   key_path: string;
 }
@@ -53,7 +47,6 @@ export function create_credential_in_transaction(
   write: CredentialWrite,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  require_plaintext_owner(options.principal);
   write = { ...write, secret: pasted_secret(write.secret) };
   validate_write(write);
   require_unused_name(tx, write.reference);
@@ -102,7 +95,6 @@ export function replace_credential_in_transaction(
   expected_revision: number,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  require_plaintext_owner(options.principal);
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
   secret = pasted_secret(secret);
@@ -126,7 +118,6 @@ export function rename_credential(
   expected_revision: number,
   options: CredentialWriteOptions,
 ): CredentialMetadata {
-  require_plaintext_owner(options.principal);
   text(name, MAX_NAME_LENGTH);
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);

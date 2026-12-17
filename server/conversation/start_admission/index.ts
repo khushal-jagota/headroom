@@ -66,6 +66,9 @@ export class AutomaticStartAdmission {
   configure_destinations(reachable: (destination: string) => boolean): void {
     this.#reachable = reachable;
   }
+  is_reachable(destination: string): boolean {
+    return this.#reachable(destination);
+  }
   #members(destination: string): Reservation[] {
     return [...(this.#destinations.get(destination)?.values() ?? [])];
   }

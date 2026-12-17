@@ -2,20 +2,22 @@ import {
   LAUNCH_TOKEN_ENVIRONMENT_NAME,
   UNIDENTIFIED_LAUNCH_TOKEN,
 } from '../../../agent_identity/contracts.ts';
-/** Codex inherits the account environment. A copied rotating credential is refused. */
+/** A copied rotating credential is refused. */
 import { readlinkSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { copy_environment } from '../../../core/environment.ts';
+import { driver_environment } from '../../core/environment.ts';
+import { codex_manifest } from '../manifest.ts';
 import { CodexLoginIsDuplicated } from './errors.ts';
 import { codex_home, logins_hold_the_same_credential } from './login.ts';
 
 export function child_environment(
   options: {
+    inherited?: Readonly<NodeJS.ProcessEnv>;
     overrides?: readonly (readonly [string, string])[];
     identity?: readonly (readonly [string, string])[];
   } = {},
 ): Record<string, string> {
-  const environment = copy_environment(process.env);
+  const environment = driver_environment(options.inherited ?? {}, codex_manifest.home);
   Object.assign(environment, Object.fromEntries(options.overrides ?? []));
   environment[LAUNCH_TOKEN_ENVIRONMENT_NAME] = UNIDENTIFIED_LAUNCH_TOKEN;
   Object.assign(environment, Object.fromEntries(options.identity ?? []));

@@ -151,7 +151,7 @@
 
   /** How far open this page's conversation is.
    *
-   * The state a conversation opens in belongs to the page that shows it. A user-owned Ticket
+   * The state a conversation opens in belongs to the page that shows it. A Ticket at a Paired stage
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
@@ -410,7 +410,7 @@
                   {#if detail.stage !== "needs_brief"}
                     <div class="worker-ceiling-line" data-leash>
                       <CeilingPicker document newStage={detail.stage} lifecycle={lc} ceiling={detail.ceiling} holder={detail.ceiling_holder}
-                        triggerLabel={`Approved until ${detail.ceiling === "none" ? "No further" : stageLabelFor(lc, detail.ceiling)}${detail.ceiling === "done" ? "" : `, then ${pageHolderLabel(detail.ceiling_holder)} reviews`}`}
+                        triggerLabel={`Approved until ${stageLabelFor(lc, detail.ceiling)}${detail.ceiling === "done" ? "" : `, then ${pageHolderLabel(detail.ceiling_holder)} reviews`}`}
                         holderLabel={pageHolderLabel} manager={ticketManager} below onComplete={(change) => void updateScope(change.ceiling === undefined
                           ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
                     </div>

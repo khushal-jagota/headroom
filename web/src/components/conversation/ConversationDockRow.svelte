@@ -64,6 +64,9 @@
       <svg class="c2-rest-control-arrow" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow><path d="m4 10 4-4 4 4" /></svg>
     </button>
   </div>
+  {#if !opened && status.kind === "working" && status.failure}
+    <SystemLine mark="failure" role="alert">{status.failure}</SystemLine>
+  {/if}
   {#if !opened && !askBelow && preview}<span class="c2-rest-preview" data-conversation-unread-preview>{preview}</span>{/if}
 </div>
 

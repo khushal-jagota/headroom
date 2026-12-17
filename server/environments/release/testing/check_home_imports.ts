@@ -16,12 +16,16 @@ export async function check_home_imports(root: string): Promise<void> {
 
 /** Every file the home entrypoints reach through relative executable imports, relative to root. */
 export function home_executable_imports(root: string): Set<string> {
-  const files = new Set([
+  return executable_imports(root, [
     'server/main.ts',
     'server/cli/main.ts',
     'server/installation/home_main.ts',
     ...NODE_RUNTIME_FILES.filter((file) => file.endsWith('.ts')),
   ]);
+}
+
+export function executable_imports(root: string, entries: readonly string[]): Set<string> {
+  const files = new Set(entries);
   const checked_imports = new Set<string>();
   for (const file of files) {
     const path = resolve(root, file);

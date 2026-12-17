@@ -1,7 +1,6 @@
 import { Readable } from 'node:stream';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import {
@@ -37,11 +36,6 @@ function settings(sql: ReadSql) {
     vapid_public_key: identity.public_key,
   };
 }
-function authenticated_owner(request: FastifyRequest, services: AreaServices): void {
-  requireOwner(services.identity(request));
-  if ((request as FastifyRequest & { authenticatedOwner?: boolean }).authenticatedOwner !== true)
-    throw new PlannerError('agent_forbidden', 'authenticated owner access is required');
-}
 const deviceBody = {
   type: 'object',
   required: ['device_token', 'bundle_id', 'environment'],
@@ -65,7 +59,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     for (const stream of desktop_streams) stream.destroy();
   });
   app.get('/notifications/desktop', { config: { uncompressed: true } }, async (request, reply) => {
-    requireOwner(services.identity(request));
     const stream = new Readable({ read() {} });
     stream.push(STREAM_RETRY_FRAME);
     const stop_listening = desktop_notification_streams(services.database).listen(
@@ -179,7 +172,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put<{
     Body: { device_token: string; bundle_id: string; environment: APNsDevice['environment'] };
   }>('/notifications/apns/devices', { schema: { body: deviceBody } }, async (request) => {
-    authenticated_owner(request, services);
     const config = services.config.apns ?? null;
     if (!config || !canonical_server_origin(services.config.trusted_ingress_canonical_origin))
       throw new PlannerError('gateway_offline', 'native push delivery is not configured');
@@ -193,13 +185,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.delete<{
     Body: { device_token: string; bundle_id: string; environment: APNsDevice['environment'] };
   }>('/notifications/apns/devices', { schema: { body: deviceBody } }, async (request) => {
-    authenticated_owner(request, services);
     return services.database.write((sql) => ({
       removed: apns_data.remove_device(sql, request.body),
     }));
   });
-  app.get('/notifications/apns/live-activity/history', async (request) => {
-    authenticated_owner(request, services);
+  app.get('/notifications/apns/live-activity/history', async () => {
     return { events: services.database.read(live_activity_data.live_activity_history) };
   });
   // Legacy token-only reports never authorize starts. Modern reports are registration-scoped.
@@ -263,7 +253,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       },
     },
     async (request) => {
-      authenticated_owner(request, services);
       const { device_token, bundle_id, environment, ...report } = request.body;
       const result = services.database.write((sql) =>
         live_activity_data.register_live_activity(

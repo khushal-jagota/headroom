@@ -82,7 +82,7 @@ export function can_clean_workspace(sql: ReadSql, expected: WorkspaceState): boo
     !current ||
     current.ended_at !== expected.ended_at ||
     current.deleted !== expected.deleted ||
-    expected.ended_at === null
+    (!expected.deleted && expected.ended_at === null)
   )
     return false;
   return (

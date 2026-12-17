@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import { OWNER, PlannerError, legacyActor } from '../contracts.ts';
+import { OWNER } from '../contracts.ts';
 import type { RequestContext } from '../contracts.ts';
 import type { ReadSql } from '../database/contracts.ts';
 import { authenticate_launch_token } from '../../agent_identity/data.ts';
@@ -49,18 +49,4 @@ export function requestContext(request: FastifyRequest, sql?: ReadSql): RequestC
   return !legacyClaim && !identityRequest[TRUSTED_INGRESS_CONFIGURED]
     ? { principal: OWNER, conversationId: null }
     : unidentified;
-}
-export function requireOwner(context: RequestContext): void {
-  if (context.principal.kind !== 'owner')
-    throw new PlannerError('agent_forbidden', 'this operation is available only to the owner', {
-      actor: legacyActor(context.principal),
-    });
-}
-export function requireOwnerOrChief(context: RequestContext): void {
-  if (!['owner', 'chief'].includes(context.principal.kind))
-    throw new PlannerError(
-      'agent_forbidden',
-      'this operation is available only to the owner or the Chief',
-      { actor: legacyActor(context.principal) },
-    );
 }

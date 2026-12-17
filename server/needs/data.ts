@@ -389,21 +389,27 @@ function write_former_review_notice(
   handoff: ReviewHandoff,
   now: number,
 ): void {
-  const { actor, previous, next, proposal_id } = handoff;
-  if (same_principal(actor, next) || same_principal(actor, previous)) return;
+  const { actor, previous, next, stage_label } = handoff;
+  if (previous.kind !== 'chief' && previous.kind !== 'manager') return;
+  if (same_principal(actor, previous)) return;
+  const review = `the ${stage_label} review of Ticket \`${ticket_id}\` (${title})`;
+  const by = review_holder_name(tx, actor);
   const to =
     next.kind === 'owner' || next.kind === 'chief'
       ? review_holder_name(tx, next).replace(/^The /, 'the ')
       : review_holder_name(tx, next);
+  const move = same_principal(actor, next)
+    ? `${by} took over ${review}.`
+    : `${by} moved ${review} to ${to}.`;
   insert(
     tx,
     {
-      need_key: `${FORMER_REVIEW_PREFIX}${ticket_id}:${proposal_id}:${previous.kind}:${previous.id}`,
+      // Each move is distinct, even before a proposal has an id.
+      need_key: `${FORMER_REVIEW_PREFIX}${ticket_id}:${randomUUID()}`,
       kind: 'review_notice',
       ticket_id,
-      // For the user, the destination is this Ticket's conversation, with no Worker prompt.
-      recipient: previous.kind === 'owner' ? { kind: 'ticket', id: ticket_id } : previous,
-      summary: `${review_holder_name(tx, actor)} moved the review of ${title} to ${to}.`,
+      recipient: previous,
+      summary: `${move} You no longer decide whether to approve this stage.`,
     },
     now,
   );
@@ -477,13 +483,10 @@ export function write_completion_notice(
 const TICKET_PAUSED =
   "EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))";
 
-const OWNER_REVIEW = "(n.recipient_kind='ticket' AND n.kind='review_notice')";
-const NOTICE_RECIPIENT_KIND = `CASE WHEN ${OWNER_REVIEW} THEN 'owner' ELSE n.recipient_kind END`;
-
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
   "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
-  `AND (n.recipient_kind IN ('chief','manager') OR ${OWNER_REVIEW} OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
+  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
@@ -508,14 +511,12 @@ export function notice_recipients(
   options: { now: number; automatic_tickets_created_after?: number },
 ): NoticeRecipient[] {
   const cutoff = options.automatic_tickets_created_after;
-  return sql
-    .all<{ destination_kind: NoticeRecipient['kind']; recipient_id: string }>(
-      `SELECT ${NOTICE_RECIPIENT_KIND} AS destination_kind,n.recipient_id,MIN(n.created_at) AS first ` +
-        `FROM needs n WHERE ${OFFERABLE}${cutoff_filter(cutoff)} ` +
-        'GROUP BY destination_kind,n.recipient_id ORDER BY first,destination_kind,n.recipient_id',
-      cutoff === undefined ? [options.now] : [options.now, cutoff],
-    )
-    .map((row) => ({ kind: row.destination_kind, id: row.recipient_id }));
+  return sql.all<NoticeRecipient>(
+    'SELECT n.recipient_kind AS kind,n.recipient_id AS id ' +
+      `FROM needs n WHERE ${OFFERABLE}${cutoff_filter(cutoff)} ` +
+      'GROUP BY n.recipient_kind,n.recipient_id ORDER BY MIN(n.created_at),n.recipient_kind,n.recipient_id',
+    cutoff === undefined ? [options.now] : [options.now, cutoff],
+  );
 }
 
 /** One message for one recipient, carrying every notice it holds. */
@@ -545,7 +546,7 @@ export function claim_notice_submission(
   if (recipient.kind === 'ticket') drop_notices_to_done_tickets(tx);
   const cutoff = options.automatic_tickets_created_after;
   const rows = tx.all<NeedRow>(
-    `SELECT n.* FROM needs n WHERE ${OFFERABLE}${cutoff_filter(cutoff)} AND ${NOTICE_RECIPIENT_KIND}=? AND n.recipient_id=? ` +
+    `SELECT n.* FROM needs n WHERE ${OFFERABLE}${cutoff_filter(cutoff)} AND n.recipient_kind=? AND n.recipient_id=? ` +
       'ORDER BY n.created_at,n.rowid',
     [options.now, ...(cutoff === undefined ? [] : [cutoff]), recipient.kind, recipient.id],
   );
@@ -566,7 +567,7 @@ export function claim_notice_submission(
   return {
     submission_id,
     recipient,
-    message: recipient.kind === 'owner' ? summaries.join('\n') : compose_message(summaries),
+    message: compose_message(summaries),
   };
 }
 

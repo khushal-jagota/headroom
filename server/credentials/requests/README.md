@@ -1,7 +1,7 @@
 # Credential requests
 
 An employee requests an API key through public metadata in its current conversation.
-The owner saves a value or rejects the request. Panels delivers that outcome back
+The owner or Chief can save a value. Whoever supervises the requester can decline. Panels delivers that outcome back
 to the same conversation with a stable sender identity. A saved value does not
 prove that the provider accepts it.
 
@@ -13,10 +13,10 @@ prove that the provider accepts it.
 | --- | --- |
 | `POST /credentials/requests` | Create or reuse an employee request, then deliver an immediate reuse outcome when applicable. |
 | `GET /credentials/requests/:request_id` | Read the public metadata snapshot. |
-| `POST /credentials/requests/:request_id/save` | Save or replace an encrypted credential and deliver its reference. Owner only. |
-| `POST /credentials/requests/:request_id/reject` | Reject a pending request and deliver that outcome. Owner only. |
-| `POST /credentials/requests/:request_id/review` | Refresh the replacement revision after a stale credential conflict. Owner only. |
-| `POST /credentials/requests/:request_id/retry-delivery` | Retry an outcome whose delivery was safely refused. Owner only. |
+| `POST /credentials/requests/:request_id/save` | Save or replace an encrypted credential and deliver its reference. Owner and Chief only. |
+| `POST /credentials/requests/:request_id/reject` | Reject a pending request and deliver that outcome. Requires authority over the requester. |
+| `POST /credentials/requests/:request_id/review` | Refresh the replacement revision after a stale credential conflict. Requires authority over the requester. |
+| `POST /credentials/requests/:request_id/retry-delivery` | Retry an outcome whose delivery was safely refused. Requires authority over the requester. |
 
 `actions.ts` owns `create`, `save`, `reject`, `review`, and `retry`. Each receives
 the caller's transaction capability and returns an `EventMutation`. Actions do
@@ -47,7 +47,7 @@ and `queued` attempts from their latest exact durable receipt. Without such a
 receipt, their outcome is `uncertain`. A backend write failure also means
 `uncertain`, because a failed write does not prove that the provider received no
 bytes. Startup does not blindly send those outcomes again. Safe refusals alone
-enable the owner's retry operation.
+enable retry.
 
 Dispatch takes the Manager lifecycle lock before the association lock when the
 requester is a Manager. Other requesters take their association lock directly.

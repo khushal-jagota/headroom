@@ -13,9 +13,10 @@ enum ConversationRetention {
         let removedNewest: Bool
     }
 
-    /// Keep the visible neighborhood. Older paging trims the opposite edge so that
-    /// a long transcript can be read with bounded storage.
-    static func retain(_ items: [ConversationItem], bodies: [String: ConversationBody], visible: Set<String>, preferOlder: Bool, oversizedKey: String? = nil, bodyBytes: ((String, ConversationBody) -> Int)? = nil) -> Result {
+    /// A live window needs a measured row to choose a trim edge. Return nil
+    /// if the reader cannot be located, leaving the live window intact.
+    /// Only a fresh opening has no prior position and starts at the newest end.
+    static func retain(_ items: [ConversationItem], bodies: [String: ConversationBody], visible: Set<String>, openingAtLatest: Bool = false, oversizedKey: String? = nil, bodyBytes: ((String, ConversationBody) -> Int)? = nil) -> Result? {
         let encoder = JSONEncoder()
         func count(_ key: String, _ body: ConversationBody) -> Int { bodyBytes?(key, body) ?? ((try? encoder.encode(body).count) ?? 0) }
         var kept = items
@@ -40,7 +41,10 @@ enum ConversationRetention {
             let removeLast: Bool
             if let first = visibleIndices.first, let last = visibleIndices.last {
                 removeLast = first < kept.count - 1 - last
-            } else { removeLast = preferOlder }
+            } else {
+                guard openingAtLatest else { return nil }
+                removeLast = false
+            }
             let removed = removeLast ? kept.removeLast() : kept.removeFirst()
             if removeLast { removedNewest = true } else { removedOldest = true }
             bytes -= sizes.removeValue(forKey: removed.key) ?? 0

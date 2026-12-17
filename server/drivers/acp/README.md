@@ -1,18 +1,24 @@
 # Shared ACP layer
 
-A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity is its one flavor.
+A library, not a driver. `create_acp_child_factory(flavor, dependencies)` supplies a backend child for any agent that speaks the Agent Client Protocol over stdio. Antigravity, OpenCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Oh My Pi and the machine’s installed agent use it.
 
 ## The backend child
 
 `AcpBackendChild` launches the flavor's command with the shared environment (`environment.ts`: six inherited variables, the flavor's own values, then the conversation identity; nothing else of the server's environment, credentials included, reaches the agent). It sends `initialize`, then `session/new` or `session/load`, then sets the model and the reasoning effort through the session's config options, by category: `model` first, then `thought_level`, each against the options the previous reply returned. The child takes the session's current model and effort from those options' `currentValue`, so it skips a value the session already has and can put a previous one back. After a change it keeps the value the agent reports. Prompts carry the sender label inside the composed text. A one-piece message that names an advertised command, and the core's `/compact`, go to the agent as typed.
 
+Hermes Agent 0.18.2 exposes `models` and `session/set_model`. The SDK strips that legacy field by default. The driver reads it after SDK validation and checks both session IDs in `_meta.hermes.sessionProvenance`. Before a reload, the driver checks the saved ACP session in the execution machine’s `state.db`. A compression split can leave both IDs unchanged on reload. If compression ended the session or the check fails, the machine refuses to launch. The home waits for the reload result before it sends a prompt. The model probe shares the provider configuration and uses a temporary session database. Hermes makes no claim that process exit ends the turn.
+
+GitHub Copilot CLI uses `copilot --acp --stdio` for both discovery and conversations. Version 1.0.125 offers Auto even when a local provider cannot use it. The catalog checks Auto in the probe session and keeps the original default. Copilot can leave workspace metadata for these empty sessions in its home. It refuses an unknown session ID and replays the saved history on a successful load. Process exit alone gives no proof that work stopped.
+
+The installed agent keeps its own defaults. The picker uses a machine-specific selection ID for its one entry. The ACP child never sends that ID as a model. It refuses model and effort changes.
+
 What every child of this base does, whatever its flavor:
 
 - No steer. `ACP_CHILD_CAPABILITIES` says so, and a steer is refused with `backend_cannot_steer`; the message waits for the next prompt.
-- Stop sends `session/cancel` and waits for the prompt's own reply, which ends the turn as interrupted.
+- Stop waits up to 15 seconds for the prompt reply and its final report. A reply with a pending report keeps the connection. New writes wait for that report. A failed report holds the queue. Stop logs use one monotonic clock for cancel, raw reply, settlement, publication and next dispatch. They omit message text.
 - A child whose agent or wire has ended answers a prompt with `NeedsRebind` (`failed_child_recovery`), so the core starts a fresh child for it. That holds when the agent ended while idle and when the wire failed before the prompt's own write began, since then none of the prompt reached the agent. A prompt whose write had begun may be in a live agent's input, so it fails with `PromptWriteFailed` and is not sent again.
 - A prompt that cannot be sent is refused (`PromptWriteRefused`) before anything changes, including on a child that is stopping: the message and its files are composed before the model or effort is set. A model that the agent took before it refused the effort is put back first. If that fails, the child asks for a rebind.
-- A turn that the core ended without its reply, such as a cancel the agent never answered, is abandoned before the next prompt is written. Its silence clock stops, so it cannot fail the next turn, its open tool calls finish as failed, and its late reply reports nothing.
+- Without a terminal reply, Stop closes the wire before it returns. Late events cannot start a turn. Panels retires the child and holds unsent work until it can prove that the interrupted turn cannot continue. A successful session load alone gives no such proof.
 - A tool call is open from its start, or from an allowed permission ask, until the agent reports it finished, including in the update that starts it. A refused ask opens nothing. A tool call still open when its turn ends is finished then. An explicit async command that survives a successful prompt also starts an independent background task; its later terminal tool update ends that task without an agent turn. The turn-scoped tool invocation finishes at prompt end; the independent background task represents the command that still runs.
 - Unsolicited agent activity and permission requests ask the core for an agent-started turn. Metadata and known background tool updates do not start turns. ACP has no unsolicited turn-ending event, so cancellation, stream failure, or the existing silence limit ends that turn. No message chunk or tool completion proves successful turn completion.
 - `usage_update.used` is the context size; the prompt reply's usage is the turn's tokens.
@@ -20,7 +26,7 @@ What every child of this base does, whatever its flavor:
 
 ## Flavor hooks
 
-`flavor.ts` holds the contract. `launch(start)` may be asynchronous, so a flavor can check its agent first: Antigravity checks the agy CLI floor there, from the kept verdict, as Codex and Claude do before each launch. Anything it throws fails the start as `BackendSpawnFailed`. Each optional hook serves an observed Antigravity behavior:
+`flavor.ts` holds the contract. `launch(start)` may be asynchronous, so a flavor can check its agent first: Antigravity checks the agy CLI floor there, from the kept verdict, as Codex and Claude do before each launch. Anything it throws fails the start as `BackendSpawnFailed`. OpenCode maps ACP authentication failures to a terminal login instruction. Antigravity also uses these hooks:
 
 - `background_task_description(update)`: Antigravity identifies explicit async commands from `rawInput.CommandLine` and `WaitMsBeforeAsync`. Only candidates still open when their prompt ends become background tasks. agy 1.5.14 wakes itself on completion, so its driver declares that capability. The live subagent probe returned only a launch acknowledgment and agent prose, not a reliable task lifecycle; subagents remain ordinary tool calls.
 - `requires_sign_in(error)`: a signed-out agent does not start (`BackendSpawnFailed`, not a lost session) and a signed-out prompt fails its turn, each with the flavor's sign-in text.
@@ -46,3 +52,10 @@ Strict whole-update validation uses the SDK's exported JSON schema before best-e
 The connection tests prove ordered split-frame handling, parked permissions and actual response writes, independent request timeout, broken-write settlement, which requests had begun their write when the wire failed, and unchanged import environment. Launcher tests prove startup/shutdown races, failed-reader cleanup, and stdin errors. The fast-exit test needs one synthetic Node child because memory streams cannot prove OS child exit versus buffered output. `child.test.ts` runs the real child against a scripted ACP peer for each hook and for these base rules: idle death asks for a rebind, a prompt whose write began is not sent again, model before effort, the put-back after a refused effort, the abandoned turn, and when a tool call is open. Composing a message before the selection changes, the wrapping of a flavor's launch error and the stop-time log guard have no test of their own.
 
 For an unsolicited turn, a usage update checkpoints the message pieces received so far into the durable transcript. It does not finish the turn. This preserves the reply before a later Stop revokes in-turn callbacks.
+
+
+## Recovery after an unconfirmed Stop
+
+OpenCode 1.19.6 starts its [server](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts) in the ACP process. Its [prompt service](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/service.ts) uses that server. The [npm launcher](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/bin/opencode) can exit while the server still runs. Linux supervision must confirm that the delegated cgroup is empty. The replacement must load the stored session and match the original driver, workspace, session, agent name and version.
+
+Other versions, Mac supervision, Antigravity and arbitrary installed commands lack this proof. External agents can continue a turn after the local process exits. Panels keeps the queue on restart if proof is lost. A possible prior write still requires reconciliation.

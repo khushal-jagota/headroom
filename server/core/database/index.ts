@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { count_rows, timed_task } from '../slow_tasks.ts';
 import { assert_test_database_path } from '../test_paths.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -817,6 +818,23 @@ export function createDatabaseFromSeed(
   }
 }
 
+// The handler may await a lock or use a service that owns the transaction.
+// Keep its check on this database only, and release it before detached work continues.
+type WriteAdmission = { database: Database; check: ((sql: ReadSql) => void) | null };
+const admission = new AsyncLocalStorage<WriteAdmission>();
+export async function withWriteAdmission<T>(
+  database: Database,
+  check: (sql: ReadSql) => void,
+  handle: () => T,
+) {
+  const active: WriteAdmission = { database, check };
+  try {
+    return await admission.run(active, handle);
+  } finally {
+    active.check = null;
+  }
+}
+
 /** Both application and auxiliary stores enter the same transaction engine. */
 function createOwnedDatabase<Tx extends TransactionSql>(
   writer: BetterSqlite3.Database,
@@ -855,6 +873,12 @@ function createOwnedDatabase<Tx extends TransactionSql>(
         if (writeOptions?.busyTimeoutMs !== undefined)
           writer.pragma(`busy_timeout = ${writeOptions.busyTimeoutMs}`);
         writer.exec('BEGIN IMMEDIATE');
+        const active = admission.getStore();
+        if (active?.database === database && active.check) {
+          scope(writer, true, active.check);
+          // The first write can hand the Ticket away. Its follow-up writes are part of the same request.
+          active.check = null;
+        }
         const before = writer.prepare('SELECT total_changes() AS count').get() as { count: number };
         result = timed_task('db.write', () =>
           scope(writer, true, work, options.auxiliary, options.safeIntegers),

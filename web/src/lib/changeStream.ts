@@ -12,15 +12,23 @@ import { retryLiveSocket, startLiveSocket, stopLiveSocket } from "./liveSocket";
 // Commits inside one fixed window collapse into one round of refetches. A working agent
 // commits in bursts of dozens, and each round asks the server for everything on screen
 // again. The first commit starts the deadline so a sustained stream cannot keep the visible
-// screen stale. An own write starts the same refresh at once, without this delay.
+// screen stale. Own writes refresh immediately.
 export const INVALIDATE_DEBOUNCE_MS = RESOURCE_REFRESH_DEBOUNCE_MS;
 
 let flushTimer: number | null = null;
 let started = false;
 
-function reconcileResources(): Promise<void> {
-  ensureDebug().flushes += 1;
+// A write, reconnect or tab return also covers the changes queued before it.
+export function reconcileResources(): Promise<void> {
+  if (flushTimer !== null) window.clearTimeout(flushTimer);
+  flushTimer = null;
+  if (started) ensureDebug().flushes += 1;
   return refreshScreen();
+}
+
+function scheduleScreenRefresh(): void {
+  if (document.visibilityState === "hidden" || flushTimer !== null) return;
+  flushTimer = window.setTimeout(flush, INVALIDATE_DEBOUNCE_MS);
 }
 
 function flush(): void {
@@ -53,15 +61,7 @@ export function startChangeStream(): void {
         ensureDebug().sseReconciliations += 1;
       });
     },
-    change: () => {
-      // A hidden tab has nothing on screen to bring up to date, and refetching everything
-      // for it is the whole cost with none of the point. One round when it comes back
-      // answers everything that landed while it was away, however much that was.
-      if (document.visibilityState === "hidden") return;
-      if (flushTimer === null) {
-        flushTimer = window.setTimeout(flush, INVALIDATE_DEBOUNCE_MS);
-      }
-    },
+    change: scheduleScreenRefresh,
     updateNeeded: () => {
       void queryClient.refetchQueries({ queryKey: ["updates"] });
     },

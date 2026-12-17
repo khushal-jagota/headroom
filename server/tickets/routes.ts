@@ -1,3 +1,4 @@
+import { defaultSupervisor } from '../core/authority/logic.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
@@ -158,8 +159,7 @@ export function write_create_ticket(
       'employee_launch_reasoning_effort' in raw
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
         : undefined;
-  const manager =
-      'manager' in raw ? parse_manager(raw.manager) : ({ kind: 'chief', id: 'chief' } as const),
+  const manager = 'manager' in raw ? parse_manager(raw.manager) : defaultSupervisor(principal),
     project = resolveProject(sql, project_id, project_name);
   const ticket = apply(sql, 'create', {
     title,
@@ -296,6 +296,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       offset: number | undefined,
       is_backlogged: boolean | null = null,
       include_terminal = false,
+      unblocked = false,
       active = false;
     const failures: unknown[] = [];
     for (const [key, assign] of [
@@ -326,12 +327,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (e instanceof QueryBooleanError) failures.push(e.payload());
       else throw e;
     }
+    try {
+      unblocked = boolean_query(last('unblocked'), 'unblocked') ?? false;
+    } catch (e) {
+      if (e instanceof QueryBooleanError) failures.push(e.payload());
+      else throw e;
+    }
     if (failures.length) {
       reply.code(422).send({ detail: failures });
       return;
     }
     const level = parseReadDetail(scalar('detail')),
       id = last('id'),
+      machine_id = last('machine_id'),
       scope = last('scope'),
       needs = array('needs'),
       stage = array('stage'),
@@ -350,6 +358,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       | { matches: TicketSummaryMatch[]; filters: TicketListFilters; not_shown: Json | null };
     const read = services.database.read((sql): Read => {
       const given = {
+        machine_id,
+        unblocked: unblocked || null,
         scope,
         needs,
         stage,
@@ -396,7 +406,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         );
         return { rows, body: { tickets: rows } };
       }
-      const by_need = scope !== null || needs !== null;
+      const by_need = scope !== null || needs !== null || machine_id !== null || unblocked;
       if (!by_need && active && (is_backlogged === true || include_terminal))
         throw new PlannerError('validation', 'active excludes backlogged and terminal Tickets');
       const manager =
@@ -467,6 +477,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             allowed: TICKET_NEEDS,
           });
       const filters: TicketListFilters = {
+        machine_id,
+        unblocked,
         manager,
         scope: (scope ?? 'live') as TicketListScope,
         needs: [...new Set(needs ?? [])] as TicketNeed[],
@@ -544,12 +556,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!dictionaryBody(request.body, reply)) return;
       const principal = services.identity(request).principal,
         id = request.params.ticket_id;
-      if (principal.kind !== 'ticket' || principal.id !== id)
-        throw new PlannerError(
-          'agent_forbidden',
-          "only the Ticket's own Worker can file its proposal",
-          { ticket_id: id },
-        );
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();

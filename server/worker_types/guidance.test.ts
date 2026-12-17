@@ -5,6 +5,7 @@ import {
   convert_existing_skill,
   guidance_conversion_report,
   render_workflow_guide,
+  render_worker_guide,
 } from './guidance.ts';
 
 const definition: WorkerTypeDefinition = {
@@ -25,7 +26,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Alpha',
       gating_field: 'alpha',
       is_terminal: false,
-      ownership_mode: 'worker',
+      ownership_mode: 'paired',
       instructions: '',
     },
     {
@@ -94,6 +95,10 @@ test('conversion accounts for exact prose and stage instructions', () => {
       render_workflow_guide(converted),
     ),
   ).toContain(render_workflow_guide(converted));
+  // The display name for user must not select the instructions for saved paired stages.
+  const guide = render_workflow_guide(converted);
+  expect(guide).toContain('Stage: `needs_beta`. Owner: user (display name Paired).');
+  expect(guide).toContain('Stage: `needs_alpha`. Owner: paired (saved mode).');
   const changed = {
     ...converted,
     stages: converted.stages.map((s) =>
@@ -101,6 +106,16 @@ test('conversion accounts for exact prose and stage instructions', () => {
     ),
   };
   expect(render_workflow_guide(changed)).not.toContain('Do exactly this.');
+  // The specialist can change independently. Prove that the kickoff retains every
+  // specialist rule and the saved instructions, even for one changed stage.
+  const same = render_worker_guide(converted, source);
+  expect(same).toContain(source);
+  expect(same.split('Do exactly this.')).toHaveLength(2);
+  expect(same).toContain('Stage: `needs_brief`');
+  const different = render_worker_guide(changed, source);
+  expect(different).toContain(source);
+  expect(different).toContain(render_workflow_guide(changed));
+  expect(render_worker_guide(changed, '')).toContain(render_workflow_guide(changed));
 });
 
 test('stage subtitles nested headings and fenced examples keep their owner', () => {

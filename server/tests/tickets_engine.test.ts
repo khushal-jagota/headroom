@@ -1,8 +1,12 @@
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
 // protects stage/attempt ordering and atomic row updates that pure decision tests omit.
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
-import { compose_worker_step_prompt } from '../runtime/logic/worker_step_prompt.ts';
+import {
+  compose_worker_step_prompt,
+  mid_step_memory_loss_prompt,
+} from '../runtime/logic/worker_step_prompt.ts';
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -45,43 +49,60 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
   expect(edit(db, ticket, { title: six }).title).toBe(six);
 });
-// A custom workflow can omit Brief or put it later. Neither can accept create-time
-// Brief text without losing it or settling the wrong stage.
-// Risk: the saved choice or the target instruction can be lost when a Worker step starts.
-test('starting branch survives edits and reaches the Worker step', () => {
+// Earlier coverage checked the branch alone. An edit near the top of the Brief
+// can also be lost before Implementation, even when the last line stays the same.
+test('the Worker prompt keeps the starting branch and reads the entire current Brief', () => {
   const db = fixture();
   let ticket = create(db, { starting_branch: 'feature/shared' });
   expect(read(db, ticket.id).starting_branch).toBe('feature/shared');
-  expect(
-    compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow }).model_text,
-  ).toContain('Target it for the pull request');
   expect(() => edit(db, ticket, { starting_branch: '-bad' })).toThrow();
+  ticket = advance(db, ticket, 'needs_implementation');
+  const prompt = (brief: string) => {
+    ticket = edit(db, ticket, {
+      field_values: { brief },
+      replaced_field_values: { brief: ticket.field_values.brief },
+    });
+    return compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow })
+      .model_text;
+  };
+  const brief = 'New limit at the top.\n' + 'Keep this.\n'.repeat(500) + 'Original last line.';
+  const current = prompt(brief);
+  expect(current).toContain('Target it for the pull request');
+  expect(current).toContain(brief);
+  const large = prompt(brief.repeat(5));
+  expect(large).toContain('panels ticket show brief');
+  expect(large).not.toContain('Original last line.');
+  expect(mid_step_memory_loss_prompt(ticket)).toContain('panels-worker-coding');
   ticket = edit(db, ticket, { starting_branch: null });
   expect(read(db, ticket.id).starting_branch).toBeNull();
 });
-test('creation refuses Brief text unless Brief is the first gate', () => {
+// An old Ticket must still load and direct its Worker to a field that exists.
+test('a saved workflow without Brief stays readable but cannot start a new Ticket', () => {
   const db = fixture();
-  const base = create(db, { settle_kickoff: false }).workflow;
-  const withoutBrief = {
-    ...base,
+  const ticket = create(db, { brief: '', settle_kickoff: false });
+  const workflow = {
+    ...ticket.workflow,
     specialist_skill: null,
-    fields: base.fields.filter((field) => field.id !== 'brief'),
-    stages: base.stages.filter((stage) => stage.gating_field !== 'brief'),
+    fields: ticket.workflow.fields.slice(1),
+    stages: ticket.workflow.stages.slice(1),
   };
-  const laterBrief = {
-    ...base,
-    specialist_skill: null,
-    stages: [base.stages[1]!, base.stages[0]!, ...base.stages.slice(2)],
-  };
-  expect(() => create(db, { workflow: withoutBrief, settle_kickoff: false })).toThrow(
-    'supplied brief requires brief as the first workflow gate',
+  expect(() => create(db, { workflow, brief: '', settle_kickoff: false })).toThrow(/Brief.*first/);
+  const initial = workflow.stages[0].id;
+  db.write((tx) =>
+    tx.run('UPDATE tickets SET workflow_json=?, stage=?, ceiling=? WHERE id=?', [
+      JSON.stringify(workflow),
+      initial,
+      initial,
+      ticket.id,
+    ]),
   );
-  expect(() => create(db, { workflow: laterBrief, settle_kickoff: false })).toThrow(
-    'brief stage and field must be paired first',
+  const saved = read(db, ticket.id);
+  expect(saved.workflow).toEqual(workflow);
+  const opener = compose_worker_step_prompt(saved, { worker_type_definition: saved.workflow });
+  expect(opener.model_text).toContain('Read your Ticket first: panels ticket show workflow');
+  expect(mid_step_memory_loss_prompt(saved)).toContain(
+    'Re-read your Ticket with panels ticket show workflow',
   );
-  const ticket = create(db, { workflow: withoutBrief, brief: '', settle_kickoff: false });
-  expect(ticket.stage).toBe(withoutBrief.stages[0]!.id);
-  expect(ticket.pending_proposal).toBeNull();
 });
 // Risk: after an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
 test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
@@ -101,20 +122,47 @@ test('a proposal for a Stage the Ticket has left is refused and files nothing', 
   expect(file(t.stage).filed_stage).toBe(t.stage);
 });
 
-test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent', () => {
+test('only an accepted Brief changes the title supplied with approval, even on replay', () => {
   const db = fixture();
-  let t = create(db, { title: 'Proposed title', brief: 'proposed note', settle_kickoff: false });
-  t = edit(db, t, { title: 'Approved title' });
+  const original = create(db, { brief: 'proposed note', settle_kickoff: false });
+  const t = edit(db, original, { title: 'Independent title' });
+  expect(t.pending_proposal).toEqual(original.pending_proposal);
   expect(t.stage).toBe('needs_brief');
-  expect(t.pending_proposal).not.toBeNull();
-  t = accept(db, t, 'brief', 'none');
-  expect(t).toMatchObject({
+  const approve = (id: string, next_ceiling: string, kickoff_title = 'Approved title') =>
+    db.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        t.id,
+        id,
+        {
+          decision: 'approve',
+          field: 'brief',
+          proposal_id: t.proposal_id,
+          next_holder: OWNER,
+          next_ceiling,
+          kickoff_title,
+        },
+        OWNER,
+        now,
+      ),
+    );
+  expect(approve('bad-ceiling', 'unknown').receipt?.error?.code).toBe('scope_invalid');
+  expect(approve('bad-title', 'none', 'x'.repeat(201)).receipt?.error?.code).toBe('title_too_long');
+  expect(read(db, t.id)).toEqual(t);
+  const result = approve('accepted', 'none');
+  const approved = read(db, t.id);
+  expect(approved).toMatchObject({
     stage: 'needs_what_changes',
     ticket_status: 'empty',
     title: 'Approved title',
     pending_proposal: null,
     field_values: { brief: 'proposed note' },
   });
+  const renamed = edit(db, approved, { title: 'Later title' });
+  expect(approve('accepted', 'none')).toEqual(result);
+  expect(read(db, t.id)).toEqual(renamed);
+  expect(() => approve('accepted', 'none', 'Different title')).toThrow('different content');
 });
 test('a07_closeout_routing', () => {
   const db = fixture();
@@ -351,6 +399,7 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 test('worker model overrides use the named destination rather than the legacy Mac catalogue', () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
+  db.write((tx) => seed_machine_lease(tx, grant.machine_id));
   const ticket = create(db, {
     machine_id: grant.machine_id,
     employee_launch_model: 'remote-model',

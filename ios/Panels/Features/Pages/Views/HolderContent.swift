@@ -6,7 +6,7 @@ struct HolderContent: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     @State private var pageSession: PageSession?
-    private var holderStamp: String { (holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id ?? "")) ?? "" }
+    private var holderStamp: String? { holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id ?? "") }
     private var documentBlocks: [PageJSON] { (pageSession?.page?["blocks"].array ?? []).filter { $0.type != "tickets" } }
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
@@ -20,7 +20,7 @@ struct HolderContent: View {
                 if let error = session.readError { LoadErrorView(message: error) { await session.refresh() } }
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
-            .task(id: "\(store.baseURL):\(holderStamp)") { await pageSession?.refresh() }
+            .reload(onChangeOf: holderStamp) { await pageSession?.refresh() }
             .modifier(ProseLinkNavigation(conversationOwner: holder.conversationOwner))
     }
     private func follow() async {

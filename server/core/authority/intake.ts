@@ -1,24 +1,18 @@
+import { canonical_principal } from '../../agent_identity/data.ts';
 import { is_body_read } from '../http/body_reads.ts';
 import { is_record } from '../records.ts';
 import type { FastifyRequest } from 'fastify';
 import { PlannerError } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { requestContext } from './identity.ts';
-import {
-  chainFacts,
-  requireAbove,
-  requireAboveOrSelf,
-  requireInChain,
-  refuse,
-  refuseManagerReparenting,
-  standsAbove,
-} from './service.ts';
-import type { AuthoritySql, Target } from './service.ts';
+import { requireAbove } from './service.ts';
+import { commandTarget, workTarget, type TargetFacts } from './logic.ts';
+import type { AuthoritySql } from './service.ts';
 import { current_manager_id } from '../../managers/id_replacements.ts';
 function object(value: unknown): Record<string, unknown> {
   return is_record(value) ? value : {};
 }
-function principal(raw: unknown): Principal {
+export function principal(raw: unknown): Principal {
   if (!is_record(raw)) throw new PlannerError('validation', 'target must be a principal object');
   const value = object(raw),
     kind = value.kind;
@@ -40,8 +34,7 @@ function principal(raw: unknown): Principal {
 export interface AdmissionDependencies {
   /** Supplied by the measure area when it registers its routes. */
   sourceResponsible?: (sql: AuthoritySql, sourceId: string) => Principal;
-  measureSource?: (sql: AuthoritySql, kind: 'measures' | 'datasets', id: string) => string | null;
-  managerManualMeasure?: (sql: AuthoritySql, managerId: string, measureId: string) => boolean;
+  outputOwner?: (sql: AuthoritySql, kind: 'measures' | 'datasets', id: string) => Principal | null;
   parseSourceResponsible?: (value: unknown) => Principal;
 }
 function required<T>(value: T | undefined, name: string): T {
@@ -50,26 +43,44 @@ function required<T>(value: T | undefined, name: string): T {
 }
 /** A message does not act on its recipient, so any identified caller may message anyone. */
 export function admitMessage(caller: Principal, recipient: Principal): void {
-  if (recipient.kind === 'unidentified')
-    throw new PlannerError('validation', 'unknown message recipient kind', {
-      kind: recipient.kind,
-    });
-  if (recipient.kind === 'owner' || recipient.kind === 'chief') return;
-  if (caller.kind === 'unidentified') refuse(caller, { kind: recipient.kind, id: recipient.id });
+  if (
+    recipient.kind === 'unidentified' ||
+    (caller.kind === 'unidentified' && unidentifiedCommandRefusal({ target: recipient }))
+  )
+    throw new PlannerError('validation', 'unsupported message principal kind');
 }
-function admitSource(sql: AuthoritySql, caller: Principal, responsible: Principal): void {
-  if (responsible.kind === 'manager')
-    return requireInChain(sql, caller, { kind: 'manager', id: responsible.id });
-  if (caller.kind === 'ticket') {
-    if (
-      sql.get<{
-        manager_kind: string;
-      }>('SELECT manager_kind FROM tickets WHERE id=?', [caller.id])?.manager_kind === 'chief'
-    )
-      return;
-    throw new PlannerError('agent_forbidden', 'source belongs to another assignment');
-  }
-  requireAbove(sql, caller, { kind: 'owner_only', id: 'measure_sources' });
+function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
+  return {
+    conversation(id) {
+      const current = canonical_principal(sql, id);
+      if (current) return workTarget(current);
+      const ticket = sql.get<{ id: string }>(
+        'SELECT ticket_id AS id FROM ticket_conversations WHERE conversation_id=?',
+        [id],
+      );
+      return workTarget(ticket && { kind: 'ticket', id: ticket.id });
+    },
+    upload(id) {
+      const row = sql.get<{ destination_json: string; uploader: string }>(
+        'SELECT destination_json,uploader FROM conversation_video_uploads WHERE upload_id=?',
+        [id],
+      );
+      return (
+        row && { destination: JSON.parse(row.destination_json), uploader: JSON.parse(row.uploader) }
+      );
+    },
+    credentialRequest(id) {
+      return workTarget(
+        sql.get(
+          'SELECT requester_kind AS kind, requester_id AS id FROM credential_requests WHERE request_id=?',
+          [id],
+        ),
+      );
+    },
+    source: (id) => required(deps.sourceResponsible, 'sourceResponsible')(sql, id),
+    output: (kind, id) => required(deps.outputOwner, 'outputOwner')(sql, kind, id),
+    responsible: (raw) => required(deps.parseSourceResponsible, 'parseSourceResponsible')(raw),
+  };
 }
 export function admitCommand(
   sql: AuthoritySql,
@@ -80,153 +91,12 @@ export function admitCommand(
   body: Record<string, unknown>,
   deps: AdmissionDependencies = {},
 ): void {
-  const parts = route.replace(/^\/+|\/+$/g, '').split('/'),
-    family = parts[0] === 'api' ? parts[1] : parts[0];
-  const writing = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-  let target: Target | undefined,
-    own = false;
-  if (family === 'messages' && writing) return admitMessage(caller, principal(body.target));
-  if (family === 'tickets') {
-    const id = params.ticket_id;
-    if (!id) {
-      if (method === 'POST') {
-        let parent: string | null = null;
-        if (body.manager !== undefined && body.manager !== null) {
-          const manager = principal(body.manager);
-          if (manager.kind === 'manager') {
-            parent = manager.id;
-            requireInChain(sql, caller, { kind: 'manager', id: parent });
-          }
-        }
-        if (body.ceiling != null || body.ceiling_holder != null) {
-          const created: Target = { kind: 'ticket', id: 'new-ticket' };
-          if (
-            !standsAbove(caller, created, {
-              targetParentManagerId: parent,
-              targetExists: true,
-              callerParentManagerId: null,
-            })
-          )
-            refuse(caller, created);
-        }
-      }
-      return;
-    }
-    if (!writing || route.endsWith('/propose')) return;
-    target = { kind: 'ticket', id };
-    own =
-      method === 'PATCH' &&
-      !Object.keys(body).some((key) =>
-        [
-          'title',
-          'project_id',
-          'manager_id',
-          'manager',
-          'field_values',
-          'replaced_field_values',
-          'ceiling',
-          'ceiling_holder',
-          'project',
-        ].includes(key),
-      );
-    if (method === 'PATCH' && ('manager' in body || 'manager_id' in body))
-      refuseManagerReparenting(caller, id);
-  } else if (family === 'collections') {
-    if (['manager_tickets', 'outcome_tickets'].includes(params.collection!)) {
-      target = { kind: 'ticket', id: params.member_id! };
-      refuseManagerReparenting(caller, target.id);
-    } else if (params.collection === 'blockers') {
-      target = { kind: 'ticket', id: params.container_id! };
-      own = true;
-    }
-  } else if (family === 'managers') {
-    const id = params.item_id;
-    if (id) {
-      if (route.endsWith('/settled')) return;
-      if (writing || protectedSuffix(route)) {
-        target = { kind: 'manager', id };
-        own = method === 'GET' || method === 'PATCH';
-      }
-    }
-  } else if (['artifact-catalog', 'conversation-history', 'files'].includes(family!)) {
-    const kind = family === 'files' ? ('manager_id' in params ? 'manager' : 'ticket') : params.kind;
-    const id = params.owner_id ?? params.manager_id;
-    if (kind === 'manager' && id) {
-      target = { kind, id };
-      own = true;
-    }
-  } else if (family === 'conversation' && route.endsWith('/backends') && body.ticket_id) {
-    target = { kind: 'ticket', id: String(body.ticket_id) };
-    own = true;
-  } else if (family === 'chief' && writing)
-    target = { kind: 'owner_only', id: 'chief conversation' };
-  else if (
-    ['projects', 'review-skips', 'skills', 'workers', 'worker-types'].includes(family!) &&
-    writing
-  )
-    target = {
-      kind: 'owner_only',
-      id:
-        family === 'workers'
-          ? 'worker_settings'
-          : family === 'worker-types'
-            ? 'worker_types'
-            : family!,
-    };
-  else if (family === 'credentials' && method === 'DELETE')
-    target = { kind: 'owner_only', id: 'credentials' };
-  else if (
-    ['measure-sources', 'measures', 'datasets'].includes(family!) &&
-    writing &&
-    !route.endsWith('/read')
-  ) {
-    let source: string | undefined = params.source_id;
-    if (family === 'measure-sources') {
-      if (route.endsWith('/responsible')) target = { kind: 'owner_only', id: 'measure_sources' };
-      else if (!source)
-        return admitSource(
-          sql,
-          caller,
-          required(deps.parseSourceResponsible, 'parseSourceResponsible')(body.responsible),
-        );
-    } else {
-      const id = params[family === 'measures' ? 'measure_id' : 'dataset_id'];
-      if (route.endsWith('/manual-writes')) {
-        if (
-          caller.kind === 'manager' &&
-          id &&
-          required(deps.managerManualMeasure, 'managerManualMeasure')(sql, caller.id, id)
-        )
-          return;
-        target = { kind: 'owner_only', id: 'measures' };
-      } else if (id)
-        source =
-          required(deps.measureSource, 'measureSource')(
-            sql,
-            family as 'measures' | 'datasets',
-            id,
-          ) ?? undefined;
-      else source = body.source_id as string | undefined;
-      if (source == null && !target) target = { kind: 'owner_only', id: 'measures' };
-    }
-    if (!target && source != null)
-      return admitSource(
-        sql,
-        caller,
-        required(deps.sourceResponsible, 'sourceResponsible')(sql, source),
-      );
-  }
-  if (target) (own ? requireAboveOrSelf : requireAbove)(sql, caller, target);
-}
-function protectedSuffix(route: string): boolean {
-  return [
-    '/launch-defaults',
-    '/workspace',
-    '/workspace-content',
-    '/conversation/start-values',
-    '/page',
-    '/page/readings',
-  ].some((suffix) => route.endsWith(suffix));
+  if (is_body_read(method, route)) return;
+  if (route === '/api/messages/send' && method === 'POST')
+    admitMessage(caller, principal(body.target));
+  const target = commandTarget(method, route, params, body, facts(sql, deps), caller);
+  if (target)
+    for (const item of Array.isArray(target) ? target : [target]) requireAbove(sql, caller, item);
 }
 export function unidentifiedWriteRefusal(
   request: FastifyRequest,
@@ -263,7 +133,7 @@ export function requestAdmission(
   request: FastifyRequest,
   deps: AdmissionDependencies = {},
 ): void {
-  const route = request.url.split('?')[0]!,
+  const route = request.routeOptions.url ?? request.url.split('?')[0]!,
     params = object(request.params) as Record<string, string>;
   // Both admission and the handler use these same decoded route parameters.
   if (params.item_id !== undefined && route.startsWith('/api/managers/'))
@@ -272,42 +142,9 @@ export function requestAdmission(
     params.manager_id = current_manager_id(sql, params.manager_id);
   else if (params.kind === 'manager' && params.owner_id !== undefined)
     params.owner_id = current_manager_id(sql, params.owner_id);
-  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
-    const protectedRead =
-      ['/api/resource-body', '/api/resource-versions'].includes(route) ||
-      (route.includes('/managers/') && protectedSuffix(route)) ||
-      (route.startsWith('/files/') && 'manager_id' in params) ||
-      params.kind === 'manager';
-    if (!protectedRead) return;
-  }
-  if (is_body_read(request.method, route)) return;
   const unidentified = unidentifiedWriteRefusal(request, sql);
   if (unidentified) throw unidentified;
   const caller = requestContext(request, sql).principal;
-  if (route === '/api/resource-body' || route === '/api/resource-versions') {
-    const query = object(request.query);
-    let keys: unknown;
-    try {
-      keys = route.endsWith('resource-body')
-        ? [query.key ?? '']
-        : JSON.parse(String(query.keys ?? '[]'));
-    } catch {
-      return;
-    }
-    if (Array.isArray(keys))
-      for (const key of keys) {
-        const match =
-          typeof key === 'string'
-            ? /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key)
-            : null;
-        if (match)
-          requireAboveOrSelf(sql, caller, {
-            kind: 'manager',
-            id: current_manager_id(sql, decodeURIComponent(match[1]!)),
-          });
-      }
-    return;
-  }
   const media = (request.headers['content-type'] ?? '').split(';')[0]!.toLowerCase();
   const body =
     (!media || media === 'application/json' || /^application\/.+\+json$/.test(media)) &&

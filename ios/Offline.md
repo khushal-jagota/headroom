@@ -134,8 +134,9 @@ and only it offers Try Again:
   reason with Try Again, Edit and Remove. Edit puts its words and files back in the
   composer and removes it. It is not offered when the message itself went out and
   never settled, because the server may hold it and only Try Again keeps its ID.
-  Remove deletes it. Try Again sends the same words in the same place: with a new ID
-  after a refusal, naming the refused row so the view folds it, with its own ID otherwise. A Review reply's Try Again does the
+  Remove deletes it. Try Again sends the same words again: with a new ID after a
+  refusal, naming the refused row so the view folds it, with its own ID otherwise. The
+  resend draws where the server records it, as on the web. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
 - A refused approval or send-back brings its proposal card back to the front of
   Review with the server's note and the saved note, even when the proposal now
@@ -143,7 +144,11 @@ and only it offers Try Again:
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 
 Sent items expire after a day, and so do refused decisions, reads and ask answers,
-with their notes. Cleanup looks up expired entries and removes their index entries
+with their notes. A sent message keeps its day for a late refusal only. It draws in its
+conversation until its row arrives or a receipt says that home recorded it. After that, the
+conversation shows the server's row alone. The phone keeps each such message ID for two
+days, longer than the outbox keeps the message, so a sent message never draws again by itself,
+even when its row is outside the loaded window. Cleanup looks up expired entries and removes their index entries
 and any remaining bodies in one transaction. Refused messages and recordings stay
 until the person acts on them.
 
@@ -206,15 +211,14 @@ pictures clear only after an applied receipt, and only if they have not changed 
 
 ## Ask answers
 
-An answer to an agent's ask is an outbox kind (`Outbox.enqueueAskAnswer`); Review's
-ask card saves its answers through it and leaves at once. After a refusal (its fate or a
-4xx) or a lost response, the phone looks up the answer's receipt first. A receipt
-means it landed. A lost response with no receipt sends the answer again with the
-same operation ID, and so does Try Again. A refusal with no receipt sends it again
-later while the conversation shows the ask still waiting, or cannot be read. Once the
-ask is gone, in one transaction the answer becomes one ordinary message,
-`Answer to "<question>": <chosen answer>`, whose ID is derived from the answer's
-operation ID, so it cannot be sent twice.
+Chat and Review save answers in the same outbox. After a refusal or lost response
+the phone checks the receipt first. A receipt means the server recorded the answer.
+If a response was lost and there is no receipt, the phone tries the same operation
+again. A refused answer to an open request waits for the owner.
+
+When the request has closed, the phone can send a late text answer as one ordinary
+message quoting the question and answer. Its ID comes from the original operation
+to prevent duplicates. Permission decisions and attached files never take this path.
 
 ## Review recordings
 

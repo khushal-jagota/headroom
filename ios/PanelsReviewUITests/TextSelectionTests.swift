@@ -110,7 +110,11 @@ final class TextSelectionTests: XCTestCase {
         // The existing conversation row must still open on one ordinary tap.
         let conversationRow = app.buttons["conversation-line"]
         XCTAssertTrue(conversationRow.waitForExistence(timeout: 5))
-        let preview = conversationRow.label
+        // VoiceOver announces the control name before the preview. Copy supplies the preview alone.
+        let label = conversationRow.label
+        let prefix = "Conversation. "
+        XCTAssertTrue(label.hasPrefix(prefix))
+        let preview = String(label.dropFirst(prefix.count))
         XCTAssertFalse(preview.isEmpty)
         conversationRow.press(forDuration: 1.1)
         let controlCopy = systemAction("Copy", in: app)
@@ -123,10 +127,20 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: preview, in: app)
         dismissKeyboard(in: app)
         conversationRow.tap()
-        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
         let message = readable("Plain update 59", in: app)
         XCTAssertTrue(message.waitForExistence(timeout: 8))
+        // At the end of this transcript the bar can cover part of update 59 even
+        // when XCTest reports it as hittable. Bring its selection handles clear.
+        let bar = app.segmentedControls["conversation-lens"]
+        if message.frame.minY < bar.frame.maxY + 32 {
+            let thread = app.scrollViews["conversation-thread"]
+            let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.35))
+            let end = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
         copy(message, in: app, capture: "conversation-message-system-menu")
         let composer = app.textFields["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))

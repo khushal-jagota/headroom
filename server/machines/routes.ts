@@ -1,7 +1,6 @@
 /** Machine settings and one-time credential grants use the ordinary owner boundary. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
@@ -60,7 +59,6 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.get('/machines', () => machine_views(services));
   app.patch<{ Params: { machine_id: string } }>('/machines/:machine_id', async (request) => {
-    requireOwner(services.identity(request));
     const body = request.body;
     if (!is_record(body) || body instanceof JsonNumber)
       throw new PlannerError('validation', 'Machine settings must be an object');
@@ -69,7 +67,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return response.machines.find((machine) => machine.machine_id === request.params.machine_id)!;
   });
   app.post('/machines', async (request) => {
-    requireOwner(services.identity(request));
     const body = request.body;
     if (
       !is_record(body) ||
@@ -89,7 +86,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return grant;
   });
   app.post('/machines/join-command', async (request) => {
-    requireOwner(services.identity(request));
     const body = request.body;
     if (
       !is_record(body) ||
@@ -124,7 +120,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post<{ Params: { machine_id: string } }>(
     '/machines/:machine_id/credential',
     async (request) => {
-      requireOwner(services.identity(request));
       const grant = services.database.write((tx) =>
         replace_credential(tx, request.params.machine_id),
       );

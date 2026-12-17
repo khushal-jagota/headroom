@@ -1,7 +1,5 @@
 import { PlannerError } from '../core/contracts.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
-import type { PageDocument } from '../pages/contracts.ts';
-import { measure_ids } from '../pages/logic/documents.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
@@ -40,14 +38,6 @@ export function read_state(
 ): ManualMeasureState {
   const m = read_measure(sql, id);
   return snapshot(sql, m, day ?? local_date(now, m.timezone), now);
-}
-export function manager_manual_measure(sql: ReadSql, id: string, measure_id: string): boolean {
-  if (read_measure(sql, measure_id).origin !== 'manual') return false;
-  const row = sql.get<{ page: string | null }>('SELECT page FROM managers WHERE id=?', [id]);
-  if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  return (
-    row.page !== null && measure_ids(JSON.parse(row.page) as PageDocument).includes(measure_id)
-  );
 }
 function receipt(r: Record<string, unknown>): ManualWriteReceipt {
   return {

@@ -7,7 +7,7 @@ extension View {
             guard active else { return }
             handle.acquire()
             defer { handle.release() }
-            await handle.refresh()
+            await handle.revalidate()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3600)) } catch { return }
             }
@@ -21,7 +21,7 @@ extension View {
             for handle in handles { handle.acquire() }
             defer { for handle in handles { handle.release() } }
             await withTaskGroup(of: Void.self) { group in
-                for handle in handles { group.addTask { await handle.refresh() } }
+                for handle in handles { group.addTask { await handle.revalidate() } }
             }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3600)) } catch { return }

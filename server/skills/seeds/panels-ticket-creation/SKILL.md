@@ -65,12 +65,9 @@ or replacement recurring reviews.
 
 ## Execution destination
 
-Read `panels machine list` before you choose a destination. Use its stable identity as
-`machine_id` in the create object, or use `ticket create --machine-id ID`.
-If you omit the destination, the Ticket uses the default home destination. Work waits while its machine is away. Only an authorized move can change the destination. A machine rename never moves work. Chief and Manager conversations use the home by default and keep their recorded destination until moved.
+Read `panels machine list` before choosing a destination. Set `machine_id` in the create object or use `ticket create --machine-id ID`. The default is the home machine. Work waits while its machine is away. A rename never moves work.
 
-Use machine identity for new Tickets. Ticket creation does not accept `locale`. Do not infer identity from the machine name,
-operating system, executor process, or physical workspace identity.
+The owner, Chief or current Manager can move the Ticket with `panels machine move-work <MACHINE_ID> --ticket <id>`. The owner and Chief can also move a Manager or the Chief. A move starts a fresh conversation on the destination machine. Use a machine ID. Ticket creation does not accept `locale`.
 
 ## Timing and dependencies
 

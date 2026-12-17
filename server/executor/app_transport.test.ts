@@ -434,6 +434,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     working_turns: [],
     admission_stopped: false,
     cleanup_uncertainties: [],
+    driver_kinds: ['codex'],
     ticket_previews: true,
   };
   const tickets_root = join(dirname(path), 'machine-tickets');
@@ -517,7 +518,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     });
     expect(worker.json().error).toMatchObject({
       code: 'agent_forbidden',
-      message: 'Only the Chief publishes previews.',
+      detail: expect.objectContaining({ target_kind: 'panels' }),
     });
     const prepared = (
       await chief_call('POST', '/api/previews/prepare', { ticket_id: ticket.id })

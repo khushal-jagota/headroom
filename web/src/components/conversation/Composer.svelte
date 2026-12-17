@@ -21,6 +21,7 @@
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
   import type { PendingVideo } from "../../lib/conversation/videoUploads/contracts";
   import { formatVoiceTime, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
+  import { isDesktopWindow } from "../../lib/stage/frame.svelte";
 
   type Attributes = Record<string, string | boolean | undefined>;
   type Send = {
@@ -587,8 +588,18 @@
     <span>Drop to attach</span>
   </div>
 </div>
+{#if voice?.state.phase === "idle" && voice.state.startError}
+  <div class="chat-receipt" role="alert">
+    {#if voice.state.startError === "denied" && isDesktopWindow()}
+      Microphone access is off. Enable Panels in System Settings → Privacy &amp; Security → Microphone.
+    {:else}
+      The microphone could not start. Check your audio input and try again.
+    {/if}
+  </div>
+{/if}
 
 <style>
+  .chat-receipt { margin-top: var(--cv-s2); }
   .chat-ta:disabled { opacity: .6; }
   .sending-attachments { opacity: .6; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 

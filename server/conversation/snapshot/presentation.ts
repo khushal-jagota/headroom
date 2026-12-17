@@ -105,6 +105,13 @@ export function snapshot_json(
   return {
     backend_key: snapshot.backend_key,
     installed: snapshot.installed,
+    ...(facts.driver?.client.machine_named
+      ? {
+          machine_agent_name: snapshot.installed
+            ? (snapshot.available_models[0]?.display_name ?? null)
+            : null,
+        }
+      : {}),
     executable_path: snapshot.executable_path,
     version: snapshot.version,
     identity:

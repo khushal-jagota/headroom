@@ -14,9 +14,11 @@ type Version = { epoch: string; revision: string | null };
  */
 type Reading = { wanted: Version | true | null; settled: Promise<Reading | null> };
 
+/** Whether the body on screen is the server's. A body whose last read failed is not: the
+ *  error stays on screen until a read succeeds, even when the revision did not change. */
 function current(query: Query, version: Version | undefined): boolean {
   const data = query.state.data as ResourceQueryData | undefined;
-  return !!version && version.revision !== null && !!data &&
+  return !!version && version.revision !== null && !!data && query.state.status !== 'error' &&
     data.epoch === version.epoch && data.revision === version.revision;
 }
 

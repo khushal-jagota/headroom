@@ -1,5 +1,6 @@
 /** The six selected-conversation view routes. */
 import { is_record as object } from '../../core/records.ts';
+import { isDeepStrictEqual } from 'node:util';
 import { Readable } from 'node:stream';
 import { HttpError } from '../../core/http/errors.ts';
 import type { LiveFrame } from '../../live_updates/contracts.ts';
@@ -9,7 +10,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import type { Database, ReadSql, SqlValue } from '../../core/database/contracts.ts';
-import type { ConversationRecordStore } from '../record/contracts.ts';
+import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts.ts';
@@ -19,14 +20,17 @@ import type {
   ConversationViewPage,
   ConversationViewSnapshot,
   ConversationViewStatus,
+  HistoryMessageRows,
   ViewBodyReference,
   ViewHistoryScope,
   ViewMessageReceipt,
   ViewMessageReceipts,
   ViewPageCursor,
   ViewRetainedRange,
+  ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
+  ViewTailDelta,
 } from './contracts.ts';
 import { read_status } from './status.ts';
 import {
@@ -260,6 +264,36 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
   }
   return row.latest_sequence;
 }
+
+function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate'] {
+  return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
+}
+
+// Full already excludes withdrawn drafts and attempts replaced beyond this event page.
+export function history_message_rows(
+  runtime: Pick<ConversationViewRuntime, 'database' | 'prioritize_view'>,
+  conversation_id: string,
+  events: readonly Pick<StoredConversationEvent, 'sequence'>[],
+): HistoryMessageRows {
+  if (!events.length) return {};
+  try {
+    return runtime.database.read((sql) => {
+      view_coverage(sql, conversation_id);
+      const rows = sql.all<{ sequence: number; row_kind: ViewRowKind }>(
+        'SELECT sequence,row_kind FROM conversation_view_rows WHERE conversation_id=? AND removed=0 AND sequence BETWEEN ? AND ?',
+        [conversation_id, events[0].sequence, events.at(-1)!.sequence],
+      );
+      const messages: HistoryMessageRows = {};
+      for (const { sequence, row_kind } of rows) {
+        if (row_kind === 'agent_message' || is_message_outcome(row_kind))
+          messages[sequence] = row_kind;
+      }
+      return messages;
+    });
+  } catch (error) {
+    throw as_http_error(runtime, conversation_id, error);
+  }
+}
 function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
   return {
     conversation_id,
@@ -443,7 +477,9 @@ export async function* conversation_view_frames(
   control: {
     close?: () => void;
   } = {},
+  status_deltas = false,
 ): AsyncGenerator<LiveFrame | null> {
+  let previous: ConversationViewStatus | undefined;
   const turn_key = runtime.database.read(
     (sql) =>
       sql.get<{
@@ -461,6 +497,7 @@ export async function* conversation_view_frames(
     if (after === null) {
       const snapshot = await conversation_view_snapshot(runtime, conversation_id, lens, transcript);
       after = snapshot.coverage.through_sequence;
+      if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
       if (snapshot.page.items.length) {
         ranges = [
@@ -524,7 +561,21 @@ export async function* conversation_view_frames(
         return;
       }
       after = result.coverage.through_sequence;
-      yield frame('changes', result);
+      // A resumed subscription has no base, even if its cursor is current. Phones
+      // and older clients require a complete status on every frame.
+      const base = previous;
+      if (base) {
+        const { status, ...rows } = result;
+        const status_delta = Object.fromEntries(
+          Object.entries(status).filter(
+            ([key, value]) => !isDeepStrictEqual(value, base[key as keyof ConversationViewStatus]),
+          ),
+        );
+        yield frame('changes', { ...rows, status_delta } satisfies ViewTailDelta);
+      } else {
+        yield frame('changes', result);
+      }
+      if (status_deltas) previous = result.status;
     }
   } finally {
     subscription.close();
@@ -576,11 +627,16 @@ async function open_view_tail(
     after,
     ranges,
     control,
+    q.status_deltas === 'true',
   );
   return { frames, close: () => control.close?.() };
 }
 /** The socket answers a failed subscribe with the status that the route would send. */
-function as_http_error(runtime: ConversationViewRuntime, conversation_id: string, error: unknown) {
+function as_http_error(
+  runtime: Pick<ConversationViewRuntime, 'prioritize_view'>,
+  conversation_id: string,
+  error: unknown,
+) {
   if (error instanceof HttpFailure) return new HttpError(error.status, error.message);
   if (error instanceof ConversationViewUpgrading) {
     runtime.prioritize_view?.(conversation_id);
@@ -723,17 +779,12 @@ export function createConversationViewRoutes(
           for (const identity of new Set(identities)) {
             const row = sql.get<{
               sequence: number;
-              row_kind: ViewMessageReceipt['fate'];
+              row_kind: ViewRowKind;
             }>(
               "SELECT r.sequence,r.row_kind FROM conversation_view_lookups l JOIN conversation_view_rows r ON r.conversation_id=l.conversation_id AND r.sequence=l.source_sequence WHERE l.conversation_id=? AND l.lookup_kind='sender_message' AND l.lookup_id=? AND r.focus_visible=1 AND r.removed=0",
               [conversation_id, identity],
             );
-            if (
-              row &&
-              ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(
-                row.row_kind,
-              )
-            ) {
+            if (row && is_message_outcome(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,

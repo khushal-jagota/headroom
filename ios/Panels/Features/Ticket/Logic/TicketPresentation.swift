@@ -21,7 +21,7 @@ struct TicketPresentation {
         case "awaiting_approval", "status_awaiting_approval": prefix = "Waiting at"
         case "blocked": prefix = "Blocked on"
         case "errored": prefix = "Error working on"
-        case "assigned": prefix = "Your step:"
+        case "assigned": prefix = "Paired on"
         default:
             if ticket.stage == "needs_brief" { prefix = "Waiting for" }
             else if agentState == "setting_up" { prefix = "Setting up" }
@@ -43,7 +43,7 @@ struct TicketPresentation {
         return Array(manifest.stages.dropFirst(start)).filter { manifest.ceilingRange?.contains($0.id) == true }
     }
     var ceilingLabel: String {
-        ticket.ceiling == "none" ? "No further" : manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
+        manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
     }
     func holderLabel(_ holder: Principal) -> String { ticket.holderLabel(holder) }
     var holders: [Principal] { ticket.holders }
@@ -59,11 +59,7 @@ extension TicketDetail {
         }
     }
     var holders: [Principal] {
-        var result = [Principal(kind: "owner", id: "owner")]
-        if let managerId { result.append(Principal(kind: "manager", id: managerId)) }
-        result.append(Principal(kind: "chief", id: "chief"))
-        if !result.contains(ceilingHolder) { result.append(ceilingHolder) }
-        return result
+        [Principal(kind: "owner", id: "owner"), manager]
     }
 }
 

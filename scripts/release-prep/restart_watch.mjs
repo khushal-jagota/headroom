@@ -1,5 +1,5 @@
 // Keep one page open on the Chief on the COPY (loopback only) and record, every 100 ms, what the shell
-// shows: status card (connection state, status state, word), navigation-health line, dimming, the Chief
+// shows: status card (connection state, status state, word), navigation-health line, the Chief
 // pane's connection mark and its tail stream state. Only changes are kept, with wall-clock times (ms).
 // Masked screenshots on the first few changes. Ends after DURATION_S, or earlier when STOP_FILE exists.
 // Usage: PLAYWRIGHT_FROM=<dir> node restart_watch.mjs PORT CHIEF_CONVERSATION_ID DURATION_S OUT_DIR [STOP_FILE]
@@ -45,7 +45,6 @@ const read = (id) => page.evaluate((id) => {
     word: card?.querySelector('.status-word')?.textContent?.trim() ?? null,
     detail: card?.querySelector('.status-detail')?.textContent?.trim() ?? null,
     navigation: nav ? nav.textContent.trim() : null,
-    dimmed: !!main?.classList.contains('update-dimmed'),
     updating_class: !!main?.classList.contains('update-in-progress'),
     pane_connection_mark: p ? p.querySelectorAll('[data-conversation-connection]').length : null,
     pane_entry: p?.querySelector('[data-conversation-entry]')?.getAttribute('data-conversation-entry') ?? null,

@@ -100,9 +100,13 @@ export class ConversationState {
   late_steer_generation = 0;
   readonly late_steers = new Set<Promise<void>>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
-  /** The child whose agent heard that its native timer has no slot. */
-  told_native_timer_unprotected: BackendChild | null = null;
   child_is_quarantined = false;
+  stop_hold:
+    'pending' | 'publication_failed' | 'load_failed' | { interrupted_turn: number } | null = null;
+  interrupted_session: { process_identity?: string } | null = null;
+  get dispatch_blocked(): boolean {
+    return this.child_is_quarantined || this.stop_hold !== null;
+  }
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
@@ -139,7 +143,7 @@ export function state_holds_work_in_flight(state: ConversationState): boolean {
     state.late_steers.size ||
     state.backend_event_pump ||
     state.backend_events.length ||
-    state.child_is_quarantined ||
+    state.dispatch_blocked ||
     state.settlement_tasks.size
   );
 }

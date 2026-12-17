@@ -162,7 +162,7 @@ describe('bounded navigation owner',()=>{
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
       const base={wire_version:3 as const,projection_version:8 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
-        windows:[window('held')],counts:initial.content.counts,evictions:[]};
+        windows:[],window_order:['held'],counts:initial.content.counts,evictions:[]};
       connections[0].send({...base,event:'patch',view_id:initial.view_id,scope_generation:initial.scope_generation,
         coverage:{...continuity,revision:'2'},previous_coverage:initial.coverage,content_version:'old-scope',previous_content_version:initial.content_version,
         upserts:[{kind:'project',id:'p',value:{name:'renamed'}}]});

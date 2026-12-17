@@ -23,7 +23,10 @@ export function read_source(sql: ReadSql, id: string): MeasureSource {
     scope: { project_id: r.project_id, account: r.account },
     responsible: {
       kind: r.responsible_kind,
-      id: r.responsible_kind === 'chief' ? 'chief' : r.responsible_manager_id,
+      id:
+        r.responsible_kind === 'chief'
+          ? 'chief'
+          : (r.responsible_manager_id ?? r.responsible_ticket_id),
     },
     responsibility_revision: r.responsibility_revision,
     enabled: Boolean(r.enabled),

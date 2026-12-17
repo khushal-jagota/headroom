@@ -877,7 +877,7 @@
   --cv-placeholder: #9e9e9e;
 
   /* Ink */
-  --cv-ink: #ececec;          /* agent final messages, user words, status labels, secondary ink */
+  --cv-ink: #ececec;          /* headings, bold and table heads in messages, status labels, secondary ink */
   --cv-hover-ink: #ffffff;
   --cv-quiet-ink: #bdbdbd;    /* quiet buttons, icons */
   --cv-narration-ink: #c4c4c4;

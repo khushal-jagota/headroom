@@ -7,7 +7,10 @@
 import { expect, test, vi } from 'vitest';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { manager_agent_key } from '../managers/data.ts';
+import { message_content_text, text_message_content } from '../conversation/message_content.ts';
 import { TestClock } from '../core/clock.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { Mover } from './mover.ts';
@@ -78,8 +81,15 @@ test('a queued review that returns to the same holder names the latest mover', (
     'notice_occasion_ended',
   );
   const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
-  expect(current.message).toContain('You now hold the review of Test ticket.');
+  // The owner's takeover still reaches the Chief, before the newer review in the same batch.
+  expect(current.message).toContain(
+    `The user took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
+  );
   expect(current.message).not.toContain('The user moved the review');
+
+  // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
+  edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
+  expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
 });
 
 test('automatic work for new Tickets only offers their notices', () => {
@@ -109,27 +119,49 @@ test('automatic work for new Tickets only offers their notices', () => {
   expect(message).not.toContain('A source failed.');
 });
 
-test('a notice taken by a stopped process opens again when it never reached delivery', () => {
+test('the mover reopens unsent notices and reaches online Managers while offline notices wait', async () => {
   const db = fixture();
-  db.write((tx) =>
-    needs.write_source_failure_notice(tx, {
-      source_id: 'source',
-      episode: 1,
-      responsibility_revision: 1,
-      recipient: { kind: 'chief', id: 'chief' },
-      summary: 'A source failed.',
-      now,
-    }),
-  );
-  db.write((tx) =>
-    tx.run(
-      "UPDATE needs SET state='in_flight',submission_id='notice_lost' WHERE kind='source_failure_notice'",
-    ),
-  );
-  db.write((tx) => needs.release_unsent_submissions(tx, now));
-  expect(db.read((sql) => sql.all('SELECT state,submission_id FROM needs'))).toEqual([
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  for (let i = 0; i <= starts.limit; i++) {
+    const id = manager(db, `Manager ${i}`);
+    db.write((tx) => {
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
+        manager_agent_key(id),
+        i < starts.limit ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID,
+      ]);
+      needs.write_delivery_failure_notice(tx, {
+        submission_id: id,
+        sender: { kind: 'manager', id },
+        summary: i < starts.limit ? 'Offline' : 'Online',
+        now: now - starts.limit + i,
+      });
+      // A stopped process took these notices but never handed them to delivery.
+      expect(needs.claim_notice_submission(tx, { kind: 'manager', id }, { now })).not.toBeNull();
+    });
+  }
+  const system = new InMemoryConversationSystem();
+  const send = vi.spyOn(system, 'send');
+  const loop = new Mover({
+    database: db,
+    clock,
+    conversation_system: Object.assign(system, { start_admission: starts }),
+    assert_database_owned() {},
+    workspace_context: { db_path: fixture_path(db), workspace_root: null },
+  });
+  expect(db.read((sql) => sql.all('SELECT DISTINCT state,submission_id FROM needs'))).toEqual([
     { state: 'open', submission_id: null },
   ]);
+  for (let pass = 0; pass < 2; pass++) {
+    await loop.poll_once();
+    await loop.drain();
+  }
+  expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
+    expect.stringContaining('Online'),
+  ]);
+  expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
+    starts.limit,
+  );
 });
 
 /** A send back needs the Worker's conversation. */

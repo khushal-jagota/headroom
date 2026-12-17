@@ -4,7 +4,6 @@ import type { LaunchConfiguration } from '../drivers/core/launch_configuration.t
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
-export const NO_FURTHER = 'none';
 export class StoredTicketIntegrityError extends PlannerError {
   constructor(ticket_id: string, reason: string) {
     super('validation', 'Ticket integrity failure', { ticket_id, reason });
@@ -16,6 +15,7 @@ export interface DecisionCommand {
   decision: 'approve' | 'send_back';
   field: string;
   proposal_id: ProposalId;
+  kickoff_title?: string;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
@@ -155,6 +155,8 @@ export interface TicketDeletion {
 export interface TicketListFilters {
   manager: Principal | null;
   scope: TicketListScope;
+  machine_id: string | null;
+  unblocked: boolean;
   needs: readonly TicketNeed[];
   stages: readonly string[];
   excluded_stages: readonly string[];

@@ -18,5 +18,5 @@ const fields = [
   'write_revision',
 ] as const;
 export function measure_json(measure: Measure): Measure {
-  return ordered_record(measure, fields, 'Measure');
+  return ordered_record(measure, fields, 'Measure', ['manual_manager_id']);
 }

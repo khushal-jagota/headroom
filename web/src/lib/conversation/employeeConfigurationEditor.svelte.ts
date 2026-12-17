@@ -5,6 +5,7 @@ import { queryClient } from "../queryClient";
 import type { EmployeeConfigurationSnapshot } from "../types";
 import { resolveModelPicker } from "./modelPicker";
 import { type ConversationBackendKey } from "./wire";
+import { shownReadError } from '../connectionSign';
 
 /** Instance-local selection and persistence shared by Ticket setup and launch defaults. */
 export function createEmployeeConfigurationEditor(
@@ -77,7 +78,7 @@ export function createEmployeeConfigurationEditor(
     get snapshot() { return snapshot; },
     get picker() { return picker; },
     get loading() { return catalogue.isFetching; },
-    get backendsError() { return catalogue.error; },
+    get backendsError() { return shownReadError(catalogue.error, catalogue.data !== undefined); },
     get saving() { return saving; },
     get saveError() { return saveError; },
     loadBackends,

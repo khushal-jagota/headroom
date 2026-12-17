@@ -1,3 +1,4 @@
+import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
 import { cli_client_identity } from './client_identity.ts';
@@ -18,7 +19,7 @@ import {
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
 /** Role variables remain context. Only the launch credential authenticates transport. */
@@ -68,9 +69,13 @@ export function fail_validation(
     { cause: options.cause },
   );
 }
+// A move result also has an error field, containing text or null.
+export function is_failure_response(data: unknown): boolean {
+  return is_record(data) && is_record(data.error);
+}
 /** The error payload of a failed route response. The executor relay returns the same payload. */
 export function failure_payload(status: number, data: any, text: string): any {
-  return data && typeof data === 'object' && 'error' in data
+  return is_failure_response(data)
     ? data
     : { error: { code: 'http_error', message: `HTTP ${status}`, detail: data ?? text } };
 }
@@ -487,8 +492,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
     });
   }
   if (response.error !== null) fail_response(inv, 400, { error: response.error }, '');
-  if (response.result !== null && 'error' in response.result)
-    fail_response(inv, 400, response.result, '');
+  if (is_failure_response(response.result)) fail_response(inv, 400, response.result, '');
   return response.result;
 }
 export async function executor_request(
@@ -505,6 +509,11 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'simulator.clone' && response.unconfirmed != null)
+    fail_validation(
+      inv,
+      'The Mac did not confirm the clone. Check the simulator inventory before you retry.',
+    );
   if (payload.operation === 'message.attach' && response.unconfirmed != null)
     fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);
@@ -582,7 +591,7 @@ function json_response(
   } catch {
     /* A non-JSON response has no decoded data. */
   }
-  if (response.ok && !(data && typeof data === 'object' && 'error' in data)) return data;
+  if (response.ok && !is_failure_response(data)) return data;
   return fail_response(inv, response.status, data, text);
 }
 export async function upload_attachment(

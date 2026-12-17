@@ -43,13 +43,15 @@ import Observation
         }
         let microphone = await AVAudioApplication.requestRecordPermission()
         guard currentGeneration == capture.generation else { return }
-        guard speech, microphone else { error = "Speech access is off. Use the keyboard or enable access in Settings."; return }
+        guard speech, microphone else { error = "Speech access is off. Use the keyboard or enable access in Settings."; Haptics.play(.error); return }
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
-            error = "Speech is unavailable. Use the keyboard."; return
+            error = "Speech is unavailable. Use the keyboard."; Haptics.play(.error); return
         }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            // iOS mutes haptics while recording unless the session allows them.
+            try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
             let audio = AVAudioEngine()
             let buffer = SFSpeechAudioBufferRecognitionRequest()
@@ -82,8 +84,8 @@ import Observation
             audio.prepare(); try audio.start()
             recording = true; startedAt = Date(); error = nil
             awake.hold(self)
-            Haptics.light()
-        } catch { cancel(); self.error = "Speech could not start. Use the keyboard." }
+            Haptics.play(.press)
+        } catch { cancel(); self.error = "Speech could not start. Use the keyboard."; Haptics.play(.error) }
     }
     func stop() {
         guard recording else { return }
@@ -100,7 +102,7 @@ import Observation
         let words = capture.finish(generation: capture.generation) ?? ""
         let callback = insert
         cancel()
-        if words.isEmpty { if reportsSilence { error = "No speech heard. Try again." } }
+        if words.isEmpty { if reportsSilence { error = "No speech heard. Try again."; Haptics.play(.warning) } }
         else { callback?(words) }
     }
     /// Leaving keeps what was heard: the words so far go into the draft, as Stop puts them.

@@ -9,7 +9,6 @@ import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner } from '../core/authority/identity.ts';
 import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -32,7 +31,6 @@ export function create_server_move_owner_routes(
     app.post<{ Params: { machine_id: string } }>(
       '/machines/:machine_id/move',
       async (request, reply) => {
-        requireOwner(services.identity(request));
         const body = request.body as Record<string, unknown> | null;
         // The JSON intake keeps exact numbers; the port is a plain integer.
         const port = body?.port instanceof JsonNumber ? body.port.value : body?.port;
@@ -44,7 +42,6 @@ export function create_server_move_owner_routes(
       },
     );
     app.get('/server-move', async (request) => {
-      requireOwner(services.identity(request));
       return { move: coordinator.view() };
     });
     // Any caller over HTTPS: the old server's commit check tells the held server from itself.

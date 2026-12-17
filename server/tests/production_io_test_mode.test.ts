@@ -33,7 +33,7 @@ import { fetchRates } from '../conversation/usage/http.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 
 // Gap: ordinary Vitest/Pytest markers previously hid the PLAN_TEST_MODE=true guard mismatch.
-test('parsed test mode blocks production subprocess and HTTP doors without runner markers', async () => {
+test('a filtered probe can start only outside test mode, which also blocks HTTP', async () => {
   vi.stubEnv('VITEST', undefined);
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
   vi.stubEnv('PLAN_TEST_MODE', '0');
@@ -41,9 +41,32 @@ test('parsed test mode blocks production subprocess and HTTP doors without runne
     throw new Error('Unexpected recorded fetch call');
   });
   const children = new OneShotChildren();
-  const environment = new SubprocessBackendProbeEnvironment(children);
-  vi.stubEnv('PLAN_TEST_MODE', 'true');
+  vi.stubEnv('PARENT_API_KEY', 'synthetic');
+  const environment = new SubprocessBackendProbeEnvironment(children, {
+    PATH: '/synthetic/bin',
+    DRIVER_HOME: '/selected',
+    OTHER_HOME: '/other',
+    MACHINE_API_KEY: 'synthetic',
+  });
   try {
+    // Capture the real runner's spawn options before the test-mode guard blocks all I/O.
+    await expect(
+      environment.run(['recorded-provider', '--version'], {
+        timeout_seconds: 1,
+        home: {
+          environment_name: 'DRIVER_HOME',
+          default_path: '~',
+          isolated_directory_name: 'driver',
+        },
+      }),
+    ).rejects.toThrow('Unexpected recorded subprocess call');
+    expect(recording.spawn).toHaveBeenCalledWith(
+      'recorded-provider',
+      ['--version'],
+      expect.objectContaining({ env: { PATH: '/synthetic/bin', DRIVER_HOME: '/selected' } }),
+    );
+    recording.spawn.mockClear();
+    vi.stubEnv('PLAN_TEST_MODE', 'true');
     expect(() => new SubprocessBackendProbeEnvironment(children)).toThrow(
       'Production backend I/O is unavailable in tests',
     );

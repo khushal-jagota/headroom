@@ -371,7 +371,7 @@ test('a fields credential reaches the script, which signs its own App Store Conn
           fields: { key_id: 'SYNTHKEY01', issuer_id: 'synthetic-issuer', private_key },
         },
       },
-      { principal: OWNER, now: 1800000000, key_path },
+      { now: 1800000000, key_path },
     ),
   );
   const credentials: CredentialResolver = {

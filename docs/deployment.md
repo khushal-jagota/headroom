@@ -105,7 +105,7 @@ Publication never changes Tailscale Serve. A separate manual workflow restores t
 ## Decisions that shape it
 
 - Build once, prove those bytes, install the same bytes.
-- A push publishes. Only the owner's press installs.
+- A push publishes. Installation requires a separate action by the owner or the Chief on the owner’s behalf.
 - Running work never blocks, pauses, or delays an update. An update is a restart, and restart recovery resumes the work.
 - Do the slow work before the press: download, check, and unpack while Panels keeps working.
 - The installer depends on nothing it replaces: host Node, its own copy of its code, and its own service job.

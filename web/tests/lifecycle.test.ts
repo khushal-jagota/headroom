@@ -51,15 +51,9 @@ describe("ceiling picker choices", () => {
     }
   ));
 
-  it("omits stages the ticket has already left", () => {
-    const approving = ceilingPickerChoices(coding, "needs_implementation", true).map((option) => option.value);
-    const editing = ceilingPickerChoices(coding, "needs_implementation", false).map((option) => option.value);
-    expect(approving).toEqual(["needs_implementation", "needs_consequences", "done"]);
-    expect(editing).toEqual(["none", "needs_implementation", "needs_consequences", "done"]);
-    for (const passed of ["needs_brief", "needs_what_changes"]) {
-      expect(approving).not.toContain(passed);
-      expect(editing).not.toContain(passed);
-    }
+  it("offers only workflow stages from the current stage onward", () => {
+    const choices = ceilingPickerChoices(coding, "needs_implementation");
+    expect(choices.map((option) => option.value)).toEqual(["needs_implementation", "needs_consequences", "done"]);
   });
 });
 
