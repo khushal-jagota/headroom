@@ -15,7 +15,6 @@
   import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
-  import { askWaitingFor } from '../../../lib/conversation/dockPresentation';
   import ProjectedRow from './ProjectedRow.svelte';
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
@@ -109,19 +108,36 @@
     previousDisplay = retained;
     return retained;
   });
-  /** Turn timing has one place, the top of the turn. A running turn's head ("Working for
-   *  2m 14s" with its spinner) stands where "Worked for 7m" stands on a finished one, a pending
-   *  ask included; nothing counts at the tail of the transcript. */
-  const drawnSlots = $derived(displaySlots);
-  /** A turn the person stopped ends with its one line ("Stopped after 8m 45s"). Focus shows
-   *  only that line; Full also heads the turn with "Worked for …", as it does every turn. */
-  function headDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
-      return reader.lens === 'full' || !(item.settled && item.ending === 'interrupted');
+  const workTurn = $derived(reader.status?.rest.background_work);
+  const background = $derived(reader.status?.activity === 'background');
+  /** A turn has one line in the thread, "Worked for 7m", and it stands where the turn ended:
+   *  after the last item the turn drew, a message that steered into it included. While the
+   *  turn runs, its background work included, the thread draws no clock: the dock's row above
+   *  the message box says what the conversation is doing. A turn the person stopped ends with
+   *  its own stopped line ("Stopped after 8m 45s"), which already says how long it ran. */
+  function turnLineDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      const running = !item.settled || (background && workTurn?.key === item.key);
+      return !running && !item.stopped && item.ending !== 'interrupted';
   }
+  /** The thread's slots with each turn moved to just after the last slot of that turn. */
+  const drawnSlots = $derived.by(() => {
+      const turnOf = (item: ConversationViewItem | null): string | null =>
+          item === null ? null : item.kind === 'turn' ? item.key : item.turn_key;
+      const lastSlot = new Map<string, number>();
+      displaySlots.forEach((slot, index) => { const key = turnOf(slot.item); if (key !== null) lastSlot.set(key, index); });
+      const after = new Map<number, MessageDisplaySlot[]>();
+      const result: MessageDisplaySlot[] = [];
+      displaySlots.forEach((slot, index) => {
+          const end = slot.item?.kind === 'turn' ? lastSlot.get(slot.item.key) ?? index : index;
+          if (end > index) after.set(end, [...(after.get(end) ?? []), slot]);
+          else result.push(slot);
+          result.push(...(after.get(index) ?? []));
+      });
+      return result;
+  });
   function hasPresentation(item: ConversationViewItem): boolean {
       if (item.kind === 'turn')
-          return headDrawn(item)
-              && (!item.settled || !item.stopped || item.tool_call_count > 0 || item.folded_message_count > 0);
+          return turnLineDrawn(item);
       // In Full a run of more than one call is drawn as its summary line.
       if (item.kind === 'work_group')
           return reader.lens === 'full' && item.entry_count > 1;
@@ -140,7 +156,7 @@
   /** Where each drawn item stands in the thread's rhythm (design direction 2.5), from what
    *  it is and what was drawn before it. Items that draw nothing take no space. */
   type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
-  type Beat = 'prompt' | 'head' | 'work' | 'prose' | 'other';
+  type Beat = 'prompt' | 'end' | 'work' | 'prose' | 'other';
   /** The record kinds drawn as one conversation item row (icon · label · preview). */
   const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request']);
   const presentation = $derived.by(() => {
@@ -168,7 +184,7 @@
           let beat: Beat | null;
           if (slot.local !== null || item !== null && (isMessageRow(item) || item.kind === 'row' && item.row_kind === 'agent_turn_started')) beat = 'prompt';
           else if (item === null || !presentation.has(item.key)) beat = null;
-          else if (item.kind === 'turn') beat = 'head';
+          else if (item.kind === 'turn') beat = 'end';
           // Steps and every other one-row item stack as one list, row on row.
           else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
@@ -183,8 +199,8 @@
               : previous === 'prose' && (beat === 'prose' || agentStarted) ? 'break'
               // A message keeps its hover row's room under it (4 + 24, and 4 clear): what
               // follows it stands a turn's gap below, whatever it is.
-              : beat === 'prompt' || beat === 'head' || opens || messageBeat(previous) ? 'turn'
-              : previous === 'head' ? 'meta'
+              : beat === 'prompt' || opens || messageBeat(previous) ? 'turn'
+              : previous === 'end' ? 'turn'
               : beat === 'work' && previous === 'work' ? 'row'
               : 'block');
           previous = beat;
@@ -201,12 +217,6 @@
   const endsWithMessage = $derived(layout.endsWithMessage);
   const liveOutputDrawn = $derived(reader.lens === 'full' && (reader.status?.live_output?.byte_count ?? 0) > 0);
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
-  const workTurn = $derived(reader.status?.rest.background_work);
-  const background = $derived(reader.status?.activity === 'background');
-  const hiddenTurn = $derived(reader.lens === 'focus' && workTurn?.hidden_in_focus ? workTurn : null);
-  // Focus can keep a task row but drop its turn head. Keep the clock above that turn's work.
-  const firstWorkRow = $derived(hiddenTurn ? drawnSlots.find(({item}) =>
-      item?.kind === 'row' && item.turn_key === hiddenTurn.key && presentation.has(item.key)) : undefined);
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   // Bodies that stopped being true are dropped where they are held, so the rows that
@@ -265,12 +275,6 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
-{#snippet workHead()}
-  {#if hiddenTurn}
-    <TurnAnchor {activityUncertain} {destinationName} settled={!background}
-      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
-  {/if}
-{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
@@ -281,7 +285,6 @@
     {#each historyEdges.filter(boundary => boundary.direction === 'older' && boundary.anchorKey === item?.key) as boundary (`older:${boundary.scope.kind}:${boundary.scope.key}`)}
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
     {/each}
-    {#if slot === firstWorkRow}{@render workHead()}{/if}
     {#if slot.local !== null || item !== null && isMessageRow(item)}
       <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
         <ProjectedMessage item={item?.kind === 'row' ? item : null} local={slot.local} {reader} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
@@ -291,8 +294,8 @@
     <ViewItem itemKey={item.key} rhythm={rhythm.get(slot.key) ?? 'block'}>
       {#if item.kind==='turn'}
         <div use:demand={item}>
-          {#if headDrawn(item)}
-          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled && !(background && workTurn?.key === item.key)} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
+          {#if turnLineDrawn(item)}
+          <TurnAnchor durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
@@ -325,7 +328,6 @@
     <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
-  {#if !firstWorkRow}{@render workHead()}{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}

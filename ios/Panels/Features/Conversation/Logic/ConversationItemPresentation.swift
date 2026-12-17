@@ -253,19 +253,10 @@ enum ConversationItemPresentation {
         return said[range].trimmingCharacters(in: .whitespaces)
     }
 
-    /// The turn's head: running, waiting on the person, unknown, or how long it worked.
-    static func turnHead(settled: Bool, durationSeconds: Double?, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
-        if settled {
-            let seconds = Int(durationSeconds ?? 0)
-            return .init(mark: .icon(.check), words: seconds > 0 ? "Worked for " + ConversationItemPresentation.duration(seconds) : "Worked")
-        }
-        if activityUnknown { return .init(mark: nil, words: "Current activity is unknown") }
-        if let waitingFor { return .init(mark: .waiting, words: waitingFor) }
-        return .init(mark: .ring, words: "Working")
-    }
-
-    static func earlierMessages(_ count: Int) -> String {
-        count <= 0 ? "" : "\(count) earlier message\(count == 1 ? "" : "s")"
+    /// A finished turn's line: how long it worked.
+    static func workedLine(durationSeconds: Double?) -> ConversationStatusLine {
+        let seconds = Int(durationSeconds ?? 0)
+        return .init(mark: .icon(.check), words: seconds > 0 ? "Worked for " + ConversationItemPresentation.duration(seconds) : "Worked")
     }
 
     /// An own message's note, said under its bubble. A message that did not go out reads
