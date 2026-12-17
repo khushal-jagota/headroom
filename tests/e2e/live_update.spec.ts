@@ -11,7 +11,7 @@
  * DOM, never on a sleep.
  */
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { WAIT_MS, api, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
+import { WAIT_MS, api, captureSuccess, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
 
 const RECAP_SEED = 'Recap as it stood before anyone started typing.';
 const FIRST_HALF = ' Composed the first half,';
@@ -149,10 +149,9 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
   await assertSameDocument(page);
 });
 
-// Distinct risk: the page's one socket decides "Can't reach Panels". Only a real socket, held open by a
-// real server and cut by the browser's own route, shows the card at once and shows the screen
-// follow the server again after the page reopens the socket.
-test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_again', async ({ server, newContext }) => {
+// The timer test covers short drops. Only a real reconnect proves that the open
+// Ticket clears the warning and receives later changes without a reload.
+test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again', async ({ server, newContext }) => {
   const ticketId = (
     await cli(server, ['ticket', 'create', '--input-json', '-'], {
       stdin: JSON.stringify({
@@ -166,9 +165,12 @@ test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_a
   ).id as string;
   const context = await newContext();
   const sockets: WebSocketRoute[] = [];
-  await context.routeWebSocket(/\/api\/live$/, (socket) => {
-    socket.connectToServer();
+  const reconnect = Promise.withResolvers<void>();
+  await context.routeWebSocket(/\/api\/live$/, async (socket) => {
     sockets.push(socket);
+    // The automatic retry normally succeeds before the five-second warning.
+    if (sockets.length > 1) await reconnect.promise;
+    socket.connectToServer();
   });
   const page = await openPage(
     context,
@@ -177,16 +179,21 @@ test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_a
     `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`,
   );
   expect(sockets).toHaveLength(1);
-  // The shell draws the card in two places. Either one shows the state.
-  const card = page.locator('.status-card[data-connection-status]').first();
-  await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
-  await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: 2_000 });
-  await expect(card).toContainText("Can't reach Panels");
-  // The card is the one signal: the navigation line does not report the same drop.
-  await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
-  // The page opens a new socket on its own, and the card goes.
-  await expect(card).not.toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
+  await markPage(page);
+  const card = page.locator('.status-card[data-connection-status]:visible').first();
+  try {
+    await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
+    await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
+    await expect(card).toContainText("Can't reach Panels");
+    await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
+    await captureSuccess(page, 'live-socket-unreachable.png');
+  } finally {
+    reconnect.resolve();
+  }
+  await expect(card).toBeHidden({ timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Socket drop after' });
   await page.locator('.ticket-title', { hasText: 'Socket drop after' }).waitFor({ state: 'visible', timeout: WAIT_MS });
+  await assertSameDocument(page);
+  await captureSuccess(page, 'live-socket-recovered.png');
 });
