@@ -116,6 +116,12 @@ struct ConversationHeldScroll {
         guard let page, !page.requested else { return }
         self.page?.requested = true
         seek(page.id)
+        // Loading can finish long before SwiftUI lays out the insertion.
+        // Give the seek its full time even on a slow first layout.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            self?.expirePage(page.token)
+        }
     }
 
     func expirePage(_ token: UUID) {

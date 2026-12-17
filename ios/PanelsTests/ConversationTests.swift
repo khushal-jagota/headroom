@@ -1609,6 +1609,7 @@ import UniformTypeIdentifiers
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r11")
+        XCTAssertEqual(model.olderPageRevision, 0, "A trim changed the first key without requesting a page seek")
         XCTAssertEqual(model.items.last?.key, "r310")
         XCTAssertFalse(model.waitingForTrim)
         model.setThreadMoving(true)
@@ -1648,10 +1649,14 @@ import UniformTypeIdentifiers
         try await append(303...303)
         XCTAssertEqual(model.items.last?.key, "r302")
         model.resumeWindowIfReady(followingLatest: true)
+        XCTAssertTrue(model.reopenAtLatest)
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(204...303)), using: service)
         XCTAssertEqual(model.items.count, 100, "Following can reopen at Latest without choosing a trim edge")
         XCTAssertEqual(model.items.last?.key, "r303")
+        XCTAssertFalse(model.reopenAtLatest, "The recovery snapshot must consume the permission")
+        _ = await model.applyTail(.snapshot(try page(250...304)), using: service)
+        XCTAssertEqual(model.items.first?.key, "r204", "A later snapshot with no measurements keeps older history")
         XCTAssertFalse(model.waitingForTrim)
         model.conversationID = "conv_3"
         model.beginTail()
@@ -1674,6 +1679,9 @@ import UniformTypeIdentifiers
             row["order"] = ["sequence": index, "slot": 0]
             return row
         }
+        let unmeasured = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(records).utf8)).page.items
+        XCTAssertNil(ConversationRetention.retain(unmeasured, bodies: [:], visible: []))
+        XCTAssertNil(ConversationRetention.retain(unmeasured, bodies: [:], visible: ["gone"]))
         await service.setSnapshot(Self.snapshot(records))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.items.count, 300)
@@ -1682,6 +1690,7 @@ import UniformTypeIdentifiers
         let page = ConversationPage(items: try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items, older: nil)
         await service.setPage(page)
         await model.loadOlder(using: service)
+        XCTAssertEqual(model.olderPageRevision, 1)
         XCTAssertEqual(model.items.count, 300)
         XCTAssertTrue(model.items.contains { $0.id == "row-21" })
         XCTAssertEqual(model.items.first?.id, "row-1")
@@ -1697,7 +1706,7 @@ import UniformTypeIdentifiers
                 sourceSequence: item.sourceSequence, body: .init(kind: "deferred", value: nil,
                     reference: .init(bodyId: item.key, version: "v", byteCount: 120 * 1024, mediaType: "application/json")), order: item.order)
         }
-        let retained = ConversationRetention.retain(deferred, bodies: expanded, visible: ["row-26"], preferOlder: false)
+        let retained = try XCTUnwrap(ConversationRetention.retain(deferred, bodies: expanded, visible: ["row-26"]))
         XCTAssertNotNil(retained.bodies["row-26"], "The visible expansion wins the shared body budget")
         XCTAssertLessThan(retained.bodies.count, expanded.count, "Decoded expansions share the inline-body budget")
         XCTAssertNotNil(retained.items.first { $0.id == "row-21" }?.body?.reference, "Evicted expanded content retains its server reference")
@@ -1705,7 +1714,8 @@ import UniformTypeIdentifiers
             ConversationItem(kind: "row", key: "inline-\(index)", senderMessageId: nil, turnKey: nil,
                 sourceSequence: nil, body: .init(kind: "inline", value: large, reference: nil), order: nil)
         } + [deferred.first { $0.key == "row-26" }!]
-        let visibleExpansion = ConversationRetention.retain(pressure, bodies: ["row-26": large], visible: ["row-26"], preferOlder: false)
+        XCTAssertNil(ConversationRetention.retain(pressure, bodies: [:], visible: ["gone"]), "The byte limit needs an anchor too")
+        let visibleExpansion = try XCTUnwrap(ConversationRetention.retain(pressure, bodies: ["row-26": large], visible: ["row-26"]))
         XCTAssertNotNil(visibleExpansion.bodies["row-26"], "Offscreen inline rows yield space to a visible expansion")
         XCTAssertTrue(visibleExpansion.removedOldest)
         XCTAssertEqual(visibleExpansion.items.last?.key, "row-26")
@@ -1737,12 +1747,12 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.rows.last?.text, "Read message")
         XCTAssertEqual(model.items.map(\.key), ["earlier", "large", "second"])
         XCTAssertNotNil(model.items.last?.body?.reference)
-        let retained = ConversationRetention.retain(model.items, bodies: ["large": body, "second": body], visible: ["large", "second"], preferOlder: false, oversizedKey: "second")
+        let retained = try XCTUnwrap(ConversationRetention.retain(model.items, bodies: ["large": body, "second": body], visible: ["large", "second"], oversizedKey: "second"))
         XCTAssertEqual(retained.items.map(\.key), ["earlier", "large", "second"])
         XCTAssertEqual(Set(retained.bodies.keys), ["second"])
-        let overCap = ConversationRetention.retain(model.items, bodies: ["second": body], visible: ["second"], preferOlder: false, oversizedKey: "second") { key, _ in
+        let overCap = try XCTUnwrap(ConversationRetention.retain(model.items, bodies: ["second": body], visible: ["second"], oversizedKey: "second") { key, _ in
             key.hasPrefix("expanded:") ? ConversationRetention.oversizedBodyLimit + 1 : 100
-        }
+        })
         XCTAssertTrue(overCap.bodies.isEmpty, "The visible exception still enforces the 2 MB cap")
         XCTAssertEqual(overCap.items.map(\.key), ["earlier", "large", "second"])
     }

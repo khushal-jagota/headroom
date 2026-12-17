@@ -66,7 +66,7 @@ import UniformTypeIdentifiers
             items = saved.page.items; older = saved.page.older
             loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
             admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
-            retainDisplay()
+            retainDisplay(openingAtLatest: true)
         }
         syncOutbox(savedWork: savedWork)
     }
@@ -145,6 +145,7 @@ import UniformTypeIdentifiers
     private var windowState = WindowState.current {
         didSet {
             guard oldValue != windowState else { return }
+            if oldValue == .needsSnapshot { reopenAtLatest = false }
             snapshotTimeout?.cancel()
             if !waitingForTrim {
                 latestDelay?.cancel()
@@ -176,7 +177,7 @@ import UniformTypeIdentifiers
         scopeRevision += 1
     }
     @ObservationIgnored private var threadMoving = false
-    @ObservationIgnored private var reopenAtLatest = false
+    @ObservationIgnored private(set) var reopenAtLatest = false
     private var deferredReadSequence = 0
     var waitingForTrim: Bool { windowState == .waitingForRest || windowState == .needsSnapshot }
 
@@ -289,19 +290,24 @@ import UniformTypeIdentifiers
     private func needsTrim(_ next: [ConversationItem], sizes: [String: (body: ConversationBody, count: Int)]) -> Bool {
         if next.count > ConversationRetention.itemLimit { return true }
         let result = ConversationRetention.retain(next, bodies: expandedBodies, visible: visibleRows,
-            preferOlder: false, oversizedKey: oversizedBodyKey) { [self] key, body in
+            oversizedKey: oversizedBodyKey) { [self] key, body in
             if let size = sizes[key] ?? displayByteSizes[key], size.body == body { return size.count }
             return (try? displayByteEncoder.encode(body).count) ?? 0
         }
+        guard let result else { return true }
         return result.removedOldest || result.removedNewest
     }
 
-    private func retainDisplay(preferOlder: Bool = false) {
-        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, preferOlder: preferOlder, oversizedKey: oversizedBodyKey) { [self] key, body in
+    private func retainDisplay(openingAtLatest: Bool = false) {
+        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
             if let previous = displayByteSizes[key], previous.body == body { return previous.count }
             let count = (try? displayByteEncoder.encode(body).count) ?? 0
             displayByteSizes[key] = (body, count)
             return count
+        }
+        guard let retained else {
+            deferWindow(items)
+            return
         }
         if retained.removedOldest, let first = retained.items.first?.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
             older = ConversationCursor(projectionVersion: projection, lens: lens.rawValue,
@@ -553,6 +559,7 @@ import UniformTypeIdentifiers
     var sending = false
     private(set) var sendFailure: String?
     var loadingOlder = false
+    private(set) var olderPageRevision = 0
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
         let id: String
@@ -1331,7 +1338,7 @@ import UniformTypeIdentifiers
             if items != scopedItems { items = scopedItems }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
             admitHistoryScope(snapshot.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(snapshot.page.items.map(\.key)))
-            retainDisplay()
+            retainDisplay(openingAtLatest: !sameWindow || previous.isEmpty)
             reconcileItems()
             scopedTranscriptGeneration = generation
             transcriptReadFailed = false
@@ -1590,7 +1597,8 @@ import UniformTypeIdentifiers
             pageProjectionVersion = page.projectionVersion ?? cursor.projectionVersion
             currentRemoteKeys.formUnion(page.items.map(\.key))
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
-            retainDisplay(preferOlder: true)
+            retainDisplay()
+            if !earlier.isEmpty { olderPageRevision += 1 }
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }

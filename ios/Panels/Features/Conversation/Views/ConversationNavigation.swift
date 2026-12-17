@@ -487,10 +487,6 @@ struct ConversationThread: View {
                                         readingRow.page = .init(id: id, screen: place.onScreen)
                                     }
                                 }
-                                if let token = readingRow.page?.token {
-                                    try? await Task.sleep(for: .milliseconds(500))
-                                    readingRow.expirePage(token)
-                                }
                             }
                         }
                             .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
@@ -509,7 +505,7 @@ struct ConversationThread: View {
                     }
                     ForEach(layout.shown) { row in
                         if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
-                        threadRow(row, layout: layout, proxy: proxy)
+                        threadRow(row, layout: layout)
                     }
                     // Status also names requests outside the retained transcript.
                     ForEach(requests, id: \.rowKey) { request in
@@ -539,7 +535,7 @@ struct ConversationThread: View {
                 }
             }
             .onAppear { appeared = true }
-            .onChange(of: model.items.first?.key) { _, _ in
+            .onChange(of: model.olderPageRevision) { _, _ in
                 readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
             }
             .onDisappear {
@@ -667,7 +663,7 @@ struct ConversationThread: View {
         .reviewArtifactLinks(dock: .conversation(owner))
     }
 
-    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout, proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if row.own { Spacer(minLength: 28) }
@@ -693,7 +689,7 @@ struct ConversationThread: View {
                 return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY + gap,
                                                     onScreen: onScreen.minY + gap, bottomOnScreen: onScreen.maxY,
                                                     gap: gap)
-            } action: { place in hold(row.id, place: place, proxy: proxy) }
+            } action: { place in hold(row.id, place: place) }
             .onDisappear {
                 readingRow.places[row.id] = nil
                 updateVisibleRows()
@@ -708,7 +704,7 @@ struct ConversationThread: View {
     /// above it changes height or leaves the kept window. The scroll place moves by exactly
     /// as much as that row moved in the content. While the list scrolls, its own height
     /// guesses are its business: a correction then would fight the finger or the fling.
-    private func hold(_ id: String, place: ConversationReadingRow.Place, proxy: ScrollViewProxy) {
+    private func hold(_ id: String, place: ConversationReadingRow.Place) {
         let previous = readingRow.places[id]
         readingRow.places[id] = place
         let visible = readingRow.isVisible(place)
@@ -721,7 +717,6 @@ struct ConversationThread: View {
         // A page of unseen rows gives the lazy stack only an estimate. Make
         // it lay out the named row, then restore the inset in that same pass.
         if readingRow.page?.id == id {
-            readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
             if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
             return
         }
