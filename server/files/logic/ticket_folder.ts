@@ -8,6 +8,7 @@
 import { dirname, join } from 'node:path';
 
 export const ARTIFACTS_DIRECTORY = 'artifacts';
+export const BUILD_CACHE_DIRECTORY = 'build-cache';
 export const WORKTREE_DIRECTORY = 'worktree';
 
 export function ticket_folder(tickets_root: string, ticket_id: string): string {

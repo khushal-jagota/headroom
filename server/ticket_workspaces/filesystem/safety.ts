@@ -4,7 +4,11 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
-import { WORKTREE_DIRECTORY, ticket_worktree } from '../../files/logic/ticket_folder.ts';
+import {
+  BUILD_CACHE_DIRECTORY,
+  WORKTREE_DIRECTORY,
+  ticket_worktree,
+} from '../../files/logic/ticket_folder.ts';
 import type {
   WorkspaceMarker,
   WorkspaceOptions,
@@ -125,7 +129,8 @@ async function workspace_safety_problem(
   } catch (error) {
     return `cannot inspect workspace: ${String(error)}`;
   }
-  const match = ticket_match.exec(root.split(sep).at(-1)!);
+  const owner_root = basename(root) === BUILD_CACHE_DIRECTORY ? dirname(root) : root;
+  const match = ticket_match.exec(basename(owner_root));
   // A checkout that names another Ticket can be that Ticket's work, live on another machine.
   if (match)
     try {
@@ -348,7 +353,7 @@ export async function clear_served_files(
  * Every directory is opened without following its final component. Descendant
  * names resolve through that held descriptor even if an ancestor is replaced.
  */
-async function remove_anchored(
+export async function remove_anchored(
   root: string,
   signal?: AbortSignal,
   identity?: { dev: number; ino: number },
