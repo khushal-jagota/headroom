@@ -7,6 +7,16 @@ struct ConversationThreadLayout {
     private(set) var steps: [String: [ConversationRow]] = [:]
     private(set) var gapAbove: [String: CGFloat] = [:]
 
+    static let dividerHeight: CGFloat = 16
+    static let contentSpacing: CGFloat = 6
+
+    /// An older reply can add a divider inside the former first row.
+    /// Keep the text below it at the same position on screen.
+    func textInset(for row: ConversationRow) -> CGFloat {
+        let divider = row.breakBefore ? Self.dividerHeight + Self.contentSpacing : 0
+        return (gapAbove[row.id] ?? 0) + divider
+    }
+
     private enum Beat { case prompt, head, work, prose, other }
 
     init(rows: [ConversationRow], lens: ConversationLens) {
