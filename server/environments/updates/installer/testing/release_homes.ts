@@ -14,8 +14,8 @@ import { export_goal_files, remove_goal_files } from '../../retired_goal_files.t
 import { prepare_assertions } from './upgrade_assertions.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
-// A published update can wait uninstalled. Use the actual seeds on main's first-parent
-// history, never a schema reconstructed with the candidate's copy of the old steps.
+// An installed home can lag behind main. Read each starting schema from main's first-parent
+// history. For legacy folders, replay the steps up to the Manager preparation release below.
 export function release_seeds(): ApplicationSchemaSeed[] {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();

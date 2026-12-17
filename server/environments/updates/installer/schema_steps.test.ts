@@ -25,6 +25,7 @@ import {
   createReadAccess,
   SEED_STATEMENT_QUERY,
 } from '../../../core/database/index.ts';
+import { SCHEMA_STEPS } from '../../../core/database/schema_steps/contracts.ts';
 import { require_upgrade_assertions } from './testing/upgrade_assertions.ts';
 import {
   check_upgraded_home,
@@ -506,18 +507,17 @@ it('node-v2 launches the schema child with the lock fd and refuses pending steps
   }));
 
 // The in-process step tests cannot catch a missed export, move or cleanup in the actual update.
-const seeds = release_seeds();
-const preparation = seeds.find((seed) => seed.alembicRevision === manager_preparation)!;
-const oldest = seeds.at(-1)!;
-// Also cover a direct upgrade with goals but no Manager folders, where the candidate owns the export.
-const upgrades = [
-  ...seeds.map((seed) => ({ seed, with_folders: true })),
-  { seed: oldest, with_folders: false },
-];
-
 it(
   'upgrades used release databases and files through startup and reverses the Manager move on rollback',
   async () => {
+    const seeds = release_seeds();
+    const preparation = seeds.find((seed) => seed.alembicRevision === manager_preparation)!;
+    const oldest = seeds.at(-1)!;
+    // Also cover a direct upgrade with goals but no Manager folders, where the candidate owns the export.
+    const upgrades = [
+      ...seeds.map((seed) => ({ seed, with_folders: true })),
+      { seed: oldest, with_folders: false },
+    ];
     require_upgrade_assertions(seeds[0].alembicRevision);
     const failures: string[] = [];
     for (const { seed, with_folders } of upgrades) {
@@ -565,7 +565,9 @@ it(
     }
     if (failures.length) throw new Error('Failed release upgrades\n' + failures.join('\n'));
   },
-  upgrades.length * 15_000,
+  // Vitest needs the timeout at collection, before this test reads Git history.
+  // Allow for every possible release seed (baseline plus each step) and one direct upgrade.
+  (SCHEMA_STEPS.length + 2) * 5_000,
 );
 
 it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>
