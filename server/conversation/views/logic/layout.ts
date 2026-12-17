@@ -2,6 +2,7 @@
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
 import { sent_at_milliseconds } from './bodies.ts';
+import type { ToolRunCounts } from '../../../../web/src/lib/conversation/toolRunKind.ts';
 import type { EventEffect } from '../projection_contracts.ts';
 
 export interface Source {
@@ -43,7 +44,9 @@ export interface GroupRecord {
   source_sequence: number;
   changed_sequence: number;
   turn_key: string | null;
+  entry_count: number;
   entries: RowRecord[];
+  prefix?: ToolRunCounts;
   ending_sequence: number | null;
 }
 export interface Candidate {
@@ -62,6 +65,7 @@ export interface Segment {
   groups: Map<string, GroupRecord>;
   turn: TurnRecord | null;
   candidates: Candidate[];
+  pending_send: boolean;
 }
 
 // A command can arrive on either side of the message it sent. An unmatched
@@ -89,15 +93,40 @@ function pair_messages(events: Source[]) {
       } else messages++;
     }
   }
+  return calls.size > 0;
 }
 
-export function layout(first: number, last: number, events: Source[]): Segment {
-  pair_messages(events);
-  const rows = new Map<number, RowRecord>(),
+// A subscription only needs the rows that can still contribute to status or
+// the next run of calls. Historical pages always start from the event record.
+export interface OpenTurn {
+  first: number;
+  last: number;
+  turn: TurnRecord;
+  rows: Map<number, RowRecord>;
+  group?: GroupRecord;
+  tool?: RowRecord;
+}
+
+export function layout(first: number, last: number, events: Source[], prior?: OpenTurn): Segment {
+  const pending_send = pair_messages(events);
+  const rows = new Map<number, RowRecord>(prior?.rows),
     groups = new Map<string, GroupRecord>();
   const candidates: Candidate[] = [];
-  let turn: TurnRecord | null = null,
-    group: GroupRecord | null = null;
+  let turn: TurnRecord | null = prior?.turn ?? null,
+    group: GroupRecord | null = prior?.group ?? null;
+  if (group) groups.set(group.key, group);
+  if (prior?.tool && prior.tool.changed_sequence > prior.last) {
+    const tool = prior.tool;
+    candidates.push({
+      kind: 'row',
+      changes_focus: true,
+      key: 'e' + tool.sequence,
+      sequence: tool.sequence,
+      slot: 1,
+      changed_sequence: tool.changed_sequence,
+      removed: false,
+    });
+  }
   const end = events.at(-1);
   const ending = end?.payload.kind === 'turn_ended' ? end : null;
   const opening = events.find((e) => e.effect.opens_turn && !e.removed)?.sequence;
@@ -128,11 +157,13 @@ export function layout(first: number, last: number, events: Source[]): Segment {
             source_sequence: sequence,
             changed_sequence: changed,
             turn_key: row.turn_key,
+            entry_count: 0,
             entries: [],
             ending_sequence: opening && sequence < opening ? null : (ending?.sequence ?? null),
           };
           groups.set(group.key, group);
         }
+        group.entry_count++;
         group.entries.push(row);
         group.changed_sequence = Math.max(changed, group.ending_sequence ?? 0);
         row.work_group_key = group.key;
@@ -216,7 +247,7 @@ export function layout(first: number, last: number, events: Source[]): Segment {
       removed: false,
     });
   candidates.sort((a, b) => a.sequence - b.sequence || a.slot - b.slot);
-  return { first, last, turn, groups, rows, candidates };
+  return { first, last, turn, groups, rows, candidates, pending_send };
 }
 
 // Pages and live changes must admit exactly the same members.
@@ -249,6 +280,6 @@ export function belongs(
   return (
     full &&
     group.entries.at(-1) === row &&
-    (group.entries.length === 1 || (!group.ending_sequence && (!stopped || !group.turn_key)))
+    (group.entry_count === 1 || (!group.ending_sequence && (!stopped || !group.turn_key)))
   );
 }

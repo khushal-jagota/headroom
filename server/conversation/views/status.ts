@@ -155,9 +155,9 @@ export function read_status(
     permission_ids?: readonly string[];
     input_ids?: readonly string[];
   },
+  view = new Selection(sql, conversation_id),
 ): ConversationViewStatus {
   const { running, permission_ids = [], input_ids = [] } = options;
-  const view = new Selection(sql, conversation_id);
   let newest: Segment | undefined,
     head: Segment | undefined,
     full: RowRecord | undefined,

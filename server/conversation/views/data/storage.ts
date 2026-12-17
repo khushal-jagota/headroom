@@ -21,12 +21,19 @@ import type {
   ViewBodyChunk,
   ViewBodyReference,
   ViewHistoryScope,
-  ViewWorkGroupCallSummary,
   ViewPageCursor,
   ViewRowBody,
 } from '../contracts.ts';
 import { Selection } from './selection.ts';
-import type { RowRecord, TurnRecord, GroupRecord, Candidate, Segment } from '../logic/layout.ts';
+import type {
+  RowRecord,
+  TurnRecord,
+  GroupRecord,
+  Candidate,
+  Segment,
+  OpenTurn,
+} from '../logic/layout.ts';
+import { event_has_rest_text } from '../logic/rest.ts';
 import { row_body } from '../logic/bodies.ts';
 import {
   countToolRun,
@@ -281,13 +288,14 @@ function read_group(
     order: { sequence: row.source_sequence, slot: 0 },
     changed_through_sequence: row.changed_sequence,
     turn_key: row.turn_key,
-    entry_count: row.entries.length,
+    entry_count: row.entry_count,
     latest_entry_key: `e${row.entries.at(-1)!.sequence}`,
     settled: row.ending_sequence !== null || (!!options.stopped && row.turn_key !== null),
   };
   // Full draws a run of more than one call closed, as one line that says what it did.
-  if (options.lens === 'full' && row.entries.length > 1) {
-    group.call_summary = read_call_summary(sql, conversation_id, row, options);
+  if (options.lens === 'full' && row.entry_count > 1) {
+    const counts = read_call_summary(sql, conversation_id, row, options);
+    group.call_summary = { kinds: counts.kinds, failed_count: counts.failedCount };
   }
   return group;
 }
@@ -297,7 +305,7 @@ function read_call_summary(
   conversation_id: string,
   group: GroupRecord,
   options: { stopped?: boolean; backend_key: BackendInstanceId },
-): ViewWorkGroupCallSummary {
+) {
   const calls: ToolRunCall[] = [];
   for (const row of group.entries) {
     // Successful calls need no output to classify the run. Failures need
@@ -325,8 +333,45 @@ function read_call_summary(
       });
     }
   }
-  const counted = countToolRun(calls);
-  return { kinds: counted.kinds, failed_count: counted.failedCount };
+  return countToolRun(calls, group.prefix);
+}
+
+// Keep only the status witnesses, unfinished requests and the tip of a
+// tool run. A later result for any other call takes the full query path.
+export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn | undefined {
+  const segment = view.newest();
+  if (!segment?.turn || segment.turn.ending_sequence || segment.pending_send) return;
+  const { first, last, turn } = segment;
+  const all = [...segment.rows.values()];
+  const tool = all.findLast((row) => row.row_kind === 'tool_call' && row.turn_key === turn.key);
+  const last_key = all.findLast((row) => row.row_kind !== 'token_usage')?.work_group_key;
+  const group = last_key ? segment.groups.get(last_key) : undefined;
+  if (group && group.entries.length > 1) {
+    if (lens === 'full')
+      group.prefix = read_call_summary(
+        view.sql,
+        view.id,
+        { ...group, entries: group.entries.slice(0, -1) },
+        { backend_key: view.backend },
+      );
+    group.entries = group.entries.slice(-1);
+  }
+  const keep = new Set([
+    tool,
+    all.findLast((row) => row.row_kind === 'prompt' || row.row_kind === 'agent_turn_started'),
+    all.findLast((row) => event_has_rest_text(row.payload)),
+    all.findLast((row) => row.effect.focus_visible && event_has_rest_text(row.payload)),
+    all.findLast((row) => row.row_kind !== 'token_usage'),
+  ]);
+  const rows = new Map<number, RowRecord>();
+  for (const row of all)
+    if (
+      keep.has(row) ||
+      (!row.settlement_sequence &&
+        (row.row_kind === 'permission_ask' || row.row_kind === 'user_input'))
+    )
+      rows.set(row.sequence, row);
+  return { first, last, turn, rows, tool, group };
 }
 
 export function render_item(

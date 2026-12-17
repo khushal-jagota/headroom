@@ -39,6 +39,7 @@ import {
   ViewBodyChanged,
   body_content,
   render_item,
+  open_turn,
   encode_wire,
   iter_body_content,
   read_body_chunk,
@@ -292,15 +293,23 @@ export async function conversation_view_snapshot(
   conversation_id: string,
   lens: ConversationViewLens,
   transcript: boolean,
+  prior?: ReturnType<typeof open_turn>,
 ): Promise<ConversationViewSnapshot> {
   const facts = await runtime_facts(runtime, conversation_id);
   return runtime.database.read((sql) => {
     const coverage = view_coverage(sql, conversation_id);
-    const status = read_status(sql, conversation_id, lens, runtime.live_tail.views, {
-      running: facts.running,
-      permission_ids: facts.permissions,
-      input_ids: facts.inputs,
-    });
+    const status = read_status(
+      sql,
+      conversation_id,
+      lens,
+      runtime.live_tail.views,
+      {
+        running: facts.running,
+        permission_ids: facts.permissions,
+        input_ids: facts.inputs,
+      },
+      new Selection(sql, conversation_id, prior?.last === coverage ? prior : undefined),
+    );
     const page = transcript
       ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending })
       : empty_page(conversation_id, lens);
@@ -314,12 +323,12 @@ export function conversation_view_changes(
   after: number,
   ranges: ViewRetainedRange[],
   status: ConversationViewStatus,
+  view = new Selection(sql, conversation_id),
 ): ViewTailChanges | null {
-  const coverage = view_coverage(sql, conversation_id);
+  const coverage = view.latest;
   if (after < 0 || after > coverage) {
     return null;
   }
-  const view = new Selection(sql, conversation_id);
   let count = 0;
   const upserts: ConversationViewItem[] = [];
   const removed: string[] = [];
@@ -425,9 +434,12 @@ export async function* conversation_view_frames(
   status_deltas = false,
 ): AsyncGenerator<LiveFrame | null> {
   let previous: ConversationViewStatus | undefined;
+  // One continuation per subscription. Never retain a database reader.
+  let prior: ReturnType<typeof open_turn>;
   const turn_key = runtime.database.read((sql) => {
     const view = new Selection(sql, conversation_id);
-    const turn = view.at(view.latest)?.turn;
+    const turn = view.newest()?.turn;
+    prior = open_turn(view, lens);
     return turn && !turn.ending_sequence ? turn.key : null;
   });
   const subscription = runtime.live_tail.views.subscribe(conversation_id, lens, {
@@ -437,7 +449,13 @@ export async function* conversation_view_frames(
   control.close = () => subscription.close();
   try {
     if (after === null) {
-      const snapshot = await conversation_view_snapshot(runtime, conversation_id, lens, transcript);
+      const snapshot = await conversation_view_snapshot(
+        runtime,
+        conversation_id,
+        lens,
+        transcript,
+        prior,
+      );
       after = snapshot.coverage.through_sequence;
       if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
@@ -467,12 +485,25 @@ export async function* conversation_view_frames(
       const current_after: number = after ?? 0;
       const result: ViewTailChanges | null = runtime.database.read(
         (sql): ViewTailChanges | null => {
-          const status = read_status(sql, conversation_id, lens, runtime.live_tail.views, {
-            running: facts.running,
-            permission_ids: facts.permissions,
-            input_ids: facts.inputs,
-          });
+          const view = new Selection(
+            sql,
+            conversation_id,
+            prior?.last === current_after ? prior : undefined,
+          );
+          const status = read_status(
+            sql,
+            conversation_id,
+            lens,
+            runtime.live_tail.views,
+            {
+              running: facts.running,
+              permission_ids: facts.permissions,
+              input_ids: facts.inputs,
+            },
+            view,
+          );
           if (!transcript) {
+            prior = open_turn(view, lens);
             return {
               kind: 'changes' as const,
               conversation_id,
@@ -480,7 +511,7 @@ export async function* conversation_view_frames(
               projection_version: VIEW_PROJECTION_VERSION,
               lens,
               from_sequence: current_after,
-              coverage: { through_sequence: view_coverage(sql, conversation_id) },
+              coverage: { through_sequence: view.latest },
               upserts: [],
               scope_changes: [],
               removed_keys: [],
@@ -488,14 +519,17 @@ export async function* conversation_view_frames(
               status,
             };
           }
-          return conversation_view_changes(
+          const changes = conversation_view_changes(
             sql,
             conversation_id,
             lens,
             current_after,
             ranges,
             status,
+            view,
           );
+          prior = open_turn(view, lens);
+          return changes;
         },
       );
       if (result === null) {

@@ -7,7 +7,14 @@ import { conversation_event_payload_from_canonical_json as decode } from '../../
 import { PROMPT_OUTCOMES } from '../../record/data/sender.ts';
 import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
 import { event_effect } from '../logic/effects.ts';
-import { layout, belongs, type Segment, type Source, type Candidate } from '../logic/layout.ts';
+import {
+  layout,
+  belongs,
+  type Segment,
+  type OpenTurn,
+  type Source,
+  type Candidate,
+} from '../logic/layout.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
 import { TIMELINE_TURN_BATCH } from '../configuration.ts';
 
@@ -40,7 +47,10 @@ export class Selection {
   readonly id: string;
   readonly backend: BackendInstanceId;
   readonly latest: number;
-  constructor(sql: ReadSql, id: string) {
+  private head?: Segment;
+  private prior?: OpenTurn;
+  constructor(sql: ReadSql, id: string, prior?: OpenTurn) {
+    this.prior = prior;
     this.sql = sql;
     this.id = id;
     const record = sql.get<{ backend_key: BackendInstanceId; latest_sequence: number }>(
@@ -97,8 +107,9 @@ export class Selection {
       return;
     return match;
   }
-  private resolve(events: Source[], first: number, last: number) {
+  private resolve(events: Source[], first: number, last: number, prior?: OpenTurn) {
     const open = new Map<string, Source>();
+    if (prior?.tool) open.set('tool:' + prior.tool.effect.lookup_id, prior.tool);
     for (const fact of events) {
       const { effect, sequence, payload } = fact;
       if (effect.sender_message_id) {
@@ -167,27 +178,22 @@ export class Selection {
           fact.changed_sequence = next;
         }
       }
-    return layout(first, last, events);
+    return layout(first, last, events, prior);
   }
-  private batch(sequence: number, older: boolean, count: number): Segment[] {
-    const first = this.edge(sequence, true, older ? count : 1) + 1;
-    const last = this.edge(sequence, false, older ? 1 : count);
+  private sources(first: number, last: number) {
     const facts = this.sql.all<Fact>(
       `SELECT sequence,created_at,kind,
         CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload
         FROM conversation_events
-      WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND kind NOT IN ('plan_updated','dangerous_mode_released','explicit_reply_missing','answer_applied') ORDER BY sequence`,
+      WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND kind NOT IN ('plan_updated','dangerous_mode_released','explicit_reply_missing') ORDER BY sequence`,
       [this.id, first, last],
     );
-    let start = first,
-      events: Source[] = [];
-    const segments: Segment[] = [];
-    for (const row of facts) {
+    return facts.map((row): Source => {
       const payload = decode(row.kind, row.payload);
       const subagent =
         (payload.kind === 'tool_call_started' || payload.kind === 'background_task_started') &&
         launches_subagent(payload, this.backend);
-      events.push({
+      return {
         payload,
         sequence: row.sequence,
         created_at: row.created_at,
@@ -198,8 +204,18 @@ export class Selection {
         tool_status: null,
         changed_sequence: row.sequence,
         removed: false,
-      });
-      if (payload.kind === 'turn_ended') {
+      };
+    });
+  }
+  private batch(sequence: number, older: boolean, count: number): Segment[] {
+    const first = this.edge(sequence, true, older ? count : 1) + 1;
+    const last = this.edge(sequence, false, older ? 1 : count);
+    let start = first,
+      events: Source[] = [];
+    const segments: Segment[] = [];
+    for (const row of this.sources(first, last)) {
+      events.push(row);
+      if (row.payload.kind === 'turn_ended') {
         segments.push(this.resolve(events, start, row.sequence));
         events = [];
         start = row.sequence + 1;
@@ -278,8 +294,48 @@ export class Selection {
         sequence = this.nextFocus(sequence, older);
     }
   }
+  // Common streaming events extend a turn without revisiting its prefix.
+  // A retry, paired send, late settlement or turn boundary can change
+  // earlier rows. In those cases use the ordinary complete turn read.
+  private extend(prior: OpenTurn) {
+    const events = this.sources(prior.last + 1, this.latest);
+    let tool =
+      prior.tool?.settlement_sequence === null &&
+      (!prior.tool.work_group_key || prior.group?.key === prior.tool.work_group_key)
+        ? prior.tool.effect.lookup_id
+        : null;
+    for (const e of events) {
+      switch (e.payload.kind) {
+        case 'tool_call_started':
+          if (e.sends_message) return;
+          tool = e.payload.tool_call_id;
+          break;
+        case 'tool_call_finished':
+          if (e.payload.tool_call_id !== tool) return;
+          tool = null;
+          break;
+        case 'agent_message':
+        case 'message_to_owner':
+        case 'message_to_agent':
+        case 'token_usage':
+        case 'context_compacted':
+        case 'model_changed':
+        case 'system_notice':
+          break;
+        default:
+          return;
+      }
+    }
+    return this.resolve(events, prior.first, this.latest, prior);
+  }
+
+  newest() {
+    return (this.head ??=
+      (this.prior && this.prior.last <= this.latest ? this.extend(this.prior) : undefined) ??
+      this.at(this.latest));
+  }
   *recent(lens: ConversationViewLens) {
-    const newest = this.at(this.latest);
+    const newest = this.newest();
     if (!newest) return;
     yield newest;
     yield* this.segments(newest.first - 1, true, lens);
@@ -324,7 +380,10 @@ export class Selection {
   // A tail must revisit an earlier segment when a new fact changes a row there.
   *affected(after: number) {
     const visited = new Set<number>();
-    for (const s of this.segments(after + 1, false)) {
+    if (after >= this.latest) return;
+    const current =
+      this.head && after >= this.head.first - 1 ? [this.head] : this.segments(after + 1, false);
+    for (const s of current) {
       yield s;
       if (s.first <= 1) continue;
       const prior = new Set<number>();

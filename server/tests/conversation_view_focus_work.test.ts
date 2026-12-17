@@ -1,3 +1,5 @@
+import { belongs } from '../conversation/views/logic/layout.ts';
+import { TIMELINE_TURN_BATCH } from '../conversation/views/configuration.ts';
 import { Selection } from '../conversation/views/data/selection.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test } from 'vitest';
@@ -9,7 +11,7 @@ import {
 } from '../conversation/record/codec.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
-import { read_page } from '../conversation/views/data/storage.ts';
+import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
@@ -143,7 +145,7 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     'agent_message',
     { content: [{ piece: 'text', text }] },
   ];
-  const database = projected([
+  const history: typeof events = [
     events[0],
     narration('Looking'),
     events[1],
@@ -157,7 +159,8 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     ],
     ['tool_call_finished', { tool_call_id: 't3', tool_call_status: 'completed', detail: 'x' }],
     ...events.slice(5),
-  ]);
+  ];
+  const database = projected(history);
   database.read((sql) => {
     const timeline = read_page(sql, 'c', 'full');
     expect(timeline.items.map((item) => item.key)).toEqual([
@@ -205,11 +208,39 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
       new Set(timeline.items.map((item) => item.key)),
     );
   });
+
+  // Reuse the same history one event at a time. Compare an uninterrupted
+  // subscriber with a new reader, including the failed call and turn end.
+  const growing = projected([]);
+  const tails = new Map<string, ReturnType<typeof open_turn>>();
+  history.forEach(([kind, payload], after) => {
+    growing.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES('c',?,?,?,?)", [
+        after + 1,
+        kind,
+        JSON.stringify(payload),
+        101 + after,
+      ]);
+      tx.run("UPDATE conversations SET latest_sequence=? WHERE conversation_id='c'", [after + 1]);
+    });
+    growing.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const view = new Selection(sql, 'c', tails.get(lens));
+        const current = read_status(sql, 'c', lens, live, { running: true }, view);
+        const fresh = read_status(sql, 'c', lens, live, { running: true });
+        expect(current).toEqual(fresh);
+        expect(conversation_view_changes(sql, 'c', lens, after, [], current, view)).toEqual(
+          conversation_view_changes(sql, 'c', lens, after, [], fresh),
+        );
+        tails.set(lens, open_turn(view, lens));
+      }
+    });
+  });
 });
 
 // The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
 // pinned here, at the rule, rather than through each lens.
-test('Focus holds what was said and the work beside the turn, by the one shared rule', () => {
+test('Focus seeks in both directions match a full walk of the visibility fixtures', () => {
   const chief = { kind: 'chief', id: 'chief' };
   const cases: [ConversationEventKind, object, boolean, boolean][] = [
     ['command_reply', { reply_text: 'Compacted.' }, false, true],
@@ -268,6 +299,34 @@ test('Focus holds what was said and the work beside the turn, by the one shared 
     expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
     expect([kind, event_effect(payload, subagent).focus_visible]).toEqual([kind, shown]);
   }
+  // Put each kind beyond two silent batches. A shortcut that drops a newly
+  // visible kind must disagree with the unfiltered walk in both directions.
+  const gap = Array.from({ length: TIMELINE_TURN_BATCH * 2 + 1 }, () => events[6]);
+  const isolated: typeof events = [...gap];
+  for (const [kind, value] of cases) isolated.push([kind, value], ...gap);
+  for (const event of [
+    ...events,
+    ['turn_ended', { ending: 'failed', error_summary: 'Stopped' }] as (typeof events)[number],
+  ])
+    isolated.push(event, ...gap);
+  projected(isolated, 'claude').read((sql) => {
+    const view = new Selection(sql, 'c');
+    for (const older of [true, false]) {
+      const walk = (seek: boolean) => {
+        const keys: string[] = [];
+        for (const segment of view.segments(
+          older ? view.latest : 1,
+          older,
+          seek ? 'focus' : undefined,
+        ))
+          for (const item of segment.candidates)
+            if (belongs(segment, item, 'focus', { kind: 'timeline', key: null }, false))
+              keys.push(item.key);
+        return keys;
+      };
+      expect(walk(true)).toEqual(walk(false));
+    }
+  });
 });
 
 // The pairing is order-dependent writer state: the record can land before the machine
