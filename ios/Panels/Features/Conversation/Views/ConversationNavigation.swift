@@ -533,7 +533,6 @@ struct ConversationThread: View {
                 readingRow = ConversationReadingRow()
                 position.scrollTo(edge: .bottom)
             }
-            .onChange(of: model.lens) { _, _ in visibleRowIDs = [] }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
             .contentMargins(.top, 12, for: .scrollContent)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -644,7 +643,9 @@ struct ConversationThread: View {
                 return ConversationReadingRow.Place(top: $0.frame(in: .named(ConversationReadingRow.space)).minY,
                                                     onScreen: onScreen.minY, bottomOnScreen: onScreen.maxY)
             } action: { place in hold(row.id, place: place) }
-            .onDisappear { readingRow.places[row.id] = nil }
+            // A row that leaves the thread, such as on a switch of view, takes its mark with it.
+            // A row that stays on screen keeps its mark: it reports again only when it moves.
+            .onDisappear { readingRow.places[row.id] = nil; visibleRowIDs.remove(row.id) }
     }
 
     /// Keeps the row being read where it is on screen while the reader is still and a row
