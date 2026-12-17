@@ -3,7 +3,7 @@ import type { UpdateAttemptView } from '../../../server/environments/updates/vie
 import { UpdateConnectionError, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
 import { installedAtLeast, serverUpdateNotice } from './logic';
-import { RUN_POLL_MS, SERVER_REPLY_TIMEOUT_MS } from './configuration';
+import { RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
 
 const macCheckError = 'The Mac app could not check for updates.';
 type Target = NonNullable<ConfirmedUpdate['server']>;
@@ -73,7 +73,7 @@ export function desktopUpdateRun({
 
   async function reachableStatus(api: DesktopUpdateServer, target: Target, signal: AbortSignal): Promise<DesktopServerStatus> {
     const deadline = Date.parse(target.deadline ?? '');
-    const timeout = Date.now() + SERVER_REPLY_TIMEOUT_MS;
+    const timeout = Date.now() + UPDATE_WAIT_MS;
     for (;;) {
       signal.throwIfAborted();
       try {
@@ -114,6 +114,7 @@ export function desktopUpdateRun({
 
   async function followServer(record: ConfirmedUpdate, target: Target, api: DesktopUpdateServer,
     retry: Retry, signal: AbortSignal): Promise<boolean> {
+    let stepTimeout = Date.now() + UPDATE_WAIT_MS;
     for (;;) {
       const current = await reachableStatus(api, target, signal);
       signal.throwIfAborted();
@@ -122,8 +123,14 @@ export function desktopUpdateRun({
         finish(record);
         return false;
       }
-      if (record.failure || record.step === 'mac') return !record.failure;
+      if (record.failure) return false;
+      const missingReceipt = !target.receipt;
       const receipt = accept(record, target, current.attempt);
+      if (missingReceipt && Date.parse(receipt.deadline_at ?? '') <= Date.now()) {
+        finish(record);
+        return false;
+      }
+      if (record.step === 'mac' && current.app_sha === target.to && receipt.state === 'done') return true;
       if (receipt.state === 'failed') {
         const canRetry = current.allowed_actions.includes('retry') && current.writes_admitted;
         if (retry === 'server' && canRetry) {
@@ -140,6 +147,7 @@ export function desktopUpdateRun({
       const complete = receipt.state === 'done' && current.writes_admitted && current.app_sha === target.to;
       const step = complete ? 'machines' : 'server';
       if (record.step !== step) {
+        stepTimeout = Date.now() + UPDATE_WAIT_MS;
         record.step = step;
         store.save(record);
       }
@@ -162,6 +170,10 @@ export function desktopUpdateRun({
         if (rows.every((row, index) => row?.state === 'current' &&
           (!target.machines[index]!.target_build_id || row.build_id === target.machines[index]!.target_build_id))) return true;
       }
+      // A reachable server can keep reporting an offline machine indefinitely.
+      const until = complete ? stepTimeout : Date.parse(target.deadline ?? '') || stepTimeout;
+      if (Date.now() >= until) throw new Error(complete
+        ? 'The selected machines have not finished the update.' : 'The server has not finished the update.');
       await delay(signal);
     }
   }

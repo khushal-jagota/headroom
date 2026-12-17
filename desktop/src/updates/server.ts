@@ -19,16 +19,15 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
+      // A connection can close after the headers but before the receipt arrives.
+      if (response.ok) return await response.json();
     } catch (cause) {
       throw new UpdateConnectionError('Panels cannot reach its server.', { cause });
     }
     if (response.status === 502 || response.status === 503 || response.status === 504)
       throw new UpdateConnectionError('Panels cannot reach its server.');
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new Error(body?.detail ?? body?.error?.message ?? `The server refused the update (${response.status}).`);
-    }
-    return response.json();
+    const refusal = await response.json().catch(() => null);
+    throw new Error(refusal?.detail ?? refusal?.error?.message ?? `The server refused the update (${response.status}).`);
   }
   return {
     status: (signal) => request('', signal) as Promise<DesktopServerStatus>,

@@ -513,7 +513,7 @@ test('the first reply from a superseding build clears the cover without an insta
 
 test('a missing reply cannot trap the user and a previous attempt cannot satisfy the press', async t => {
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
-  const { SERVER_REPLY_TIMEOUT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
   const store = diskStore(t);
   const record = savedRun();
   record.server.receipt = null;
@@ -522,7 +522,7 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
   let offline = true;
   const run = testRun({
     store, address: () => home, changed: () => {},
-    delay: async () => t.mock.timers.tick(SERVER_REPLY_TIMEOUT_MS),
+    delay: async () => t.mock.timers.tick(UPDATE_WAIT_MS),
     server: () => ({ status: async () => {
       if (offline) throw new UpdateConnectionError('offline');
       return { app_sha: 'next', attempt: { attempt_id: 'prior', from_sha: 'old', to_sha: 'next' } };
@@ -539,4 +539,70 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
   assert.match(run.view().detail, /different update attempt/);
   assert.equal(run.dismiss(), true);
   assert.equal(store.load(home), null);
+});
+
+test('a lost receipt that already expired clears without a Mac install', async t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  record.server.receipt = null;
+  store.save(record);
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    server: () => ({ status: async () => ({
+      app_sha: 'next', writes_admitted: true,
+      attempt: { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: '2001-01-01T00:00:00Z' },
+      machines: [{ attempt_id: 'receipt', machine_id: 'desk', state: 'current', build_id: 'new' }],
+    }) }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  assert.equal(run.current(), false);
+  assert.equal(store.load(home), null);
+});
+
+test('a reachable server with a stalled machine offers retry and exit', async t => {
+  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const store = diskStore(t);
+  store.save({ ...savedRun(), step: 'machines' });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    delay: async () => t.mock.timers.tick(UPDATE_WAIT_MS),
+    server: () => ({ status: async () => ({
+      app_sha: 'next', writes_admitted: true,
+      attempt: { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: null },
+      machines: [{ attempt_id: 'receipt', machine_id: 'desk', state: 'waiting' }],
+    }) }),
+  });
+  run.restore('0.0.1');
+  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null });
+  run.resume();
+  await settle();
+  assert.match(run.view().detail, /selected machines/);
+  assert.equal(run.view().retry, true);
+  assert.equal(run.dismiss(), true);
+});
+
+test('a disconnect after successful headers counts as a lost reply', async () => {
+  const Module = require('node:module');
+  const load = Module._load;
+  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/server.js');
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === path) {
+      if (request === '../client_identity') return { desktopIdentityHeaders: () => ({}) };
+      if (request === 'electron') return { net: { fetch: async () => ({
+        ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
+      }) } };
+    }
+    return load.call(this, request, parent, ...rest);
+  };
+  try {
+    const api = require(path).desktopUpdateServer(home);
+    await assert.rejects(api.install({ app_sha: 'old', available: { app_sha: 'next' } }, new AbortController().signal),
+      UpdateConnectionError);
+  } finally {
+    Module._load = load;
+  }
 });
