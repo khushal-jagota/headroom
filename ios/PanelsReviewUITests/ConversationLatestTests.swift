@@ -25,7 +25,11 @@ final class ConversationLatestTests: XCTestCase {
         // Touch-down should not offer a jump when the newest message is in sight.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.7)).press(forDuration: 0.8)
         let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 24)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        // XCTest's .slow can coast past the 120-point threshold even on this short path.
+        start.press(
+            forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 24)),
+            withVelocity: XCUIGestureVelocity(rawValue: 40), thenHoldForDuration: 0.2
+        )
         let appeared = latest.waitForExistence(timeout: 1)
         if !baseline { XCTAssertFalse(appeared, "A tiny scroll should not show Latest") }
         thread.swipeDown(velocity: .slow)
