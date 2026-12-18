@@ -850,12 +850,13 @@ test('decisions split from their Worker brief, keep through storage, and every t
       read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'work_group' ? [] : [item.key],
       );
-    // The first turn keeps its line in Focus, though its rows leave. The decision row shows
-    // without a line, as its turn showed none before.
-    expect(keys('focus')).toEqual(['turn:e1', 'e4']);
+    // The first turn keeps its line in Focus, though its rows leave. The decision row is a row
+    // of its turn, so that turn ends with its line after it. The opener with no decision
+    // draws nothing in Focus, so its turn draws no line and no gap.
+    expect(keys('focus')).toEqual(['turn:e1', 'e4', 'turn:e4']);
     // Team brings the agents' messages back, keeps every turn line where Focus has it, and
     // shows a received decision as Focus does. Its live changes admit the same rows.
-    expect(keys('team')).toEqual(['e1', 'turn:e1', 'e2', 'e4']);
+    expect(keys('team')).toEqual(['e1', 'turn:e1', 'e2', 'e4', 'turn:e4']);
     const changed = conversation_view_changes(
       sql,
       'c',
@@ -929,4 +930,94 @@ test('decisions split from their Worker brief, keep through storage, and every t
     );
     expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
   }
+  every_drawn_row_has_its_turn_line();
 });
+
+// Risk: a lens draws a turn's rows but not its line, so a gap between turns says nothing.
+// Web and iPhone both draw a gap where the turn changes, and both read these pages, so the
+// pages must carry a turn's line wherever they carry a row of it.
+function every_drawn_row_has_its_turn_line() {
+  const ended = (ending: string): [ConversationEventKind, unknown] => [
+    'turn_ended',
+    { ending, error_summary: ending === 'failed' ? 'Rate limited' : null },
+  ];
+  const subagent = (id: string): [ConversationEventKind, unknown][] => [
+    ['tool_call_started', { tool_call_id: id, title: 'Agent', tool_kind: 'other', detail: null }],
+    ['background_task_started', { task_id: `task-${id}`, task_description: id, tool_call_id: id }],
+    ['tool_call_finished', { tool_call_id: id, tool_call_status: 'completed', detail: 'started' }],
+  ];
+  const step = opener([]);
+  const chief = {
+    sender_label: 'Chief',
+    content: [{ piece: 'text', text: 'Go' }],
+    mode: 'queue',
+    sender: { kind: 'chief', id: 'chief' },
+  };
+  const woken = (reason: string): [ConversationEventKind, unknown] => [
+    'agent_turn_started',
+    { turn_number: 1, reason },
+  ];
+  const database = projected(
+    [
+      // An owner's turn that answers.
+      ...events,
+      // A step turn that only starts a subagent: the gap that stood alone in Focus.
+      ['prompt', step],
+      ...subagent('a'),
+      ['agent_message', { content: [{ piece: 'text', text: 'Note' }] }],
+      ended('completed'),
+      // A step turn that draws nothing in Focus or Team: no line and no gap there.
+      ['prompt', step],
+      ['agent_message', { content: [{ piece: 'text', text: 'Note' }] }],
+      ended('completed'),
+      // A turn the agent started when a subagent finished, then one that was stopped.
+      [
+        'background_task_ended',
+        { task_id: 'task-a', task_description: 'a', task_status: 'completed' },
+      ],
+      woken('Background task "a" completed'),
+      ...subagent('b'),
+      ended('completed'),
+      woken('Background task "b" completed'),
+      ended('interrupted'),
+      // A Chief's turn that failed.
+      ['prompt', chief],
+      ...subagent('c'),
+      ended('failed'),
+    ],
+    'claude',
+  );
+  database.read((sql) => {
+    for (const lens of ['focus', 'team', 'full'] as const) {
+      const items = read_page(sql, 'c', lens).items;
+      const turns = new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.key] : [])));
+      for (const item of items) {
+        if (item.kind !== 'row') continue;
+        // A row that opens a turn belongs to it; a row between turns belongs to none.
+        const opens = item.row_kind === 'prompt' || item.row_kind === 'agent_turn_started';
+        const turn = item.turn_key ?? (opens ? `turn:e${item.order.sequence}` : null);
+        if (turn !== null)
+          expect(turns, `${lens}: ${item.key} draws without its turn's line`).toContain(turn);
+      }
+      // The step turn that drew nothing in the lens has no line there.
+      expect(turns.has('turn:e14'), lens).toBe(lens === 'full');
+      // Live changes admit the same turns as the page.
+      const changed = conversation_view_changes(
+        sql,
+        'c',
+        lens,
+        0,
+        [
+          {
+            scope: { kind: 'timeline', key: null },
+            first: { sequence: 0, slot: 0 },
+            last: { sequence: 99, slot: 1 },
+          },
+        ],
+        { stopped_without_ending: false } as Parameters<typeof conversation_view_changes>[5],
+      )!;
+      const live = changed.scope_changes[0].item_keys.filter((key) => key.startsWith('turn:'));
+      expect(live.sort(), lens).toEqual([...turns].sort());
+    }
+  });
+}

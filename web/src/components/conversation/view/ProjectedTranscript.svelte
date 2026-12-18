@@ -110,14 +110,28 @@
   });
   const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
+  /** The newest turn held: the one the dock's row speaks for. */
+  const newestTurnKey = $derived.by(() => {
+      let newest: ConversationViewItem | null = null;
+      for (const item of everyItem.values())
+          if (item.kind === 'turn' && (newest === null || compareItems(item, newest) > 0)) newest = item;
+      return newest?.key ?? null;
+  });
   /** A turn has one line in the thread, "Worked for 7m", and it stands where the turn ended:
-   *  after the last item the turn drew, a message that steered into it included. While the
-   *  turn runs, its background work included, the thread draws no clock: the dock's row above
-   *  the message box says what the conversation is doing. A turn the person stopped ends with
-   *  its own stopped line ("Stopped after 8m 45s"), which already says how long it ran. */
+   *  after the last item the turn drew, a message that steered into it included. A turn's gap
+   *  never stands without it. While the newest turn runs, its background work included, the
+   *  thread draws no clock: the dock's row above the message box says what the conversation is
+   *  doing. A later turn ends that: an earlier turn whose background work still runs then ends
+   *  with its line too, counting ("Working for 9m") until that work ends. A turn the person
+   *  stopped ends with its own stopped line ("Stopped after 8m 45s"), which already says how
+   *  long it ran. */
   function turnLineDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
-      const running = !item.settled || (background && workTurn?.key === item.key);
+      const running = !item.settled || (stillWorking(item) && item.key === newestTurnKey);
       return !running && !item.stopped && item.ending !== 'interrupted';
+  }
+  /** Whether this settled turn's background work still runs. */
+  function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      return background && workTurn?.key === item.key;
   }
   /** The thread's slots with each turn moved to just after the last slot of that turn. */
   const drawnSlots = $derived.by(() => {
@@ -322,7 +336,7 @@
       {#if item.kind==='turn'}
         <div use:demand={item}>
           {#if turnLineDrawn(item)}
-          <TurnAnchor durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds}/>
+          <TurnAnchor {activityUncertain} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
