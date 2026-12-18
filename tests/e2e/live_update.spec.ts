@@ -10,6 +10,8 @@
  * Waits are on the browser's own counters (`window.__plannerDebug`) plus the resulting
  * DOM, never on a sleep.
  */
+import { update_card } from '../../server/environments/updates/logic/card.ts';
+import type { MachineUpdateState, UpdateCardFacts } from '../../server/environments/updates/view_contracts.d.ts';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { WAIT_MS, api, captureSuccess, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
 
@@ -196,4 +198,69 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   await page.locator('.ticket-title', { hasText: 'Socket drop after' }).waitFor({ state: 'visible', timeout: WAIT_MS });
   await assertSameDocument(page);
   await captureSuccess(page, 'live-socket-recovered.png');
+  await test.step('the recovered sidebar takes over a late machine after reload', () => checkMachineRetry(page));
 });
+
+// Use the same live connection and sidebar. Only the update responses are fictional.
+async function checkMachineRetry(page: Page): Promise<void> {
+  const sha = await page.locator('meta[name="panels-app-sha"]').getAttribute('content') || '2'.repeat(40);
+  const desk: MachineUpdateState = {
+    machine_id: 'desk', name: 'Desk', platform: 'linux', present: false, state: 'waiting',
+    attempt_id: 'install', request_id: 'first', changed: true, build_id: 'old', target_build_id: 'new',
+    can_retry: false, detail: null,
+  };
+  const older = { ...desk, machine_id: 'other', name: 'Other', attempt_id: 'earlier' };
+  let installing = true;
+  await page.route('**/api/updates', async route => {
+    const facts: UpdateCardFacts = {
+      state: installing ? 'updating' : 'up_to_date', app_sha: sha, available: null, allowed_actions: [],
+      attempt: {
+        attempt_id: 'install', from_sha: '1'.repeat(40), to_sha: sha, state: installing ? 'installing' : 'done',
+        detail: null, deadline_at: null, interruption: null,
+      },
+      detail: null, interruption: { stops_agents: false, agents: [], machine_ids: [] },
+      machines: [desk, older], available_machines: [], client_versions: [], writes_admitted: !installing,
+    };
+    await route.fulfill({ json: { ...facts, deadline_at: null, write_pause_reason: installing ? 'update' : null,
+      card: update_card(facts) } });
+  });
+  await page.reload();
+  const cover = page.locator('[data-update-cover][open]');
+  await expect(cover).toHaveAttribute('data-update-phase', 'updating', { timeout: WAIT_MS });
+
+  // A short false success can disappear before the retry button is visible.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-update-phase="done"], [data-status-state="done"]'))
+        document.documentElement.dataset.sawSuccess = 'yes';
+    }).observe(document, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ['data-update-phase', 'data-status-state'] });
+  });
+  installing = false;
+  await page.reload();
+  await page.locator('[data-update-attempt="install"]').first().waitFor({ state: 'attached' });
+  await expect(cover).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(page.locator('html')).not.toHaveAttribute('data-saw-success', 'yes');
+
+  desk.state = 'failed';
+  desk.present = desk.can_retry = true;
+  const retry = page.locator('[data-status-action="retry_machines"]:visible').first();
+  await expect(retry).toHaveText("Desk didn't update", { timeout: WAIT_MS });
+  await captureSuccess(page, 'machine-retry.png');
+  const retryPath = '**/api/updates/attempts/install/machines/desk/retry';
+  await page.route(retryPath, async route => {
+    desk.state = 'updating';
+    desk.can_retry = false;
+    desk.request_id = 'second';
+    await route.fulfill({ json: { machine: desk } });
+  });
+  const [request] = await Promise.all([page.waitForRequest(retryPath), retry.click()]);
+  expect(request.method()).toBe('POST');
+  await expect(retry).toBeHidden({ timeout: WAIT_MS });
+  await expect(page.locator('html')).not.toHaveAttribute('data-saw-success', 'yes');
+  desk.state = 'current';
+  desk.changed = false;
+  desk.build_id = desk.target_build_id;
+  await expect(page.locator('[data-status-state="done"]:visible').first()).toHaveText('Updated', { timeout: WAIT_MS });
+  await captureSuccess(page, 'machine-updated.png');
+}
