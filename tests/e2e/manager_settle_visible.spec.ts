@@ -107,6 +107,20 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('new-tab', tab);
       await tab.close();
       expect(new URL(page.url()).hash).not.toContain(String(ticket.id));
+      // A Ticket's menu waits for the Ticket's data. A press elsewhere meanwhile ends it, so a
+      // slow load never opens it late at the old place.
+      const detail = `**/api/tickets?detail=full&id=${ticket.id}`;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(detail, async (route) => { await held; await route.continue(); });
+      const loaded = page.waitForResponse(detail);
+      await row.click({ button: 'right' });
+      await page.mouse.click(700, 600);
+      release();
+      await loaded;
+      await page.unroute(detail);
+      await page.waitForTimeout(300);
+      await expect(rowMenu).toHaveCount(0);
       // Its right-click menu runs the Ticket page menu's Backlog.
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();

@@ -378,6 +378,11 @@
     const box = row.getBoundingClientRect();
     rowMenu = { key: (rowMenu?.key ?? 0) + 1, target, row, byKeyboard, at: byKeyboard ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY } };
   }
+  // A press anywhere outside the menu ends it, also while a Ticket's menu still waits for
+  // its data, so a slow load never opens it late at the old place.
+  function pressOutsideRowMenu(event: PointerEvent): void {
+    if (rowMenu?.at && !(event.target as Element | null)?.closest?.("[data-row-menu]")) rowMenu.at = null;
+  }
   function closeRowMenu(returnFocus: boolean): void {
     if (!rowMenu) return;
     rowMenu.at = null;
@@ -401,6 +406,7 @@
   }
 </script>
 
+<svelte:window onpointerdowncapture={pressOutsideRowMenu} />
 <section class="board-screen" data-screen="workspace">
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
