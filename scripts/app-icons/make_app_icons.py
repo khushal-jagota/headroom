@@ -1,0 +1,189 @@
+"""Make every Panels app icon file from one master picture.
+
+Usage: python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
+       python3 scripts/app-icons/make_app_icons.py emerald-drape-17
+
+The masters are the 1024px pictures beside this script. They stay out of
+assets/, which the desktop app packs and the server serves. Runs on a Mac,
+because the Mac icon needs iconutil. Requires Pillow.
+The written files are committed build inputs; nothing else needs Python.
+"""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+
+ROOT = Path(__file__).resolve().parents[2]
+MASTERS = Path(__file__).resolve().parent
+APP_ICON_SET = ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset"
+UPDATE_ICON = ROOT / "ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
+DESKTOP = ROOT / "desktop/resources"
+STATIC = ROOT / "static"
+CANVAS = 1024
+LANCZOS = Image.Resampling.LANCZOS
+
+# A master on a flat background can be cut out. The cut-out gives the iPhone
+# dark and tinted icons and a padded maskable web icon. `small_crop` is the
+# square that the 16px and 32px favicons show, so the face stays readable.
+# `felt` is a figure-free strip of background, mirrored to pad the maskable icon.
+ICONS = {
+    "deadpan-helmet-22": {"background": (252, 203, 4), "felt": (0, 0, 120, 400), "small_crop": (112, 0, 912, 800)},
+    "emerald-drape-17": {"background": None, "small_crop": (128, 0, 896, 768)},
+}
+
+
+def cut_out(art, background):
+    """Return the figure's alpha mask: everything not joined to the border background."""
+    distance = ImageChops.difference(art, Image.new("RGB", art.size, background)).convert("L")
+    near = distance.point(lambda value: 255 if value < 70 else 0)
+    # Fill from the border, so background-coloured details inside the figure stay.
+    mask = near.copy()
+    for seed in [(0, 0), (CANVAS - 1, 0), (0, CANVAS // 2), (CANVAS - 1, CANVAS // 2)]:
+        if mask.getpixel(seed) == 255:
+            ImageDraw.floodfill(mask, seed, 128)
+    figure = mask.point(lambda value: 0 if value == 128 else 255)
+    figure = figure.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(5))
+    return figure.filter(ImageFilter.GaussianBlur(1.2))
+
+
+def felt(art, box):
+    """A clean background of the master's own felt, mirrored from a figure-free strip."""
+    patch = art.crop(box)
+    tile = Image.new("RGB", (patch.width * 2, patch.height * 2))
+    tile.paste(patch, (0, 0))
+    tile.paste(ImageOps.mirror(patch), (patch.width, 0))
+    tile.paste(ImageOps.flip(patch), (0, patch.height))
+    tile.paste(ImageOps.flip(ImageOps.mirror(patch)), (patch.width, patch.height))
+    out = Image.new("RGB", (CANVAS, CANVAS))
+    for x in range(0, CANVAS, tile.width):
+        for y in range(0, CANVAS, tile.height):
+            out.paste(tile, (x, y))
+    return out
+
+
+def padded(art, figure, felt_box, scale):
+    """The figure scaled down on its own felt, anchored to the bottom edge it stands on."""
+    size = round(CANVAS * scale)
+    out = felt(art, felt_box)
+    small = art.resize((size, size), LANCZOS)
+    out.paste(small, ((CANVAS - size) // 2, CANVAS - size), figure.resize((size, size), LANCZOS))
+    return out
+
+
+def dark(art, figure):
+    """The figure on a transparent ground, lifted so it reads on the system's dark tile."""
+    lifted = ImageEnhance.Brightness(art).enhance(1.45)
+    lifted = ImageEnhance.Color(lifted).enhance(1.1).convert("RGBA")
+    lifted.putalpha(figure)
+    return lifted
+
+
+def tinted(art, figure):
+    """A grayscale figure on transparency. iOS colours it by brightness."""
+    gray = ImageOps.autocontrast(art.convert("L"), cutoff=1)
+    gray = gray.point(lambda value: round(110 + value * 145 / 255))
+    out = Image.merge("RGBA", (gray, gray, gray, figure))
+    return out
+
+
+def mac(art):
+    """The conventional macOS shape: an 824px rounded body with a soft shadow."""
+    body, corner, scale = 824, 185, 4
+    margin = (CANVAS - body) // 2
+    mask = Image.new("L", (CANVAS * scale, CANVAS * scale))
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (margin * scale, margin * scale, (margin + body) * scale - 1, (margin + body) * scale - 1),
+        radius=corner * scale,
+        fill=255,
+    )
+    mask = mask.resize((CANVAS, CANVAS), LANCZOS)
+    shadow_mask = Image.new("L", (CANVAS, CANVAS))
+    shadow_mask.paste(mask, (0, 12))
+    shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(12)).point(lambda value: round(value * 0.3))
+    shadow = Image.new("RGBA", (CANVAS, CANVAS), "black")
+    shadow.putalpha(shadow_mask)
+    body_art = Image.new("RGBA", (CANVAS, CANVAS))
+    body_art.paste(art.convert("RGBA").resize((body, body), LANCZOS), (margin, margin))
+    body_art.putalpha(mask)
+    return Image.alpha_composite(shadow, body_art)
+
+
+def write_icns(icon, destination):
+    # Apple's iconutil writes the type codes that macOS reads at every size.
+    # Hand-written icp4 and icp5 entries drew noise at 16 and 32 px in Finder.
+    with tempfile.TemporaryDirectory() as folder:
+        iconset = Path(folder) / "icon.iconset"
+        iconset.mkdir()
+        for size in [16, 32, 128, 256, 512]:
+            save(icon, iconset / f"icon_{size}x{size}.png", size)
+            save(icon, iconset / f"icon_{size}x{size}@2x.png", size * 2)
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(destination)], check=True)
+
+
+def small(art, crop, size):
+    # Reduce in two steps and sharpen, so the eyes survive at favicon sizes.
+    face = art.crop(crop).resize((size * 4, size * 4), LANCZOS)
+    return face.resize((size, size), LANCZOS).filter(ImageFilter.UnsharpMask(1, 60, 2))
+
+
+def save(image, path, size=None):
+    if size:
+        image = image.resize((size, size), LANCZOS)
+    image.save(path, format="PNG", optimize=True)
+
+
+def app_icon_set(has_variants):
+    def entry(filename, appearance=None):
+        image = {"filename": filename, "idiom": "universal", "platform": "ios", "size": "1024x1024"}
+        if appearance:
+            image["appearances"] = [{"appearance": "luminosity", "value": appearance}]
+        return image
+
+    images = [entry("AppIcon.png")]
+    if has_variants:
+        images += [entry("AppIcon-dark.png", "dark"), entry("AppIcon-tinted.png", "tinted")]
+    return json.dumps({"images": images, "info": {"author": "xcode", "version": 1}}, indent=2) + "\n"
+
+
+def main(name):
+    config = ICONS[name]
+    with Image.open(MASTERS / f"{name}.jpg") as source:
+        art = source.convert("RGB")
+    assert art.size == (CANVAS, CANVAS), art.size
+    figure = cut_out(art, config["background"]) if config["background"] else None
+
+    # iPhone: an opaque App Store size icon, plus dark and tinted when the art cuts out.
+    for stale in APP_ICON_SET.glob("AppIcon*.png"):
+        stale.unlink()
+    save(art, APP_ICON_SET / "AppIcon.png")
+    if figure:
+        save(dark(art, figure), APP_ICON_SET / "AppIcon-dark.png")
+        save(tinted(art, figure), APP_ICON_SET / "AppIcon-tinted.png")
+    (APP_ICON_SET / "Contents.json").write_text(app_icon_set(figure is not None))
+    save(art, UPDATE_ICON, 192)
+
+    # Mac
+    icon = mac(art)
+    save(icon, DESKTOP / "icon.png")
+    write_icns(icon, DESKTOP / "icon.icns")
+
+    # Web. A maskable icon must keep the figure inside the central 80% circle.
+    save(art, STATIC / "apple-touch-icon.png", 180)
+    save(art, STATIC / "icon-192.png", 192)
+    save(art, STATIC / "icon-512.png", 512)
+    save(padded(art, figure, config["felt"], 0.8) if figure else art, STATIC / "icon-maskable-512.png", 512)
+    save(small(art, config["small_crop"], 32), STATIC / "favicon-32.png")
+    small(art, config["small_crop"], 32).save(
+        STATIC / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32)],
+        append_images=[small(art, config["small_crop"], 16)],
+    )
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ICONS:
+        sys.exit(f"usage: make_app_icons.py {{{'|'.join(ICONS)}}}")
+    main(sys.argv[1])

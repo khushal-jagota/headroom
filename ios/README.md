@@ -6,10 +6,11 @@ The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
-The app icon uses the Chief of Staff portrait from
-`web/src/assets/chief-of-staff-profile.webp`, centered on its black background.
-Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
-`project.yml` selects `AppIcon` for the Panels target.
+The app icon is the deadpan helmet. `scripts/app-icons/make_app_icons.py` makes
+it, with its dark and tinted versions, from the master picture in that folder,
+together with the Mac and web icons and the update-flow picture. The 1024×1024
+PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
+`AppIcon` for the Panels target.
 
 Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
