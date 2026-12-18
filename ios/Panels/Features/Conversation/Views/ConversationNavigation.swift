@@ -162,6 +162,10 @@ private struct ConversationTopFade: View {
     /// The thread starts under the bar. Otherwise a machine label sits between them, and the
     /// fade starts below it.
     let underBar: Bool
+    /// How far the thread is scrolled from its top. Under a machine label the fade lies over the
+    /// first row at rest, so it shows only as messages scroll under it, fully once scrolled by
+    /// its depth, as in iMessage. Under the bar the first row rests below the fade.
+    let scrolledFromTop: CGFloat
     /// From the screen's top to the thread's top, while the thread starts under the bar.
     @State private var measuredAbove: CGFloat = 0
 
@@ -184,6 +188,7 @@ private struct ConversationTopFade: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { measuredAbove = max($0, 0) }
             .background(alignment: .bottom) {
                 LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).frame(height: total)
+                    .opacity(underBar ? 1 : scrolledFromTop / Self.belowLabel)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -230,6 +235,8 @@ private struct ConversationSurface: View {
         return !currentConversationConfirmed
     }
     @State private var changingQueue = false
+    /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
+    @State private var threadScrolledFromTop: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -372,8 +379,11 @@ private struct ConversationSurface: View {
             if isPage {
                 // Messages darken into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
-                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered)
-                    .overlay(alignment: .top) { ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale)) }
+                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
+                                   scrolledFromTop: $threadScrolledFromTop)
+                    .overlay(alignment: .top) {
+                        ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
+                    }
             }
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
@@ -513,6 +523,8 @@ struct ConversationThread: View {
     let owner: ConversationOwner
     var readOnly = false
     var active = false
+    /// How far the thread is scrolled from its top, up to the top fade's depth.
+    @Binding var scrolledFromTop: CGFloat
     @State private var appeared = false
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
@@ -696,6 +708,9 @@ struct ConversationThread: View {
                 updateVisibleRows()
                 if scrollPolicy.shouldFollowContent { position.scrollTo(edge: .bottom) }
             }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(max($0.contentOffset.y + $0.contentInsets.top, 0), ConversationTopFade.belowLabel)
+            } action: { _, new in scrolledFromTop = new }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
                 readingRow.held.measure(new.offset)
