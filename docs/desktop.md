@@ -61,7 +61,7 @@ A saved copy from another build of the screens is not used, because response sha
 
 ## Mac behavior
 
-The app uses the iPhone app’s blue bust on black, with macOS margins, rounded corners, and shadow. The signed bundle supplies the icon and the Panels name to macOS, including the Dock, Finder, About panel, and notifications. The signed, notarized DMG offers the standard drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
+The app uses the same Panels app icon as the iPhone and the web, with macOS margins, rounded corners, and shadow. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. The signed bundle supplies the icon and the Panels name to macOS, including the Dock, Finder, About panel, and notifications. The signed, notarized DMG offers the standard drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 
