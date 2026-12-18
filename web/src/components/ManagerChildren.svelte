@@ -46,9 +46,15 @@
   const folder = (window: ViewWindow | undefined) => ({ tickets: windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
-  // The card draws as soon as its group counts arrive. Open groups can load their rows separately.
-  let settled = $derived(backlogWindow !== undefined && doneWindow !== undefined
+  // The card first draws whole: its group counts and the rows of the groups that start open come
+  // first, so it never shows rows that wait inside a card that waits. A group opened later loads
+  // its rows in place.
+  let countsKnown = $derived(backlogWindow !== undefined && doneWindow !== undefined
     && groupWindows.every(({ window }) => window !== undefined));
+  let settled = $state(false);
+  $effect.pre(() => {
+    if (!settled && countsKnown && groups.every((group) => !isOpen(group.key) || answered(group.window))) settled = true;
+  });
   const demand = `children:${crypto.randomUUID()}`;
   let requests = $derived(new Map<string, ReturnType<typeof ticketsCardWindow>>([
     ...groupWindows.map(({ key, window }) => [key, ticketsCardWindow(owner, key, window?.total ?? 0, isShown(key), pages[key])] as const),
@@ -124,6 +130,9 @@
 </div>
 
 <style>
+  /* Until the card has drawn it cannot take its height, so what stands under it on the page waits
+     unseen: it shows where it stays, and is never pushed down the screen. */
+  :global(.manager-workers:has([data-tickets-loading]) ~ :is(.manager-content, .manager-bands)) { visibility:hidden; }
   .list-card + .list-card { margin-top:var(--cv-s2); }
   .page-line.group-head { font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); color:var(--cv-t2); }
   .page-meta { min-width:var(--cv-mark-slot); text-align:center; }

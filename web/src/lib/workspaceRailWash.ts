@@ -24,7 +24,14 @@ export function workspaceRailWash(root: HTMLElement) {
   let disposed = false;
   let lastHover: HTMLElement | null = null;
   const observed = new Set<Element>();
-  const css = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
+  // The motion tokens do not change while the page runs. A read forces a style pass, and the
+  // sidebar asks on every change, a page change too, so each is read once.
+  const tokens = new Map<string, string>();
+  const css = (name: string) => {
+    let value = tokens.get(name);
+    if (value === undefined) { value = getComputedStyle(root).getPropertyValue(name).trim(); if (value) tokens.set(name, value); }
+    return value;
+  };
   const ms = (name: string) => {
     const value = css(name);
     return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);

@@ -6,6 +6,11 @@
  * Ticket to Focus, or that the sidebar stops hiding one: the server's group windows, the live
  * message signal and the stored Focus choice meet only in a real browser against a real server.
  * Unit tests cover the Focus filter and the card's group rules alone.
+ *
+ * It then opens a Ticket from the card while the Ticket's read is slow, and proves the pane is
+ * never empty: the Manager page stays until the Ticket page can draw (web/src/lib/pageHold). The
+ * owner saw an empty pane, then the page, over a slow link. Only a real browser paints the frames
+ * between the click and the read, so no unit test can see that gap.
  */
 import { WAIT_MS, agentHeaders, api, decide, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
@@ -71,4 +76,31 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   if ((await awaitingHead.getAttribute('aria-expanded')) !== 'true') await awaitingHead.click();
   await expect(awaitingHead).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator(`[data-workspace-group="status_awaiting_approval"] [data-ticket-id="${parked}"]`)).toBeVisible({ timeout: WAIT_MS });
+
+  // A slow Ticket read, under the skeleton delay: every frame shows the Manager page or the
+  // Ticket page with its title, never a pane with neither.
+  // The page reads its record through the resource endpoint, keyed by the record's path.
+  const ticketRead = encodeURIComponent(`/api/tickets/${working}/workspace`);
+  await page.route((url) => url.search.includes(ticketRead), async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await route.continue();
+  });
+  await page.evaluate(({ managerId, title }) => {
+    const frames: string[] = [];
+    (window as unknown as { paneFrames: string[] }).paneFrames = frames;
+    const sample = () => {
+      const pane = document.querySelector('.board-workspace-right');
+      const ticket = pane?.querySelector<HTMLElement>('.ticket-screen');
+      const shown = ticket ? (ticket.innerText.includes(title) ? 'ticket' : 'empty')
+        : pane?.querySelector(`[data-manager-children="manager:${managerId}"] [data-ticket-id]`) ? 'manager' : 'empty';
+      frames.push(shown);
+      if (shown !== 'ticket' || frames.filter((frame) => frame === 'ticket').length < 3) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, { managerId: item.id, title: 'Working with a message' });
+  await agent.locator(`[data-ticket-id="${working}"]`).click();
+  await expect(page.locator(`.ticket-screen[data-ticket-id="${working}"]`)).toContainText('Working with a message', { timeout: WAIT_MS });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { paneFrames: string[] }).paneFrames.filter((frame) => frame === 'ticket').length)).toBeGreaterThanOrEqual(3);
+  const frames = await page.evaluate(() => (window as unknown as { paneFrames: string[] }).paneFrames);
+  expect(frames).not.toContain('empty');
 });

@@ -6,6 +6,7 @@ import { ensureDebug } from "./lib/debug";
 import { mount, tick, unmount } from "svelte";
 import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
+import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
@@ -13,9 +14,20 @@ import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from
 
 ensureDebug();
 // Backend names and marks come from this list. Asking before mount keeps first paint steady.
-void queryClient.prefetchQuery(queries.drivers());
+const drivers = queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();
+
+// A font face and a backend's mark load the first time a page draws them, and they land after
+// the page: the first Ticket page set its italic and its code line in a stand-in face and moved,
+// and its model's mark came half a second late. Load them all once the first screen has drawn.
+const whenIdle = (work: () => void) => {
+  if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 2000 }); else setTimeout(work, 1000);
+};
+whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
+void drivers.then(() => whenIdle(() => {
+  for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;
+}));
 
 takeDesktopUpdateDone(Date.now());
 const handoff = startingUpdateProgress(readUpdateSession(), Date.now());

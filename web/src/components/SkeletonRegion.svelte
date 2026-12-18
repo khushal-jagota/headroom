@@ -16,6 +16,7 @@
   let visible = $state(false);
   let announced = $state(false);
   let fading = $state(false);
+  let entering = $state(true);
   let wait = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
   let height = $state(0);
@@ -57,7 +58,11 @@
         visible = false;
         const currentWait = ++wait;
         const delay = duration("--skeleton-delay");
-        timers = [
+        // No delay: the page it stands in for already waited (lib/pageHold), so it shows at once
+        // and whole, in the same frame as the page.
+        entering = delay > 0;
+        if (delay === 0) { announced = true; visible = true; }
+        else timers = [
           setTimeout(() => { if (wait === currentWait && loading) announced = true; }, delay * announcementDelayRatio),
           setTimeout(() => { if (wait === currentWait && loading) visible = true; }, delay)
         ];
@@ -115,7 +120,7 @@
   {#if loading && visible}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="resource-state skeleton" class:skeleton--up={shape === "conversation"}
       class:skeleton--inline={shape === "inline"} aria-hidden="true"
-      data-entering="true">
+      data-entering={entering || undefined}>
       {#if shape === "rows"}
         <div class="skeleton-rows"><div class="skeleton-rows-head"></div>
         <div class="skeleton-rows-body">

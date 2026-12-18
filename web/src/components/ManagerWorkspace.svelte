@@ -175,9 +175,6 @@
 </ManagerFrame>
 
 <style>
-  /* Until the Tickets card knows its counts it cannot take its height, so what stands under it
-     waits unseen: it loads in place and shows where it stays, never pushed off the screen. */
-  .manager-workers:has(:global([data-tickets-loading])) ~ :is(.manager-content, .manager-bands) { visibility:hidden; }
   /* The page's own text stands above the bands, so they wait for it the same way. */
   .manager-bands.page-waiting { visibility:hidden; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }

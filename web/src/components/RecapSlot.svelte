@@ -16,17 +16,20 @@
     const outer = frame;
     const inner = content;
     if (!outer || !inner) return;
-    let last = inner.offsetHeight;
+    // The observer reports the content's size, so mounting reads no layout, and a move ends on
+    // the exact height rather than a rounded one.
+    let contentHeight: number | undefined;
+    let last = 0;
     let holding = false;
     let floor = 0;
     let settle: ReturnType<typeof setTimeout> | undefined;
     const rest = () => {
-      outer.style.height = holding ? `${Math.max(floor, inner.offsetHeight)}px` : "";
+      outer.style.height = holding ? `${Math.max(floor, contentHeight ?? 0)}px` : "";
       outer.style.overflow = "";
     };
     const resize = () => {
+      if (contentHeight === undefined) return;
       const rendered = outer.getBoundingClientRect().height;
-      const contentHeight = inner.offsetHeight;
       if (holding) floor = Math.max(floor, rendered, contentHeight);
       const next = holding ? floor : contentHeight;
       if (next === last) {
@@ -56,7 +59,13 @@
       floor = 0;
       resize();
     };
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver((entries) => {
+      const size = entries[entries.length - 1].borderBoxSize[0].blockSize;
+      // The first report is the size it mounted at, which takes no move.
+      if (contentHeight === undefined) { contentHeight = last = size; if (holding) resize(); return; }
+      contentHeight = size;
+      resize();
+    });
     observer.observe(inner);
     return () => {
       observer.disconnect();
