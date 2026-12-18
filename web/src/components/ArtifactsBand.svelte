@@ -7,7 +7,7 @@
 
   let { owner }: { owner: {kind:ArtifactOwnerKind;id:string} } = $props();
   let preview = $state<string | null>(null);
-  let open = $state(true);
+  let open = $state(false);
   const path = $derived(`/api/artifact-catalog/${owner.kind}/${encodeURIComponent(owner.id)}`);
   // Only watch one folder on a change check. A new inventory merits a fresh file count.
   const closed = createQuery(() => ({
