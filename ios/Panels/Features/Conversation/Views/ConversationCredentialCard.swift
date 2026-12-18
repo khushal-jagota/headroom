@@ -225,6 +225,7 @@ struct ConversationCredentialCard: View {
                 }
                 if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                     Link("\(current.provider ?? "Provider") guide", destination: link).font(ConversationTypography.metadata)
+                        .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
                 }
             }
         }
@@ -323,6 +324,7 @@ extension ConversationCredentialCard {
                     }
                     if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                         Link("\(current.provider ?? "Provider") guide", destination: link)
+                            .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
                             .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(Color(hex: 0xd9d9d9))
                     }
                 }

@@ -90,8 +90,17 @@ A deferred body that the reader opens in place, such as Read message on the
 newest message, is not new output, so it cannot turn following back on before
 it grows.
 
+A link leaves the thread, so it does not tell the thread. On 18 December a
+proposal link stopped following. After Back and Full the thread grew above the
+newest line, and the reader landed short of it. The proposal row and the
+provider guide links keep their look but do not hold. A reader at the newest
+line is there again after Back, and a reader scrolled back keeps their place.
+
 One host case covers the tap rule. The Latest screen check starts with a step
-opened at the bottom and checks that it stays within 2 points.
+opened at the bottom and checks that it stays within 2 points. It then opens a
+proposal link from Focus, goes Back, chooses Full, and checks that the newest
+line and later output stay in sight. It opens the link again while scrolled back
+and checks that the reader stays within 2 points.
 
 ## Verification and test admission
 
