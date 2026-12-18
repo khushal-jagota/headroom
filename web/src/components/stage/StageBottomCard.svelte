@@ -152,15 +152,12 @@
 <style>
   /* The bar: two cards side by side, each a bubble like a Manager's, the gap from the column's
      sides and foot and from each other. An open drawer is one card above both. With the sidebar
-     hidden (BoardRoute) each card does what the top card does: its fill narrows into the sidebar
-     button and fades, and what it holds fades out. */
+     hidden (BoardRoute) the cards stay as they are, and the page slides over them. */
   .stage-bottom-card { position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap); }
   .stage-card { position:relative; isolation:isolate; border-radius:var(--stage-radius); }
   .stage-card::before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; background-color:var(--surface-rail); pointer-events:none;
-    transition:right var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-fast) var(--motion-ease); }
-  :global(.board-workspace-shell--rail-hidden) .stage-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; transition:right var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-slow) var(--motion-ease); }
+    transition:background-color var(--motion-fast) var(--motion-ease); }
   .stage-card > * { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-  :global(.board-workspace-shell--rail-hidden) .stage-card > * { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   /* The drawer opens upward from the row: its box takes its card's height and the gap under it,
      and the row stays where it is. */
   .stage-drawer { height:0; overflow:hidden; transition:height var(--spring-frame-duration) var(--spring-frame-easing); }
@@ -190,10 +187,8 @@
   .stage-review-icon :global(svg) { display:block; width:18px; height:18px; }
   /* Nothing waiting and no room for "All clear": the icon alone, in the middle. */
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
-  /* Showing the sidebar: the count and the icon come back first, the words after them. Hiding:
-     the words and the icon fade with everything else the card holds. */
+  /* The words come back after the count and the icon when they find room again. */
   .stage-card > .stage-review-words { transition:max-width var(--spring-frame-duration) var(--spring-frame-easing), margin var(--spring-frame-duration) var(--spring-frame-easing), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
-  :global(.board-workspace-shell--rail-hidden) .stage-card > :is(.stage-review-words, .stage-review-icon) { transition:opacity var(--motion-fast) var(--motion-ease); }
   /* The Review page: the card keeps its own fill. Its words, count and icon step up. */
   .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
   .stage-review[aria-current="page"] .stage-review-count { color:var(--accent-text); }
@@ -214,7 +209,7 @@
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card::before, .stage-card > *, .stage-card > .stage-review-words, :global(.board-workspace-shell--rail-hidden) .stage-card > :is(.stage-review-words, .stage-review-icon) { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card::before, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
   /* A phone reaches Review, Usage and Settings from its bottom bar: the bar keeps Settled. */
   @media (max-width: 720px) {
     .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }

@@ -39,7 +39,9 @@
       // An auto-sized frame already follows new content before this callback.
       // Keep its previous content height as the ordinary animation's starting point.
       const from = holding || outer.style.height !== "" ? rendered : last;
-      outer.style.overflow = "hidden";
+      // Clip, not hidden: hidden would hold the recap's own top margin inside the frame, so the
+      // text would drop by that margin while the frame moves and jump back when it rests.
+      outer.style.overflow = "clip";
       outer.style.height = `${from}px`;
       void outer.offsetHeight; // take the old height before asking for the new one
       outer.style.height = `${next}px`;

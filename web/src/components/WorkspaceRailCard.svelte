@@ -49,13 +49,8 @@
      so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
-  /* With the sidebar hidden (BoardRoute) the bubble does what the top card does: its fill
-     narrows into the sidebar button and fades, and what it holds fades out. */
-  .manager-card::before { transition:right var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-slow) var(--motion-ease); }
-  :global(.board-workspace-shell--rail-hidden) .manager-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; }
-  /* The words leave before the narrowing fill reaches them, and return once it has opened. */
-  .manager-card > :global(*) { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-  :global(.board-workspace-shell--rail-hidden) .manager-card > :global(*) { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
+  /* With the sidebar hidden (BoardRoute) the bubble stays as it is, and the page slides over it. */
+  .manager-card::before { transition:background-color var(--motion-slow) var(--motion-ease); }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
   /* Every Manager, the Chief included, is one block with the same parts in the same order:
      its header (the name alone, as one fill), then its

@@ -545,6 +545,9 @@
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
     .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--spring-frame-duration) var(--spring-frame-easing); }
+    /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
+       in the top layer, above both. */
+    .board-workspace-right { z-index:2; }
   }
   .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
@@ -606,10 +609,9 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   /* The whole sidebar moves as its top card does, on the same curve. Resized, the column eases
      to its new width and everything in it lays out against that moving edge, while the page
-     follows the grip at once. Hidden, nothing slides away: each card narrows into the sidebar
-     button and its fill fades, as the top card's does, while what it holds fades out (the
-     cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
-     card re-wraps while it closes. */
+     follows the grip at once. Hidden, the page slides over the sidebar, and shown, it slides off
+     it: the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
+     shows on top of the page. Only the top card narrows into the sidebar button. */
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); transition:width var(--spring-frame-duration) var(--spring-frame-easing); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
