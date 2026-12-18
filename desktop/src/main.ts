@@ -49,7 +49,8 @@ import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
-import { SCREEN_CHECK_INTERVAL_MS, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS } from './screens/configuration';
+import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
+import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // Tests give each run its own data folder, so runs share no stored address or window place.
@@ -74,7 +75,7 @@ let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
-let screenRecovery = false;
+let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
 const updateRun = desktopUpdateRun({
@@ -120,7 +121,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   rememberWindowPlace(window);
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
-  observeScreenStart(window);
+  observeScreenStart(window, screens, app.getPath('logs'));
   sendWindowState(window);
   window.on('closed', () => {
     if (mainWindow === window) {
@@ -148,7 +149,7 @@ function sendWindowState(window: BrowserWindow): void {
 
 function openWindow(url: string, resume?: () => void): BrowserWindow {
   mainWindow ??= createWindow(resume);
-  const target = screenRecovery && new URL(url).host === SCREENS_HOST ? SCREEN_RECOVERY_URL : url;
+  const target = recoveryUrl && new URL(url).host === SCREENS_HOST ? recoveryUrl : url;
   void mainWindow.loadURL(target).catch(error => console.warn('Desktop window load:', error));
   return mainWindow;
 }
@@ -163,7 +164,7 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
     if (reconnect) await screens.connect();
     else await screens.prepare();
     if (window.isDestroyed()) return null;
-    void window.loadURL(screenRecovery ? SCREEN_RECOVERY_URL : url);
+    void window.loadURL(recoveryUrl ?? url);
     return window;
   } finally { preparingScreens--; }
 }
@@ -379,59 +380,6 @@ function answerBridgeCalls(): void {
   });
 }
 
-/** A passive marker proves that the main document mounted the screens, not just HTML. */
-function isScreensDocument(address: string): boolean {
-  if (!address) return false;
-  try {
-    const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
-  } catch { return false; }
-}
-
-function observeScreenStart(window: BrowserWindow): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  let navigation = 0;
-  const clear = () => {
-    if (timer) clearTimeout(timer);
-    if (watchdog) clearTimeout(watchdog);
-    timer = undefined;
-    watchdog = undefined;
-    navigation++;
-  };
-  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
-    if (!mainFrame || inPlace) return;
-    clear();
-    if (!screens?.store.pending || !isScreensDocument(url)) return;
-    const token = navigation;
-    watchdog = setTimeout(() => {
-      if (token === navigation && screens.store.pending && !window.isDestroyed()) {
-        clear();
-        screens.failed();
-      }
-    }, SCREEN_START_TIMEOUT_MS);
-  });
-  window.webContents.on('did-finish-load', () => {
-    if (!screens?.store.pending || !isScreensDocument(window.webContents.getURL())) return;
-    const token = navigation;
-    const poll = async (): Promise<void> => {
-      if (window.isDestroyed() || token !== navigation || !screens.store.pending) return;
-      try {
-        const ready = await window.webContents.executeJavaScript('document.documentElement.dataset.panelsReady === "true"');
-        if (token !== navigation) return;
-        if (ready) { clear(); screens.ready(); return; }
-      } catch { /* A navigation can replace this document during the read. */ }
-      if (token === navigation) timer = setTimeout(() => { void poll(); }, SCREEN_READY_POLL_MS);
-    };
-    void poll();
-  });
-  window.webContents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
-    if (mainFrame && code !== -3) { clear(); if (isScreensDocument(url)) screens?.failed(); }
-  });
-  window.webContents.on('render-process-gone', () => { clear(); if (isScreensDocument(window.webContents.getURL())) screens?.failed(); });
-  window.on('closed', clear);
-}
-
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change Server…',
@@ -531,18 +479,20 @@ void app.whenReady().then(async () => {
       return forward(new Request(url, { signal }), url);
     },
     requireBridgeVersion: (required) => shellUpdates?.requireBridgeVersion(required) ?? Promise.resolve(required <= DESKTOP_BRIDGE_VERSION),
-    present: (value, reload) => {
+    present: (value, action) => {
       selectScreenPresentation(value);
-      screenRecovery = value.screenRecovery;
-      if (!reload || !mainWindow) return;
+      recoveryUrl = value.screenRecovery === 'workspace' ? SCREEN_RECOVERY_URL + '?workspace'
+        : value.screenRecovery === 'update' ? SCREEN_RECOVERY_URL : null;
+      if (action === 'select' || !mainWindow) return;
       const window = mainWindow;
-      const host = new URL(window.webContents.getURL() || ADDRESS_PAGE_URL).host;
+      const url = window.webContents.getURL();
+      const host = new URL(url || ADDRESS_PAGE_URL).host;
       if (![SCREENS_HOST, SCREEN_RECOVERY_HOST].includes(host)) return;
-      if (screenRecovery) {
-        // Recovery belongs to the native shell and survives a failed renderer.
-        void window.loadURL(SCREEN_RECOVERY_URL);
-      } else if (host === SCREEN_RECOVERY_HOST) {
-        void window.loadURL(lastScreenUrl());
+      if (recoveryUrl) {
+        openWindow(recoveryUrl);
+      } else if (action === 'navigate' || host === SCREEN_RECOVERY_HOST || (screens.reopening && url !== lastScreenUrl())) {
+        // Navigate back to the saved route. After an exit Electron starts a new renderer.
+        openWindow(lastScreenUrl());
       } else {
         // The route lives in the hash. A same-URL load would not replace the document.
         window.webContents.reload();

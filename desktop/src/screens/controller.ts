@@ -1,11 +1,10 @@
-import type { ScreenMeta } from './contracts';
+import type { ScreenAction, ScreenFailure, ScreenMeta, ScreenPresentation } from './contracts';
 import { ScreenStore, isDigest } from './store';
-import { MAX_SCREEN_BYTES, SCREEN_REQUEST_TIMEOUT_MS } from './configuration';
+import { MAX_SCREEN_BYTES, SCREEN_REQUEST_TIMEOUT_MS, WORKSPACE_STABLE_MS } from './configuration';
 interface ServerMeta extends ScreenMeta {
   app_sha: string | null;
   compatibility?: { desktop_shell?: { minimum_bridge_version?: unknown } };
 }
-export interface ScreenPresentation { root: string; appSha: string | null; serverUpdate: boolean; screenRecovery: boolean }
 interface Dependencies {
   address(): string | null;
   canActivate(): boolean;
@@ -13,28 +12,39 @@ interface Dependencies {
   cancelActivation?(): Promise<void> | void;
   request(path: string, signal: AbortSignal): Promise<Response>;
   requireBridgeVersion(required: number): Promise<boolean>;
-  present(value: ScreenPresentation, reload: boolean): void;
+  present(value: ScreenPresentation, action: ScreenAction): void;
 }
 /** Only this native owner selects a new copy. The renderer supplies no activation input. */
 export class ScreenController {
   private generation = 0;
   private busy: Promise<void> | null = null;
   private serverUpdate = false;
-  private screenRecovery = false;
-  get recovery(): boolean { return this.screenRecovery; }
+  private nextAutomaticRetryAt = 0;
+  private phase: 'active' | 'reopening' | 'workspace' | 'update' = 'active';
+  get recovery(): ScreenPresentation['screenRecovery'] {
+    return this.phase === 'workspace' || this.phase === 'update' ? this.phase : null;
+  }
+  get reopening(): boolean { return this.phase === 'reopening'; }
+  get awaitingReady(): boolean { return this.store.pending || this.reopening; }
   private stopped = false;
   private started = false;
   constructor(readonly store: ScreenStore, private readonly dependencies: Dependencies) {}
-  private show(reload: boolean): void {
-    this.dependencies.present({ root: this.store.root, appSha: this.store.current?.appSha ?? null, serverUpdate: this.serverUpdate, screenRecovery: this.screenRecovery }, reload);
+  private show(action: ScreenAction): void {
+    this.dependencies.present({
+      root: this.store.root,
+      appSha: this.store.current?.appSha ?? null,
+      serverUpdate: this.serverUpdate,
+      screenRecovery: this.recovery,
+    }, action);
   }
   async connect(): Promise<void> {
     this.generation++;
     this.store.select(this.dependencies.address(), !this.started);
     this.started = true;
+    this.nextAutomaticRetryAt = 0;
     this.serverUpdate = false;
-    this.screenRecovery = this.store.rejected !== null;
-    this.show(false);
+    this.phase = this.store.rejected !== null ? 'update' : 'active';
+    this.show('select');
     // A prior server's pending request must settle before the new probe owns the store.
     await this.busy;
     await this.check();
@@ -45,6 +55,8 @@ export class ScreenController {
     return await response.json() as ServerMeta;
   }
   check(): Promise<void> {
+    // A background probe must neither replace a workspace retry nor dismiss its failure.
+    if (this.reopening || this.phase === 'workspace') return Promise.resolve();
     if (this.busy) return this.busy;
     const generation = this.generation;
     const address = this.dependencies.address();
@@ -59,8 +71,8 @@ export class ScreenController {
           this.store.cleanup();
           const changed = !this.serverUpdate;
           this.serverUpdate = true;
-          this.screenRecovery = false;
-          this.show(changed);
+          this.phase = 'active';
+          this.show(changed ? 'reload' : 'select');
           return;
         }
         const digest = meta.screens.sha256;
@@ -90,7 +102,7 @@ export class ScreenController {
           if (!current()) return;
           if (allowed && this.dependencies.canActivate()) {
             const selected = this.store.current;
-            const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.screenRecovery;
+            const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.recovery;
             let prepared = false;
             let activated = false;
             // Nothing to replace: the active copy is this digest and revision, and no server
@@ -107,13 +119,13 @@ export class ScreenController {
                 this.store.activate({ digest, appSha: typeof latest.app_sha === 'string' ? latest.app_sha : null });
                 activated = true;
                 this.serverUpdate = false;
-                this.screenRecovery = false;
-                this.show(true);
-              } else if (this.serverUpdate || this.screenRecovery) {
+                this.phase = 'active';
+                this.show('reload');
+              } else if (this.serverUpdate || this.recovery) {
                 activated = true;
                 this.serverUpdate = false;
-                this.screenRecovery = false;
-                this.show(true);
+                this.phase = 'active';
+                this.show('reload');
               }
             } finally {
               if (prepared && !activated) await this.dependencies.cancelActivation?.();
@@ -130,13 +142,40 @@ export class ScreenController {
     return this.busy;
   }
   async prepare(): Promise<void> { await this.busy; await this.check(); }
-  async retry(): Promise<void> { await this.busy; this.store.retryRejected(); await this.check(); }
-  ready(): void { if (this.store.pending) this.store.ready(); }
-  failed(): void {
-    if (this.serverUpdate || !this.store.current) return;
-    this.store.rollback();
-    this.screenRecovery = true;
-    this.show(true);
+  async retry(): Promise<void> {
+    if (this.reopening) return;
+    if (this.phase === 'workspace') {
+      this.phase = 'reopening';
+      this.show('reload');
+      return;
+    }
+    await this.busy;
+    this.store.retryRejected();
+    await this.check();
+  }
+  ready(): void {
+    if (this.store.pending) {
+      this.store.ready();
+      this.nextAutomaticRetryAt = 0;
+    } else if (this.reopening) {
+      // A renderer can mount successfully and then crash on every load.
+      this.nextAutomaticRetryAt = Date.now() + WORKSPACE_STABLE_MS;
+      this.phase = 'active';
+    }
+  }
+  failed(failure: ScreenFailure): void {
+    if (this.serverUpdate || this.recovery || this.stopped) return;
+    // Discard any outstanding probe before it can swap the copy under recovery.
+    this.generation++;
+    if (this.store.pending) {
+      this.store.rollback();
+      this.phase = 'update';
+    } else if (this.reopening || Date.now() < this.nextAutomaticRetryAt) {
+      this.phase = 'workspace';
+    } else {
+      this.phase = 'reopening';
+    }
+    this.show(failure.event === 'render-process-gone' ? 'navigate' : 'reload');
   }
   stop(): void { this.stopped = true; this.generation++; }
 }
