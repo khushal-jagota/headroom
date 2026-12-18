@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
 import { closeDialog, openDialog } from "../src/lib/motion/presence";
 import { fold } from "../src/lib/motion/fold";
-import { SPRINGS, springState, springTokens } from "../src/lib/motion/springs";
+import { SPRINGS, cssSpring, springProgress, springState, springTokens } from "../src/lib/motion/springs";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 
@@ -117,6 +117,16 @@ describe("the motion module", () => {
   // Callers name a spring and never a timing. A duration or a curve written anywhere else is a
   // second owner of motion, so this refuses one. Loops (spinners, the caret) and the pulse are
   // not moves, and keep their own tokens. The pulse's curve lives with the pulse, in seams.ts.
+  // A fixed-length curve stops while its spring is still a hair short. Unscaled, a long move,
+  // such as the conversation opening 770 px, jumped the last 1.5 px on its final frame.
+  it("ends every curve on its target, so a long move lands without a jump", () => {
+    for (const name of Object.keys(SPRINGS) as (keyof typeof SPRINGS)[]) {
+      expect(Math.abs(springProgress(name).easing(1 - 1e-9) - 1), name).toBeLessThan(1e-6);
+      const points = cssSpring(SPRINGS[name]).easing.slice("linear(".length, -1).split(", ").map(Number);
+      expect(Math.abs(points.at(-2)! - 1), name).toBeLessThan(0.002);
+    }
+  });
+
   it("refuses a timing written outside the motion module", () => {
     const found: string[] = [];
     for (const [path, text] of Object.entries(sources)) {

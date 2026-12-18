@@ -413,10 +413,3 @@
   {/key}
 {/snippet}
 
-<style>
-  .shell-content :global(.board-workspace-right) { transition: opacity var(--motion-slow) var(--motion-ease); }
-  /* A read that fails while Panels restarts is the update, which the card already says. */
-  @media (prefers-reduced-motion: reduce) {
-    .shell-content :global(.board-workspace-right) { transition: none; }
-  }
-</style>

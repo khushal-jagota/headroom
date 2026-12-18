@@ -50,20 +50,19 @@
   let settled = $derived(backlogWindow !== undefined && doneWindow !== undefined
     && groupWindows.every(({ window }) => window !== undefined));
   const demand = `children:${crypto.randomUUID()}`;
-  $effect(() => {
-    const windows = [
-      ...groupWindows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, isShown(key), pages[key])),
-      ticketsCardWindow(owner, "backlog", backlogWindow?.total ?? 0, isShown("backlog"), pages.backlog),
-      ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), pages.done),
-    ];
-    navigation?.owner.setDemand(demand, { windows });
-  });
+  let requests = $derived(new Map<string, ReturnType<typeof ticketsCardWindow>>([
+    ...groupWindows.map(({ key, window }) => [key, ticketsCardWindow(owner, key, window?.total ?? 0, isShown(key), pages[key])] as const),
+    ["backlog", ticketsCardWindow(owner, "backlog", backlogWindow?.total ?? 0, isShown("backlog"), pages.backlog)] as const,
+    ["done", ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), pages.done)] as const,
+  ]));
+  $effect(() => { navigation?.owner.setDemand(demand, { windows: [...requests.values()] }); });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
 
   const ticketHref = (ticket: WorkItemTicketFacts) => workspaceAddress(principal.kind === "manager"
     ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
   const isFolder = (group: Group) => group.key === "backlog" || group.key === "done";
   const groupLoading = (group: Group, open: boolean) => open && !answered(group.window);
+  const SKELETON_WIDTHS = ["58%", "44%", "66%", "51%"];
   const icon = (key: string) => {
     switch (key) {
       case "agent": return "agent";
@@ -82,7 +81,7 @@
 
 <div class="page-list manager-children" data-manager-children={scope}>
     {#if !settled}
-      <div class="skeleton" role="status" aria-busy="true" aria-label="Loading Tickets">
+      <div class="skeleton" role="status" aria-busy="true" aria-label="Loading Tickets" data-tickets-loading>
         {#each [38, 30, 46] as width}<div class="skeleton-head"><span class="skeleton-line" style:width={`${width}%`}></span></div>{/each}
       </div>
     {:else if groups.length === 0}
@@ -100,8 +99,10 @@
             <div use:navigationScrollWindow={paging(group, isShown(group.key))}>
               <div class="group-body">
                 {#if groupLoading(group, open)}
+                  <!-- One placeholder row for each row on its way, in the row's own box, so the
+                       card has its final height before the rows come and does not jump. -->
                   <div class="skeleton" aria-busy="true">
-                    {#each { length: Math.min(group.total, 3) } as _}<div class="skeleton-row"><span class="skeleton-line"></span></div>{/each}
+                    {#each { length: requests.get(group.key)?.limit ?? 0 } as _, index}<div class="page-line ticket skeleton-ticket"><span class="skeleton-line" style:width={SKELETON_WIDTHS[index % SKELETON_WIDTHS.length]}></span></div>{/each}
                   </div>
                 {:else}
                   {#each group.tickets as ticket (ticket.id)}
@@ -138,10 +139,11 @@
   .ticket:first-child { margin-top:calc(-1 * var(--row-pad)); }
   .ticket:last-child { margin-bottom:calc(-1 * var(--row-pad)); }
   .manager-workspace-empty { padding:var(--space-1) var(--space-3) var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); line-height:20px; }
-  /* Loading: the card's own shape, three headings' worth. */
+  /* Loading: the card's own shape, three headings' worth. A row is --cv-s6 tall: its padding
+     and its line add up to that. */
   .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); }
-  .skeleton-head, .skeleton-row { display:flex; align-items:center; height:28px; padding:0 var(--space-3); }
-  .skeleton-row .skeleton-line { width:60%; }
+  .skeleton-head { display:flex; align-items:center; height:28px; padding:0 var(--space-3); }
+  .page-line.skeleton-ticket { height:var(--cv-s6); padding-block:0; cursor:default; }
   .skeleton-line { display:block; height:9px; border-radius:var(--radius-sm); background:var(--skeleton-line); }
   .manager-children :global(.child-pages) { display:flex; align-items:center; gap:var(--space-3); margin-top:var(--space-3); padding:0 var(--space-3); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); }
   .manager-children :global(.child-pages button) { height:var(--page-control-height); color:var(--tone-primary); background:var(--fill-secondary); border:0; border-radius:var(--radius-md); padding:0 var(--space-3); font:inherit; font-size:var(--type-row); }

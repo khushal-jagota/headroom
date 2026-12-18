@@ -61,19 +61,26 @@ export function settleTime(spring: Spring, d0: number, v0: number, epsilon: numb
  *  moving value's place when a transition turns around but starts the curve again, so CSS runs
  *  only moves that rarely turn around: hover, colour, the sidebar. */
 export function cssSpring(spring: Spring): { easing: string; milliseconds: number } {
-  const total = settleTime(spring, -1, 0, 0.002);
+  const { total, at } = curve(spring);
   const count = Math.max(16, Math.round(total * 64));
   const points: string[] = [];
-  for (let i = 0; i <= count; i += 1) points.push((1 + springState(spring, -1, 0, (i / count) * total).d).toFixed(3).replace(/\.?0+$/, "") || "0");
-  points[count] = "1";
+  for (let i = 0; i <= count; i += 1) points.push(at(i / count).toFixed(3).replace(/\.?0+$/, "") || "0");
   return { easing: `linear(${points.join(", ")})`, milliseconds: Math.round(total * 1000) };
 }
 
 /** A spring from rest as a progress function over its own duration, for a Svelte transition. */
 export function springProgress(name: SpringName): { duration: number; easing: (t: number) => number } {
-  const spring = SPRINGS[name];
+  const { total, at } = curve(SPRINGS[name]);
+  return { duration: Math.round(total * 1000), easing: (t) => (t >= 1 ? 1 : at(t)) };
+}
+
+/** A spring from rest, from 0 to 1 over the time it takes to settle. The curve stops while the
+ *  spring is still a hair short, so it is scaled to end on 1 exactly: a long move then lands
+ *  where it is going instead of a pixel or two short and jumping the rest at the end. */
+function curve(spring: Spring): { total: number; at: (t: number) => number } {
   const total = settleTime(spring, -1, 0, 0.002);
-  return { duration: Math.round(total * 1000), easing: (t) => (t >= 1 ? 1 : 1 + springState(spring, -1, 0, t * total).d) };
+  const end = 1 + springState(spring, -1, 0, total).d;
+  return { total, at: (t) => (1 + springState(spring, -1, 0, t * total).d) / end };
 }
 
 /** The tokens block in assets/tokens.css. Every spring with no bounce has the same shape, so

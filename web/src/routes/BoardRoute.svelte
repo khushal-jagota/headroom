@@ -17,6 +17,7 @@
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
   import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
@@ -80,9 +81,13 @@
 
   let opening = $derived(whatTheAddressOpens(address));
   let managerId=$derived(opening.openManagerId);
+  // One import each. A page that opens another Ticket or Manager draws from the module already
+  // loaded: a fresh import() waits for the browser before it resolves, and the pane stood empty.
+  const ticketView = () => cachedImport("./TicketRoute.svelte", () => import("./TicketRoute.svelte"));
+  const managerView = () => cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
   const selectedPaneModule = $derived.by(() => {
-    if (opening.markedTicketId) return cachedImport("./TicketRoute.svelte", () => import("./TicketRoute.svelte"));
-    if (managerId) return cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
+    if (opening.markedTicketId) return ticketView();
+    if (managerId) return managerView();
     return null;
   });
   // A link of the shape #/workspace/<id> is read as a Ticket, and a manager id of
@@ -207,6 +212,16 @@
     if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
     railMoving = shell.getAnimations().some((animation) => animation instanceof CSSTransition
       && animation.transitionProperty === "grid-template-columns" && animation.playState === "running");
+  }
+  // A Ticket's or a Manager's page draws nothing until it has its code and has read its record.
+  // Start both when the pointer or the focus reaches a link to it, so a click finds it ready and the page
+  // swaps without an empty frame. A read under ten seconds old is not sent again.
+  function readPageAhead(event: Event): void {
+    const target = event.target as Element;
+    const ticketId = target.closest?.<HTMLElement>("a[data-ticket-id]")?.dataset.ticketId;
+    if (ticketId) { void ticketView(); void queryClient.prefetchQuery({ ...queries.workspaceTicket(ticketId), staleTime: 10_000 }); }
+    const managerId = target.closest?.(".item-head")?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
+    if (managerId) { void managerView(); void queryClient.prefetchQuery({ ...queries.managerWorkspaceContent(managerId), staleTime: 10_000 }); }
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -409,7 +424,9 @@
 </script>
 
 <svelte:window onpointerdowncapture={pressOutsideRowMenu} />
-<section class="board-screen" data-screen="workspace">
+<!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead}>
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
@@ -473,7 +490,7 @@
           <LazyRegion promise={selectedPaneModule} shape="document" layout="fill">
           {#if opening.markedTicketId}
             {#key opening.markedTicketId}
-              {#await import("./TicketRoute.svelte") then view}
+              {#await ticketView() then view}
 <view.default
                 id={opening.markedTicketId}
                 requestedConversationId={address.selectedConversationId ?? null}
@@ -486,7 +503,7 @@
             {/key}
           {:else if itemPane && managerId}
             {#key managerId}
-              {#await import("../components/ManagerWorkspace.svelte") then view}
+              {#await managerView() then view}
 <view.default
                 itemId={managerId}
                 requestedConversationId={address.selectedConversationId ?? null}

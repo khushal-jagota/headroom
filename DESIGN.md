@@ -162,6 +162,9 @@ a duration (how long the move feels) and a bounce (how far it overshoots).
   moves, so a move stopped or turned halfway never jumps and never stops dead.
 - **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a spring. Moves use
   transform and opacity where they can, so they run on the compositor at the display's rate.
+- **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
+  size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
+  fold only grows. What stands under a card that cannot know its size yet waits unseen.
 - **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
   spinner, keep theirs (`--motion-loop-*`).
 - **Reduced motion** puts every move at its end at once. Review keeps its short fade.
