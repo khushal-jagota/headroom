@@ -31,17 +31,23 @@ export const PROJECT_UNMATCHED_COLOUR = '#6f6f6f';
 export const PROJECT_COLUMNS =
   'id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at';
 /**
- * Every project with its colour: the next colour in the order projects were made (ties by
- * id), so a project made in a later second never moves another's. Two made in the same second
- * order by id: if the one made second has the smaller id, it moves the other's colour. Past the
- * last colour the list starts again.
- * Worked out on each read, so nothing is stored. Every screen paints this one number.
- *
- * The colour is the project's row position in creation order. Projects have no delete or
- * archive today. If one is added, it must keep the removed row in this count, or every
- * project made after it moves to a different colour.
+ * Count every project in creation order, even those with a chosen colour. A choice or
+ * reset then leaves every other colour alone. Keep this count if projects can be removed.
+ * IDs break ties between projects created in the same second.
  */
-export const PROJECTS_WITH_COLOURS = `SELECT ${PROJECT_COLUMNS}, (ROW_NUMBER() OVER (ORDER BY created_at, id) - 1) % ${PROJECT_COLOURS} + 1 AS colour FROM projects`;
+export const PROJECTS_WITH_COLOURS = `SELECT ${PROJECT_COLUMNS},
+  COALESCE(colour_override, (ROW_NUMBER() OVER (ORDER BY created_at, id) - 1) % ${PROJECT_COLOURS} + 1) AS colour
+  FROM projects`;
+
+export function projectColour(raw: unknown): number | null {
+  if (raw === null) return null;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > PROJECT_COLOURS)
+    throw new PlannerError(
+      'validation',
+      `colour must be an integer from 1 to ${PROJECT_COLOURS} or null`,
+    );
+  return raw;
+}
 
 export function projectIdForName(name: string): string {
   const slug = name

@@ -67,6 +67,19 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { simulator_public_key: null },
     };
   },
+  ts_20261227_project_colour(tx) {
+    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('orchid','Orchid',2,2)");
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT id,name,colour_override FROM projects WHERE id IN ('p','orchid') ORDER BY created_at",
+        ),
+      expected: [
+        { id: 'p', name: 'Garden', colour_override: null },
+        { id: 'orchid', name: 'Orchid', colour_override: null },
+      ],
+    };
+  },
   ts_20261226_conversation_facts(tx) {
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at)
       VALUES('seedling','codex','garden','full',1,1)`);
