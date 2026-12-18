@@ -33,7 +33,7 @@ enum ConversationImagePreparation {
         imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> ConversationSend.Piece {
         try await Task.detached(priority: .userInitiated) {
             imageWorkStarted()
-            return try readPhoto(url, render: thumbnail).piece
+            return try readPhoto(url, options: [], render: thumbnail).piece
         }.value
     }
 
@@ -51,12 +51,13 @@ enum ConversationImagePreparation {
         }
     }
 
-    private static func readPhoto(_ url: URL, render: (CGImageSource, Int) -> CGImage?) throws -> Photo {
+    private static func readPhoto(_ url: URL, options: Data.ReadingOptions,
+                                  render: (CGImageSource, Int) -> CGImage?) throws -> Photo {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0,
               thumbnail(source, side: validationDimension) != nil else { throw Failure.unreadable }
         if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let data = try Data(contentsOf: url, options: options)
             if let mediaType = supportedMediaType(data) {
                 return Photo(data: data, mediaType: mediaType, fileName: url.lastPathComponent)
             }
@@ -67,7 +68,8 @@ enum ConversationImagePreparation {
 
     static func readSharedPhoto(_ url: URL) async throws -> Photo {
         try await Task.detached(priority: .userInitiated) {
-            try readPhoto(url, render: shareImage)
+            // Only the extension owns a private, immutable copy of the file.
+            try readPhoto(url, options: .mappedIfSafe, render: shareImage)
         }.value
     }
 
@@ -75,15 +77,17 @@ enum ConversationImagePreparation {
         try await Task.detached(priority: .userInitiated) {
             let limit = try budget(for: photos.map { $0.data.count })
             return try photos.map { photo in
-                guard photo.data.count > limit else {
-                    var piece = photo.piece
-                    if photos.count > 1 { piece.fileName = normalizedName(photo.fileName, mediaType: photo.mediaType) }
-                    return piece
+                try autoreleasepool {
+                    guard photo.data.count > limit else {
+                        var piece = photo.piece
+                        if photos.count > 1 { piece.fileName = normalizedName(photo.fileName, mediaType: photo.mediaType) }
+                        return piece
+                    }
+                    let options = [kCGImageSourceShouldCache: false] as CFDictionary
+                    guard let source = CGImageSourceCreateWithData(photo.data as CFData, options) else { throw Failure.unreadable }
+                    return jpegPiece(.init(piece: "image", fileName: photo.fileName),
+                                     data: try jpeg(source, budget: limit, render: shareImage))
                 }
-                let options = [kCGImageSourceShouldCache: false] as CFDictionary
-                guard let source = CGImageSourceCreateWithData(photo.data as CFData, options) else { throw Failure.unreadable }
-                return jpegPiece(.init(piece: "image", fileName: photo.fileName),
-                                 data: try jpeg(source, budget: limit, render: shareImage))
             }
         }.value
     }
@@ -178,7 +182,7 @@ enum ConversationImagePreparation {
     /// A full-size ImageIO thumbnail can allocate several decoded frames. Draw
     /// overlapping bands into one output instead. Clip the overlap after scaling
     /// so the high-quality filter has pixels on both sides of each boundary.
-    private static func shareImage(_ source: CGImageSource, side: Int) -> CGImage? {
+    static func shareImage(_ source: CGImageSource, side: Int) -> CGImage? {
         guard let raw = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let orientation = properties?[kCGImagePropertyOrientation] as? Int32 ?? 1
@@ -189,23 +193,39 @@ enum ConversationImagePreparation {
         let scale = CGFloat(side) / max(bounds.width, bounds.height)
         let width = max(1, Int((bounds.width * scale).rounded()))
         let height = max(1, Int((bounds.height * scale).rounded()))
-        let rgb = raw.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
+        // Let the JPEG encoder composite transparency exactly as it does for ImageIO thumbnails.
+        let alpha: CGImageAlphaInfo = switch raw.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: .noneSkipFirst
+        default: .premultipliedFirst
+        }
+        func bitmap(_ space: CGColorSpace) -> CGContext? {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: space, bitmapInfo: alpha.rawValue)
+        }
+        // Some RGB profiles cannot back an 8-bit context.
+        let preferred = raw.colorSpace.flatMap { $0.model == .rgb ? bitmap($0) : nil }
+        guard let context = preferred ?? bitmap(CGColorSpaceCreateDeviceRGB()) else { return nil }
         context.interpolationQuality = .high
         context.setShouldAntialias(false)
         context.scaleBy(x: CGFloat(width) / bounds.width, y: CGFloat(height) / bounds.height)
         context.concatenate(transform)
-        let rows = 256, overlap = 32
+        // Cover three output pixels on either side, plus two source rows for rounding.
+        let overlap = Int(ceil(3 / scale)) + 2
+        let rows = 256
         for start in stride(from: 0, to: raw.height, by: rows) {
-            let end = min(start + rows, raw.height)
-            let top = max(0, start - overlap)
-            let bottom = min(raw.height, end + overlap)
-            guard let band = raw.cropping(to: CGRect(x: 0, y: top, width: raw.width, height: bottom - top)) else { return nil }
-            context.saveGState()
-            context.clip(to: CGRect(x: 0, y: raw.height - end, width: raw.width, height: end - start))
-            context.draw(band, in: CGRect(x: 0, y: raw.height - bottom, width: raw.width, height: bottom - top))
-            context.restoreGState()
+            let drawn = autoreleasepool {
+                let end = min(start + rows, raw.height)
+                let top = max(0, start - overlap)
+                let bottom = min(raw.height, end + overlap)
+                let crop = CGRect(x: 0, y: top, width: raw.width, height: bottom - top)
+                guard let band = raw.cropping(to: crop) else { return false }
+                context.saveGState()
+                context.clip(to: CGRect(x: 0, y: raw.height - end, width: raw.width, height: end - start))
+                context.draw(band, in: CGRect(x: 0, y: raw.height - bottom, width: raw.width, height: bottom - top))
+                context.restoreGState()
+                return true
+            }
+            guard drawn else { return nil }
         }
         return context.makeImage()
     }

@@ -1041,31 +1041,100 @@ import UniformTypeIdentifiers
         XCTAssertLessThanOrEqual(bytes.reduce(0, +), limit, "The server limits the whole message, not each photo")
     }
 
-    func testSharedPhotosKeepTheirOrientationAndAllRowsAfterTheProviderCopyGoesAway() async throws {
-        let context = try XCTUnwrap(CGContext(data: nil, width: 48, height: 537, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 48, height: 537))
-        let encoded = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), [kCGImagePropertyOrientation: 6] as CFDictionary)
+    private static func referenceThumbnail(_ source: CGImageSource, side: Int) throws -> CGImage {
+        try XCTUnwrap(CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary))
+    }
+
+    private static func encodedImage(_ image: CGImage, type: UTType, properties: [CFString: Any] = [:]) throws -> Data {
+        let bytes = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
-        // Each file fits alone. Two together must take the share sheet's JPEG path.
-        encoded.length = ConversationImagePreparation.maximumImageBytes / 2 + 1
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
-        try (encoded as Data).write(to: file)
+        return bytes as Data
+    }
+
+    private static func pixels(_ image: CGImage) throws -> [UInt8] {
+        let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let start = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        return Array(UnsafeBufferPointer(start: start, count: image.width * image.height * 4))
+    }
+
+    func testShareStripsMatchOrientedImageIOGradientsAtFractionalScale() throws {
+        let rgb = CGColorSpaceCreateDeviceRGB()
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1042, height: 2084, bitsPerComponent: 8,
+            bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let gradient = try XCTUnwrap(CGGradient(colorSpace: rgb,
+            colorComponents: [0.2, 0.4, 0.9, 1, 0.9, 0.3, 0.5, 1, 0.4, 0.9, 0.2, 1], locations: nil, count: 3))
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 1042, y: 2084), options: [])
+        let image = try XCTUnwrap(context.makeImage())
+        for orientation in [3, 6, 8] {
+            let jpeg = try Self.encodedImage(image, type: .jpeg, properties: [kCGImagePropertyOrientation: orientation])
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+            // Each output pixel spans more than 13 source rows, across eight strip boundaries.
+            let expected = try Self.referenceThumbnail(source, side: 154)
+            let actual = try XCTUnwrap(ConversationImagePreparation.shareImage(source, side: 154))
+            XCTAssertEqual(actual.width, expected.width)
+            XCTAssertEqual(actual.height, expected.height)
+            let pairs = try zip(Self.pixels(actual), Self.pixels(expected))
+            let worst = pairs.reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            XCTAssertLessThanOrEqual(worst, 8, "Orientation \(orientation), largest channel difference")
+        }
+    }
+
+    func testSharedPNGKeepsTheComposerMatteAfterTheProviderCopyGoesAway() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 4224, height: 528, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
+        context.fill(CGRect(x: 2112, y: 0, width: 2112, height: 528))
+        var png = try Self.encodedImage(XCTUnwrap(context.makeImage()), type: .png)
+        // Force the combined budget and the 4096-pixel resize without a large fixture.
+        png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try png.write(to: file)
         let photo = try await ConversationImagePreparation.readSharedPhoto(file)
         try FileManager.default.removeItem(at: file)
-        let pieces = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
-        XCTAssertEqual(pieces.count, 2)
-        let image = try Self.readJPEG(pieces[0])
-        XCTAssertEqual(image.width, 537)
-        XCTAssertEqual(image.height, 48)
-        let line = try XCTUnwrap(CGContext(data: nil, width: 537, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-        line.draw(image, in: CGRect(x: 0, y: 0, width: 537, height: 1))
-        let pixels = try XCTUnwrap(line.data).assumingMemoryBound(to: UInt8.self)
-        XCTAssertTrue(UnsafeBufferPointer(start: pixels, count: 537).allSatisfy { $0 > 240 }, "No gaps at band boundaries")
+        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
+        let composer = try await ConversationImagePreparation.prepare([photo.piece, photo.piece])
+        XCTAssertEqual(shared.count, 2)
+        let result = try Self.readJPEG(XCTUnwrap(shared.first))
+        XCTAssertEqual(result.width, 4096)
+        let actual = try Self.pixels(result)
+        let expected = try Self.pixels(Self.readJPEG(XCTUnwrap(composer.first)))
+        for x in [1024, 3072] {
+            for channel in 0..<3 {
+                let index = x * 4 + channel
+                XCTAssertEqual(Int(actual[index]), Int(expected[index]), accuracy: 3)
+            }
+        }
+    }
+
+    func testComposerKeepsTheOriginalJPEGEncodingForTenFiles() async throws {
+        let model = ConversationModel()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var expected: [Data] = []
+        for index in 1...10 {
+            let file = folder.appendingPathComponent("photo\(index).jpg")
+            var data = try Self.jpegPhoto(size: 128 + index)
+            // Only the tenth file crosses 3 MiB. All ten fit on the original first quality pass.
+            data.count = 320_000
+            try data.write(to: file)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try Self.referenceThumbnail(source, side: 128 + index)
+            expected.append(try Self.encodedImage(image, type: .jpeg, properties: [kCGImageDestinationLossyCompressionQuality: 0.85]))
+            let attached = await model.attachFile(file, type: .jpeg)
+            XCTAssertTrue(attached)
+        }
+        let sent = try await model.preparedContent()
+        XCTAssertEqual(sent.count, expected.count)
+        for (piece, bytes) in zip(sent, expected) {
+            XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(piece.data)), bytes, piece.fileName ?? "Photo")
+        }
     }
 
     func testNormalJPEGPhotoKeepsItsBytesAndFilename() async throws {
