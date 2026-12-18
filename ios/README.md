@@ -1152,7 +1152,12 @@ preparation, video preparation and the file piece. So a share is prepared and se
 composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
 through a video upload, other files as file pieces, and a link, with any text that comes
 with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files. An item that
+the server limits to 20 MiB, so one share carries at most 12 MB of files.
+
+The extension counts compressed photo bytes before it builds the message. It maps
+small files when possible and encodes only the final photos as base64. For a resize
+or rotation it draws strips of the source into one image to limit peak memory.
+It uses the same size limit and JPEG quality choices as the composer. An item that
 cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does

@@ -20,6 +20,8 @@ struct ShareItem: Identifiable, Sendable {
     /// A link or text joins the message text. Every other kind becomes one message piece.
     var text: String? = nil
     var piece: ConversationSend.Piece? = nil
+    /// Compressed bytes until the size of the whole batch is known.
+    var photo: ConversationImagePreparation.Photo? = nil
     /// Why this item is left out of the message.
     var error: String? = nil
     /// The item is left out because it is too large, which the sheet names.
@@ -79,7 +81,7 @@ struct ShareItem: Identifiable, Sendable {
                 } else { fileBytes += bytes }
             }
             // Several photos share one photo budget, so each waits for the others.
-            if item.kind != .photo || item.piece == nil { item.preparing = false }
+            if item.photo == nil { item.preparing = false }
             items[index] = item
             update(index, item)
             if item.kind == .link, item.title == nil, let link = item.text.flatMap(URL.init(string:)) {
@@ -97,10 +99,10 @@ struct ShareItem: Identifiable, Sendable {
         // previews do not wait behind it.
         let videos = items.indices.filter { items[$0].kind == .video }
         for index in items.indices where items[index].kind != .video { await prepareItem(index) }
-        let photos = items.indices.filter { items[$0].kind == .photo && items[$0].preparing }
-        if photos.count > 1 {
+        let photos = items.indices.filter { items[$0].photo != nil }
+        if !photos.isEmpty {
             do {
-                let prepared = try await ConversationImagePreparation.prepare(photos.map { items[$0].piece! })
+                let prepared = try await ConversationImagePreparation.prepareSharedPhotos(photos.map { items[$0].photo! })
                 for (index, piece) in zip(photos, prepared) { items[index].piece = piece }
             } catch {
                 for index in photos {
@@ -111,6 +113,7 @@ struct ShareItem: Identifiable, Sendable {
             }
         }
         for index in photos {
+            items[index].photo = nil
             items[index].preparing = false
             update(index, items[index])
         }
@@ -139,8 +142,8 @@ struct ShareItem: Identifiable, Sendable {
                 item.preview = await Self.picture(copy, pixels: previewPixels)
                 shown(item)
                 return item
-            } prepare: { url, _ in
-                try await ConversationImagePreparation.prepareFile(url)
+            } prepare: { item, url, _ in
+                item.photo = try await ConversationImagePreparation.readSharedPhoto(url)
             }
         case .link:
             do {
@@ -161,8 +164,8 @@ struct ShareItem: Identifiable, Sendable {
                 var item = item
                 item.detail = Self.fileDetail(copy, type: type)
                 return item
-            } prepare: { url, type in
-                try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type) }.value
+            } prepare: { item, url, type in
+                item.piece = try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type) }.value
             }
         }
     }
@@ -189,14 +192,14 @@ struct ShareItem: Identifiable, Sendable {
 
     private static func loadCopy(_ provider: NSItemProvider, type: UTType, _ placeholder: ShareItem, fallbackName: String,
                                  copied: (URL) async -> ShareItem,
-                                 prepare: @Sendable (URL, UTType) async throws -> ConversationSend.Piece) async -> ShareItem {
+                                 prepare: (inout ShareItem, URL, UTType) async throws -> Void) async -> ShareItem {
         var item = placeholder
         do {
             let copy = try await copyFile(provider, type: type)
             defer { try? FileManager.default.removeItem(at: copy) }
             item = await copied(copy)
             item.name = copy.lastPathComponent
-            item.piece = try await prepare(copy, type)
+            try await prepare(&item, copy, type)
         } catch {
             if item.name.isEmpty { item.name = fallbackName }
             item.error = error.localizedDescription
