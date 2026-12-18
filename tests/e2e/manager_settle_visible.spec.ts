@@ -83,6 +83,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     if (name === 'desktop') {
       // A right-click on the Manager row holds the link rows, then the page menu's own rows.
       await pageActions.click();
+      await expect(page.locator('[data-page-actions-menu]:not([data-row-menu])')).toBeVisible();
       const pageRows = await menuRows(page.locator('[data-page-actions-menu]:not([data-row-menu])'));
       await page.keyboard.press('Escape');
       await head.click({ button: 'right' });

@@ -206,7 +206,8 @@ export function railPreview(node: HTMLElement, options: RailPreviewOptions | nul
 /**
  * Sidebar rows are links to their pages. A plain left click opens the page in place, through
  * the row's own handler. Any other click (a modifier key held, or another button) is the
- * browser's own link behaviour, such as a new tab.
+ * browser's own link behaviour, such as a new tab. Rows set draggable="false": a link drag
+ * would take a press that moves a few pixels, and the row would not open.
  */
 export function opensInPlace(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;

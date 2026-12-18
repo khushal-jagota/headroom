@@ -45,6 +45,9 @@
   ]);
 </script>
 
+<!-- The menu and the move dialog draw in the top layer. The move status button that each
+     page shows on its own top line stays out of the sidebar. -->
+<div class="rail-row-menu-actions">
 {#if target.kind === "ticket" && ticket.data}
   <TicketLifecycleControls ticket={ticket.data} terminal={target.terminal} machineId={target.machineId} locale={target.locale}
     bind:cleanupNote={note} bind:error {at} {onclose} {lead} />
@@ -53,8 +56,10 @@
 {:else if target.kind === "chief" && chief.data}
   <HolderActions owner={{ kind: "chief" }} machineId={chief.data.machine_id} bind:error {at} {onclose} {lead} />
 {/if}
+</div>
 {#if error}<ErrorLine {error} />{:else if note}<p class="rail-row-menu-note" role="status">{note}</p>{/if}
 
 <style>
+  .rail-row-menu-actions { position:absolute; width:0; height:0; overflow:hidden; }
   .rail-row-menu-note { margin:var(--space-2) var(--rail-pad, 12px); color:var(--tone-tertiary); font-size:var(--type-small); }
 </style>
