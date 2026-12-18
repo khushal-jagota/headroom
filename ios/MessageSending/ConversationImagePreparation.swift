@@ -55,7 +55,7 @@ enum ConversationImagePreparation {
                                   render: (CGImageSource, Int) -> CGImage?) throws -> Photo {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0,
-              thumbnail(source, side: validationDimension) != nil else { throw Failure.unreadable }
+              autoreleasepool(invoking: { thumbnail(source, side: validationDimension) != nil }) else { throw Failure.unreadable }
         if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
             let data = try Data(contentsOf: url, options: options)
             if let mediaType = supportedMediaType(data) {
@@ -237,14 +237,18 @@ enum ConversationImagePreparation {
               let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw Failure.unreadable }
         var side = min(maximumWorkingDimension, max(width, height))
         while side > 0 {
-            guard let image = render(source, side) else { throw Failure.unreadable }
-            for quality in jpegQualities {
-                let data = NSMutableData()
-                guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
-                CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-                guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
-                if data.length <= budget { return data as Data }
+            let encoded: Data? = try autoreleasepool {
+                guard let image = render(source, side) else { throw Failure.unreadable }
+                for quality in jpegQualities {
+                    let data = NSMutableData()
+                    guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
+                    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+                    guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
+                    if data.length <= budget { return data as Data }
+                }
+                return nil
             }
+            if let encoded { return encoded }
             side = side > 1 ? max(1, side * downscaleNumerator / downscaleDenominator) : 0
         }
         throw Failure.cannotFit

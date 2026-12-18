@@ -1121,7 +1121,7 @@ import UniformTypeIdentifiers
         for index in 1...10 {
             let file = folder.appendingPathComponent("photo\(index).jpg")
             var data = try Self.jpegPhoto(size: 128 + index)
-            // Only the tenth file crosses 3 MiB. All ten fit on the original first quality pass.
+            // The ten files total more than 3 MiB, so the shared budget forces every file to be re-encoded.
             data.count = 320_000
             try data.write(to: file)
             let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
