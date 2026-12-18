@@ -146,8 +146,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
   after the base page, or one reached from another page, only crossfades. The count of cards left
   flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
-  Faint halftone dots in the Chief’s Light step grow into the page's bottom-right corner (`--final-dots-*`, on
-  the phone too). A cut-out square moves to the next of five designed spots on each visit.
+  Each visit advances the square through five positions and the portrait through the Manager roster independently.
+  The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
+  The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
   white words on hover.

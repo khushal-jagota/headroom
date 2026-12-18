@@ -232,3 +232,21 @@ export function liftAvatar(o: AvatarMotion, e: PointerEvent) {
   glance();
 }
 export function motionReduced(): boolean { return reduced(); }
+
+/** A decorative hero can watch a whole panel without taking pointer events itself. */
+export function followPointer(hero: AvatarMotion, panel: HTMLElement) {
+  function reset() { point(hero); }
+  function move(event: PointerEvent) {
+    if (event.pointerType === "touch" || reduced() || !hero.visible) return;
+    const bounds = hero.el.getBoundingClientRect();
+    if (bounds.width) attend(hero, bounds, event.clientX, event.clientY);
+  }
+  panel.addEventListener("pointermove", move, true);
+  panel.addEventListener("pointerleave", reset);
+  panel.addEventListener("pointercancel", reset);
+  return () => {
+    panel.removeEventListener("pointermove", move, true);
+    panel.removeEventListener("pointerleave", reset);
+    panel.removeEventListener("pointercancel", reset);
+  };
+}

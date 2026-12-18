@@ -1,6 +1,6 @@
 <script lang="ts">
-  /** Review's final page: a field of halftone dots in the page's bottom-right corner, behind the
-   *  square. The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
+  /** The update cover has a field of halftone dots in the bottom-right corner.
+   *  The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
    *  the bottom-right corner. The values are the --final-dots-* tokens in tokens.css. */
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";

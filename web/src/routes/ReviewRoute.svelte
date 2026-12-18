@@ -18,7 +18,6 @@
   import ReviewProposalRead from "../components/ReviewProposalRead.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
-  import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { colourStep, reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
@@ -107,6 +106,7 @@
   setContext(DECK_CONTEXT, deck);
   let rootElement = $state<HTMLElement | null>(null);
   let deckItemElement = $state<HTMLElement | null>(null);
+  let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
   let coverEpoch = $state(0);
   let layerOpening = $state(0);
@@ -388,8 +388,10 @@
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
-  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's dots and
-  // cut-out square land with the page after a move within Review.
+  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's
+  // cut-out square lands with the page after a move within Review.
+  // A fast return can overlap the last square's fade. Never resume that visit.
+  const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const avatars = createQuery(() => queries.avatars());
   const reviewColour = $derived(seamColourOf(null, avatars.data));
@@ -582,13 +584,13 @@
 {/each}
 
 <div class="review-root" data-review-root bind:this={rootElement}>
-  <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
-  {#if opened && showFinal}<ReviewFinalDots animate={moved} ink={light} />{/if}
   <div class="review-character" aria-hidden="true"
     style:--review-count-flash={light}
     style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
-    {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}
+    {#each squareVisits as visit (visit)}
+      <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
+    {/each}
   </div>
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -599,7 +601,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
           {#key coverEpoch}
           {#if showFinal}
-            <ReviewFinalState summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
+            <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
           {:else if currentItem}
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
