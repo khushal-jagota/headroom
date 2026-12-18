@@ -19,6 +19,37 @@ enum ConversationLayout {
     static let dockAboveKeyboard: CGFloat = 8
 }
 
+/// The keyboard across a conversation's own push and pop. While a conversation's composer
+/// holds the keyboard, opening that conversation's full page, Back and the edge swipe hand the
+/// keyboard to the composer that arrives, so the keyboard and both composers stay still.
+@MainActor final class ConversationKeyboard {
+    static let shared = ConversationKeyboard()
+    /// Whether the keyboard is up, so a composer that appears during a transition starts at its height.
+    private(set) var up = false
+    /// The conversation composer that holds the keyboard.
+    private var holder: (owner: ConversationOwner, input: UUID)?
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.up = true }
+            },
+            center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.up = false; self?.holder = nil }
+            },
+        ]
+    }
+
+    func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID) {
+        if focused { holder = (owner, input) } else if holder?.input == input { holder = nil }
+    }
+
+    /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
+    func keepsKeyboard(for owner: ConversationOwner) -> Bool { up && holder?.owner == owner }
+}
+
 /// Each page's docked conversation model and voice recorder, by owner. The full conversation
 /// opened from that page uses the same model, so the draft, the outbox state, the transcript
 /// and the read point stay one, and the same recorder, so a recording keeps going into it.
@@ -78,7 +109,10 @@ struct ConversationNavigation: ViewModifier {
                     AfterSidebarClose {
                         ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
                                             active: !(conversationModels?.openPages.contains(owner) ?? false),
-                                            open: { textEntry.endEditingBeforeNavigation { open() } },
+                                            open: {
+                                                if ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
+                                                else { textEntry.endEditingBeforeNavigation { open() } }
+                                            },
                                             model: model, speech: speech, refreshError: refreshError, retry: retry)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
                     }
@@ -242,7 +276,7 @@ private struct ConversationSurface: View {
     }
     @State private var changingQueue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var keyboardUp = false
+    @State private var keyboardUp = ConversationKeyboard.shared.up
     /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
     /// so the dock takes its place in its first frame.
     private var homeBarInset: CGFloat {

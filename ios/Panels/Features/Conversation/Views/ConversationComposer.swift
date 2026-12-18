@@ -41,7 +41,14 @@ struct ConversationComposer: View {
             onCaptureChanged?(capturing)
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
-        .onAppear { speech.shown(by: inputID) }
+        .onAppear {
+            speech.shown(by: inputID)
+            // The keyboard passes to a conversation composer that arrives by its own push or pop.
+            if !reviewReply, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
+        }
+        .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
+            if !reviewReply { ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID) }
+        }
         // A sent message the server refuses later comes back to this composer with its reason.
         .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }
         .onDisappear { speech.hidden(by: inputID) }

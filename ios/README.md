@@ -597,7 +597,9 @@ Chief, Orchestrator and Ticket share a docked status line and a composer. The li
 shows the spinner while the agent works, the status words, and "New ›" while a message
 waits, or only a chevron. It shows no message preview. The docked composer and the full
 conversation's composer both sit 16 pt above the bottom of the screen and 8 pt above the
-keyboard, so the composer does not step when the conversation opens or closes. Tapping
+keyboard, so the composer does not step when the conversation opens or closes. While
+either composer holds the keyboard, opening the full conversation, Back and the edge swipe
+pass the keyboard to the composer that arrives, so the keyboard stays still. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
 Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
@@ -1203,4 +1205,9 @@ The normal-priority tap gesture lets child text selection, controls, links, and 
 Those scroll areas also support interactive keyboard dismissal.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
+A conversation's own push and pop are the exception: its dock to its full page, Back and
+the edge swipe. While one of its composers holds the keyboard, the composer that arrives
+takes the keyboard, and the keyboard stays up. A canceled swipe leaves it on the page.
+When the keyboard closed during these transitions, the composer dropped with it, and the
+dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.
