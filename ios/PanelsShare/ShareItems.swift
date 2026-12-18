@@ -67,8 +67,8 @@ struct ShareItem: Identifiable, Sendable {
         var items = placeholders
         var fileBytes = 0
         let pixels = previewPixels(mediaCount: items.filter(\.isMedia).count)
-        for (index, provider) in providers.enumerated() {
-            var item = await load(provider, as: items[index], previewPixels: pixels) { update(index, $0) }
+        func prepareItem(_ index: Int) async {
+            var item = await load(providers[index], as: items[index], previewPixels: pixels) { update(index, $0) }
             if item.kind == .link, item.title == nil, index < titles.count { item.title = titles[index] }
             if let data = item.piece?.data, item.kind == .file {
                 let bytes = data.utf8.count / 4 * 3
@@ -82,7 +82,21 @@ struct ShareItem: Identifiable, Sendable {
             if item.kind != .photo || item.piece == nil { item.preparing = false }
             items[index] = item
             update(index, item)
+            if item.kind == .link, item.title == nil, let link = item.text.flatMap(URL.init(string:)) {
+                let shown = item
+                Task {
+                    let summary = await linkSummary(link)
+                    var titled = shown
+                    titled.title = summary.title
+                    titled.icon = summary.icon
+                    update(index, titled)
+                }
+            }
         }
+        // A large video can take a minute to compress, so videos go last and the other
+        // previews do not wait behind it.
+        let videos = items.indices.filter { items[$0].kind == .video }
+        for index in items.indices where items[index].kind != .video { await prepareItem(index) }
         let photos = items.indices.filter { items[$0].kind == .photo && items[$0].preparing }
         if photos.count > 1 {
             do {
@@ -100,16 +114,7 @@ struct ShareItem: Identifiable, Sendable {
             items[index].preparing = false
             update(index, items[index])
         }
-        for index in items.indices where items[index].kind == .link {
-            guard items[index].title == nil, let link = items[index].text.flatMap(URL.init(string:)) else { continue }
-            var item = items[index]
-            Task {
-                let summary = await linkSummary(link)
-                item.title = summary.title
-                item.icon = summary.icon
-                update(index, item)
-            }
-        }
+        for index in videos { await prepareItem(index) }
     }
 
     private static func kind(of provider: NSItemProvider) -> ShareItem.Kind {
@@ -195,7 +200,7 @@ struct ShareItem: Identifiable, Sendable {
         } catch {
             if item.name.isEmpty { item.name = fallbackName }
             item.error = error.localizedDescription
-            item.tooLarge = (error as? APIError)?.status == 413
+            item.tooLarge = (error as? APIError)?.status == 413 || (error as? ConversationImagePreparation.Failure) == .cannotFit
         }
         return item
     }
