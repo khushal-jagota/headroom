@@ -93,7 +93,7 @@ const peer = createServer((request, response) => {
       }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
         // A server whose screen package cannot be read leaves the bundled sidebar in place.
-        screens: combined ? { sha256: 'f'.repeat(64) } : undefined,
+        screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
       break;
     }
@@ -234,8 +234,17 @@ try {
     log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
     assertStillA();
   }
+  if (combined || iphone) {
+    await page.routeWebSocket('**/api/live', socket => {
+      socket.onMessage(message => {
+        if (JSON.parse(String(message)).op === 'hello')
+          socket.send(JSON.stringify({ kind: 'ready', sub: null, seq: 1, data: { heartbeat_ms: 60_000 } }));
+      });
+    });
+  }
   if (iphone) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
+    await page.reload();
     await page.locator('html[data-panels-ready]').waitFor();
     // An unsaved draft in this session. Session storage alone would lose it in the restart.
     await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
@@ -256,12 +265,6 @@ try {
     stage = 'done';
     log('machine completed selected build');
   } else if (combined) {
-    await page.routeWebSocket('**/api/live', socket => {
-      socket.onMessage(message => {
-        if (JSON.parse(String(message)).op === 'hello')
-          socket.send(JSON.stringify({ kind: 'ready', sub: null, seq: 1, data: { heartbeat_ms: 60_000 } }));
-      });
-    });
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
   } else {
     await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
