@@ -11,8 +11,7 @@ import { projectBarColours, resolveTokens } from '../src/lib/charts/components/b
 import { colourStep, projectSeamColour, type ColourStep } from '../src/lib/stage/seams';
 
 // Distinct risk: a project must be one colour on every screen. The server owns the list and the
-// number; the web's tokens are a copy, and nothing else compares them. (The iPhone's table still
-// holds the colours from before steps; its own Ticket brings it to the steps and checks it here.)
+// number; the web's tokens and the iPhone's table are copies, and nothing else compares them.
 // A chart draws on a canvas, which cannot read CSS variables, so each colour is resolved to its
 // value here as the canvas resolves it (a numbered token once failed and painted projects black).
 interface SqliteDatabase {
@@ -29,13 +28,19 @@ describe('project colours', () => {
   const STEPS: ColourStep[] = ['deep', 'rest', 'lit', 'fill', 'light'];
   const step = (steps: Record<ColourStep, string>, name: ColourStep) => steps[name];
 
-  it('copies the one list on the web, every step, and paints the server number through to the chart', () => {
+  it('copies the one list on the web and the iPhone, every step, and paints the server number through to the chart', () => {
     PROJECT_COLOUR_STEPS.forEach((steps, index) => {
       for (const name of STEPS) expect(token(`--colour-${index + 1}-${name}`)).toBe(step(steps, name));
     });
     for (const name of STEPS) expect(token(`--colour-grey-${name}`)).toBe(step(PROJECT_UNMATCHED_COLOUR_STEPS, name));
     // The colour list holds no more numbers than the server gives.
     expect(token(`--colour-${PROJECT_COLOURS + 1}-deep`)).toBe(`missing --colour-${PROJECT_COLOURS + 1}-deep`);
+
+    // The iPhone holds the numbered colours and grey, each step written as the server writes it.
+    const theme = source('ios/Panels/Core/Theme/Theme.swift');
+    const steps = (swift: string) => swift.split('\n').filter(line => line.includes('ColourSteps("')).map(line => [...line.matchAll(/"([^"]+)"/g)].map(value => value[1]));
+    expect(steps(theme.match(/static let projectColours: \[ColourSteps\] = \[([\s\S]*?)\n\s*\]/)?.[1] ?? '')).toEqual(PROJECT_COLOUR_STEPS.map(colour => STEPS.map(name => step(colour, name))));
+    expect(steps(theme.match(/static let unmatchedProject = .*/)?.[0] ?? '')).toEqual([STEPS.map(name => step(PROJECT_UNMATCHED_COLOUR_STEPS, name))]);
 
     // Seventeen projects through the server's own colour query: past the last colour, the list starts again.
     const Database = (createRequire as (url: URL) => (name: string) => new (path: string) => SqliteDatabase)(new URL('server/package.json', root))('better-sqlite3');
