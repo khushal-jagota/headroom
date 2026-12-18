@@ -23,6 +23,8 @@ bubble-less assistant, recessed composer).
   it also supplies dark foreground ink on bright fills.
 - `--interaction-hover` is a translucent image over the element's own surface.
   It highlights the local foreground without assuming what lies beneath it.
+  A row that opens into a card keeps this look on the card's header while the card is
+  open, so the header reads as what opened the card and what closes it.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
 - `--shadow-float` is the common shadow for menus, popovers, and floating notices.

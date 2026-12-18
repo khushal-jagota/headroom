@@ -36,6 +36,8 @@
 .page-list .page-line:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
 .page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold); }
 .page-list .list-card.open { background:var(--cv-well); }
+/* An open card's header keeps the hover look that opened it: the hover layer over the card's own fill. */
+.page-list .list-card.open .page-line[aria-expanded=true] { background-color:transparent; background-image:var(--interaction-hover); color:var(--cv-t2); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
 .page-list .page-fold {
   display:grid;
@@ -54,7 +56,6 @@
 @media (hover:hover) {
   .page-list .page-line:hover { background-color:var(--cv-well); color:var(--cv-t2); }
   .page-list .list-card .page-line:hover { background-image:var(--interaction-hover); }
-  .page-list .page-heading[aria-expanded=true]:hover { background:none; }
 }
 @media (max-width:720px) {
   .page-list { --list-pad:var(--cv-s3); }
