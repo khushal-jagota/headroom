@@ -21,6 +21,8 @@ struct ConversationComposer: View {
     @State var speech = ConversationSpeech()
     var refreshError: String?
     var retry: (() async -> Void)?
+    /// A conversation's dock or full page, which hand the keyboard to each other across their push and pop.
+    var passesKeyboard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
     @State private var modelSheet = false
@@ -44,10 +46,10 @@ struct ConversationComposer: View {
         .onAppear {
             speech.shown(by: inputID)
             // The keyboard passes to a conversation composer that arrives by its own push or pop.
-            if !reviewReply, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
+            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
-            if !reviewReply { ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID) }
+            ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
         // A sent message the server refuses later comes back to this composer with its reason.
         .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }

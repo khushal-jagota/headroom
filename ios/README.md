@@ -1208,6 +1208,7 @@ Chat and artifact navigation clear the outgoing screen's focus before the route 
 A conversation's own push and pop are the exception: its dock to its full page, Back and
 the edge swipe. While one of its composers holds the keyboard, the composer that arrives
 takes the keyboard, and the keyboard stays up. A canceled swipe leaves it on the page.
+The dock under an artifact and a linked conversation page keep the rule above.
 When the keyboard closed during these transitions, the composer dropped with it, and the
 dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.
