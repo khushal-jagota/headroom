@@ -1,7 +1,7 @@
 import { tick } from "svelte";
 import { refreshWorkspaceRailSignals, stabilizeWorkspaceRail, type WorkspaceRail } from "./workspaceRail";
 import type { ViewWindow } from "./navigation/contracts";
-import { blend, hold, isMoving, move } from "./motion/engine";
+import { blend, hold, isMoving, move, release } from "./motion/engine";
 import { MAKE_ROOM_MS, SPRINGS, type SpringName } from "./motion/springs";
 
 /** Rendered structure travels together, including independently discovered messages. */
@@ -140,6 +140,8 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
     const last = measure();
+    // A part that left is gone from the page: end its spring, so nothing keeps it or its card's mark.
+    for (const part of first.values()) if (!part.node.isConnected) release(part.node);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
     for (const [key, part] of last) {
       if (key === "settled-section") continue;

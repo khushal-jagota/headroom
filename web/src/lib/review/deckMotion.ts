@@ -128,10 +128,10 @@ export class Deck {
   /** Call before the page draws the next state, while the screen still shows the last one.
    *  The leaving item is measured here: once the next item is in the page, it is too late. */
   beforeChange(view: string, itemNode: HTMLElement | null): void {
+    if (view === this.#view) return;
     // Nothing is settled first: a card still arriving turns and leaves from where it is. Its
     // motion is held so that its place is measured without it.
     if (itemNode) hold(itemNode);
-    if (view === this.#view) return;
     const previous = this.#view;
     this.#view = view;
     this.hadPrevious = previous !== null;
@@ -183,7 +183,8 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
   pin(node, stood, false);
   const closed = before - (followers[0]?.getBoundingClientRect().top ?? 0);
   if (closed !== 0) {
-    for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed }, delay: GAP_DELAY_MS });
+    // A follower still gliding from an earlier part keeps the rest of that glide.
+    for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed + valueNow(follower, "y") }, delay: GAP_DELAY_MS });
   }
   return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
 }

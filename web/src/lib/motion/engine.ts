@@ -90,8 +90,20 @@ function play(node: Element, pseudoElement: string, current: Track): number {
     frames.push(keyframe(new Map([...current.channels].map(([property, channel]) => [property, sample(channel, at).value]))));
   }
   const animation = node.animate(frames, { duration, fill: "forwards", pseudoElement: pseudoElement || undefined });
-  animation.startTime = start;
   current.animation = animation;
+  // A move that continues one in flight keeps the clock, so it carries on from the very instant
+  // the last one left off. A move from rest starts on the next frame the browser draws, so its
+  // first frame shows where it begins however long this frame takes, and the springs start then.
+  const continuing = [...current.channels.values()].some((channel) => sample(channel, start).velocity !== 0);
+  if (continuing) animation.startTime = start;
+  else animation.ready?.then(() => {
+    const shift = Number(animation.startTime) - start;
+    if (current.animation !== animation || !(shift > 0)) return;
+    for (const channel of current.channels.values()) {
+      channel.start += shift;
+      channel.end += shift;
+    }
+  }, () => {});
   animation.finished.then(() => {
     if (current.animation !== animation) return;
     rest(node, pseudoElement, current);

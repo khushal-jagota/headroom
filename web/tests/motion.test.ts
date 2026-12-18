@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
+import { closeDialog, openDialog } from "../src/lib/motion/presence";
 import { SPRINGS, springState, springTokens } from "../src/lib/motion/springs";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
@@ -53,6 +54,33 @@ describe("the motion module", () => {
       expect(y(frames[k])).toBeCloseTo(carried(k), 2);
       expect(Math.abs(y(frames[k]) - fromRest(k))).toBeGreaterThan(1);
     }
+  });
+
+  // A dialog stays on screen while it leaves. Its buttons and Escape must not act again in that
+  // time, or an update or a server move runs twice. Opened again, it takes input at once.
+  it("takes no input while a dialog leaves, and takes it again when the dialog turns back", () => {
+    vi.stubGlobal("document", { timeline: { currentTime: 0 } });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    const dialog = Object.assign(new EventTarget(), {
+      open: true, inert: false,
+      showModal() { this.open = true; }, close() { this.open = false; },
+      animate: () => ({ finished: new Promise(() => undefined), cancel() {} }),
+    }) as unknown as HTMLDialogElement;
+    const escape = () => { const event = new Event("cancel", { cancelable: true }); dialog.dispatchEvent(event); return event; };
+
+    void closeDialog(dialog);
+    // A browser runs the guard's capture listener first at the target. Node's EventTarget keeps
+    // the order of registration, so the dialog's own listener comes second here.
+    const cancels: Event[] = [];
+    dialog.addEventListener("cancel", (event) => cancels.push(event));
+    expect(dialog.inert).toBe(true);
+    expect(escape().defaultPrevented).toBe(true);
+    expect(cancels).toHaveLength(0);
+
+    openDialog(dialog);
+    expect(dialog.inert).toBe(false);
+    escape();
+    expect(cancels).toHaveLength(1);
   });
 
   // Callers name a spring and never a timing. A duration or a curve written anywhere else is a

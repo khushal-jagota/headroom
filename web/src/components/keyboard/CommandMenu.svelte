@@ -12,7 +12,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
-  import { closeDialog, openDialog } from "../../lib/motion/presence";
+  import { closeDialog, dropDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
@@ -63,7 +63,7 @@
   }
 
   const groups = $derived.by((): [string, Row[]][] => {
-    if (!open) return [];
+    if (!open && !closing) return [];
     const presentation = navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective) : null;
     const waiting = presentation?.globalCounts?.review ?? 0;
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
@@ -108,8 +108,12 @@
     returnFocus = null;
   }
 
+  /** A command takes over the screen, so the menu goes at once: the page and the focus must be
+   *  free for the command now, and a modal that is still leaving keeps the page inert. */
   function run(row: Row | undefined): void {
     if (!row) return;
+    if (dialog) dropDialog(dialog);
+    closing = false;
     close();
     row.run();
   }

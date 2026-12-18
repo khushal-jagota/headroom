@@ -188,8 +188,10 @@
    *  it. A press outside an open one only closes it: its click would otherwise land on what the
    *  menu was floating over, so that one click is held back. The press is noted before the
    *  menu's own outside-press handler closes it (window capture runs first), and every press or
-   *  key starts the note again. The catalog is left out: it follows the draft as it is typed. */
-  const DISMISSIBLE_POPOVERS = ".listbox-picker-panel, .chat-add-menu";
+   *  key starts the note again. The catalog is left out: it follows the draft as it is typed.
+   *  A menu that is leaving is already closed: Svelte makes it inert for its way out, and a press
+   *  then is meant for what it uncovers. */
+  const DISMISSIBLE_POPOVERS = ".listbox-picker-panel:not([inert]), .chat-add-menu:not([inert])";
   let swallowNextClick = false;
   function notePressOutsideAPopover(event: PointerEvent): void {
     swallowNextClick = false;

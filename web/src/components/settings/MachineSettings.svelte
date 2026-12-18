@@ -11,7 +11,7 @@
   import ServerMoveDialog from "../machines/ServerMoveDialog.svelte";
   import { canMoveServerTo, serverMoveActive, serverMovePhaseText } from "../../lib/machines/logic/serverMove";
   import Button from "../Button.svelte";
-  import { move as moveOnSpring } from "../../lib/motion/engine";
+  import { isMoving, move as moveOnSpring } from "../../lib/motion/engine";
   import { arrive, leave, SHEET_AWAY } from "../../lib/motion/presence";
   import ErrorLine from "../ErrorLine.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -77,14 +77,20 @@
   /** The scrim fades and its sheet comes from just above, both on the move spring. They leave
    *  the same way, so the join steps never just vanish. */
   function scrimArrives(scrim: HTMLElement) {
-    const card = scrim.querySelector(".machine-sheet");
-    if (card) moveOnSpring(card, { opacity: 1, y: 0, scale: 1 }, "move", { from: SHEET_AWAY });
-    return arrive(scrim, { from: { opacity: 0 } });
+    const fade = arrive(scrim, { from: { opacity: 0 } });
+    return () => {
+      const card = scrim.querySelector(".machine-sheet");
+      if (card) moveOnSpring(card, { opacity: 1, y: 0, scale: 1 }, "move", isMoving(card) ? {} : { from: SHEET_AWAY });
+      return fade();
+    };
   }
   function scrimLeaves(scrim: HTMLElement) {
-    const card = scrim.querySelector(".machine-sheet");
-    if (card) moveOnSpring(card, SHEET_AWAY, "move", { hold: true });
-    return leave(scrim, { to: { opacity: 0 }, spring: "move" });
+    const fade = leave(scrim, { to: { opacity: 0 }, spring: "move" });
+    return () => {
+      const card = scrim.querySelector(".machine-sheet");
+      if (card) moveOnSpring(card, SHEET_AWAY, "move", { hold: true });
+      return fade();
+    };
   }
   /** The scrim closes the name sheet, never the join steps: the credential is shown once. */
   function scrimClick(event: MouseEvent) {
