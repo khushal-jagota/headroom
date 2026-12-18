@@ -587,8 +587,8 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 Chief, Orchestrator and Ticket share a latest-message line and a composer. Tapping
 the line pushes the full conversation onto the current destination's page path
-(`AppRoute.conversation`), with the native back button and a Focus | Full switch in the
-bar, always in sight, as beside the desktop's message box. The docked composer exists only while its page is the top page, so
+(`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
+Team and Full are in ⋯, and Team shows only when the home serves it. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and
@@ -730,8 +730,8 @@ effort the card does not offer. `--no-steer` makes the conversation say its back
 join a running turn, so a message queues.
 The detail-page scenario reuses that host and the existing Ticket/Orchestrator
 fixtures to check native push, edge swipe and Back, retained drafts and restored
-page scroll positions. It also checks that the back button and the Focus | Full switch are
-in the bar, no title shows, and the switch changes the lens. Ticket and Orchestrator run with both light and dark system appearances;
+page scroll positions. It also checks that the back button and ⋯ menu are in the
+bar, no title shows, and the lens changes through ⋯. Ticket and Orchestrator run with both light and dark system appearances;
 Panels retains its existing dark palette. The runner restores the previous system
 appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server

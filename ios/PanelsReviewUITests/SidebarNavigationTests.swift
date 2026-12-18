@@ -122,7 +122,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The docked composer stays above the keyboard")
         capture(app, "sidebar-04-chief-composer-keyboard")
         app.buttons["conversation-line"].tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1, "An open conversation has one composer, with none under it")
         XCTAssertEqual(input.value as? String, "Kept across destinations")
@@ -133,7 +133,7 @@ final class SidebarNavigationTests: XCTestCase {
         // The system edge swipe goes back from a page pushed on a root.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1)
         XCTAssertEqual(input.value as? String, "Kept across destinations")

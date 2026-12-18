@@ -119,18 +119,21 @@ struct ConversationScreen: View {
                                 model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    // The lens is always in sight, as beside the desktop's message box: Focus
-                    // hides the agent's working replies, Team adds what passed between agents,
-                    // and the reader can see which stop is on.
-                    ToolbarItem(placement: .principal) {
-                        Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                            ForEach(model.lenses, id: \.self) { lens in
-                                Text(lens.rawValue.capitalized).tag(lens)
+                    // Focus, Team and Full are in ⋯. Team shows only when this home serves it.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
+                                ForEach(model.lenses, id: \.self) { lens in
+                                    Text(lens.rawValue.capitalized).tag(lens)
+                                }
                             }
+                            .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
+                        } label: {
+                            Image(systemName: "ellipsis")
                         }
-                        .pickerStyle(.segmented).fixedSize()
-                        .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                        .accessibilityIdentifier("conversation-lens")
+                        .accessibilityLabel("Conversation actions")
+                        .accessibilityIdentifier("conversation-actions")
+                        .accessibilityValue(model.lens.rawValue.capitalized)
                     }
                 }
         }

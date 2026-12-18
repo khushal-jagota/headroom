@@ -29,7 +29,7 @@ final class ReviewMessagesTests: XCTestCase {
         let open = app.buttons["review.openConversation"]
         XCTAssertTrue(open.exists)
         open.tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 10))
         _ = try await proof("arm-review-read")
         app.backButton.tap()
         let deadline = ContinuousClock.now + .seconds(8)
