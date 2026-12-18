@@ -9,7 +9,7 @@ function groupsMatch(root: Element,groups: readonly WorkspaceTicketGroup[]) {
   return groups.every((group,index)=>{
     const bucket=buckets[index];
     const rows=[...bucket.querySelectorAll<HTMLElement>('[data-ticket-id]')];
-    return bucket.getAttribute('data-bucket-key')===group.key && bucket.querySelector('.bucket-label')?.textContent===group.label
+    return bucket.getAttribute('data-bucket-key')===group.key && !bucket.querySelector('.bucket-label')
       && rows.length===group.cards.length && group.cards.every((ticket,row)=>ticketMatches(rows[row],ticket));
   });
 }
