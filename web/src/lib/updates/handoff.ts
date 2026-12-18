@@ -4,7 +4,7 @@ import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
 import { refreshScreen } from '../resourceVersions/refresh';
-import { indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
+import { discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
 export const recoveredDrafts = writable<RecoveredDraft[]>([]);
@@ -29,6 +29,8 @@ let replacing = false;
 export function isUpdateScreenReplacement(): boolean { return replacing; }
 export function cancelUpdateScreenReplacement(): void {
   replacing = false;
+  if (typeof indexedDB !== 'undefined')
+    void discardRestartCopy(sessionStorage, indexedRestartCopies, serverScope()).catch(() => undefined);
 }
 function sessionId(): string {
   if (session) return session;

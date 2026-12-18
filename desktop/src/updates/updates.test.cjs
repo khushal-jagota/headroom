@@ -904,6 +904,8 @@ test('a Mac press is never adopted a second time from its own receipt', async t 
   run.confirm();
   await settle();
   assert.equal(installs, 1);
+  // The receipt is settled for this server from the moment it arrives, not only when the run ends.
+  assert.equal(harness.store.handled(home), 'from-this-mac');
   assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
   harness.status = { ...serverFinished(attempt), machines: [] };
   await harness.poll();

@@ -250,13 +250,17 @@ function checkConfirmedUpdate(): void {
       return;
     }
     if (paused) await cancelScreenReplacement();
-    if (result === 'unprotected') await offerProtectionRetry();
+    if (result === 'unprotected') return offerProtectionRetry();
   })().catch(error => console.warn('Desktop update confirmation:', error))
-    .finally(() => { confirmationCheck = null; });
+    .then(tryAgain => {
+      confirmationCheck = null;
+      if (tryAgain) checkConfirmedUpdate();
+    });
 }
 
-/** The workspace stays open with its edits. The update waits until Panels can save them. */
-async function offerProtectionRetry(): Promise<void> {
+/** The workspace stays open with its edits. The update waits until Panels can save them.
+ *  True when the person chose to try again now. */
+async function offerProtectionRetry(): Promise<boolean> {
   protectionDialogOpen = true;
   let response = 1;
   try {
@@ -270,8 +274,8 @@ async function offerProtectionRetry(): Promise<void> {
       noLink: true,
     }));
   } finally { protectionDialogOpen = false; }
-  if (response === 0) checkConfirmedUpdate();
-  else protectAgainAt = Date.now() + BLOCKED_RETRY_MS;
+  if (response !== 0) protectAgainAt = Date.now() + BLOCKED_RETRY_MS;
+  return response === 0;
 }
 
 function returnFromUpdate(updated = false): void {

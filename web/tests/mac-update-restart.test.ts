@@ -1,7 +1,7 @@
 /** The Mac app restart that finishes an update. Session storage does not survive it, and a failed
  *  bridge call must not send the press to the web install, which leaves the Mac app behind. */
 import { describe, expect, it } from "vitest";
-import { keepForRestart, restoreAfterRestart, type RestartCopy, type RestartCopyStore } from "../src/lib/updates/restartHandoff";
+import { discardRestartCopy, keepForRestart, restoreAfterRestart, type RestartCopy, type RestartCopyStore } from "../src/lib/updates/restartHandoff";
 import { updateRoute } from "../src/lib/updates/route";
 
 class MemorySession implements Storage {
@@ -48,7 +48,7 @@ describe("Mac app restart handoff", () => {
 
   // Risk: an update that stopped without a restart leaves a copy that a later launch restores
   // over edits that were since sent or cleared.
-  it("discards the copy in the same session and after a day", async () => {
+  it("discards the copy in the same session, after a cancelled update and after a day", async () => {
     const session = new MemorySession();
     session.setItem("panels:composer-draft:owner:chief", "draft");
     const copies = memoryCopies();
@@ -58,6 +58,11 @@ describe("Mac app restart handoff", () => {
     expect(session.getItem("panels:composer-draft:owner:chief")).toBeNull();
     expect(copies.copies.size).toBe(0);
 
+    // The update stopped without a restart. A later launch must not bring back the old draft.
+    await keepForRestart(session, copies, "https://home", 1_000);
+    await discardRestartCopy(session, copies, "https://home");
+    expect(await restoreAfterRestart(new MemorySession(), copies, "https://home", 2_000)).toBe(0);
+
     await keepForRestart(session, copies, "https://home", 1_000);
     expect(await restoreAfterRestart(new MemorySession(), copies, "https://home", 1_000 + 24 * 60 * 60 * 1000)).toBe(0);
   });
@@ -66,7 +71,6 @@ describe("Mac app restart handoff", () => {
     const session = new MemorySession();
     const failing: RestartCopyStore = { put: async () => { throw new Error("disk full"); }, take: async () => null };
     await expect(keepForRestart(session, failing, "https://home")).rejects.toThrow("disk full");
-    expect(session.length).toBe(0);
   });
 });
 

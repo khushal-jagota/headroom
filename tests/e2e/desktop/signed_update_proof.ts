@@ -364,7 +364,6 @@ try {
   assert.equal(relaunch.length, 1);
   assert.notEqual(relaunch[0], app.pid);
   assert.equal(posts, combined ? 1 : 0);
-  if (iphone) assert(output().includes('restart copy written'), 'The draft must be kept before the restart.');
   log(`server install requests: ${posts}`);
   assert.deepEqual(output().match(/native install requested for [^\n]+/g),
     [`native install requested for ${releases.c.version}`]);

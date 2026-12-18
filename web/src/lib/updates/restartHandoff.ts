@@ -31,8 +31,15 @@ export async function keepForRestart(session: Storage, store: RestartCopyStore, 
     const value = key === null ? null : session.getItem(key);
     if (key !== null && value !== null && KEPT_PREFIXES.some(prefix => key.startsWith(prefix))) entries.push([key, value]);
   }
-  await store.put({ scope, savedAt: now, entries });
+  // The mark comes first: a reload in this session must never take a copy as its own.
   session.setItem(PENDING_KEY, String(now));
+  await store.put({ scope, savedAt: now, entries });
+}
+
+/** The update did not restart the app. Its copy would return edits that this session has since sent or cleared. */
+export async function discardRestartCopy(session: Storage, store: RestartCopyStore, scope: string): Promise<void> {
+  session.removeItem(PENDING_KEY);
+  await store.take(scope);
 }
 
 /** Read the copy once. Only a new session takes it, and it never replaces a value the session holds. */
