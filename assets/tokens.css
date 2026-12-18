@@ -274,23 +274,20 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. The tint that stays on the page you are on is one solid colour: the colour of
-   * what you look at (its project's, or the Chief's yellow with none) mixed --seam-tint into
-   * --stage-ground. A move crossfades from one tint to the next
-   * over --seam-crossfade and never pulses. A sidebar name's mark is mixed the same way: at
-   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. Only Review pulses, in the
-   * colour of a card that lands after another card, up to --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
-   * wait and --seam-final-idle when nothing is new. Its blue comes in over --seam-final-enter and
-   * eases between those strengths over --seam-final-ease. */
+  /* The seams. Their colour is one solid colour: the colour of what you look at (its project's,
+   * or the Chief's yellow with none) mixed --seam-tint into --stage-ground, and Review's final
+   * page its blue mixed --seam-final-new while new cards wait and --seam-final-idle when nothing
+   * is new. StageSeams.svelte is their one owner: every change of colour or strength crossfades
+   * over --seam-crossfade, and only a Review card that lands after another card pulses, in its
+   * colour, up to --seam-pulse-peak. A sidebar name's mark is mixed the same way: at
+   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. */
   --seam-tint: 24%;
   --seam-hover-mix: 39%;
   --rail-mark-rest-mix: 34%;
   --seam-crossfade: 480ms;
   --seam-pulse-peak: .45;
-  --seam-final-new: .75;
-  --seam-final-idle: .45;
-  --seam-final-enter: 120ms;
-  --seam-final-ease: 740ms;
+  --seam-final-new: 81%;
+  --seam-final-idle: 58%;
   /* Project colours. The server gives each project its number: the next of the sixteen in the
    * order projects were made, starting the list again only past the last (server/projects).
    * Every screen paints a project in a mix of its one colour: the gutter, the sidebar mark and

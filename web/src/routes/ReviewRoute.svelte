@@ -20,8 +20,8 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
-  import { reviewCardPulses, seamColourOf, seamMoments } from "../lib/stage/seams";
-  import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
+  import { reviewSeams, seamColourOf, type ReviewSeamView } from "../lib/stage/seams";
+  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
@@ -384,9 +384,9 @@
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
-  // Character (DESIGN.md): the count of cards left, top right; the seams take each card's project
-  // colour, and pulse in it when the card lands after another card; the final page holds blue
-  // seams (full while new cards wait, dimmed when nothing is new) and the cut-out square.
+  // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
+  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's dots and
+  // cut-out square land with the page after a move within Review.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const projectsForSeams = createQuery(() => queries.projects());
   let moved = $state(false);
@@ -395,24 +395,16 @@
     const view = viewKey;
     if (!opened || view === 'none') return;
     const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
-    const colour = card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null;
+    const seams: ReviewSeamView = view === FINAL_VIEW
+      ? { final: finalSummary?.new ? "new" : "quiet" }
+      : { card: view, colour: card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null };
     untrack(() => {
-      // A card whose colour is not known yet keeps the colour on screen.
-      if (view === FINAL_VIEW) seamMoments.card(null);
-      else if (colour) seamMoments.card(colour);
-      if (seenView !== null && view !== seenView) {
-        moved = true;
-        const cardOf = (key: string) => (key === FINAL_VIEW ? null : key);
-        if (colour && reviewCardPulses(cardOf(seenView), cardOf(view))) seamMoments.pulse(colour, ARRIVAL_DELAY_MS);
-      }
+      reviewSeams.show(seams);
+      if (seenView !== null && view !== seenView) moved = true;
       seenView = view;
     });
   });
-  $effect(() => {
-    const final = !opened || !showFinal ? null : finalSummary?.new ? "new" : "quiet";
-    untrack(() => seamMoments.finalPage(final, moved));
-  });
-  $effect(() => () => { seamMoments.card(null); seamMoments.finalPage(null, true); });
+  $effect(() => () => { reviewSeams.show(null); });
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;
