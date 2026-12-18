@@ -43,7 +43,9 @@ struct ScreenLoadingView: View {
     let title: String
     @State private var visible = false
     var body: some View {
-        RingSpinner().opacity(visible ? 1 : 0)
+        // The ring is a UIKit view, which a push can draw before its opacity applies, so
+        // it is built only when it is due.
+        ZStack { if visible { RingSpinner() } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore).accessibilityLabel("Loading \(title)")
