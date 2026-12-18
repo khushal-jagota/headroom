@@ -596,7 +596,9 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 Chief, Orchestrator and Ticket share a latest-message line and a composer. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
-Team and Full are in ⋯, and Team shows only when the home serves it. The docked composer exists only while its page is the top page, so
+Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
+line or edge effect there. Messages scroll under it and darken into the page colour, as in iMessage;
+on a Ticket that runs on another machine they darken under its machine label. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and

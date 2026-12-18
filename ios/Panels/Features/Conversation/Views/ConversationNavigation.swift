@@ -118,6 +118,7 @@ struct ConversationScreen: View {
             ConversationSurface(owner: owner, conversationID: conversationID, isPage: true, active: true, open: {},
                                 model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+                .modifier(ConversationBarWithoutEdge())
                 .toolbar {
                     // Focus, Team and Full are in ⋯. Team shows only when this home serves it.
                     ToolbarItem(placement: .topBarTrailing) {
@@ -145,6 +146,63 @@ struct ConversationScreen: View {
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+    }
+}
+
+/// The full conversation's top edge, as in iMessage: messages darken into the page colour,
+/// solid behind the status bar, and clear where the thread's first row rests. The system bar
+/// draws no background, line or edge effect of its own here, so nothing else marks the edge.
+private struct ConversationTopFade: View {
+    /// How far into the thread the fade clears: the thread's own top margin, so the first row
+    /// rests clear of it.
+    static let tail: CGFloat = 12
+    /// How far below a machine label messages darken. The label's strip has no messages
+    /// behind it, so this fade lies wholly over the thread, as deep as the one behind the bar.
+    static let belowLabel: CGFloat = 48
+    /// The thread starts under the bar. Otherwise a machine label sits between them, and the
+    /// fade starts below it.
+    let underBar: Bool
+    /// How far the thread is scrolled from its top. Under a machine label the fade lies over the
+    /// first row at rest, so it shows only as messages scroll under it, fully once scrolled by
+    /// its depth, as in iMessage. Under the bar the first row rests below the fade.
+    let scrolledFromTop: CGFloat
+    /// From the screen's top to the thread's top, while the thread starts under the bar.
+    @State private var measuredAbove: CGFloat = 0
+
+    var body: some View {
+        let total = max(underBar ? measuredAbove + Self.tail : Self.belowLabel, 1)
+        // Under the bar: solid behind the status bar, darkened behind the buttons, clear at the
+        // first row. Under a label: solid at the label, then darkening away over the thread.
+        let stops: [Gradient.Stop] = underBar ? [
+            .init(color: PanelsTheme.surface, location: 0),
+            .init(color: PanelsTheme.surface, location: measuredAbove * 0.6 / total),
+            .init(color: PanelsTheme.surface.opacity(0.85), location: measuredAbove / total),
+            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+        ] : [
+            .init(color: PanelsTheme.surface, location: 0),
+            .init(color: PanelsTheme.surface.opacity(0.85), location: 0.35),
+            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+        ]
+        Color.clear
+            .frame(height: underBar ? Self.tail : Self.belowLabel)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { measuredAbove = max($0, 0) }
+            .background(alignment: .bottom) {
+                LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).frame(height: total)
+                    .opacity(underBar ? 1 : scrolledFromTop / Self.belowLabel)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The bar keeps only its buttons over the full conversation; the page draws its own top fade.
+private struct ConversationBarWithoutEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarBackground(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        }
     }
 }
 
@@ -177,6 +235,8 @@ private struct ConversationSurface: View {
         return !currentConversationConfirmed
     }
     @State private var changingQueue = false
+    /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
+    @State private var threadScrolledFromTop: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -317,7 +377,13 @@ private struct ConversationSurface: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
             }
             if isPage {
-                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered)
+                // Messages darken into the page at the thread's top: under the bar, or under the
+                // machine label when a Ticket runs on another machine.
+                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
+                                   scrolledFromTop: $threadScrolledFromTop)
+                    .overlay(alignment: .top) {
+                        ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
+                    }
             }
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
@@ -457,6 +523,8 @@ struct ConversationThread: View {
     let owner: ConversationOwner
     var readOnly = false
     var active = false
+    /// How far the thread is scrolled from its top, up to the top fade's depth.
+    @Binding var scrolledFromTop: CGFloat
     @State private var appeared = false
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
@@ -606,7 +674,7 @@ struct ConversationThread: View {
                 position.scrollTo(edge: .bottom)
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
-            .contentMargins(.top, 12, for: .scrollContent)
+            .contentMargins(.top, ConversationTopFade.tail, for: .scrollContent)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(scrollPolicy.shouldFollowContent ? .bottom : .top, for: .sizeChanges)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
@@ -640,6 +708,9 @@ struct ConversationThread: View {
                 updateVisibleRows()
                 if scrollPolicy.shouldFollowContent { position.scrollTo(edge: .bottom) }
             }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(max($0.contentOffset.y + $0.contentInsets.top, 0), ConversationTopFade.belowLabel)
+            } action: { _, new in scrolledFromTop = new }
             .onScrollGeometryChange(for: ThreadScroll.self) { ThreadScroll(offset: $0.contentOffset.y + $0.contentInsets.top, distanceFromLatest: distanceFromLatest($0)) } action: { _, new in
                 readingRow.offset = new.offset
                 readingRow.held.measure(new.offset)
