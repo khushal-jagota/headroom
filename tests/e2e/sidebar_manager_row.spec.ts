@@ -1,10 +1,14 @@
 /**
  * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
- * Settle among them for a Manager, and that a touch long-press opens no row menu.
+ * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
+ * the Manager row's project mark: it shows only with a project colour and takes no room
+ * without one, and it is lit with its page open but not with one of its Tickets open. The
+ * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
+ * and the status opens the Manager's page.
  *
- * A row's link behaviour (a modifier click opens a new tab) and its contextmenu event are the
- * browser's own, so jsdom tests cannot see them. Set PANELS_UI_PROOF_DIR to save screenshots
- * of the right-click menus and the new tab.
+ * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
+ * mark's computed colour, room and hover card are the browser's own, so jsdom tests cannot
+ * see them. Set PANELS_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +25,13 @@ for (const { name, viewport, hasTouch } of INPUTS) {
   test(`sidebar_manager_row_${name}`, async ({ server, newContext }) => {
     const project = await api.post(server, '/api/projects', { name: 'Row proof' });
     const item = await api.post(server, '/api/managers', { title: 'Row links', project_id: project.id });
+    const loose = await api.post(server, '/api/managers', { title: 'No project' });
+    // A checklist headline past its deadline (the test clock is 2026-07-04) is Off track.
+    await api.patch(server, `/api/managers/${item.id}/page`, { page: {
+      kind: 'headroom.page', version: 1, title: '', summary: '',
+      blocks: [{ type: 'checklist', id: 'milestones', title: 'Milestones', items: [{ id: 'first', label: 'First', state: 'open' }] }],
+      headline: { block_id: 'milestones', deadline: '2026-07-01' },
+    } });
     const context = await newContext({ viewport, hasTouch });
     const page = await openPage(context, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
     page.setDefaultTimeout(WAIT_MS);
@@ -42,6 +53,38 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
     const head = card.locator('a.item-head');
     await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
+    const panel = page.locator('[data-rail-hover-panel]');
+    // The mark's colour: 'lit' at --seam-hover-mix, 'rest' at --rail-mark-rest-mix, read
+    // against probes mixed from the same project colour in the same card.
+    const markState = () => card.locator('[data-project-mark]').evaluate((mark) => {
+      const mixed = (token: string) => {
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = `color-mix(in srgb, ${getComputedStyle(mark).getPropertyValue('--project')} var(${token}), var(--stage-ground))`;
+        mark.parentElement!.append(probe);
+        const colour = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return colour;
+      };
+      const colour = getComputedStyle(mark).backgroundColor;
+      return colour === mixed('--seam-hover-mix') ? 'lit' : colour === mixed('--rail-mark-rest-mix') ? 'rest' : colour;
+    });
+    if (name === 'desktop') {
+      // A Manager with a project colour shows its mark before the name. One with none shows
+      // no mark, and its name starts at the header's own edge.
+      await expect(card.locator('.item-title [data-project-mark]')).toBeVisible();
+      const looseCard = page.locator(`.manager-card[data-manager="${loose.id}"]`);
+      await expect(looseCard.locator('.item-title')).toHaveText('No project');
+      await expect(looseCard.locator('[data-project-mark]')).toHaveCount(0);
+      const room = await looseCard.locator('a.item-head').evaluate((link) => {
+        const text = document.createRange();
+        text.selectNodeContents(link.querySelector('.item-title')!);
+        return text.getClientRects()[0].left - link.getBoundingClientRect().left;
+      });
+      expect(room).toBe(0);
+      // Its own page is open, so the mark is lit with the name.
+      await expect(head).toHaveAttribute('aria-current', 'page');
+      await expect.poll(markState).toBe('lit');
+    }
     if (name === 'touch') {
       // A long press on a phone sends a touch contextmenu. It keeps the row's preview: the
       // browser's own link menu is stopped and no row menu opens.
@@ -105,6 +148,25 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await row.click();
       await expect(page.locator(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`)).toBeVisible();
       expect(context.pages()).toHaveLength(1);
+      // One of its Tickets open: the Manager's mark rests, and the Ticket's hover card has no status.
+      await expect.poll(markState).toBe('rest');
+      await page.mouse.move(-5, -5);
+      await row.hover();
+      await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
+      await expect(panel).toHaveClass(/visible/);
+      await expect(panel.locator('.headline-tag')).toHaveCount(0);
+      // The Manager's hover card has its status at the end of the title line, and the status
+      // opens the Manager's page.
+      await card.locator('.identity').hover();
+      await expect(panel.locator('.title-text')).toHaveText('Row links');
+      const tag = panel.locator('.title > .headline-tag');
+      await expect(tag).toHaveText('Off track');
+      await expect(tag).toHaveAttribute('data-headline-status', 'bad');
+      await tag.click();
+      await expect.poll(() => new URL(page.url()).hash).toBe(`#/workspace/manager/${item.id}`);
+      await expect(page.locator('[data-block-id="milestones"]')).toBeInViewport();
+      await page.mouse.move(-5, -5);
+      await expect.poll(markState).toBe('lit');
     }
   });
 }
