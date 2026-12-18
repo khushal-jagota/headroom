@@ -17,14 +17,18 @@ const sources: Record<string, string> = Object.fromEntries([
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the motion module", () => {
-  // CSS moves read the springs from tokens.css. A copy that is not current puts CSS and the
-  // engine on different springs, which is the drift the module exists to end.
-  it("writes the springs into tokens.css exactly as springs.ts defines them", () => {
+  // CSS uses the generated curves. SwiftUI takes the original duration and bounce directly.
+  it("keeps the CSS and iPhone springs in sync with springs.ts", () => {
     const lines = tokens.split("\n");
     const begin = lines.findIndex((line) => line.includes("springs: begin"));
     const block = lines.slice(begin + 1, lines.findIndex((line) => line.includes("springs: end"))).join("\n");
     expect(begin).toBeGreaterThan(0);
     expect(block, "Run node web/scripts/write-spring-tokens.ts").toBe(springTokens());
+
+    const swift = read("../../ios/Panels/Core/Theme/PanelsSpring.swift");
+    const pairs = [...swift.matchAll(/^\s*static let (\w+) = PanelsSpring\(duration: ([\d.]+), bounce: ([\d.]+)\)$/gm)];
+    expect(Object.fromEntries(pairs.map(([, name, duration, bounce]) =>
+      [name, { duration: Number(duration), bounce: Number(bounce) }]))).toEqual(SPRINGS);
   });
 
   // The promise of the engine: a move that turns around halfway starts from where the thing is,

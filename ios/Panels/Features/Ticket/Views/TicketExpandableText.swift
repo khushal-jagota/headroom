@@ -53,7 +53,7 @@ private struct TicketReadOnlyText: View {
                 }
             if fullHeight > collapsedHeight + 1 || expanded {
                 Button(expanded ? "Show less" : "Show more") {
-                    withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded.toggle() }
                 }.buttonStyle(.plain).panelsScaledFont(size: PanelsTheme.Web.smallSize)
                     .foregroundStyle(PanelsTheme.Web.secondary)
             }

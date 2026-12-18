@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 
 struct UsageView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
     @State private var metric = "Limits"
     @State private var days = 1
@@ -97,10 +98,10 @@ struct UsageView: View {
         let fine = answered.filter { key in accounts?.accounts.first { $0.accountKey == key }?.failure == nil }
         checkingAccounts = now
         guard !fine.isEmpty else { return }
-        withAnimation { updatedAccounts.formUnion(fine) }
+        withAnimation(reduceMotion ? nil : PanelsSpring.state.animation) { updatedAccounts.formUnion(fine) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1800))
-            withAnimation { updatedAccounts.subtract(fine) }
+            withAnimation(reduceMotion ? nil : PanelsSpring.state.animation) { updatedAccounts.subtract(fine) }
         }
     }
 
@@ -211,6 +212,7 @@ struct UsageView: View {
 /// percent left and the reset. While its account is checked, the bars are empty and the old
 /// numbers are dimmed. When it answers, each bar appears once at its value.
 struct UsageLedgerAccount: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let account: UsageAccounts.Account
     let backend: String
     let color: Color
@@ -261,7 +263,7 @@ struct UsageLedgerAccount: View {
             }
         }
         .padding(.vertical, PanelsTheme.Space.xs)
-        .animation(.easeOut(duration: 0.35), value: account.checking)
+        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: account.checking)
         .accessibilityElement(children: .combine)
     }
 

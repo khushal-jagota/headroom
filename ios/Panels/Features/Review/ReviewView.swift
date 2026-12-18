@@ -213,13 +213,11 @@ private struct ReviewCardScreen: View {
 
     func leave(swipeWidth: CGFloat?, then action: @escaping () -> Void) {
         guard !leaving else { return }
-        let duration = swipeWidth == nil || reduceMotion ? ReviewStyle.fadeOut : ReviewStyle.swipeOut
-        withAnimation(.easeOut(duration: duration)) {
+        let animation = reduceMotion ? PanelsSpring.state.animation : PanelsSpring.move.animation
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
             leaving = true
             if let swipeWidth, !reduceMotion { drag = -swipeWidth }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(duration))
+        } completion: {
             action()
         }
     }
@@ -286,7 +284,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         if -motion.drag > geometry.size.width * ReviewStyle.swipeFraction, abs(value.translation.width) > abs(value.translation.height) * 1.5 {
                             textEntry?.endEditing()
                             onSkip(geometry.size.width)
-                        } else { withAnimation(.smooth(duration: ReviewStyle.enter, extraBounce: 0)) { motion.drag = 0 } }
+                        } else { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
             }
@@ -300,7 +298,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         }
         .onAppear {
             motion.reduceMotion = reduceMotion
-            withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: reduceMotion ? ReviewStyle.fadeOut : ReviewStyle.fadeIn)) { motion.visible = true }
+            withAnimation(reduceMotion ? PanelsSpring.state.animation : PanelsSpring.move.animation) { motion.visible = true }
         }
     }
 }

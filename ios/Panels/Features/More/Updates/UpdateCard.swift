@@ -158,7 +158,7 @@ struct NativeUpdateCover: View {
             }
         }
         .multilineTextAlignment(.center)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: update.phase)
+        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: update.phase)
         .padding(.horizontal, PanelsTheme.Space.xl)
     }
 

@@ -134,7 +134,7 @@ struct ConversationComposer: View {
         .accessibilityIdentifier("conversation-input-box")
         // In Review's dock the composer spans the row of buttons below it.
         .padding(.horizontal, reviewReply ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
-        .animation(reduceMotion ? nil : ConversationLayout.shapeMotion, value: card)
+        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
     private var controls: some View {
@@ -149,7 +149,7 @@ struct ConversationComposer: View {
                                 Capsule().fill(PanelsTheme.muted).frame(width: 2, height: 2 + CGFloat(speech.level) * CGFloat(8 + (index * 7 % 17)))
                             }
                         }.frame(maxWidth: .infinity, maxHeight: 24)
-                            .animation(reduceMotion ? nil : .linear(duration: PanelsTheme.Motion.fast), value: speech.level)
+                            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: speech.level)
                             .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
                         if speech.recording, let start = speech.startedAt { Text(start, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
                         else { RingSpinner(size: .compact) }

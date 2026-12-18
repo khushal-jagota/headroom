@@ -447,6 +447,7 @@ struct ConversationTranscriptRow: View {
 
 /// A failed turn's line, open onto the backend's own words in a card on the well.
 private struct ConversationFailedCard<Words: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
     let detail: String
     @ViewBuilder var words: () -> Words
@@ -464,7 +465,7 @@ private struct ConversationFailedCard<Words: View>: View {
             if open { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
-        .animation(PanelsTheme.Item.expand, value: open)
+        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
     }
 }
 
