@@ -1016,13 +1016,17 @@ charts and extra checklists fold in place; each chart remembers its range and
 open state while the app runs. A folding chart stays in place while it closes,
 inside the card. A line follows a finger and clears inspection on release. A
 bar column is read by press and hold, with a haptic; a slide moves across
-columns, and release clears it. Its popup fits its content and leaves out parts
-at 0. Rings retain the selected reading. Missing readings stay
+columns, and release clears it. A chart works out its readings, scale and
+headline once per readings and range, so a press or slide only redraws. Its
+popup fits its content and leaves out parts at 0. A stacked column is one bar:
+one outline, rounded only at its end, parts edge to edge. A chart split by
+project paints each project in its server colour (the 16 `--seam-project-*`
+tokens, grey for other codes) and shows no legend. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers turn
-digit by digit in the direction they changed. Reduce Motion makes every change
+from what is on screen while its scale moves on the same spring. Numbers change
+with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 
 Page edits do not enter the outbox. Failed edits offer Retry save and Discard

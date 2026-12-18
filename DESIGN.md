@@ -45,7 +45,9 @@ bubble-less assistant, recessed composer).
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
    The deep colours of "Character in the frame" below are not accents: they live in the frame, in
-   short moments and on a few controls under the pointer, never on a working surface.
+   short moments and on a few controls under the pointer, never on a working surface. The one
+   exception is a chart split by project: each part is its project's colour, so a project reads the
+   same in the frame and in the chart.
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
@@ -99,8 +101,13 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
 - **Seam colour is the project of what you look at.** A Manager's page and a Ticket take their
   project's colour, and so does each Review card. The Chief of Staff is All projects, its yellow,
-  and so is a Ticket or card with no project. Review's base page keeps the needs-you blue. Projects
-  take the seven `--seam-project-*` colours in the order they were made; the eighth starts again.
+  and so is a Ticket or card with no project. Review's base page keeps the needs-you blue.
+- **A project has one colour everywhere.** The server numbers each project's colour: the next of
+  the sixteen `--seam-project-*` colours in the order projects were made, starting again only past
+  the last. The server holds the list; `tokens.css` and the iPhone copy it, and a test checks
+  the copies. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
+  split by project (stacked, grouped or lines) paints each part in its project's colour and needs no key; pressing a bar names
+  the parts.
 - **One solid colour.** The tint that stays (`--seam-tint`) is the colour mixed into the ground. A
   layer on top replaces the colour beneath it, so the frame never shows a muddy third colour.
   Hovering a sidebar card leaves the seams as they are.
