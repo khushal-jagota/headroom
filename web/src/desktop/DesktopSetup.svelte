@@ -243,7 +243,6 @@
   .guide[hidden] { display: none; }
   .guide :global(.flash) { animation: flash var(--setup-flash-duration) var(--motion-ease); border-radius: var(--radius-sm); }
   @keyframes flash { 0%, 40% { background: var(--accent-surface); } 100% { background: transparent; } }
-  .spinner { width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: spin var(--motion-loop-spin) linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .step, .spinner, .guide :global(.flash) { animation: none; } .tile, .tick, .disclose svg { transition: none; } }
 </style>

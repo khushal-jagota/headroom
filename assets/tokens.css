@@ -263,7 +263,9 @@
   --motion-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
   /* Leaving ends faster than it starts: a card or layer going away. */
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  /* Looping animations (spinner, chat thinking dots) */
+  /* Looping animations (spinner, chat thinking dots). Every spinner turns once per
+   * --motion-loop-spin on the one panels-spin keyframes (app.css), and web/src/lib/spinnerClock.ts
+   * starts each one on the page's clock, so all of them point the same way at every moment. */
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
   --motion-enter: 320ms;
@@ -283,7 +285,8 @@
   --seam-crossfade: 480ms;
   /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
    * gutter), rest (a small mark at rest), lit (a mark pointed at or open; a chart's bars), fill
-   * (the brightest; a chart bar pointed at) and light (kept ready, used nowhere yet). In OKLCH, so
+   * (a chart bar pointed at; a sidebar mark that needs you) and light (the brightest; that mark
+   * on a row or header pointed at or open). In OKLCH, so
    * Apple screens show the deeper Display P3 colour. Each step is --colour-<name>-<step>. A colour
    * belongs to no one kind of thing: what takes which colour is decided where it is used.
    *
@@ -951,7 +954,6 @@
   --cv-dur-base: 180ms;
   --cv-dur-expand: 220ms;
   --cv-ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
-  --cv-spin: 1s;
   --cv-shimmer: 2s;
 }
 

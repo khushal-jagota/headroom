@@ -13,17 +13,19 @@
   import { queries } from "../lib/queryCatalogue";
   import { shownAvatar } from "../lib/avatars/avatars.svelte";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
+  import { colourStep } from "../lib/stage/seams";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
-  let { suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, href, ticketHref, title, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+  let { suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
     suppressBackgroundPreview?: boolean;
     scrollCoordinator?:ScrollWindowCoordinator;scrollPublicationId?:number|null;
     navigationWindow?:ViewWindow;onWindow?:(anchor:string,direction:'before'|'after')=>void;
     id: string;
     /** The address of this Manager's or the Chief's page, and of each of its Tickets' pages. */
     href: string; ticketHref: (id: string) => string;
-    title: string; chief?: boolean; signal?: Partial<ConversationSignal>; conversationId?: string | null; selected: boolean;
+    /** The card's colour (lib/stage/seams.ts), which its marks that need you take; null keeps the accent. */
+    title: string; colour?: string | null; chief?: boolean; signal?: Partial<ConversationSignal>; conversationId?: string | null; selected: boolean;
     selectedTicketId: string | null; groups: WorkspaceTicketGroup[];
     onSelect: () => void; onTicket: (id: string) => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
@@ -40,7 +42,7 @@
   onDestroy(() => head.dispose());
 </script>
 <div class="manager-card-slot">
-<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" class:chief class:selected class:bare data-manager={chief ? undefined : id}>
+<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" class:marked data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => input().focus(event)} onblur={(event) => input().leave(event)}>
@@ -100,7 +102,14 @@
   /* A Manager's name is bright under staging's condition alone: an unread message for you, the
      pointer on its header, or its own page open. Being inside it (one of its items open) has
      no mark of its own: only the open item is lit (owner). */
-  .item-head :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
+  /* Marks in the card's colour (owner). The marks that need you (the dot, your Review icon, Paired)
+     take the card's colour at its fill step, and its light step on a row or header pointed at,
+     focused or open (DESIGN.md, "Colour steps"). Every spinner in the card is grey, the card's own
+     and its Tickets'. Errored stays red and an agent's Review icon grey. A card whose colour is not
+     known yet keeps the accent. */
+  .manager-card { --rail-mark-yours-shown:var(--rail-mark-yours, var(--accent-bright)); }
+  .manager-card :global(.worker-row:is(:hover, :focus-visible, [aria-current="page"])), .identity:hover, .item-head:is(:focus-visible, [aria-current="page"]) { --rail-mark-yours-shown:var(--rail-mark-yours-lit, var(--accent-bright)); }
+  .manager-card :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
   :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-moving), :global(.approved-rail .manager-card.rail-moving) { position:relative; z-index:1; transition:none; background:none; outline:none; }
   :global(.approved-rail .manager-card.rail-moving:where(.selected)) { z-index:2; }
   :global(.approved-rail .rail-travelling), :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-travelling) { z-index:2; }

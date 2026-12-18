@@ -51,9 +51,11 @@ bubble-less assistant, recessed composer).
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
    The deep colours of "Character in the frame" below are not accents: they live in the frame, in
-   short moments and on a few controls under the pointer, never on a working surface. The one
-   exception is a chart split by project: each part is its project's colour, so a project reads the
-   same in the frame and in the chart.
+   short moments and on a few controls under the pointer, never on a working surface. Two
+   exceptions: a chart split by project paints each part its project's colour, so a project reads the
+   same in the frame and in the chart; and in a sidebar card, the marks that need you (the dot, your
+   Review icon, Paired) take the card's colour in place of the accent. There the mark's shape says
+   "needs you", and every spinner in the card stays grey.
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
@@ -65,7 +67,8 @@ bubble-less assistant, recessed composer).
 
 7. **Feedback for anything that waits.** A real gateway round trip is ~10s. Show it: dots that
    hand off to smooth streaming, a working marker on a running ticket. Never leave a surface
-   frozen and silent.
+   frozen and silent. Every spinner turns in step: one turn (`--motion-loop-spin`), started on the
+   page's clock, so all spinners point the same way at every moment.
 
 8. **Use the shared scales.** Text uses six roles and five tones (the "Direction v2 roles"
    block in `tokens.css`): page title 26/600, section head 15/600, body 14/400 at 1.55,
@@ -107,8 +110,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intense, with the richness of the gutter blue and crimson.
 - **Colour steps.** Every colour has five steps of one depth, darkest first: **deep** (the gutter),
   **rest** (a small mark at rest), **lit** (a mark pointed at, open or unread; a chart's bars),
-  **fill** (the brightest; the chart bar you point at) and **light** (kept ready, used nowhere
-  yet). Each is a token, `--colour-<name>-<step>`, in OKLCH, so Apple screens show the deeper Display
+  **fill** (the chart bar you point at; a sidebar mark that needs you) and **light** (the
+  brightest; a sidebar mark that needs you, on a row or header pointed at or open). Each is a token, `--colour-<name>-<step>`, in OKLCH, so Apple screens show the deeper Display
   P3 colour. A fade within one colour moves along its own steps; a fade between two colours is
   the crossfade below. Blue's and crimson's deep steps are the gutters they had before steps. A
   colour belongs to no one kind of thing; what takes which colour is decided where it is used.

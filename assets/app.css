@@ -1933,16 +1933,17 @@ select {
   border-color: var(--accent-surface);
   border-right-color: var(--accent-bright);
   border-top-color: var(--accent-bright);
-  animation: stage-mark-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 .stage-mark--current-waiting {
   border-color: var(--accent-bright);
 }
 
+/* In a sidebar card the dot takes the card's colour (WorkspaceRailCard); elsewhere the accent. */
 .stage-mark--current-awaiting-approval {
-  background: var(--accent-bright);
-  border-color: var(--accent-bright);
+  background: var(--rail-mark-yours-shown, var(--accent-bright));
+  border-color: var(--rail-mark-yours-shown, var(--accent-bright));
 }
 
 .stage-mark--errored {
@@ -1969,7 +1970,14 @@ select {
   border-color: var(--text-faintest);
 }
 
-@keyframes stage-mark-spin {
+/* The one spinner turn. Every spinner in the app uses these keyframes and --motion-loop-spin;
+ * web/src/lib/spinnerClock.ts finds them by this name and starts each on the page's clock. The
+ * turn starts at 0deg whatever a spinner's resting angle is, so one that rests turned (the
+ * conversation's system line) still points with the rest. */
+@keyframes panels-spin {
+  from {
+    transform: rotate(0deg);
+  }
   to {
     transform: rotate(360deg);
   }
@@ -3612,7 +3620,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   flex: none;
   box-sizing: border-box;
   border-radius: var(--cv-r-pill);
-  animation: cv-spin var(--cv-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 [data-conversation-pane] .cv-spinner {
   width: var(--cv-s3);
@@ -3641,7 +3649,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .cv-glyph--danger { color: var(--cv-danger); }
 .cv-glyph--caution { color: var(--cv-caution); }
-@keyframes cv-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .cv-spinner { animation: none; transform: rotate(35deg); }
 }
@@ -4547,7 +4554,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-receipt svg { flex: none; width: 14px; height: 14px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-@keyframes acp-spin { to { transform: rotate(360deg); } }
 /* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;
@@ -4555,7 +4561,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
   border-top-color: currentColor;
-  animation: acp-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 /* --- The dock ---------------------------------------------------------------------------------

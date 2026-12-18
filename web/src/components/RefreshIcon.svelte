@@ -7,7 +7,6 @@
 
 <style>
   .refresh-icon { flex:none; display:block; }
-  .spinning { animation:refresh-spin .8s linear infinite; }
-  @keyframes refresh-spin { to { transform:rotate(360deg); } }
+  .spinning { animation:panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .spinning { animation-duration:2.4s; } }
 </style>

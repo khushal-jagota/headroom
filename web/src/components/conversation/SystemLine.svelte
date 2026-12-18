@@ -99,8 +99,7 @@
     border-top-color: #d9d9d9;
     transform: rotate(35deg);
   }
-  .cv-system-line-spinner.is-turning { animation: cv-system-line-spin var(--cv-spin) linear infinite; }
-  @keyframes cv-system-line-spin { to { transform: rotate(395deg); } }
+  .cv-system-line-spinner.is-turning { animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .cv-system-line-actions {
     flex: none;
     display: inline-flex;
