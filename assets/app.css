@@ -3281,6 +3281,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-region--fill > .skeleton-content:has([data-page-scroll]){overflow:clip}
 .skeleton-region > .skeleton{pointer-events:none}
 .skeleton-region--inline{display:inline-block;vertical-align:middle;min-width:72px;height:24px}
+/* An inline wait takes its place in the line only once its skeleton draws, so a wait shorter
+   than the skeleton's delay leaves the line where it is. */
+.skeleton-region--inline[data-active]:not(:has(> .skeleton)){display:contents}
 .skeleton-region--inline > .skeleton{display:flex;align-items:center;mask-image:none;-webkit-mask-image:none}
 .skeleton-region--inline .skeleton-inline{width:72px}
 .skeleton-status{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
