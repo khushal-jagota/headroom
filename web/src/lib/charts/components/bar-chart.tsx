@@ -221,7 +221,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         }} />
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
       {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
-        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.color,
+        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
           value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;
