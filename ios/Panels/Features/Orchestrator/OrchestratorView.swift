@@ -7,7 +7,7 @@ struct OrchestratorView: View {
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
     /// Starts the reads that `settled` waits for, when the Manager is chosen.
-    static func open(_ managerID: String, resources: ResourceOwner) -> [() -> Void] {
+    static func open(_ managerID: String, resources: ResourceOwner) -> [OpenedRead] {
         [resources.handle(ManagerResources.detail(managerID)).open(), resources.handle(ManagerResources.content(managerID)).open()]
             + HolderFirstReads(.manager(managerID), resources: resources).open()
     }

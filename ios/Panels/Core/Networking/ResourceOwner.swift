@@ -108,13 +108,13 @@ fileprivate struct ResourceDecoder: Sendable {
         if entry.demands == 1 { owner.mounted(entry) }
     }
     func release() { owner?.release(entry) }
-    /// Starts this read now, for a page that is chosen but not yet built. The returned call
-    /// releases it, once the page holds its own demand.
-    func open() -> () -> Void {
+    /// Starts this read now, for a page that is chosen but not yet built. Release it once the
+    /// page holds its own demand.
+    func open() -> OpenedRead {
         acquire()
-        let entry = entry
-        entry.openedAt = Date()
-        return { [weak self] in
+        let entry = entry, since = Date()
+        entry.openedAt = since
+        return OpenedRead(entry: entry, since: since) { [weak self] in
             entry.openedAt = nil
             self?.release()
         }
@@ -190,6 +190,15 @@ struct ResourceCacheEnvelope: Codable {
 }
 
 /// One raw body per normalized server and exact key. Navigation and tails remain separate.
+/// A read that a choice started for a page not yet built; see `ResourceHandle.open()`.
+@MainActor struct OpenedRead {
+    let entry: ResourceEntry
+    let since: Date
+    let release: () -> Void
+    /// The read is on its way, or the phone already holds an answer.
+    var started: Bool { entry.lastAttempt >= since || entry.data != nil || entry.failure != nil }
+}
+
 @MainActor final class ResourceOwner {
     private var api: APIClient
     private var serverIdentity: String

@@ -237,9 +237,11 @@ import UIKit
 
     /// Starts the close. It returns nil when it cannot take the picture, and the caller then
     /// closes the Sidebar the usual way. `switchPage` runs on the first frame after this turn's
-    /// changes are committed, unless `dropSwitch()` comes first. `end` runs once, when the slide
-    /// is over and a frame after the switch is drawn.
-    static func start(panelOffset: CGFloat, dim: CGFloat, switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
+    /// changes are committed on which `ready` is true, at most `readyFrames` frames later, unless
+    /// `dropSwitch()` comes first. `end` runs once, when the slide is over and a frame after the
+    /// switch is drawn.
+    static func start(panelOffset: CGFloat, dim: CGFloat, ready: @escaping () -> Bool = { true },
+                      switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
         guard panelOffset > 0,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
         // The panel's colour reaches past the leading safe area to the screen edge.
@@ -293,8 +295,15 @@ import UIKit
             })
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration + timeoutMargin) { close.cutShort() }
-        NextFrame.run { close.steps.frameArrived() }
+        close.arrive(ready: ready, frames: readyFrames)
         return close
+    }
+
+    /// The page switch waits for `ready`, a few frames at most.
+    private func arrive(ready: @escaping () -> Bool, frames: Int) {
+        NextFrame.run { [self] in
+            if ready() || frames == 0 { steps.frameArrived() } else { arrive(ready: ready, frames: frames - 1) }
+        }
     }
 
     /// A later choice, a notification's page or a server change replaced this close's page.
@@ -321,6 +330,8 @@ import UIKit
 
     /// The Sidebar's close length.
     static let duration = PanelsTheme.Motion.base
+    /// How many frames the page switch waits, at most, for its page's reads to start.
+    static let readyFrames = 6
     /// How long past its length a close waits for its own end before it is cut short.
     static let timeoutMargin: TimeInterval = 0.5
 

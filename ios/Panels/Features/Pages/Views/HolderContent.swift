@@ -49,7 +49,7 @@ struct HolderContent: View {
     /// Each read the page waits for has its body or its failure.
     var answered: Bool { tickets.allSatisfy(\.answered) && page.answered }
     /// Starts the reads that `answered` waits for; see `ResourceHandle.open()`.
-    func open() -> [() -> Void] { tickets.map { $0.open() } + [page.open()] }
+    func open() -> [OpenedRead] { tickets.map { $0.open() } + [page.open()] }
 }
 
 extension View {

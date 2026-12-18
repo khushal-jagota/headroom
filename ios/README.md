@@ -473,12 +473,14 @@ offset engine draws on the main thread, and a new page holds the main thread whi
 builds. So the choice takes a picture of the panel, commits its slide to Core Animation
 at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
 turn and fades with the slide. Core Animation keeps both moving while the page builds. The
-page switch runs on the first frame after that turn is committed. While the picture slides,
+page switch runs on the first frame after that turn is committed on which the chosen page's
+reads are on their way, at most six frames later. While the picture slides,
 the shade takes touches, so a quick second tap does not reach the page underneath. The
 shade fades its colour, not its alpha, because a view takes touches by its final values.
 Under the closing panel the new page builds only its frame: bar and title. The choice
-itself starts the reads that a Manager or Chief page waits for (`ResourceHandle.open()`),
-before the page builds, and holds them until the close ends. The page then takes those
+itself starts the reads that a Manager or Chief page waits for (`ResourceHandle.open()`)
+and holds them until the close ends. Building the page holds the main thread, so the switch
+waits for those reads to start. The page then takes those
 reads instead of a second one. Its Tickets, sections, artifacts row and chat dock mount
 when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.

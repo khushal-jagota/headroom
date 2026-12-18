@@ -185,8 +185,8 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }
 
-    /// Starts the reads that a chosen page waits for. Each returned call releases one.
-    private func openReads(_ next: AppDestination) -> [() -> Void] {
+    /// Starts the reads that a chosen page waits for.
+    private func openReads(_ next: AppDestination) -> [OpenedRead] {
         switch next {
         case .manager(let id): OrchestratorView.open(id, resources: store.resources)
         case .chief: ChiefView.open(resources: store.resources)
@@ -204,17 +204,19 @@ struct AppShell: View {
         cardClose?.dropSwitch()
         let server = store.baseURL
         if next != destination, !reduceMotion, sidebar.shown {
-            // The page builds only after the close starts, so its reads start here, at the choice.
+            // Building the page holds the main thread, so its reads start here, at the choice,
+            // and the page switch waits until they are on their way.
             let opened = openReads(next)
             if let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+                                                  ready: { opened.allSatisfy(\.started) },
                                                   switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
-                                                  end: { opened.forEach { $0() }; arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
+                                                  end: { opened.forEach { $0.release() }; arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
                 cardClose = close
                 arrivals += 1
                 sidebar.reset()
                 return
             }
-            NextFrame.run { opened.forEach { $0() } }
+            NextFrame.run { opened.forEach { $0.release() } }
         }
         arrive()
         showDestination(next)

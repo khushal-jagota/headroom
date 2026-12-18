@@ -6,7 +6,7 @@ struct ChiefView: View {
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ChiefRoster> { store.resources.handle(ChiefResources.roster) }
     /// Starts the reads that `settled` waits for, when the Chief is chosen.
-    static func open(resources: ResourceOwner) -> [() -> Void] {
+    static func open(resources: ResourceOwner) -> [OpenedRead] {
         [resources.handle(ChiefResources.roster).open()] + HolderFirstReads(.chief, resources: resources).open()
     }
     private var chief: ChiefRosterEntry? { resource.value?.chiefOfStaff }

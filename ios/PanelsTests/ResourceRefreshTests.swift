@@ -1072,13 +1072,15 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let transport = OwnerTransport(); await transport.holdFirst()
         let owner = owner(transport)
         let handle = owner.handle(ResourceRegistration<String>(key: "/api/opened", versioned: false))
-        let release = handle.open()
+        let opened = handle.open()
+        XCTAssertFalse(opened.started)
         try await until { await transport.count == 1 }
+        XCTAssertTrue(opened.started, "The page switch may run once the read is on its way")
         handle.acquire()
         async let during: () = handle.revalidate()
         await transport.finishFirst(); await during
         await handle.revalidate()
-        release()
+        opened.release()
         var count = await transport.count
         XCTAssertEqual(count, 1)
         XCTAssertNotNil(handle.value, "Releasing the choice's demand keeps the page's read")
