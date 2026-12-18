@@ -4,7 +4,7 @@
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy } from "svelte";
-  import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
+  import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
@@ -98,20 +98,6 @@
   const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
-  let settleBusy = $state(false);
-  let settleError = $state("");
-  async function setSettled(settled: boolean): Promise<void> {
-    settleBusy = true;
-    settleError = "";
-    try {
-      await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(itemId)}/settled`, {method:"PATCH",body:{settled}});
-    } catch (error) {
-      settleError = error instanceof Error ? error.message : "The manager could not be updated.";
-    } finally {
-      settleBusy = false;
-    }
-  }
-
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
     return postOwnerSend(`/api/managers/${encodeURIComponent(itemId)}/conversation/send`, body);
   }
@@ -141,10 +127,9 @@
         {@const item = workspace.data}
           <div bind:this={headerElement}>
           <HolderPageHeader owner={{kind:"manager",id:item.id}} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
-            machineId={item.machine_id} movable={!item.settled}
-            actions={[{id:"settle", label:item.settled ? "Reopen" : "Settle", disabled:settleBusy, run:()=>void setSettled(!(item.settled??false))}]}
+            machineId={item.machine_id} settled={item.settled ?? false}
             recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}
-            error={settleError ? {message: settleError} : null} signal={item.conversation_signal} conversationId={item.conversation_id}>
+            signal={item.conversation_signal} conversationId={item.conversation_id}>
             {#snippet title()}{item.title}{/snippet}
           </HolderPageHeader>
           </div>

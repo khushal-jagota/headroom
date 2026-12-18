@@ -38,7 +38,7 @@ describe("shared conversation signal consumers", () => {
       title: "Worker", signal, conversationId: "worker-mixed-exact"
     } }).body;
     const manager = render(WorkspaceRailCard, { props: {
-      id: "item-mixed", title: "Manager", signal, conversationId: "manager-mixed-exact",
+      id: "item-mixed", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "Manager", signal, conversationId: "manager-mixed-exact",
       selected: false, selectedTicketId: null, groups: [], onSelect: () => {},
       onTicket: () => {}, onSettle: () => {}, onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
     } }).body;
@@ -52,7 +52,7 @@ describe("shared conversation signal consumers", () => {
 
   it("does not let child activity supply a Chief mark", () => {
     const html = render(WorkspaceRailCard, { props: {
-      id: "chief", title: "Chief", chief: true, selected: false, selectedTicketId: null,
+      id: "chief", href: "#/workspace/chief-of-staff", ticketHref: (id: string) => `#/workspace/${id}`, title: "Chief", chief: true, selected: false, selectedTicketId: null,
       groups: [{key:"awaiting_approval",label:"Needs your approval",defaultCollapsed:false,cards:[{
         id:"child",title:"Child",stage:"done",ticket_status:"empty",
         awaiting_reply:false,awaiting_answer:false,awaiting_approval:true,awaiting_agent_approval:false,

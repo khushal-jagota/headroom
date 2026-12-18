@@ -1,4 +1,4 @@
-import { autoUpdate, computePosition, flip, hide, offset, shift, size, type Placement } from "@floating-ui/dom";
+import { autoUpdate, computePosition, flip, hide, offset, shift, size, type Placement, type VirtualElement } from "@floating-ui/dom";
 import type { Attachment } from "svelte/attachments";
 
 export type { Placement as FloatingPanelPlacement };
@@ -16,10 +16,11 @@ const VIEWPORT_MARGIN = 8;
  * scrolled out of view.
  *
  * Use it as `{@attach floatingPanel(trigger, "bottom-start")}` on an element that is only
- * mounted while the menu is open. `afterFirstPlacement` runs once, when the panel first has
+ * mounted while the menu is open. The trigger can be a point, such as where a right-click
+ * landed. `afterFirstPlacement` runs once, when the panel first has
  * its place and height, for work that needs them, such as scrolling the chosen row into view. */
 export function floatingPanel(
-  trigger: Element | null | undefined,
+  trigger: Element | VirtualElement | null | undefined,
   placement: Placement = "bottom-start",
   afterFirstPlacement?: () => void
 ): Attachment<HTMLElement> {
