@@ -5,7 +5,7 @@ Usage: python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
 
 The masters are the 1024px pictures beside this script. They stay out of
 assets/, which the desktop app packs and the server serves. Runs on a Mac,
-because the Mac icon needs iconutil. Requires Pillow.
+because the Mac icon needs actool from Xcode 26 or later. Requires Pillow.
 The written files are committed build inputs; nothing else needs Python.
 """
 
@@ -95,7 +95,7 @@ def tinted(art, figure):
 
 
 def mac(art):
-    """The conventional macOS shape: an 824px rounded body with a soft shadow."""
+    """The pre-26 macOS shape: an 824px rounded body with a soft shadow. Only icon.png uses it."""
     body, corner, scale = 824, 185, 4
     margin = (CANVAS - body) // 2
     mask = Image.new("L", (CANVAS * scale, CANVAS * scale))
@@ -116,16 +116,35 @@ def mac(art):
     return Image.alpha_composite(shadow, body_art)
 
 
-def write_icns(icon, destination):
-    # Apple's iconutil writes the type codes that macOS reads at every size.
-    # Hand-written icp4 and icp5 entries drew noise at 16 and 32 px in Finder.
-    with tempfile.TemporaryDirectory() as folder:
-        iconset = Path(folder) / "icon.iconset"
-        iconset.mkdir()
-        for size in [16, 32, 128, 256, 512]:
-            save(icon, iconset / f"icon_{size}x{size}.png", size)
-            save(icon, iconset / f"icon_{size}x{size}@2x.png", size * 2)
-        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(destination)], check=True)
+def write_mac_icon(art, folder):
+    """Compile the Mac app icon the way Xcode does: an Icon Composer file through actool.
+
+    macOS 26 and later draw an icon that comes only as a pre-shaped icns inside a grey
+    plate at 16 and 32 px. From the asset catalog's square art, macOS cuts the shape
+    itself at every size and appearance. The app names the catalog's icon in
+    CFBundleIconName (desktop/electron-builder.yml). actool also writes an icns for
+    macOS 15 and earlier.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        source = Path(scratch) / "Panels.icon"
+        (source / "Assets").mkdir(parents=True)
+        save(art, source / "Assets/art.png")
+        (source / "icon.json").write_text(json.dumps({
+            "groups": [{"layers": [{"image-name": "art.png", "name": "art"}]}],
+            "supported-platforms": {"squares": ["macOS"]},
+        }, indent=2) + "\n")
+        compiled = Path(scratch) / "compiled"
+        compiled.mkdir()
+        subprocess.run([
+            "xcrun", "actool", str(source), "--compile", str(compiled),
+            "--output-format", "human-readable-text", "--errors", "--warnings",
+            "--output-partial-info-plist", str(compiled / "partial.plist"),
+            "--app-icon", "Panels", "--enable-on-demand-resources", "NO",
+            "--development-region", "en", "--target-device", "mac",
+            "--minimum-deployment-target", "12.0", "--platform", "macosx",
+        ], check=True, stdout=subprocess.DEVNULL)
+        (folder / "Assets.car").write_bytes((compiled / "Assets.car").read_bytes())
+        (folder / "icon.icns").write_bytes((compiled / "Panels.icns").read_bytes())
 
 
 def small(art, crop, size):
@@ -171,9 +190,8 @@ def main(name):
     save(art, UPDATE_ICON, 192)
 
     # Mac
-    icon = mac(art)
-    save(icon, DESKTOP / "icon.png")
-    write_icns(icon, DESKTOP / "icon.icns")
+    save(mac(art), DESKTOP / "icon.png")
+    write_mac_icon(art, DESKTOP)
 
     # Web. A maskable icon must keep the figure inside the central 80% circle.
     save(art, STATIC / "apple-touch-icon.png", 180)
