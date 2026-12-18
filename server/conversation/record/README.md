@@ -61,8 +61,13 @@ keeps its lifecycle facts and blocks a replacement child. Historical conversatio
 without custody keep their existing restart rule.
 
 The startup method reconciles lifecycle facts without a synthetic closing event.
-The server reads conversation pages from these events. A page and its live changes
-share the same layout rules. Only a read needs to decide which rows appear.
+The same transaction saves turn boundaries, item positions, counts and tool results.
+An item points to its event for the body. Raw events remain authoritative.
+After the HTTP listener starts, the writer rebuilds incomplete or stale facts in small batches.
+SQLite BUSY and LOCKED errors retry after 50 ms. For other transient errors, the rebuild logs each failure and retries after one second.
+The delay doubles up to 60 seconds and resets after a successful batch. The writer releases its lease before each wait.
+The reader uses facts only when their version and sequence match the conversation.
+A page and its live changes share the same layout rules. A display change never changes `FACTS_VERSION`.
 
 `server/conversation/views/fixture_oracle.json` is a hand-kept fixture oracle.
 Update it in the same change as any intended change to view output.

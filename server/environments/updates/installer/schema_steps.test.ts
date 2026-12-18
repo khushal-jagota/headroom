@@ -557,6 +557,23 @@ it(
           symlinkSync(fileURLToPath(new URL('../restore_main.ts', import.meta.url)), main);
           await effects.restore(snapshot, lock);
           require_schema_revision(database, installed);
+          const restored = createReadAccess(database);
+          try {
+            restored.read((sql) => {
+              assert.deepEqual(
+                sql.all("SELECT name FROM sqlite_schema WHERE name GLOB 'conversation_fact_*'"),
+                [],
+              );
+              assert.deepEqual(
+                sql.get(
+                  "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='seedling'",
+                ),
+                { sequence: 1, kind: 'agent_turn_started', payload: '{"reason":"Grow"}' },
+              );
+            });
+          } finally {
+            restored.close();
+          }
           check_saved_files(database, before.goals, true);
         }, seed);
       } catch (cause) {

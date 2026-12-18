@@ -121,6 +121,9 @@ test('a rejected participant rolls the whole append back and retry commits once'
     }),
   );
   const snapshot = (sql: ReadSql) => ({
+    progress: sql.all('SELECT * FROM conversation_fact_state'),
+    turns: sql.all('SELECT * FROM conversation_fact_turns'),
+    items: sql.all('SELECT * FROM conversation_fact_items'),
     record: sql.all('SELECT latest_sequence FROM conversations ORDER BY conversation_id'),
     events: sql.all('SELECT * FROM conversation_events ORDER BY conversation_id,sequence'),
     facts: sql.all(
@@ -166,6 +169,7 @@ test('a rejected participant rolls the whole append back and retry commits once'
   expect(store.read_events_after('atomic', 0)).toEqual(committed);
   expect(store.read_conversation('atomic')?.latest_sequence).toBe(1);
   expect(store.lifecycle_facts('atomic')).toEqual(options.lifecycle);
+  expect(database.read(snapshot).items).toMatchObject([{ sequence: 1, kind: 'prompt' }]);
   expect(database.read((sql) => read_page(sql, 'atomic', 'full').items[0])).toMatchObject({
     kind: 'row',
     key: 'e1',

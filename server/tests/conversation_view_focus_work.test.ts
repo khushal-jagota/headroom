@@ -1,3 +1,4 @@
+import { build_facts_batch } from '../conversation/record/data/rebuild_facts.ts';
 import { belongs } from '../conversation/views/logic/layout.ts';
 import { TIMELINE_TURN_BATCH } from '../conversation/views/configuration.ts';
 import { Selection } from '../conversation/views/data/selection.ts';
@@ -9,7 +10,10 @@ import {
   conversation_event_payload_from_canonical_json,
   conversation_event_payload_to_canonical_json,
 } from '../conversation/record/codec.ts';
-import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
+import {
+  ConversationStore,
+  ConversationStorePrimitives,
+} from '../conversation/record/data/store.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
 import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
@@ -213,16 +217,23 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
   // subscriber with a new reader, including the failed call and turn end.
   const growing = projected([]);
   const tails = new Map<string, ReturnType<typeof open_turn>>();
-  history.forEach(([kind, payload], after) => {
-    growing.write((tx) => {
-      tx.run("INSERT INTO conversation_events VALUES('c',?,?,?,?)", [
-        after + 1,
-        kind,
-        JSON.stringify(payload),
-        101 + after,
-      ]);
-      tx.run("UPDATE conversations SET latest_sequence=? WHERE conversation_id='c'", [after + 1]);
-    });
+  let now = 100;
+  const store = new ConversationStore(growing, { integer_now: () => ++now });
+  const live_history = history.slice();
+  live_history.splice(4, 0, [
+    'prompt',
+    {
+      mode: 'steer',
+      sender_label: 'owner',
+      sender_message_id: 'steer',
+      sender: owner,
+      content: [{ piece: 'text', text: 'Keep the originals' }],
+    },
+  ]);
+  live_history.forEach(([kind, payload], after) => {
+    store.append_events('c', [
+      conversation_event_payload_from_canonical_json(kind, JSON.stringify(payload)),
+    ]);
     growing.read((sql) => {
       for (const lens of ['focus', 'full'] as const) {
         const view = new Selection(sql, 'c', tails.get(lens));
@@ -580,7 +591,7 @@ test('an agent-started turn owns its work and keeps background task history', ()
   // The launch settles before its link arrives. A later outcome must replace
   // that launch on the live tail and on a fresh page, across the turn boundary.
   const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
-  projected(
+  const linked = projected(
     [
       events[0],
       [
@@ -598,25 +609,30 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ['background_task_ended', { ...link, task_status: 'failed' }],
     ],
     'claude',
-  ).read((sql) => {
-    for (const lens of ['focus', 'full'] as const) {
-      const status = read_status(sql, 'c', lens, live, { running: true });
-      const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
-      expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
-      expect(changes.status.background_tasks).toEqual([]);
-      for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
-        expect(
-          items.filter(
-            (item) =>
-              item.kind === 'row' &&
-              (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
-          ),
-        ).toMatchObject([
-          { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
-        ]);
+  );
+  const check_link = () =>
+    linked.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const status = read_status(sql, 'c', lens, live, { running: true });
+        const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
+        expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
+        expect(changes.status.background_tasks).toEqual([]);
+        for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+          expect(
+            items.filter(
+              (item) =>
+                item.kind === 'row' &&
+                (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+            ),
+          ).toMatchObject([
+            { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+          ]);
+        }
       }
-    }
-  });
+    });
+  check_link();
+  linked.write((tx) => build_facts_batch(tx, 'c'));
+  check_link();
   // Legacy launches and tasks can have identical descriptions. An absent
   // link must preserve both rows, even alongside a later run of the same task.
   const legacy = { task_id: link.task_id, task_description: link.task_description };

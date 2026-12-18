@@ -1,3 +1,4 @@
+import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
 import {
   record_cancellation,
@@ -1028,6 +1029,9 @@ export class ConversationStore
       latest + all_payloads.length,
       conversation_id,
     ]);
+    const progress = fact_progress(tx, conversation_id);
+    if (latest === 0 || progress?.through_sequence === latest)
+      append_facts(tx, conversation_id, written, progress);
     apply_facts(tx, conversation_id, lifecycle);
     const refusal = payloads.find((payload) => payload.kind === 'prompt_delivery_refused');
     const uncertain = payloads.find((payload) => payload.kind === 'prompt_delivery_uncertain');

@@ -67,6 +67,29 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { simulator_public_key: null },
     };
   },
+  ts_20261226_conversation_facts(tx) {
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at)
+      VALUES('seedling','codex','garden','full',1,1)`);
+    tx.run(
+      `INSERT INTO conversation_events VALUES('seedling',1,'agent_turn_started','{"reason":"Grow"}',7)`,
+    );
+    return {
+      read: (sql) => ({
+        event: sql.get(
+          "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='seedling'",
+        ),
+        state: sql.all('SELECT * FROM conversation_fact_state'),
+        turns: sql.all('SELECT * FROM conversation_fact_turns'),
+        items: sql.all('SELECT * FROM conversation_fact_items'),
+      }),
+      expected: {
+        event: { sequence: 1, kind: 'agent_turn_started', payload: '{"reason":"Grow"}' },
+        state: [],
+        turns: [],
+        items: [],
+      },
+    };
+  },
   ts_20261225_conversation_events(tx) {
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
       VALUES('orchard','codex','garden','full',3,2,1)`);

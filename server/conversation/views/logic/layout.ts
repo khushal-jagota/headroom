@@ -16,6 +16,8 @@ export interface Source {
   tool_status: 'completed' | 'failed' | null;
   changed_sequence: number;
   removed: boolean;
+  skipped_calls?: number;
+  first_finish?: number;
 }
 export interface RowRecord extends Source {
   row_kind: ViewRowKind;
@@ -66,13 +68,19 @@ export interface Segment {
   turn: TurnRecord | null;
   candidates: Candidate[];
   pending_send: boolean;
+  compact: boolean;
+  repair: number;
 }
 
 // A command can arrive on either side of the message it sent. An unmatched
 // finish releases the command, so a failed invocation stays visible.
-function pair_messages(events: Source[]) {
+function pair_messages(events: Source[], last: number) {
   const calls = new Map<string, Source>();
   let messages = 0;
+  function expire(through: number) {
+    for (const [id, call] of calls)
+      if (call.first_finish && call.first_finish <= through) calls.delete(id);
+  }
   for (const event of events) {
     const p = event.payload;
     if (p.kind === 'tool_call_started' && event.sends_message) {
@@ -85,6 +93,7 @@ function pair_messages(events: Source[]) {
       (p.kind === 'message_to_agent' || p.kind === 'message_to_owner') &&
       p.sender.kind !== 'owner'
     ) {
+      expire(event.sequence);
       const first = calls.entries().next().value;
       if (first) {
         first[1].removed = true;
@@ -93,6 +102,7 @@ function pair_messages(events: Source[]) {
       } else messages++;
     }
   }
+  expire(last);
   return calls.size > 0;
 }
 
@@ -108,7 +118,7 @@ export interface OpenTurn {
 }
 
 export function layout(first: number, last: number, events: Source[], prior?: OpenTurn): Segment {
-  const pending_send = pair_messages(events);
+  const pending_send = pair_messages(events, last);
   const rows = new Map<number, RowRecord>(prior?.rows),
     groups = new Map<string, GroupRecord>();
   const candidates: Candidate[] = [];
@@ -163,12 +173,13 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
           };
           groups.set(group.key, group);
         }
-        group.entry_count++;
+        const count = 1 + (row.skipped_calls ?? 0);
+        group.entry_count += count;
         group.entries.push(row);
         group.changed_sequence = Math.max(changed, group.ending_sequence ?? 0);
         row.work_group_key = group.key;
         if (turn) {
-          turn.tool_call_count++;
+          turn.tool_call_count += count;
           turn.changed_sequence = changed;
         }
       } else if (row_kind !== 'token_usage') group = null;
@@ -247,7 +258,17 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
       removed: false,
     });
   candidates.sort((a, b) => a.sequence - b.sequence || a.slot - b.slot);
-  return { first, last, turn, groups, rows, candidates, pending_send };
+  return {
+    first,
+    last,
+    turn,
+    groups,
+    rows,
+    candidates,
+    pending_send,
+    compact: events.some((e) => e.skipped_calls),
+    repair,
+  };
 }
 
 // Pages and live changes must admit exactly the same members.

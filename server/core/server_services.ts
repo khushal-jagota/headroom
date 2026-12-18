@@ -6,6 +6,7 @@ import { install_server_link } from '../server_link/http.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
+import { start_facts_rebuild } from '../conversation/record/data/rebuild_facts.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
@@ -146,6 +147,7 @@ export class ServerServices {
   video_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
+  private stop_facts_rebuild: (() => void) | undefined;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
   #ownership_current = true;
@@ -574,6 +576,7 @@ export class ServerServices {
   }
 
   stop_normal_work_release(): Promise<void> | undefined {
+    this.stop_facts_rebuild?.();
     clearInterval(this.normal_work_timer);
     this.normal_work_timer = undefined;
     return this.normal_work_release;
@@ -682,7 +685,10 @@ export class ServerServices {
         });
     }, 250);
     this.normal_work_timer.unref();
-    return this.listen(app);
+    const address = await this.listen(app);
+    if (!this.lifetime.isClosing())
+      this.stop_facts_rebuild = start_facts_rebuild(context.database, this.write_admission);
+    return address;
   }
 
   private async listen(app: FastifyInstance): Promise<string> {
