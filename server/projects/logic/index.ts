@@ -32,7 +32,9 @@ export const PROJECT_COLUMNS =
   'id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at';
 /**
  * Every project with its colour: the next colour in the order projects were made (ties by
- * id), so a new project never moves another's. Past the last colour the list starts again.
+ * id), so a project made in a later second never moves another's. Two made in the same second
+ * order by id: if the one made second has the smaller id, it moves the other's colour. Past the
+ * last colour the list starts again.
  * Worked out on each read, so nothing is stored. Every screen paints this one number.
  *
  * The colour is the project's row position in creation order. Projects have no delete or
