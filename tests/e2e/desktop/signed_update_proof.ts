@@ -248,7 +248,14 @@ try {
       (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
     assert.equal(cachedOffer, false);
   }
-  await page.getByRole('button', { name: 'Update Panels', exact: true }).click();
+  const update = page.getByRole('button', { name: 'Update Panels', exact: true });
+  await update.waitFor({ timeout: 30_000 }).catch(async error => {
+    await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
+    log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
+      nodes.map(node => `${node.getAttribute('aria-hidden') ?? ''}|${(node as HTMLElement).innerText}`).join(' / '))}`);
+    throw error;
+  });
+  await update.click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
   // The confirm stands over a picture of the screen that was pressed, so nothing else changed.
