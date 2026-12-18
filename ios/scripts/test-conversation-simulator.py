@@ -118,6 +118,27 @@ def row(
     }
 
 
+def tool_row(key: str, title: str, lines: int) -> dict[str, Any]:
+    """A finished command step whose output opens below it."""
+    return {
+        "kind": "row",
+        "key": key,
+        "row_kind": "tool_call",
+        "sender_message_id": None,
+        "turn_key": "turn-" + key,
+        "body": {
+            "kind": "inline",
+            "value": {
+                "kind": "tool_call",
+                "title": title,
+                "tool_kind": "execute",
+                "status": "completed",
+                "detail": "\n".join(f"{title}: output line {i}" for i in range(1, lines + 1)),
+            },
+        },
+    }
+
+
 def credential_request(
     request_id: str,
     name: str,
@@ -717,6 +738,12 @@ def main() -> int:
                     ))
                     stub.items[-1]["body"]["value"]["header_name"] = "Authorization"
                     stub.items.append(row("after-credentials", "I asked for the three keys above."))
+                self.respond({})
+                return
+            if path == "/proof/expanding":
+                with stub.lock:
+                    stub.reset()
+                    stub.items.append(tool_row("tool-last", "Checked the newest step", 12))
                 self.respond({})
                 return
             if path == "/proof/credential-writes":

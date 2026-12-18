@@ -649,6 +649,10 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the scroll view's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
+A row that opens, such as a step, a run or a failed turn, always opens below and
+keeps its place, also at the bottom. A tap on a row stops following. Output follows
+again once the newest line is back at the bottom, for example after the row
+closes. Until then, output gives Latest its dot.
 See [the Latest review](ConversationLatest.md) for the diagnosis and focused proof.
 
 The foreground surface subscribes to the existing Focus/Full tail and applies its

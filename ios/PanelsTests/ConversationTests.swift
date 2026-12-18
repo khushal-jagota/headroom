@@ -334,6 +334,36 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.showLatest, "A pre-alignment layout measurement must not detach following")
     }
 
+    func testTapAtLatestOpensBelowAndFollowsAgainOnlyWhileLatestIsInSight() {
+        // A tap that opened something past the bottom: output must not pull the reader away.
+        var policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.tap()
+        XCTAssertFalse(policy.shouldFollowContent, "Growth from a tap must not pin the bottom edge")
+        policy.measure(distance: 370)
+        XCTAssertTrue(policy.showLatest)
+        policy.receiveOutput()
+        XCTAssertFalse(policy.shouldFollowContent)
+        XCTAssertTrue(policy.hasNewOutput)
+        // The row closed again at the bottom: the next output follows.
+        policy.measure(distance: 0)
+        policy.receiveOutput()
+        XCTAssertTrue(policy.shouldFollowContent)
+        XCTAssertFalse(policy.heldForTap)
+        // A tap that left the newest line in sight: the next output follows as before.
+        policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.tap()
+        policy.receiveOutput()
+        XCTAssertTrue(policy.shouldFollowContent)
+        XCTAssertFalse(policy.hasNewOutput)
+        // A tap while reading older messages changes nothing about following.
+        policy.beginGesture()
+        policy.endGesture(distance: 500)
+        policy.tap()
+        XCTAssertFalse(policy.heldForTap)
+    }
+
     func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
         var held = ConversationHeldScroll()
         // Two moves before the scroll lands add up from the measured place.

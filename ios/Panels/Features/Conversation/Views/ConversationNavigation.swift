@@ -460,6 +460,7 @@ struct ConversationThread: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var readingRow = ConversationReadingRow()
     @State private var scrollPhase = ScrollPhase.idle
+    @State private var rowTap = ConversationRowTap()
     private func note(_ row: ConversationRow) -> String? {
         guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
@@ -528,6 +529,9 @@ struct ConversationThread: View {
                 }
                 }.padding(.horizontal, 20).padding(.bottom, 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))
+                // Every row that opens is a button in the thread. Each tells the thread before it acts.
+                .buttonStyle(ConversationThreadButtonStyle())
+                .environment(\.conversationRowTap, rowTap)
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
@@ -541,7 +545,7 @@ struct ConversationThread: View {
                     .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
                 }
             }
-            .onAppear { appeared = true }
+            .onAppear { appeared = true; rowTap.hold = { scrollPolicy.tap() } }
             .onChange(of: model.olderPageRevision) { _, _ in
                 readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
             }
@@ -619,8 +623,10 @@ struct ConversationThread: View {
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
-            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, _ in
-                if old != nil { scrollPolicy.receiveOutput() }
+            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, new in
+                // A deferred body read in place, such as Read message, is not new output.
+                let readInPlace = old?.first == new?.first && model.rows.last?.item?.body?.reference != nil
+                if old != nil && !readInPlace { scrollPolicy.receiveOutput() }
                 // Layout, not the pre-layout text update, owns bottom alignment.
             }
             .overlay(alignment: .bottomTrailing) {
