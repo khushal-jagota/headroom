@@ -49,7 +49,7 @@ struct ShareClient: MessageTransport {
     }
 }
 
-struct ShareManager: Decodable, Hashable, Identifiable, Sendable {
+struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let title: String
     let project: String

@@ -48,8 +48,8 @@ import SwiftUI
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
-    /// The Settings page's tab. The store holds it, so the Sidebar's Settings card can open
-    /// Settings at a tab and mark the one on screen. A server switch returns it to Config.
+    /// The Settings page's tab. The store holds it, so the tab lasts while the page is away.
+    /// A server switch returns it to Config.
     var settingsTab = AppStore.firstSettingsTab
     static let firstSettingsTab = "Config"
     /// Workers running now, from the navigation stream's global counts. Nil unless the stream

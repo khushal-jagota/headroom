@@ -191,7 +191,7 @@ ceiling holder or replace Chief's global authority.
 
 ### Handoff discipline
 
-Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. Send necessary direction with `panels send-message --ticket <ticket-id>` before approval, and check with `panels ticket history <ticket-id>` that the Worker received it. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
+Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. If the next step needs instructions, include them in `panels ticket approve` with `--note TEXT`. For revisions, use `panels ticket send-back --message TEXT`. Ask agents to contact each other directly. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
 
 The ceiling sets the stage where a proposal waits for review. The owner or the Ticket’s direct supervisor can hold that review. The owner, Chief and current Manager can decide it.
 

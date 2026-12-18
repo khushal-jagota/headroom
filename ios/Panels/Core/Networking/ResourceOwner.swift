@@ -59,6 +59,9 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var supportsVersionedRead = true
     /// A screen opened with this held copy and waits for the next version check.
     @ObservationIgnored var openCheck = false
+    /// A page about to mount started this read at its choice. Until it is released, a read
+    /// that started after this time answers the page's own demand.
+    @ObservationIgnored var openedAt: Date?
     /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
@@ -94,6 +97,8 @@ fileprivate struct ResourceDecoder: Sendable {
         return entry.failure?.note ?? entry.decodeErrors[type]
     }
     var failure: ServerReadFailure? { entry.failure }
+    /// The read has its body, saved or fresh, or it failed.
+    var answered: Bool { value != nil || failure != nil || error != nil }
     var isStale: Bool { entry.isStale }
     var key: String { entry.key }
     func acquire() {
@@ -103,13 +108,24 @@ fileprivate struct ResourceDecoder: Sendable {
         if entry.demands == 1 { owner.mounted(entry) }
     }
     func release() { owner?.release(entry) }
+    /// Starts this read now, for a page that is chosen but not yet built. Release it once the
+    /// page holds its own demand.
+    func open() -> OpenedRead {
+        acquire()
+        let entry = entry, since = Date()
+        entry.openedAt = since
+        return OpenedRead(entry: entry, since: since) { [weak self] in
+            entry.openedAt = nil
+            self?.release()
+        }
+    }
     func refresh() async {
         await owner?.refresh(entry)
     }
     /// Brings the copy on screen up to date. A held versioned copy is read again only when the
     /// version check finds it changed. Use `refresh()` when the caller knows that it changed.
     func revalidate() async {
-        await owner?.revalidate(entry, since: Date())
+        await owner?.revalidate(entry, since: entry.openedAt ?? Date())
     }
     /// Used only for accepted mutation results. It never attaches a probed revision.
     /// Mutation acceptance is limited to keys with one registered decoded type. A
@@ -174,6 +190,15 @@ struct ResourceCacheEnvelope: Codable {
 }
 
 /// One raw body per normalized server and exact key. Navigation and tails remain separate.
+/// A read that a choice started for a page not yet built; see `ResourceHandle.open()`.
+@MainActor struct OpenedRead {
+    let entry: ResourceEntry
+    let since: Date
+    let release: () -> Void
+    /// The read is on its way, or the phone already holds an answer.
+    var started: Bool { entry.lastAttempt >= since || entry.data != nil || entry.failure != nil }
+}
+
 @MainActor final class ResourceOwner {
     private var api: APIClient
     private var serverIdentity: String

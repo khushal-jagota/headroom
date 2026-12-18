@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
-import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
+import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
@@ -12,8 +12,20 @@ import { seriesColor } from './indicators';
 
 export const comparisonColor = seriesColor;
 
+/** A canvas cannot read CSS variables, so each `var(--token)` becomes the token's value. Token
+ *  names can hold digits, as the project colours do (`--seam-project-12`). */
+/** Grouped bars split by project: each bar is one project, in that project's colour, by point key. */
+export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
+  return new Map(range?.series.flatMap(item => item.points.flatMap(point => point.project_colour !== undefined ? [[point.key, seriesColor({ name: point.label, points: [], project_colour: point.project_colour }, 0)] as const] : [])));
+}
+
+export function resolveTokens(css: string, value: (token: string) => string): string {
+  return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
+}
+
 Chart.register(...registerables);
-// Clip each stack as a whole, so even a thin or zero top segment leaves a round cap.
+// Clip each stack as a whole, so a stacked column reads as one bar: one outer shape, the corners
+// round only at its top, and its segments meet edge to edge.
 Chart.register({
   id: 'columnCaps',
   beforeDatasetDraw(chart, args) {
@@ -37,8 +49,10 @@ Chart.register({
     ctx.save(); ctx.beginPath();
     columns.forEach(c => {
       const up = c.zero - c.top, down = c.bottom - c.zero;
-      if (up > 0) { const r = Math.min(radius, c.width / 2, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
-      if (down > 0) { const r = Math.min(radius, c.width / 2, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
+      // One shape per column: the radius stays small beside the bar's width, so a narrow column
+      // never wears a round cap on a square pile.
+      if (up > 0) { const r = Math.min(radius, c.width / 4, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
+      if (down > 0) { const r = Math.min(radius, c.width / 4, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
     });
     ctx.clip();
   },
@@ -72,6 +86,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const latest = data.at(-1)?.values;
   const selectedRange = categoryRange(projection, range);
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
+  const projectBars = projectBarColours(selectedRange);
   const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
@@ -84,7 +99,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   useEffect(() => {
     if (!ref.current) return;
     const tokens = getComputedStyle(ref.current), color = (token: string) => tokens.getPropertyValue(token).trim();
-    const resolve = (css: string) => css.replace(/var\((--[a-z-]+)\)/g, (_, name: string) => color(name));
+    const resolve = (css: string) => resolveTokens(css, color);
     // A chat snapshot (the one bar chart with its own key) reads its axes a step larger and
     // brighter: it stands alone in a conversation, with no page around it to carry the scale.
     const axis = { color: (showLegend && color('--chart-axis')) || color('--chart-muted'), font: showLegend ? { size: 13, lineHeight: 16 / 13 } : { size: 11 } }; // v10 (9): a chat snapshot's axis labels 13/16
@@ -94,6 +109,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } : {
       type: 'bar', label: entry.label, data: data.map(d => d.values[entry.key] ?? null),
       backgroundColor: block.stacked || plotted.length > 1 || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
+        if (projectBars.has(d.key)) return resolve(projectBars.get(d.key)!);
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
@@ -181,8 +197,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   // The key stands above the plot, under the title, so it is read before the bars and is
   // never the part a scrolled card leaves below the fold.
   return <>
-    {/* A stacked chart always names its parts. */}
-    {(showLegend || block.stacked) && <SeriesLegend series={entries} inset={legendInset} />}
+    {/* A stacked chart names its parts, unless they are projects: their colours name them. */}
+    {(showLegend || (block.stacked && !(projection?.kind === 'category' && projection.split_by_project))) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
     {/* A page chart's bars stand as tall as a line chart's plot and date axis together
@@ -205,7 +221,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         }} />
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
       {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
-        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.color,
+        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
           value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;

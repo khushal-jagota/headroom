@@ -38,7 +38,7 @@ The Manager can edit its own page directly. A captured document revision protect
 
 Chief and each Manager keep a page in the shared page kit: text, checklists, tables, layouts, and charts. The page is a dashboard for the owner. Steps are checklists and numbers are charts. Text adds context that they do not show.
 
-Charts read the shared, dated [measures](measures.md) and datasets. The server does the arithmetic and the browser only draws it. A chart with a date axis offers daily, weekly, and monthly bars. A page's charts come in one read with a revision that moves with the page, the measure data, and the day, so the browser reads them again only when it moves. Some charts carry manual controls that write to a shared manual measure. A missing value stays missing. A line or bar chart keeps its whole card in every state: with no readings it says "No data yet" inside an empty plot, and while its readings load it draws the empty frame. Lines run straight from reading to reading, whole readings get whole-number ticks, and a measure chart's headline says which day its number is. A line chart with a legend draws many named lines, each in its own palette hue or dashed, and its legend turns single lines on and off for that browser tab.
+Charts read the shared, dated [measures](measures.md) and datasets. The server does the arithmetic and the browser only draws it. A chart with a date axis offers daily, weekly, and monthly bars. A page's charts come in one read with a revision that moves with the page, the measure data, and the day, so the browser reads them again only when it moves. Some charts carry manual controls that write to a shared manual measure. A missing value stays missing. A line or bar chart keeps its whole card in every state: with no readings it says "No data yet" inside an empty plot, and while its readings load it draws the empty frame. Lines run straight from reading to reading, whole readings get whole-number ticks, and a measure chart's headline says which day its number is. A line chart with a legend draws many named lines, each in its own palette hue or dashed, and its legend turns single lines on and off for that browser tab. A chart split by the `project` field paints each project in its [project colour](projects.md) and shows no legend; pressing or hovering a column or point names the projects. A stacked column reads as one bar: one outline, rounded only at its end, with its parts edge to edge.
 
 A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
 
@@ -65,7 +65,7 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
+Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
 
 ## Launch setup
 
@@ -79,7 +79,7 @@ The Workspace shows Chief first, then active Managers with their Tickets grouped
 
 The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
 
-The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and Needs your approval and Paired start open. The choice lasts for the visit. A group with no Tickets is hidden. Open groups load one page of rows at a time. Closed groups request their counts. Needs your approval also requests its rows when closed. Closed active groups keep unread rows from the parent's unread list. Backlogged and Done load their rows when opened.
+Ticket groups appear below the header, before the document. They use the sidebar order, with Backlogged and Done last. Sidebar Focus does not affect the page. Needs your approval and Paired start open. Each group keeps its count when open or closed. An open group loads one page at a time and shows activity and unread marks. A closed group hides every Ticket. The choice lasts for the visit. Empty groups stay hidden. Recap previews stay in the sidebar.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
@@ -101,4 +101,4 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/worker_settings/`: Chief's own settings.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-05._
+_Last verified: 2026-12-18._

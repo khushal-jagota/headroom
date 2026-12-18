@@ -217,10 +217,10 @@ async function web() {
     page.on('pageerror', (error: Error) => errors.push(error.message));
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page
-      .getByText('Navigation 2', { exact: true })
-      .filter({ visible: true })
-      .first()
-      .waitFor();
+      .locator('[data-manager] .identity')
+      .getByRole('link', { name: 'Alpha 2', exact: true })
+      .filter({ visible: true, has: page.locator('[data-project-mark]:visible') })
+      .waitFor({ timeout: 30_000 });
     await page.screenshot({
       path: join(root, 'evidence/workspace.png'),
       fullPage: true,

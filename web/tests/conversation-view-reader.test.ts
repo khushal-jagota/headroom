@@ -440,66 +440,12 @@ it('retains actual newest on fresh entry without reading a watermark-based histo
   expect(reader.entryPhase).toBe('complete');
 });
 
-it('waits for an archived history and opens it automatically once the server catches up', async () => {
-  vi.useFakeTimers();
- 
-  const read = vi.fn();
-  vi.stubGlobal('fetch', read);
-  const reader = new ConversationViewReader('c', 'focus', true);
-  readers.push(reader);
-  const connected = reader.connect();
-  // The refusal names the upgrade, so no status read is needed.
-  Source.all[0].refuse(409, 'Conversation view is upgrading');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(read).not.toHaveBeenCalled();
-  expect(reader.preparingHistory).toBe(true);
-  expect(reader.trouble).toBe(false);
-  expect(reader.entryPhase).toBe('loading');
-  await vi.advanceTimersByTimeAsync(1500);
-  Source.all[1].send('snapshot', snapshot());
-  await connected;
-  expect(reader.preparingHistory).toBe(false);
-  expect(reader.entryPhase).toBe('placing');
-  expect(reader.coverage).toBe(1);
-});
-
-it.each([false, true])('reopens once when archive preparation finishes before diagnosis (tail still fails: %s)', async (stillFails) => {
-  vi.useFakeTimers();
- 
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(snapshot())));
-  const reader = new ConversationViewReader('c', 'focus', true);
-  readers.push(reader);
-  const connected = reader.connect();
-  void connected.catch(() => undefined);
-  Source.all[0].onerror?.();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(Source.all).toHaveLength(2);
-  expect(reader.entryPhase).toBe('loading');
-  expect(reader.trouble).toBe(false);
-  if (stillFails) {
-    Source.all[1].onerror?.();
-    await expect(connected).rejects.toThrow('Conversation disconnected');
-    expect(Source.all).toHaveLength(2);
-    expect(reader.trouble).toBe(true);
-    expect(reader.entryPhase).toBe('error');
-  } else {
-    Source.all[1].send('snapshot', snapshot());
-    await connected;
-    expect(reader.entryPhase).toBe('placing');
-    expect(reader.coverage).toBe(1);
-  }
-});
-
-it.each([409, 403, 0])('recovers the initial entry gate after a failed stream connection (%s)', async (status) => {
+it('recovers the initial entry gate after a refused subscription', async () => {
   vi.useFakeTimers();
   const reader = new ConversationViewReader('c', 'focus', true);
   readers.push(reader);
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    if (status === 0) throw new Error('network');
-    return Response.json({ detail: 'Another failure' }, { status });
-  }));
   const first = reader.connect();
-  Source.all[0].onerror?.();
+  Source.all[0].refuse(503, 'Unavailable');
   await expect(first).rejects.toBeDefined();
   expect(reader.entryPhase).toBe('error');
   expect(Source.all).toHaveLength(1);

@@ -23,6 +23,10 @@ import Observation
         merged = (key, value)
         return value
     }
+    /// Moves whenever the page or its readings do, so a chart can keep what it works out from them.
+    var chartKey: [Int] {
+        [holderHandle.entry.publication] + ([readingsHandle] + partHandles).map { $0.entry.publication } + [revision]
+    }
     /// Retain the last accepted projection while its document advances or a refresh fails.
     /// Holder readings are unversioned, and the resource owner marks every unversioned
     /// read stale, so for them only a failed read counts.
@@ -87,6 +91,20 @@ import Observation
         _ = await (detail, observations)
         // Let the first view draw, then read the rest of the page.
         await Task.yield()
+        await refreshParts()
+    }
+    /// For content whose page already holds the first reads: waits for any that have no answer
+    /// yet, a read still running included, and then reads the other chart parts.
+    func readAfterFirst() async {
+        let holder = holderHandle, readings = readingsHandle
+        await withTaskGroup(of: Void.self) { group in
+            if !holder.answered { group.addTask { await holder.refresh() } }
+            if !readings.answered { group.addTask { await readings.refresh() } }
+        }
+        await Task.yield()
+        await refreshParts()
+    }
+    func refreshParts() async {
         addParts()
         for handle in partHandles { await handle.refresh() }
     }

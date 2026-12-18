@@ -219,6 +219,26 @@ import UniformTypeIdentifiers
         reopened.selectConversation("first")
         reopened.restore(owner: .chief, api: api, recoverConversationID: false)
         XCTAssertEqual(reopened.lens, .full)
+
+        // A home that has not said it serves Team (an older home) is never asked for it.
+        XCTAssertEqual(reopened.lenses, [.focus, .full])
+        reopened.selectLens(.team)
+        let older = ConversationModel()
+        older.selectConversation("first")
+        older.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(older.lens, .focus)
+
+        // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
+        let served = "panels.conversation.lenses.\(LocalStore.server(api.baseURL))"
+        UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
+        let rolledBack = ConversationModel()
+        rolledBack.selectConversation("first")
+        rolledBack.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(rolledBack.lens, .team)
+        rolledBack.reportReadFailure(APIError(status: 422, message: "invalid lens"))
+        XCTAssertEqual(rolledBack.lens, .focus)
+        XCTAssertEqual(rolledBack.lenses, [.focus, .full])
+        XCTAssertNil(UserDefaults.standard.object(forKey: served))
     }
 
     func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {
@@ -314,6 +334,36 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.showLatest, "A pre-alignment layout measurement must not detach following")
     }
 
+    func testTapAtLatestOpensBelowAndFollowsAgainOnlyWhileLatestIsInSight() {
+        // A tap that opened something past the bottom: output must not pull the reader away.
+        var policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.tap()
+        XCTAssertFalse(policy.shouldFollowContent, "Growth from a tap must not pin the bottom edge")
+        policy.measure(distance: 370)
+        XCTAssertTrue(policy.showLatest)
+        policy.receiveOutput()
+        XCTAssertFalse(policy.shouldFollowContent)
+        XCTAssertTrue(policy.hasNewOutput)
+        // The row closed again at the bottom: the next output follows.
+        policy.measure(distance: 0)
+        policy.receiveOutput()
+        XCTAssertTrue(policy.shouldFollowContent)
+        XCTAssertFalse(policy.heldForTap)
+        // A tap that left the newest line in sight: the next output follows as before.
+        policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.tap()
+        policy.receiveOutput()
+        XCTAssertTrue(policy.shouldFollowContent)
+        XCTAssertFalse(policy.hasNewOutput)
+        // A tap while reading older messages changes nothing about following.
+        policy.beginGesture()
+        policy.endGesture(distance: 500)
+        policy.tap()
+        XCTAssertFalse(policy.heldForTap)
+    }
+
     func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
         var held = ConversationHeldScroll()
         // Two moves before the scroll lands add up from the measured place.
@@ -373,6 +423,40 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.draft, "Existing draft More words")
         model.updateSpeechTranscript("\n", prefix: "Existing draft")
         XCTAssertEqual(model.draft, "Existing draft")
+    }
+
+    // The gaps follow the server's turn, as on the web: a message from another agent, a refused
+    // one that names no sender, and a line outside every turn stay with the turn's rows. The
+    // agent's text still arriving stands 32 under a message and 16 under a row.
+    func testThreadGapsFollowTheServersTurn() throws {
+        func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
+        func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
+            let turnKey = turn.map { #""\#($0)""# } ?? "null"
+            return #"{"kind":"row","key":"\#(key)","turn_key":\#(turnKey),"order":{"sequence":\#(sequence),"slot":0},"body":{"kind":"inline","value":\#(value)}}"#
+        }
+        let sent = #"{"kind":"message_to_agent","recipient":{"kind":"ticket","id":"t_sync"},"content":\#(text("Where are you?"))}"#
+        let items = [
+            row("e1", 1, nil, #"{"kind":"prompt","sender_label":"owner","sender":{"kind":"owner","id":"owner"},"content":\#(text("Ask both"))}"#),
+            #"{"kind":"turn","key":"turn:e1","order":{"sequence":1,"slot":1},"settled":true,"stopped":false,"duration_seconds":16,"tool_call_count":0,"folded_message_count":0}"#,
+            row("e2", 2, "turn:e1", sent),
+            row("e3", 3, "turn:e1", #"{"kind":"prompt","sender_label":"Release notes draft","sender":{"kind":"ticket","id":"t_notes"},"content":\#(text("In review."))}"#),
+            row("e4", 4, "turn:e1", #"{"kind":"prompt_refused","sender_label":"Release notes draft","reason":"backend_rejected_prompt","content":\#(text("Still in review."))}"#),
+            row("e5", 5, nil, #"{"kind":"system_notice","notice_text":"Claude could not save conversation history."}"#),
+            row("e6", 6, "turn:e1", sent),
+            row("e7", 7, "turn:e1", #"{"kind":"agent_message","to_owner":true,"content":\#(text("Both are moving."))}"#),
+        ]
+        let model = ConversationModel()
+        model.lens = .full
+        model.items = try APIClient.decoder().decode([ConversationItem].self, from: Data("[\(items.joined(separator: ","))]".utf8))
+        let layout = model.threadLayout
+        XCTAssertEqual(layout.shown.map { "\($0.id):\(Int(layout.gapAbove[$0.id] ?? -1))" },
+                       ["e1:0", "turn:e1:32", "e2:8", "e3:0", "e4:0", "e5:0", "e6:0", "e7:16"])
+
+        let live = ConversationRow(id: "live:v1", text: "Arriving", own: false, note: nil)
+        let underMessage = ConversationThreadLayout(rows: model.rows + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underMessage.gapAbove[live.id], 32)
+        let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underRow.gapAbove[live.id], 16)
     }
 
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {
@@ -566,11 +650,12 @@ import UniformTypeIdentifiers
         let service = ConversationStub(fate: "started")
         func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
             model.lens = lens
-            if lens == .focus { XCTAssertTrue(model.rows.isEmpty, "Full must not leak through while Focus loads") }
+            if lens != .full { XCTAssertTrue(model.rows.isEmpty, "A wider stop must not leak through while a narrower one loads") }
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 43]
+                "coverage": ["through_sequence": 44],
+                "supported_lenses": ["focus", "team", "full"]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
             model.beginTail()
@@ -580,6 +665,13 @@ import UniformTypeIdentifiers
         }
         _ = try await open(.full)
         XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
+        XCTAssertEqual(model.lenses, [.focus, .team, .full], "The snapshot names the stops the switch offers")
+        // Team keeps every row the server sends: messages between agents and this agent's proposals.
+        let team = try await open(.team)
+        XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key),
+                       team.page.items.filter { $0.kind == "row" }.map(\.key))
+        XCTAssertEqual(model.rows.filter { $0.body?.kind.hasPrefix("proposal_") == true }.map(\.text),
+                       ["Proposed What Changes", "Sent back Brief"])
         let focus = try await open(.focus)
         let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)
@@ -588,12 +680,12 @@ import UniformTypeIdentifiers
         XCTAssertTrue(blocked.text.contains(try XCTUnwrap(blocked.body?.reason)))
         let task = try XCTUnwrap(model.rows.first { $0.body?.kind == "background_task_started" && $0.body?.taskStatus != nil })
         XCTAssertTrue(task.text.contains(try XCTUnwrap(task.body?.taskStatus)))
-        XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own })
-        XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
+        XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
+        XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
         // The corpus has no standalone tool call. A subagent uses that shape in both frames.
-        for (sequence, state) in [(44, "running"), (45, "completed")] {
-            let json = #"{"kind":"row","key":"e44","row_kind":"tool_call","order":{"sequence":44,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
+        for (sequence, state) in [(45, "running"), (46, "completed")] {
+            let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
             let delta = ConversationTailChanges(lens: "focus", fromSequence: sequence - 1, coverage: .init(throughSequence: sequence),
                 upserts: [agent], scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: [agent.key], removedKeys: [])],
@@ -602,6 +694,34 @@ import UniformTypeIdentifiers
             XCTAssertTrue(applied)
             XCTAssertEqual(model.rows.filter { $0.id == agent.key }.map { $0.body?.status }, [state])
         }
+    }
+
+    /// A Worker step opener draws each decision as its own line, with its note, and folds the
+    /// Worker brief. Focus keeps the owner's send-back with its note and picture; Full adds the
+    /// Chief's approval without a note, and the brief.
+    func testWorkerStepOpenerDrawsDecisionsAndFoldsTheBrief() throws {
+        let corpus = try conversationCorpus()
+        func opener(_ lens: ConversationLens) throws -> ConversationBody.WorkerStep {
+            let page = try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(
+                withJSONObject: try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"])))
+            return try XCTUnwrap(page.items.compactMap { $0.body?.value?.workerStep }.first)
+        }
+        let focus = ConversationItemPresentation.workerStep(try opener(.focus), lens: .focus)
+        XCTAssertEqual(focus.decisions.map(\.fieldLabel), ["Plan"])
+        XCTAssertNil(focus.brief, "Focus shows no Worker brief")
+        let decision = try XCTUnwrap(focus.decisions.first)
+        XCTAssertEqual(decision.note, "Shorter, please.")
+        XCTAssertEqual(decision.attachments.map(\.fileName), ["shot.png"])
+        let line = ConversationItemPresentation.stepDecision(decision, name: "Khushal")
+        XCTAssertEqual(line.label, "Sent back Plan")
+        XCTAssertEqual(line.preview, "by Khushal")
+        XCTAssertEqual(line.mark, .icon(.sendBack))
+        let full = ConversationItemPresentation.workerStep(try opener(.full), lens: .full)
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0, name: $0.decidedByLabel).label },
+                       ["Sent back Plan", "Approved Wireframe"])
+        XCTAssertNil(full.decisions.last?.note)
+        XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
+        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
     }
 
     /// Every page, item and status shape that the server writes now, from
@@ -624,7 +744,7 @@ import UniformTypeIdentifiers
                 XCTAssertEqual(held.map(\.text), ["Plain words", "Words and a file"])
             }
         }
-        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 6)
+        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 3 * ConversationLens.allCases.count)
         // A shape this build does not know costs its own row only.
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))
@@ -919,6 +1039,102 @@ import UniformTypeIdentifiers
             return try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data))).count
         }
         XCTAssertLessThanOrEqual(bytes.reduce(0, +), limit, "The server limits the whole message, not each photo")
+    }
+
+    private static func referenceThumbnail(_ source: CGImageSource, side: Int) throws -> CGImage {
+        try XCTUnwrap(CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary))
+    }
+
+    private static func encodedImage(_ image: CGImage, type: UTType, properties: [CFString: Any] = [:]) throws -> Data {
+        let bytes = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return bytes as Data
+    }
+
+    private static func pixels(_ image: CGImage) throws -> [UInt8] {
+        let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let start = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        return Array(UnsafeBufferPointer(start: start, count: image.width * image.height * 4))
+    }
+
+    func testShareStripsMatchOrientedImageIOGradientsAtFractionalScale() throws {
+        let rgb = CGColorSpaceCreateDeviceRGB()
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1042, height: 2084, bitsPerComponent: 8,
+            bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let gradient = try XCTUnwrap(CGGradient(colorSpace: rgb,
+            colorComponents: [0.2, 0.4, 0.9, 1, 0.9, 0.3, 0.5, 1, 0.4, 0.9, 0.2, 1], locations: nil, count: 3))
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 1042, y: 2084), options: [])
+        let image = try XCTUnwrap(context.makeImage())
+        for orientation in [3, 6, 8] {
+            let jpeg = try Self.encodedImage(image, type: .jpeg, properties: [kCGImagePropertyOrientation: orientation])
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+            // Each output pixel spans more than 13 source rows, across eight strip boundaries.
+            let expected = try Self.referenceThumbnail(source, side: 154)
+            let actual = try XCTUnwrap(ConversationImagePreparation.shareImage(source, side: 154))
+            XCTAssertEqual(actual.width, expected.width)
+            XCTAssertEqual(actual.height, expected.height)
+            let pairs = try zip(Self.pixels(actual), Self.pixels(expected))
+            let worst = pairs.reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            XCTAssertLessThanOrEqual(worst, 8, "Orientation \(orientation), largest channel difference")
+        }
+    }
+
+    func testSharedPNGKeepsTheComposerMatteAfterTheProviderCopyGoesAway() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 4224, height: 528, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
+        context.fill(CGRect(x: 2112, y: 0, width: 2112, height: 528))
+        var png = try Self.encodedImage(XCTUnwrap(context.makeImage()), type: .png)
+        // Force the combined budget and the 4096-pixel resize without a large fixture.
+        png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try png.write(to: file)
+        let photo = try await ConversationImagePreparation.readSharedPhoto(file)
+        try FileManager.default.removeItem(at: file)
+        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
+        let composer = try await ConversationImagePreparation.prepare([photo.piece, photo.piece])
+        XCTAssertEqual(shared.count, 2)
+        let result = try Self.readJPEG(XCTUnwrap(shared.first))
+        XCTAssertEqual(result.width, 4096)
+        let actual = try Self.pixels(result)
+        let expected = try Self.pixels(Self.readJPEG(XCTUnwrap(composer.first)))
+        for x in [1024, 3072] {
+            for channel in 0..<3 {
+                let index = x * 4 + channel
+                XCTAssertEqual(Int(actual[index]), Int(expected[index]), accuracy: 3)
+            }
+        }
+    }
+
+    func testComposerKeepsTheOriginalJPEGEncodingForTenFiles() async throws {
+        let model = ConversationModel()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var expected: [Data] = []
+        for index in 1...10 {
+            let file = folder.appendingPathComponent("photo\(index).jpg")
+            var data = try Self.jpegPhoto(size: 128 + index)
+            // The ten files total more than 3 MiB, so the shared budget forces every file to be re-encoded.
+            data.count = 320_000
+            try data.write(to: file)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try Self.referenceThumbnail(source, side: 128 + index)
+            expected.append(try Self.encodedImage(image, type: .jpeg, properties: [kCGImageDestinationLossyCompressionQuality: 0.85]))
+            let attached = await model.attachFile(file, type: .jpeg)
+            XCTAssertTrue(attached)
+        }
+        let sent = try await model.preparedContent()
+        XCTAssertEqual(sent.count, expected.count)
+        for (piece, bytes) in zip(sent, expected) {
+            XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(piece.data)), bytes, piece.fileName ?? "Photo")
+        }
     }
 
     func testNormalJPEGPhotoKeepsItsBytesAndFilename() async throws {
@@ -1396,25 +1612,10 @@ import UniformTypeIdentifiers
         let admitted = await model.applyTail(.snapshot(snapshot), transcript: false, generation: generation, using: service)
         XCTAssertTrue(admitted)
         XCTAssertEqual(model.items, retained, "Status-only facts do not replace cached transcript rows")
-        XCTAssertEqual(model.compactPreview, "Panels deployment recovery: Inspect interrupted work")
-        model.status = .init(authority: "stale", turnRunning: nil, liveOutput: nil, rest: snapshot.status.rest)
-        XCTAssertEqual(model.compactPreview, "Cached reply", "An outgoing agent message must not replace the dock preview")
         let reply = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([], rest: ["latest_owner_message_preview": "Current reply"]).utf8))
         let replyAdmitted = await model.applyTail(.snapshot(reply), transcript: false, generation: generation, using: service)
         XCTAssertTrue(replyAdmitted)
-        XCTAssertEqual(model.compactPreview, "Current reply")
         XCTAssertEqual(model.items, retained)
-        let refusal = Self.item("refused", kind: "prompt_refused", text: "Earlier refused prompt")
-        model.items = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([refusal]).utf8)).page.items
-        XCTAssertTrue(try XCTUnwrap(model.latestMessage).own)
-        XCTAssertEqual(model.compactPreview, "Current reply", "A retained server refusal is not a new local unsent message")
-        model.items = retained
-        model.status = .init(authority: "stale", turnRunning: nil, liveOutput: nil, rest: reply.status.rest)
-        XCTAssertEqual(model.compactPreview, "Cached reply")
-        model.outgoing = [.init(id: "local", text: "Unsent local message", note: "Queued")]
-        XCTAssertEqual(model.compactPreview, "You: Unsent local message")
-        model.status = reply.status
-        XCTAssertEqual(model.compactPreview, "You: Unsent local message")
         let reads = await service.liveReads
         XCTAssertEqual(reads, 0, "Status-only demand never downloads transcript live output")
         // Dock status can advance past unchanged transcript rows. Opening the page

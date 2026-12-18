@@ -29,6 +29,10 @@ function error_code(error: unknown): string | null {
   }
   return null;
 }
+const WRITE_CONTENTION = /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/;
+export function is_write_contention(error: unknown): boolean {
+  return WRITE_CONTENTION.test(error_code(error) ?? '');
+}
 /** Transient errors can pass later. Permanent ones fail this write. Unusable ones fail every write. */
 export type SaveErrorKind = 'transient' | 'permanent' | 'database_unusable';
 export function save_error_kind(error: unknown): SaveErrorKind {
@@ -39,9 +43,8 @@ export function save_error_kind(error: unknown): SaveErrorKind {
   // change (SQLITE_SCHEMA) can pass on a later attempt.
   // SQLITE_ERROR is permanent: schema drift such as "no such column" reports itself that way.
   if (
-    /^SQLITE_(?:BUSY|LOCKED|READONLY|INTERRUPT|IOERR|FULL|CANTOPEN|PROTOCOL|SCHEMA)(?:_|$)/.test(
-      code,
-    ) ||
+    WRITE_CONTENTION.test(code) ||
+    /^SQLITE_(?:READONLY|INTERRUPT|IOERR|FULL|CANTOPEN|PROTOCOL|SCHEMA)(?:_|$)/.test(code) ||
     /^E[A-Z0-9]+$/.test(code)
   )
     return 'transient';

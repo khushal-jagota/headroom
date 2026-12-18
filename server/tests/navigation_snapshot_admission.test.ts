@@ -1,3 +1,5 @@
+import { run } from '../cli/main.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
@@ -85,9 +87,13 @@ async function setup(
     });
   }
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
-  producer.bind_runtime(() =>
-    asking
-      ? { pending_permission_ask_ids: new Set(['ask']), pending_user_input_questions: new Map() }
+  const running = new Set<string>();
+  producer.bind_runtime((id) =>
+    asking || running.has(id)
+      ? {
+          pending_permission_ask_ids: new Set(asking ? ['ask'] : []),
+          pending_user_input_questions: new Map(),
+        }
       : null,
   );
   producer.initialize();
@@ -122,6 +128,7 @@ async function setup(
     app,
     database,
     ticketId,
+    running,
     admission,
     producer,
     navigation,
@@ -159,9 +166,90 @@ test('navigation_snapshot_admission', async () => {
   }
 });
 
+// Reuse the snapshot's loopback server to exercise CLI transport, numbers and JSON.
+async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string) {
+  const parent = manager(f.database, 'Design');
+  const other = manager(f.database, 'Research');
+  const preview = 'Preview ' + 'large file '.repeat(15).trimEnd();
+  f.running.add('research');
+  const ticket = create(f.database, { title: 'Check icons' });
+  const start = Math.floor(Date.now() / 1000) - 7200;
+  f.running.add('actual');
+  f.database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at,machine_id) VALUES('icons','codex','fixture','/synthetic','full',0,?)",
+      [ORIGINAL_MAC_MACHINE_ID],
+    );
+    start_conversation(tx, ticket.id, 'icons');
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES('research','codex','fixture','/synthetic','full',0)",
+    );
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'research')", [
+      'manager_' + other,
+    ]);
+    // Both the Manager and Chief refer to the same working conversation.
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'actual')", [
+      'manager_' + parent,
+    ]);
+    tx.run("INSERT INTO conversation_events VALUES('actual',1,'agent_message','{}',0)");
+    tx.run("INSERT INTO conversation_events VALUES('icons',1,'background_task_started',?,?)", [
+      JSON.stringify({ task_id: 'build', task_description: 'npm run build' }),
+      start,
+    ]);
+    tx.run(
+      "INSERT INTO conversation_background_tasks VALUES('icons','build','npm run build'),('icons','preview',?)",
+      [preview],
+    );
+  });
+  expect(advance(f.database, ticket).stage).toBe('done');
+  // Lose one conversation record while its working pointer and owner remain.
+  f.database.write((tx) =>
+    tx.run("DELETE FROM navigation_records WHERE kind='conversation' AND id='research'"),
+  );
+  const cli = (...args: string[]) =>
+    run(['agent', 'list', ...args], { PLAN_SERVER_URL: base, PLAN_ACTOR: 'chief' });
+  const data = JSON.parse((await cli('--json')).stdout);
+  const count = (await f.app.inject(snapshotPath)).json().content.counts.running_conversations;
+  expect(count).toBe(3);
+  expect(data.running_conversations).toBe(count);
+  expect(data.agents).toHaveLength(count);
+  expect(data.agents).toMatchObject([
+    { kind: 'chief', activity: 'working', background_task_count: 0 },
+    {
+      kind: 'ticket',
+      id: ticket.id,
+      activity: 'background',
+      machine_id: ticket.machine_id,
+      background_task_count: 2,
+      background_tasks: [
+        { task_description: 'npm run build', started_at: start },
+        { task_description: preview, started_at: null },
+      ],
+    },
+    {
+      kind: 'manager',
+      id: other,
+      title: 'Research',
+      conversation_id: 'research',
+      machine_name: 'Home',
+      activity: null,
+      reason: 'Missing activity',
+    },
+  ]);
+  const human = (await cli()).stdout;
+  expect(human).toContain('Agents working: 3');
+  expect(human).toContain('chief · Chief of Staff · Home · working · background tasks: 0');
+  expect(human).toContain(
+    'manager · Research · Home · unknown · background tasks: 0 · Missing activity (research)',
+  );
+  expect(human).toContain('ticket · Check icons · Home · background · background tasks: 2');
+  expect(human).toContain('npm run build · age 2h');
+  expect(human).toContain(preview.slice(0, 119) + '… · age unknown');
+}
+
 // Distinct risk: inject bypasses Node's header parser. Reuse this fixture over loopback
 // to prove a large body survives the real HTTP boundary and both read admission gates.
-test('large POST snapshots remain reads during an update pause and stale screens', async () => {
+test('agent list agrees with navigation and large POST snapshots remain reads during update pauses', async () => {
   const f = await setup();
   const scope = {
     ...JSON.parse(decodeURIComponent(view)),
@@ -180,6 +268,7 @@ test('large POST snapshots remain reads during an update pause and stale screens
   expect(createDemoExposure().allows('POST', '/api/navigation/view/snapshot')).toBe(true);
   try {
     const base = await f.app.listen({ host: '127.0.0.1', port: 0 });
+    await checkAgentList(f, base);
     const read = () =>
       fetch(`${base}/api/navigation/view/snapshot`, {
         method: 'POST',
@@ -846,13 +935,49 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         }),
       );
     settle(true);
+    // The global working count still includes both hidden Tickets and the Chief.
+    const active = (await f.app.inject('/api/navigation/view/working-agents')).json();
+    const counts = (await f.app.inject(snapshotPath)).json().content.counts;
+    expect(active.running_conversations).toBe(counts.running_conversations);
+    expect(active.agents).toHaveLength(active.running_conversations);
+    expect(active.agents).toMatchObject([
+      {
+        kind: 'chief',
+        id: 'chief',
+        title: 'Chief of Staff',
+        conversation_id: 'actual',
+        activity: 'waiting_for_you',
+      },
+      {
+        kind: 'ticket',
+        id: childMsg.id,
+        title: childMsg.title,
+        conversation_id: 'conv-child-msg',
+        activity: 'waiting_for_you',
+      },
+      {
+        kind: 'ticket',
+        id: childProp.id,
+        title: childProp.title,
+        conversation_id: 'conv-child-prop',
+        activity: 'waiting_for_you',
+      },
+    ]);
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    // The gutter paints each card in its project's colour. A settled Manager's Ticket keeps the
+    // Manager's project, and the Chief's card has none (the Chief's yellow).
     expect(ticketEntries()[0]).toMatchObject({
       id: childProp.id,
+      project_id: 'project_vylo',
       proposal: { ticket_id: childProp.id },
       messages: [],
       ask: null,
+    });
+    const queue = f.database.read(read_review_queue);
+    expect(queue.entries.find((entry) => entry.kind === 'conversation')).toMatchObject({
+      owner_kind: 'chief',
+      project_id: null,
     });
     expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
     expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);

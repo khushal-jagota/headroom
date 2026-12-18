@@ -274,25 +274,31 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. The tint that stays on the page you are on, and the glow round a hovered sidebar
-   * card, are each one solid colour: the place's colour mixed this much into --stage-ground. A
-   * glow replaces the colour under it, so it never mixes a third colour. A move crossfades from
-   * one tint to the next over --seam-crossfade and never pulses. Only Review pulses, up to
-   * --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
+  /* The seams. The tint that stays on the page you are on is one solid colour: the colour of
+   * what you look at (its project's, or the Chief's yellow with none) mixed --seam-tint into
+   * --stage-ground. A move crossfades from one tint to the next
+   * over --seam-crossfade and never pulses. A sidebar name's mark is mixed the same way: at
+   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. Only Review pulses, in the
+   * colour of a card that lands after another card, up to --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
    * wait and --seam-final-idle when nothing is new. Its blue comes in over --seam-final-enter and
    * eases between those strengths over --seam-final-ease. */
   --seam-tint: 24%;
   --seam-hover-mix: 39%;
+  --rail-mark-rest-mix: 34%;
   --seam-crossfade: 480ms;
   --seam-pulse-peak: .45;
   --seam-final-new: .75;
   --seam-final-idle: .45;
   --seam-final-enter: 120ms;
   --seam-final-ease: 740ms;
-  /* Seam colours. A project takes the next of the seven in the order projects were made; the
-   * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
-   * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
-   * and so does teal (it read as green). */
+  /* Project colours. The server gives each project its number: the next of the sixteen in the
+   * order projects were made, starting the list again only past the last (server/projects).
+   * Every screen paints a project in a mix of its one colour: the gutter, the sidebar mark and
+   * the charts. The Chief of Staff keeps its yellow, and Review's base page uses the needs-you
+   * accent. Gold and yellow stay out of the project list (the Chief's), and so does teal (it read
+   * as green). The first seven keep the values they had when the list held seven. These copy
+   * the server's one list, PROJECT_COLOUR_VALUES in server/projects/logic/index.ts; a web test
+   * checks the copy. */
   --seam-project-1: #e0266f; /* pink */
   --seam-project-2: #c8102e; /* red */
   --seam-project-3: #ff5a1f; /* orange */
@@ -300,6 +306,17 @@
   --seam-project-5: #0098c8; /* cyan */
   --seam-project-6: #1f46e0; /* cobalt */
   --seam-project-7: #6b2bd9; /* violet */
+  --seam-project-8: #72ad04; /* lime */
+  --seam-project-9: #bb12bc; /* magenta */
+  --seam-project-10: #f075aa; /* rose */
+  --seam-project-11: #75caf2; /* sky */
+  --seam-project-12: #911b6a; /* plum */
+  --seam-project-13: #ac89e8; /* lavender */
+  --seam-project-14: #b64e10; /* brick */
+  --seam-project-15: #3932a0; /* indigo */
+  --seam-project-16: #26652b; /* forest */
+  /* A part of a chart split by project whose code names no project. */
+  --seam-project-unmatched: #6f6f6f;
   --seam-chief: #f5cc00;
   --seam-review: var(--accent-bright);
   /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
@@ -523,7 +540,6 @@
    * split 5/3 for the same reason, its dot moving with its words. */
   --rail-row-pad-top: 2px;
   --rail-row-pad-bottom: 2px;
-  --rail-title-nudge: 2px;
   --rail-heading-nudge: 0px;
   --rail-heading-line: 16px;
   --rail-head-pad: 4px;
@@ -547,7 +563,10 @@
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
    * title ends at one edge and every dot stands in one column. */
   --rail-mark-column: 16px;
-  /* The rail's label voice for the project eyebrow (and Settled's count): 12/500, quiet. */
+  /* A Manager's or the Chief's project mark, in line before its name: the name's capital height
+   * plus this much above and below, so it stays inside the 24px line. */
+  --rail-mark-over: 2px;
+  /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
   /* A group heading is a label to read, not a whisper: in capitals as staging (owner), 11/500
@@ -608,7 +627,7 @@
 :root {
   /* The page column. Every page and its composer share this width, centred in the pane. */
   --page-measure: 760px;
-  /* Prose (recaps, proposal text, page text) never runs wider than this inside the column:
+  /* Prose (recaps, page text) never runs wider than this inside the column:
    * about 85 characters of body text, the reference apps' reading measure. */
   --page-prose-measure: 580px;
   /* Every page header starts this far down the pane, clear of the window's top edge. */
@@ -868,7 +887,7 @@
 
 /* The pane, Review replies, a key request in Review and every composer share the same
    conversation controls and surfaces, so they look the same on whatever page they stand. */
-[data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
+.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
   --cv-accent: #bccbf0;
   --cv-accent-wash: rgb(188 203 240 / 12%);
   --cv-accent-line: rgb(188 203 240 / 45%);

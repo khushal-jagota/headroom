@@ -18,6 +18,7 @@ struct ConversationCredentialCard: View {
     @State private var showsKey = false
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.conversationRowTap) private var rowTap
     @State private var importing = false
     /// The file field being chosen. The picker clears `importing` before its completion runs.
     @State private var importTarget: String?
@@ -208,6 +209,7 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func help(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             Button {
+                rowTap?.hold()
                 draft.helpOpen.toggle()
             } label: {
                 HStack(spacing: 4) {
@@ -223,6 +225,7 @@ struct ConversationCredentialCard: View {
                 }
                 if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                     Link("\(current.provider ?? "Provider") guide", destination: link).font(ConversationTypography.metadata)
+                        .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
                 }
             }
         }
@@ -321,6 +324,7 @@ extension ConversationCredentialCard {
                     }
                     if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                         Link("\(current.provider ?? "Provider") guide", destination: link)
+                            .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
                             .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(Color(hex: 0xd9d9d9))
                     }
                 }
@@ -339,7 +343,7 @@ extension ConversationCredentialCard {
             let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             actions {
                 if current.help?.isEmpty == false || current.helpUrl != nil {
-                    Button { draft.helpOpen.toggle() } label: {
+                    Button { rowTap?.hold(); draft.helpOpen.toggle() } label: {
                         HStack(spacing: 2) {
                             Text("How to get a key")
                             ConversationItemIcon(mark: .icon(.chevron), size: 14)

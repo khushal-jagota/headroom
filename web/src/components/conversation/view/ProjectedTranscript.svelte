@@ -15,13 +15,12 @@
   import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
-  import { askWaitingFor } from '../../../lib/conversation/dockPresentation';
   import ProjectedRow from './ProjectedRow.svelte';
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
-  import { TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
+  import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
     destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
       outgoingMessages?: readonly SentMessage[];
@@ -61,9 +60,9 @@
       return steps;
   });
   const items = $derived.by(() => { const map = everyItem; return [...map.values()].filter(item => {
-      // Focus is focus: no step, no run and no count of them is drawn there. A subagent is
-      // not a step: it stands alone, outside every run, and Focus shows it.
-      if (reader.lens === 'focus' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
+      // Focus is focus, and so is Team: no step, no run and no count of them is drawn there. A
+      // subagent is not a step: it stands alone, outside every run, and both show it.
+      if (reader.lens !== 'full' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
       // The steps of a run of several are drawn in its row's card, not in the thread.
       if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key))) return false;
       if (reader.lens === 'full' || item.kind !== 'row' || item.fold_rule !== 'earlier_message' || item.turn_key === null)
@@ -109,19 +108,36 @@
     previousDisplay = retained;
     return retained;
   });
-  /** Turn timing has one place, the top of the turn. A running turn's head ("Working for
-   *  2m 14s" with its spinner) stands where "Worked for 7m" stands on a finished one, a pending
-   *  ask included; nothing counts at the tail of the transcript. */
-  const drawnSlots = $derived(displaySlots);
-  /** A turn the person stopped ends with its one line ("Stopped after 8m 45s"). Focus shows
-   *  only that line; Full also heads the turn with "Worked for …", as it does every turn. */
-  function headDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
-      return reader.lens === 'full' || !(item.settled && item.ending === 'interrupted');
+  const workTurn = $derived(reader.status?.rest.background_work);
+  const background = $derived(reader.status?.activity === 'background');
+  /** A turn has one line in the thread, "Worked for 7m", and it stands where the turn ended:
+   *  after the last item the turn drew, a message that steered into it included. While the
+   *  turn runs, its background work included, the thread draws no clock: the dock's row above
+   *  the message box says what the conversation is doing. A turn the person stopped ends with
+   *  its own stopped line ("Stopped after 8m 45s"), which already says how long it ran. */
+  function turnLineDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      const running = !item.settled || (background && workTurn?.key === item.key);
+      return !running && !item.stopped && item.ending !== 'interrupted';
   }
+  /** The thread's slots with each turn moved to just after the last slot of that turn. */
+  const drawnSlots = $derived.by(() => {
+      const turnOf = (item: ConversationViewItem | null): string | null =>
+          item === null ? null : item.kind === 'turn' ? item.key : item.turn_key;
+      const lastSlot = new Map<string, number>();
+      displaySlots.forEach((slot, index) => { const key = turnOf(slot.item); if (key !== null) lastSlot.set(key, index); });
+      const after = new Map<number, MessageDisplaySlot[]>();
+      const result: MessageDisplaySlot[] = [];
+      displaySlots.forEach((slot, index) => {
+          const end = slot.item?.kind === 'turn' ? lastSlot.get(slot.item.key) ?? index : index;
+          if (end > index) after.set(end, [...(after.get(end) ?? []), slot]);
+          else result.push(slot);
+          result.push(...(after.get(index) ?? []));
+      });
+      return result;
+  });
   function hasPresentation(item: ConversationViewItem): boolean {
       if (item.kind === 'turn')
-          return headDrawn(item)
-              && (!item.settled || !item.stopped || item.tool_call_count > 0 || item.folded_message_count > 0);
+          return turnLineDrawn(item);
       // In Full a run of more than one call is drawn as its summary line.
       if (item.kind === 'work_group')
           return reader.lens === 'full' && item.entry_count > 1;
@@ -137,12 +153,24 @@
   function endingVersion(reference: { body_id: string; version: string }): string {
       return JSON.stringify([reference.body_id, reference.version]);
   }
-  /** Where each drawn item stands in the thread's rhythm (design direction 2.5), from what
-   *  it is and what was drawn before it. Items that draw nothing take no space. */
+  /** Where each drawn item stands in the thread's rhythm (design direction 2.5). The server's
+   *  turn is the one boundary of a piece of work: "Worked for" ends it, and the turn's gap
+   *  marks where it starts and where it ends. Inside one turn, rows stay together. Apart from
+   *  that, only the person's own message stands a turn's gap from what is around it, and a
+   *  message keeps its hover row's room under it. Items that draw nothing take no space. */
   type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
-  type Beat = 'prompt' | 'head' | 'work' | 'prose' | 'other';
-  /** The record kinds drawn as one conversation item row (icon · label · preview). */
-  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request']);
+  type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
+  /** The record kinds drawn as one conversation item row (icon · label · preview). A message
+   *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  /** Whether a message row is the person's own: the same check that draws it as their bubble.
+   *  A body too large to arrive with the page is taken to be theirs until it is read, as before.
+   *  A refused, uncertain or discarded message can carry no sender; its label decides. */
+  function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
+      const body = item.body.kind === 'inline' ? item.body.value : null;
+      if (body === null || (body.kind !== 'prompt' && body.kind !== 'prompt_refused' && body.kind !== 'prompt_uncertain' && body.kind !== 'prompt_discarded')) return true;
+      return isOwnMessage(body.sender ?? null, body.sender_label, ownSenderLabel);
+  }
   const presentation = $derived.by(() => {
       const result = new Set<string>();
       for (const item of items)
@@ -150,6 +178,21 @@
               result.add(item.key);
       return result;
   });
+  /** The turn each row that opens one opens: the server places a turn at its opening row. */
+  const openedTurns = $derived.by(() => {
+      const result = new Map<number, string>();
+      for (const item of everyItem.values())
+          if (item.kind === 'turn')
+              result.set(item.order.sequence, item.key);
+      return result;
+  });
+  /** The server's turn an item belongs to. A row that opens a turn belongs to that turn. */
+  function turnOf(item: ConversationViewItem | null): string | null {
+      if (item === null) return null;
+      if (item.kind === 'turn') return item.key;
+      if (item.kind === 'row') return openedTurns.get(item.order.sequence) ?? item.turn_key;
+      return item.turn_key;
+  }
   const layout = $derived.by(() => {
       const result = new Map<string, Rhythm>();
       const before = new Set<string>();
@@ -157,56 +200,50 @@
           if (boundary.anchorKey !== null && boundary.direction === 'older')
               before.add(boundary.anchorKey);
       let previous: Beat | null = null;
-      // A turn whose head draws nothing still starts a turn: what comes first in it takes
-      // the turn gap.
-      let turnOpens = false;
+      let previousTurn: string | null = null;
       for (const slot of drawnSlots) {
           const item = slot.item;
           // A held page edge does not establish who is adjacent across the gap.
           if (item !== null && before.has(item.key)) previous = null;
-          if (item !== null && item.kind === 'turn' && !presentation.has(item.key)) { turnOpens = true; result.set(slot.key, 'none'); continue; }
           let beat: Beat | null;
-          if (slot.local !== null || item !== null && (isMessageRow(item) || item.kind === 'row' && item.row_kind === 'agent_turn_started')) beat = 'prompt';
-          else if (item === null || !presentation.has(item.key)) beat = null;
-          else if (item.kind === 'turn') beat = 'head';
+          if (slot.local !== null) beat = 'own';
+          else if (item === null || !presentation.has(item.key) && !isMessageRow(item)) beat = null;
+          else if (isMessageRow(item)) beat = item.kind === 'row' && ownMessage(item) ? 'own' : 'work';
+          else if (item.kind === 'turn') beat = 'end';
           // Steps and every other one-row item stack as one list, row on row.
           else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
           else beat = 'other';
           if (beat === null) { result.set(slot.key, 'none'); continue; }
-          const opens = turnOpens; turnOpens = false;
-          // An agent message, or an agent-started turn, straight after an agent message (no
-          // prompt or turn break between them) is set off by a short break, not a bare gap.
-          const agentStarted = item !== null && item.kind === 'row' && item.row_kind === 'agent_turn_started';
+          // A row the server keeps outside every turn (a line between turns, a message still being
+          // sent) stands with the rows around it: only a turn that changes sets work apart.
+          const turn: string | null = (slot.local !== null ? null : turnOf(item)) ?? previousTurn;
           result.set(slot.key,
               previous === null ? 'first'
-              : previous === 'prose' && (beat === 'prose' || agentStarted) ? 'break'
+              // An agent message straight after an agent message in the same turn is set off by
+              // a short break, not a bare gap.
+              : previous === 'prose' && beat === 'prose' && turn === previousTurn ? 'break'
               // A message keeps its hover row's room under it (4 + 24, and 4 clear): what
               // follows it stands a turn's gap below, whatever it is.
-              : beat === 'prompt' || beat === 'head' || opens || messageBeat(previous) ? 'turn'
-              : previous === 'head' ? 'meta'
+              // After a turn's line, and wherever the turn changes, a new piece of work begins.
+              : beat === 'own' || messageBeat(previous) || previous === 'end' || turn !== previousTurn ? 'turn'
               : beat === 'work' && previous === 'work' ? 'row'
               : 'block');
           previous = beat;
+          previousTurn = turn;
       }
       return { rhythm: result, endsWithMessage: messageBeat(previous) };
   });
   const rhythm = $derived(layout.rhythm);
   /** A message (the person's or the agent's) carries the time-and-Copy row under it. */
   function messageBeat(beat: Beat | null): boolean {
-      return beat === 'prompt' || beat === 'prose';
+      return beat === 'own' || beat === 'prose';
   }
   /** A line drawn after the last item (live output, the stopped line, the stopped line) keeps
    *  the turn gap under a message too. */
   const endsWithMessage = $derived(layout.endsWithMessage);
   const liveOutputDrawn = $derived(reader.lens === 'full' && (reader.status?.live_output?.byte_count ?? 0) > 0);
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
-  const workTurn = $derived(reader.status?.rest.background_work);
-  const background = $derived(reader.status?.activity === 'background');
-  const hiddenTurn = $derived(reader.lens === 'focus' && workTurn?.hidden_in_focus ? workTurn : null);
-  // Focus can keep a task row but drop its turn head. Keep the clock above that turn's work.
-  const firstWorkRow = $derived(hiddenTurn ? drawnSlots.find(({item}) =>
-      item?.kind === 'row' && item.turn_key === hiddenTurn.key && presentation.has(item.key)) : undefined);
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   // Bodies that stopped being true are dropped where they are held, so the rows that
@@ -265,12 +302,6 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
-{#snippet workHead()}
-  {#if hiddenTurn}
-    <TurnAnchor {activityUncertain} {destinationName} settled={!background}
-      startedAtUnixMilliseconds={hiddenTurn.started_at_unix_milliseconds} durationSeconds={hiddenTurn.duration_seconds} />
-  {/if}
-{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
@@ -281,7 +312,6 @@
     {#each historyEdges.filter(boundary => boundary.direction === 'older' && boundary.anchorKey === item?.key) as boundary (`older:${boundary.scope.kind}:${boundary.scope.key}`)}
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
     {/each}
-    {#if slot === firstWorkRow}{@render workHead()}{/if}
     {#if slot.local !== null || item !== null && isMessageRow(item)}
       <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
         <ProjectedMessage item={item?.kind === 'row' ? item : null} local={slot.local} {reader} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
@@ -291,8 +321,8 @@
     <ViewItem itemKey={item.key} rhythm={rhythm.get(slot.key) ?? 'block'}>
       {#if item.kind==='turn'}
         <div use:demand={item}>
-          {#if headDrawn(item)}
-          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled && !(background && workTurn?.key === item.key)} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
+          {#if turnLineDrawn(item)}
+          <TurnAnchor durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
@@ -325,7 +355,6 @@
     <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
-  {#if !firstWorkRow}{@render workHead()}{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}

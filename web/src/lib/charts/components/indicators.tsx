@@ -8,9 +8,12 @@ import type { LineChartDatum } from './line-chart-integrated';
 import { AnimatedCounter } from './animated-counter';
 import { motionTokens } from '../lib/motion-tokens';
 import { readingSuffix, formatReading, allocationData, seriesKey } from '../presentation';
+import { projectColourToken } from '../../stage/seams';
 
 export const LINE_PALETTE = ['blue', 'orange', 'teal', 'plum', 'ochre', 'violet', 'green', 'red', 'sky', 'magenta'] as const;
 export const seriesColor = (series: ChartSeries, index: number, _palette = 'allocation', _active = false) => {
+  // A part of a chart split by project is its project's own colour, the one every screen paints.
+  if (series.project_colour !== undefined) return series.project_colour === null ? 'var(--seam-project-unmatched)' : projectColourToken(series.project_colour);
   const name = series.color === 'blue-muted' ? 'orange' : series.color === 'blue-dark' ? 'teal' : series.color ?? LINE_PALETTE[index % LINE_PALETTE.length];
   return `var(--chart-series-${name})`;
 };

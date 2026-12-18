@@ -32,7 +32,7 @@ describe('application presentation',()=>{
       expect(presentationFor(view)).toBe(first);
       expect(first.managersById.get('parent')?.tickets[0]).toBe(first.ticketsById.get('a'));
       expect(first.ticketsByParent.get('manager:parent')?.[0]).toBe(first.ticketsById.get('a'));
-      expect(first.ticketMastheadsById.get('a')?.project).toBe('Project');
+      expect(first.ticketMastheadsById.get('a')?.manager).toBe('Parent');
       expect(first.ticketMastheadsById.get('a')?.locale).toBe('external');
       const missingParent={...view,publication:{...view.publication,records:view.publication.records.filter(record=>record.kind!=='manager')}};
       expect(presentationFor(missingParent).ticketMastheadsById.has('a')).toBe(false);
@@ -95,7 +95,7 @@ describe('application presentation',()=>{
       expect(first.unreadConversationIdsByWindow.get('global-unread')).toEqual(new Set());
       expect(first.viewWindows[0].total).toBe(7);
       expect(first.viewWindows[0].next).toBe('more');
-      expect(first.ticketMastheadsById.get('a')?.project).toBe('Project');
+      expect(first.ticketMastheadsById.get('a')?.manager).toBe('Parent');
       expect(first.rawManagersById.get('parent')?.value.recap).toBe('Parent recap');
       const rail=buildWorkspaceRail(first.tickets,[...first.managers,...first.settledManagers]);
       expect(rail.settledItems.find(item=>item.id==='lean')).not.toHaveProperty('recap');

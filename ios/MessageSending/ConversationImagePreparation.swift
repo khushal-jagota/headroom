@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -32,22 +33,72 @@ enum ConversationImagePreparation {
         imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> ConversationSend.Piece {
         try await Task.detached(priority: .userInitiated) {
             imageWorkStarted()
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  CGImageSourceGetCount(source) > 0,
-                  thumbnail(source, side: validationDimension) != nil else { throw Failure.unreadable }
-            let piece = ConversationSend.Piece(piece: "image", fileName: url.lastPathComponent)
-            // Preserve supported small photos and animations. Unknown or larger files
-            // use the bounded ImageIO export instead of a whole-file read.
-            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
-                let data = try Data(contentsOf: url)
-                if let mediaType = supportedMediaType(data) {
-                    return sized(ConversationSend.Piece(piece: "image", data: data.base64EncodedString(),
-                        mediaType: mediaType, fileName: url.lastPathComponent), data: data)
-                }
-            }
-            return jpegPiece(piece, data: try jpeg(source, budget: maximumImageBytes))
+            return try readPhoto(url, options: [], render: thumbnail).piece
         }.value
     }
+
+    /// Keep compressed bytes until the total is known. Only the final
+    /// message needs base64 strings, which cost a third more than the photo files.
+    struct Photo: Sendable {
+        let data: Data
+        let mediaType: String
+        let fileName: String
+
+        var piece: ConversationSend.Piece {
+            let piece = ConversationSend.Piece(piece: "image", data: data.base64EncodedString(),
+                                               mediaType: mediaType, fileName: fileName)
+            return sized(piece, data: data)
+        }
+    }
+
+    private static func readPhoto(_ url: URL, options: Data.ReadingOptions,
+                                  render: (CGImageSource, Int) -> CGImage?) throws -> Photo {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              CGImageSourceGetCount(source) > 0,
+              autoreleasepool(invoking: { thumbnail(source, side: validationDimension) != nil }) else { throw Failure.unreadable }
+        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
+            let data = try Data(contentsOf: url, options: options)
+            if let mediaType = supportedMediaType(data) {
+                return Photo(data: data, mediaType: mediaType, fileName: url.lastPathComponent)
+            }
+        }
+        return Photo(data: try jpeg(source, budget: maximumImageBytes, render: render),
+                     mediaType: "image/jpeg", fileName: url.deletingPathExtension().lastPathComponent + ".jpg")
+    }
+
+    static func readSharedPhoto(_ url: URL) async throws -> Photo {
+        try await Task.detached(priority: .userInitiated) {
+            // Only the extension owns a private, immutable copy of the file.
+            try readPhoto(url, options: .mappedIfSafe, render: shareImage)
+        }.value
+    }
+
+    static func prepareSharedPhotos(_ photos: [Photo]) async throws -> [ConversationSend.Piece] {
+        try await Task.detached(priority: .userInitiated) {
+            let limit = try budget(for: photos.map { $0.data.count })
+            return try photos.map { photo in
+                try autoreleasepool {
+                    guard photo.data.count > limit else {
+                        var piece = photo.piece
+                        if photos.count > 1 { piece.fileName = normalizedName(photo.fileName, mediaType: photo.mediaType) }
+                        return piece
+                    }
+                    let options = [kCGImageSourceShouldCache: false] as CFDictionary
+                    guard let source = CGImageSourceCreateWithData(photo.data as CFData, options) else { throw Failure.unreadable }
+                    return jpegPiece(.init(piece: "image", fileName: photo.fileName),
+                                     data: try jpeg(source, budget: limit, render: shareImage))
+                }
+            }
+        }.value
+    }
+
+    private static func budget(for sizes: some Collection<Int>) throws -> Int {
+        guard sizes.reduce(0, +) > maximumImageBytes else { return maximumImageBytes }
+        let limit = maximumImageBytes / sizes.count
+        guard limit > 0 else { throw Failure.cannotFit }
+        return limit
+    }
+
     private nonisolated static func prepareImages(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece],
                                                   imageWorkStarted: @Sendable () -> Void) throws -> [ConversationSend.Piece] {
         let indices = pieces.indices.filter { pieces[$0].piece == "image" }
@@ -73,8 +124,7 @@ enum ConversationImagePreparation {
             bytes[index] = data
             if let mediaType = supportedMediaType(data) {
                 result[index].mediaType = mediaType
-                let fileExtension = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"][mediaType]!
-                result[index].fileName = ((pieces[index].fileName ?? "Photo") as NSString).deletingPathExtension + "." + fileExtension
+                result[index].fileName = normalizedName(pieces[index].fileName ?? "Photo", mediaType: mediaType)
                 result[index] = sized(result[index], data: data)
             } else {
                 let converted = try jpeg(source, budget: maximumImageBytes)
@@ -83,20 +133,20 @@ enum ConversationImagePreparation {
                 result[index] = jpegPiece(pieces[index], data: converted)
             }
         }
-        if sizes.values.reduce(0, +) > maximumImageBytes {
-            // A fixed share bounds the whole message and needs no quality-allocation policy.
-            let budget = maximumImageBytes / indices.count
-            guard budget > 0 else { throw Failure.cannotFit }
-            for index in indices where sizes[index]! > budget {
-                imageWorkStarted()
-                guard let original = bytes[index] ?? pieces[index].data.flatMap({ Data(base64Encoded: $0) }),
-                      let source = sources[index] ?? CGImageSourceCreateWithData(original as CFData, nil) else { throw Failure.unreadable }
-                let data = try jpeg(source, budget: budget)
-                result[index] = jpegPiece(pieces[index], data: data)
-            }
+        let limit = try budget(for: sizes.values)
+        for index in indices where sizes[index]! > limit {
+            imageWorkStarted()
+            guard let original = bytes[index] ?? pieces[index].data.flatMap({ Data(base64Encoded: $0) }),
+                  let source = sources[index] ?? CGImageSourceCreateWithData(original as CFData, nil) else { throw Failure.unreadable }
+            result[index] = jpegPiece(pieces[index], data: try jpeg(source, budget: limit))
         }
         return result
     }
+    private static func normalizedName(_ name: String, mediaType: String) -> String {
+        let fileExtension = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"][mediaType]!
+        return (name as NSString).deletingPathExtension + "." + fileExtension
+    }
+
     private static func jpegPiece(_ piece: ConversationSend.Piece, data: Data) -> ConversationSend.Piece {
         var result = piece
         result.data = data.base64EncodedString()
@@ -129,20 +179,76 @@ enum ConversationImagePreparation {
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
-    private static func jpeg(_ source: CGImageSource, budget: Int) throws -> Data {
+    /// A full-size ImageIO thumbnail can allocate several decoded frames. Draw
+    /// overlapping bands into one output instead. Clip the overlap after scaling
+    /// so the high-quality filter has pixels on both sides of each boundary.
+    static func shareImage(_ source: CGImageSource, side: Int) -> CGImage? {
+        guard let raw = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let orientation = properties?[kCGImagePropertyOrientation] as? Int32 ?? 1
+        if orientation == 1, max(raw.width, raw.height) == side { return raw }
+        let transform = orientation == 1 ? CGAffineTransform.identity
+            : CIImage(cgImage: raw).orientationTransform(forExifOrientation: orientation)
+        let bounds = CGRect(x: 0, y: 0, width: raw.width, height: raw.height).applying(transform)
+        let scale = CGFloat(side) / max(bounds.width, bounds.height)
+        let width = max(1, Int((bounds.width * scale).rounded()))
+        let height = max(1, Int((bounds.height * scale).rounded()))
+        // Let the JPEG encoder composite transparency exactly as it does for ImageIO thumbnails.
+        let alpha: CGImageAlphaInfo = switch raw.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: .noneSkipFirst
+        default: .premultipliedFirst
+        }
+        func bitmap(_ space: CGColorSpace) -> CGContext? {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: space, bitmapInfo: alpha.rawValue)
+        }
+        // Some RGB profiles cannot back an 8-bit context.
+        let preferred = raw.colorSpace.flatMap { $0.model == .rgb ? bitmap($0) : nil }
+        guard let context = preferred ?? bitmap(CGColorSpaceCreateDeviceRGB()) else { return nil }
+        context.interpolationQuality = .high
+        context.setShouldAntialias(false)
+        context.scaleBy(x: CGFloat(width) / bounds.width, y: CGFloat(height) / bounds.height)
+        context.concatenate(transform)
+        // Cover three output pixels on either side, plus two source rows for rounding.
+        let overlap = Int(ceil(3 / scale)) + 2
+        let rows = 256
+        for start in stride(from: 0, to: raw.height, by: rows) {
+            let drawn = autoreleasepool {
+                let end = min(start + rows, raw.height)
+                let top = max(0, start - overlap)
+                let bottom = min(raw.height, end + overlap)
+                let crop = CGRect(x: 0, y: top, width: raw.width, height: bottom - top)
+                guard let band = raw.cropping(to: crop) else { return false }
+                context.saveGState()
+                context.clip(to: CGRect(x: 0, y: raw.height - end, width: raw.width, height: end - start))
+                context.draw(band, in: CGRect(x: 0, y: raw.height - bottom, width: raw.width, height: bottom - top))
+                context.restoreGState()
+                return true
+            }
+            guard drawn else { return nil }
+        }
+        return context.makeImage()
+    }
+
+    private static func jpeg(_ source: CGImageSource, budget: Int,
+                             render: (CGImageSource, Int) -> CGImage? = thumbnail) throws -> Data {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw Failure.unreadable }
         var side = min(maximumWorkingDimension, max(width, height))
         while side > 0 {
-            guard let image = thumbnail(source, side: side) else { throw Failure.unreadable }
-            for quality in jpegQualities {
-                let data = NSMutableData()
-                guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
-                CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-                guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
-                if data.length <= budget { return data as Data }
+            let encoded: Data? = try autoreleasepool {
+                guard let image = render(source, side) else { throw Failure.unreadable }
+                for quality in jpegQualities {
+                    let data = NSMutableData()
+                    guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
+                    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+                    guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
+                    if data.length <= budget { return data as Data }
+                }
+                return nil
             }
+            if let encoded { return encoded }
             side = side > 1 ? max(1, side * downscaleNumerator / downscaleDenominator) : 0
         }
         throw Failure.cannotFit

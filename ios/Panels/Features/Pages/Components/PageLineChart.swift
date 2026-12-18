@@ -354,6 +354,8 @@ struct PageLineChart: View {
                 }
                 .padding(.vertical, -8)
             }
+            // The popup can reach below the plot; it stays above the dates.
+            .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
                     let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))

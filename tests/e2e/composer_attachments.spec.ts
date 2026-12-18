@@ -14,7 +14,7 @@ import {
   bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, test,
   ticketPrincipal, WAIT_MS, type JsonObject, type ServerHandle,
 } from './support/fixtures.ts';
-import { createTicketConversation, getJson, openConversationLayer, post } from './support/conversation.ts';
+import { chooseLens, createTicketConversation, getJson, openConversationLayer, post } from './support/conversation.ts';
 import { createVideoFixture, videoFixtureSize } from './support/video.ts';
 
 type Attached = { name: string; bytes: Buffer; mediaType: string; uploadId?: string };
@@ -210,7 +210,7 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
   if (await page.locator('[data-conversation-pane]').getAttribute('data-conversation-state') !== 'opened')
     await openConversationLayer(page);
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   const recorded = page.locator('[data-conversation-user-input-state="answered"]');
   await expect(recorded).toHaveCount(1);
   // The answered row is "Question answered"; it opens onto the answers.

@@ -425,6 +425,7 @@ export async function deliver_prompt(
             selection_change: null,
             system_generated: true,
             dispatch_memory_note: true,
+            step_decisions: [],
           },
         ];
       });

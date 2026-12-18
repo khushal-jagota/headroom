@@ -255,6 +255,12 @@
     "ts_20261224_simulator_keys": [
       "ts_20261223_dangerous_mode"
     ],
+    "ts_20261225_conversation_events": [
+      "ts_20261224_simulator_keys"
+    ],
+    "ts_20261226_conversation_facts": [
+      "ts_20261225_conversation_events"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

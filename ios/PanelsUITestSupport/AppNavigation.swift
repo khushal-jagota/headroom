@@ -15,21 +15,10 @@ extension XCUIApplication {
     var backButton: XCUIElement { navigationBars.firstMatch.buttons.firstMatch }
 
     /// Opens a Sidebar destination by identifier: sidebar-review, sidebar-chief or sidebar-settings.
-    /// Settings opens its card above the Sidebar's bottom row, and its Config place opens the page.
     func openDestination(_ identifier: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         openSidebar(timeout: timeout, file: file, line: line)
-        var item = buttons[identifier]
+        let item = buttons[identifier]
         XCTAssertTrue(item.waitForExistence(timeout: timeout), "Sidebar has no \(identifier)", file: file, line: line)
-        if identifier == "sidebar-settings" {
-            let place = buttons["sidebar-settings-config"]
-            // On a Settings page the Sidebar opens with the card already open. The icon's value
-            // is the card's state, so one read decides the one tap.
-            if item.value as? String != "Expanded" { item.tap() }
-            let settled = NSPredicate(format: "exists == true AND hittable == true")
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: place)], timeout: timeout), .completed,
-                           "The Settings card did not open", file: file, line: line)
-            item = place
-        }
         item.tap()
         XCTAssertTrue(item.waitForNonExistence(timeout: timeout), "The Sidebar did not close", file: file, line: line)
     }

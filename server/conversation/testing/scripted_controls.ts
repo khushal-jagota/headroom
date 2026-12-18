@@ -70,13 +70,6 @@ function record_rows(sql: ReadSql, id: string) {
       'conversation_lifecycle_facts',
       'kind,turn_number,operation,provider_identity,status,identity',
     ),
-    views: {
-      state: rows('conversation_view_state', 'conversation_id'),
-      rows: rows('conversation_view_rows', 'sequence'),
-      turns: rows('conversation_view_turns', 'source_sequence,turn_key'),
-      groups: rows('conversation_view_groups', 'source_sequence,group_key'),
-      lookups: rows('conversation_view_lookups', 'lookup_kind,source_sequence,lookup_id'),
-    },
   };
 }
 

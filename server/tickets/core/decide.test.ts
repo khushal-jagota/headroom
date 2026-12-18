@@ -46,7 +46,7 @@ test.each(['approve', 'send_back'] as const)(
       );
     const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
-    expect(result.receipt?.outcome).toBe('applied');
+    expect(result.receipt).toMatchObject({ outcome: 'applied', message: body.message });
     if (decision === 'send_back') {
       const step = start_step(db, original.id)!.step_attempt!;
       db.write((tx) => {

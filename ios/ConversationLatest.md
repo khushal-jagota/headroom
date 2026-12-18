@@ -70,6 +70,38 @@ Content-size and viewport-size changes keep the reader at the edge only while
 following. A user gesture interrupts a return. Growth during an animated return
 is aligned when it finishes, without losing the intent to follow.
 
+## Rows that open at the bottom
+
+On 18 December a step opened at the very bottom moved 192 points up in the
+Simulator. Following pinned the bottom edge for every change in height, and a tap
+on a row does not start a scroll phase, so nothing stopped following. Mid-scroll,
+the same step already opened below.
+
+Every row that opens is a button in the thread. Each button in the thread now
+tells the thread before it acts, through the shared row press style, the
+thread's plain button style, or, for the key help in a credential card, its own
+action. Following stops, so the growth goes below the tapped
+row. This does not depend on timing, so it also covers a run whose steps arrive
+from the server later. Output follows again once the newest line is within 1 point
+of the bottom, for example after the row closes. Until then, output gives Latest
+its dot.
+
+A deferred body that the reader opens in place, such as Read message on the
+newest message, is not new output, so it cannot turn following back on before
+it grows.
+
+A link leaves the thread, so it does not tell the thread. On 18 December a
+proposal link stopped following. After Back and Full the thread grew above the
+newest line, and the reader landed short of it. The proposal row and the
+provider guide links keep their look but do not hold. A reader at the newest
+line is there again after Back, and a reader scrolled back keeps their place.
+
+One host case covers the tap rule. The Latest screen check starts with a step
+opened at the bottom and checks that it stays within 2 points. It then opens a
+proposal link from Focus, goes Back, chooses Full, and checks that the newest
+line and later output stay in sight. It opens the link again while scrolled back
+and checks that the reader stays within 2 points.
+
 ## Verification and test admission
 
 Three Foundation host cases add coverage absent from the delivery/model tests:
@@ -86,7 +118,7 @@ keyboard remains open. The test checks small-drag visibility, button clearance,
 reader-position preservation during streaming, the new-output cue, return and
 completion, and keyboard/draft preservation. Screenshot text recognition checks
 the final visible line above the conversation line with and without a keyboard.
-The final connected case passed in 40.941 seconds. All 40 host checks passed.
+The final connected case, with the link sequence, passed in about 86 seconds (85.7 seconds, and 86.8 seconds with the iPhone dock). All 40 host checks passed.
 Ruff and Python syntax checks passed for the stub harness. Strict mypy is not
 clean for this pre-existing untyped script: the base reports 46 errors and this
 revision reports 49 (the three extra reports are calls into existing untyped

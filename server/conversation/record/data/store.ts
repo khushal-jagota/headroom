@@ -1,3 +1,4 @@
+import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
 import {
   record_cancellation,
@@ -28,7 +29,6 @@ import {
   new_memory_notice_message_id,
 } from '../../../runtime/worker_memory.ts';
 import { worker_step_memory_loss_prompt } from '../../../runtime/logic/worker_step_prompt.ts';
-/** Durable record primitives. Event append is completed with its projection in PR2. */
 import { randomUUID } from 'node:crypto';
 import { capture_savepoint_rollback } from '../../../core/database/index.ts';
 import type {
@@ -86,8 +86,6 @@ import { apply_facts, participate, read_facts } from './lifecycle.ts';
 import { RecordSettlement } from '../settlement.ts';
 import type { RecordingSettlementOptions } from '../settlement.ts';
 import { facts_after_restart } from '../../logic/retained_turn.ts';
-import { VIEW_PROJECTION_VERSION } from '../../views/contracts.ts';
-import { append_projection } from '../../views/data/writer.ts';
 import {
   conversation_event_kinds_need_the_change_signal,
   PromptDiscardedEventPayload,
@@ -1031,6 +1029,9 @@ export class ConversationStore
       latest + all_payloads.length,
       conversation_id,
     ]);
+    const progress = fact_progress(tx, conversation_id);
+    if (latest === 0 || progress?.through_sequence === latest)
+      append_facts(tx, conversation_id, written, progress);
     apply_facts(tx, conversation_id, lifecycle);
     const refusal = payloads.find((payload) => payload.kind === 'prompt_delivery_refused');
     const uncertain = payloads.find((payload) => payload.kind === 'prompt_delivery_uncertain');
@@ -1046,16 +1047,6 @@ export class ConversationStore
             : null,
       },
     );
-    // While an old view replays, its events stay canonical. The rebuilder appends the
-    // tail under the same write lock before it installs the complete projection.
-    if (
-      latest === 0 ||
-      tx.get(
-        'SELECT 1 FROM conversation_view_state WHERE conversation_id=? AND projection_version=? AND through_sequence=?',
-        [conversation_id, VIEW_PROJECTION_VERSION, latest],
-      )
-    )
-      append_projection(tx, written);
     return written;
   }
 
@@ -1491,7 +1482,23 @@ export class ConversationStore
     tx: TransactionSql,
     conversation_id: string,
     task_id: string,
+    run_id?: string,
   ): string | null {
+    if (run_id !== undefined) {
+      // A late outcome can settle an unreported removal, never a resumed task.
+      const last = tx.get<{ run_id: string; task_status: string | null; task_description: string }>(
+        `SELECT json_extract(payload,'$.run_id') AS run_id,
+          json_extract(payload,'$.task_status') AS task_status,
+          json_extract(payload,'$.task_description') AS task_description
+         FROM conversation_events WHERE conversation_id=?
+         AND kind IN ('background_task_started','background_task_ended')
+         AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1`,
+        [conversation_id, task_id],
+      );
+      if (last?.run_id !== run_id) return null;
+      if (last.task_status !== null)
+        return last.task_status === 'unreported' ? last.task_description : null;
+    }
     return (
       tx.get<{ task_description: string }>(
         'DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=? RETURNING task_description',

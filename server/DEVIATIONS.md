@@ -22,10 +22,6 @@ Without explicit recording fixtures, each backend card reports not installed.
 Production subprocess and HTTP doors also refuse test contexts before external I/O.
 Tests therefore never probe the machine.
 
-## Projection rebuild on the writer connection
-
-Projection rebuild uses TEMP tables on the single writer connection in batches of 500 events. The Manager accepted 373.7 seconds for 200,000 events. Speed it up before the first projection-version change ([measured profile](lifecycle/REBUILD_PROFILE.md)). Sustained-load latency is not measured.
-
 ## Fixed measure and chart depth budgets
 
 The migration Manager accepted this policy on November 12, 2026, for Unit 12.

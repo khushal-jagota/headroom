@@ -350,6 +350,7 @@ export async function take_backend_event_with_receipt(
                   tx,
                   conversation_id,
                   event.task_id,
+                  event.run_id,
                 );
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)
@@ -424,18 +425,20 @@ export async function take_backend_event_with_receipt(
         composer_catalog: event.composer_catalog,
       });
     } else if (live && background_task_news) {
-      if (event instanceof BackgroundTaskEnded) {
-        if (
-          ended_task_description !== null &&
-          BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status) &&
-          !host.options.backend_registry.require_live(state.record.backend_key).capabilities.turns
-            .wakesOnBackgroundCompletion
-        )
-          host.agent_notices.enqueue_background_tasks(state, [ended_task_description], true);
-        if (
-          ended_task_description !== null &&
-          !BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)
-        ) {
+      if (event instanceof BackgroundTaskEnded && ended_task_description !== null) {
+        if (event.task_status === 'timed_out') {
+          host.agent_notices.enqueue(
+            state,
+            'background-timeout',
+            `Your background command "${ended_task_description}" timed out. Panels stopped it after six hours without reported progress. Check its output before you retry.`,
+          );
+        } else if (BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)) {
+          if (
+            !host.options.backend_registry.require_live(state.record.backend_key).capabilities.turns
+              .wakesOnBackgroundCompletion
+          )
+            host.agent_notices.enqueue_background_tasks(state, [ended_task_description], true);
+        } else {
           state.background_tasks_stopped_since_the_agent_last_acted.set(
             event.task_id,
             ended_task_description,

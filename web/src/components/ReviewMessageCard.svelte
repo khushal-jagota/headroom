@@ -10,6 +10,7 @@
 <script lang="ts">
   import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
+  import { wideLayout } from "../lib/stage/frame.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
@@ -143,7 +144,7 @@
   <!-- Skip and Open conversation stand in the page's top band at the right, as staging. -->
   <ReviewTopLine card>
     {#snippet controls()}
-      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}} aria-label="Open conversation">{wideLayout.current ? "Open conversation" : "Open"}</Button>
       <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
     {/snippet}
   </ReviewTopLine>

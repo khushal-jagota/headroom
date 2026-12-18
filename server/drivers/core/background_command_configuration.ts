@@ -1,0 +1,2 @@
+export const BACKGROUND_COMMAND_IDLE_MS = 6 * 60 * 60 * 1000;
+export const BACKGROUND_OUTPUT_SAMPLE_MS = 5 * 60 * 1000;

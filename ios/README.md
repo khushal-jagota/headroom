@@ -473,12 +473,16 @@ offset engine draws on the main thread, and a new page holds the main thread whi
 builds. So the choice takes a picture of the panel, commits its slide to Core Animation
 at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
 turn and fades with the slide. Core Animation keeps both moving while the page builds. The
-page switch runs on the first frame after that turn is committed. While the picture slides,
+page switch runs on the first frame after that turn is committed on which the chosen page's
+reads are on their way, at most six frames later. While the picture slides,
 the shade takes touches, so a quick second tap does not reach the page underneath. The
 shade fades its colour, not its alpha, because a view takes touches by its final values.
-Under the closing panel the new page builds only its frame: bar, title and recap. Its
-Tickets, sections, artifacts row and chat dock mount when the close ends
-(`AfterSidebarClose`), with their saved content. A choice of the page already on
+Under the closing panel the new page builds only its frame: bar and title. The choice
+itself starts the reads that a Manager or Chief page waits for (`ResourceHandle.open()`)
+and holds them until the close ends. Building the page holds the main thread, so the switch
+waits for those reads to start. The page then takes those
+reads instead of a second one. Its Tickets, sections, artifacts row and chat dock mount
+when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
@@ -489,16 +493,20 @@ ticket rows or machine marks. Tickets stay reachable from the Chief and Manager 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
-other card holds Settled, Usage and Settings as icons with 44 pt targets. Each icon opens one
-card above the row. Only one is open at a time, the same icon closes it, and it closes with the
-Sidebar. A tall card stops at about half the Sidebar and scrolls. Settled lists the settled
-Managers; each row has Reopen, which uses the existing Manager endpoint, and stays visible
-because a phone has no hover. Usage shows each account's limits with one refresh, read only
-while the card is open. Settings lists the iPhone's Settings places in the desktop's groups:
-Panels (Notifications), Agents (Config, Scheduled) and System (Usage, Updates, Diagnostics).
-A place opens its page. The Usage icon draws the desktop's thin bars, which no system symbol has. The Sidebar
-opens on a Settings page with this card open and the place on screen marked. The store holds
-the Settings tab, so a place can open Settings at its tab.
+other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
+open one card above the row, as the desktop does: a full-width box grows upward to the card's
+height over 240 ms, the card rises with it from behind the row, and the list above gives it
+room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
+box moves to the new height in the same motion. Only one is open at a time, the same icon closes
+it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
+Settled lists the settled Managers; each row has Reopen, which uses the existing Manager
+endpoint, and stays visible because a phone has no hover. Usage shows what the desktop's card
+shows, laid out the same way: each account's mark, provider and email, a refresh failure on its
+own line, then one line for each limit, with its name, a bar of what is left and the time until
+it resets. A model's limits sit under the model's heading. It has one refresh and is read only
+while the card is open. The Usage page under Settings keeps its fuller ledger. The Usage icon
+draws the desktop's thin bars, which no system symbol has. Settings opens the Settings page
+itself, as the Review card opens Review, and is marked while Settings is on screen.
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
@@ -585,10 +593,15 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 ## Native conversation
 
-Chief, Orchestrator and Ticket share a latest-message line and a composer. Tapping
+Chief, Orchestrator and Ticket share a docked status line and a composer. The line
+shows the spinner while the agent works, the status words, and "New ›" while a message
+waits, or only a chevron. It shows no message preview. The docked composer sits 16 pt
+above the bottom of the screen and 8 pt above the keyboard. Tapping
 the line pushes the full conversation onto the current destination's page path
-(`AppRoute.conversation`), with the native back button and a Focus | Full switch in the
-bar, always in sight, as beside the desktop's message box. The docked composer exists only while its page is the top page, so
+(`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
+Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
+line or edge effect there. Messages scroll under it and darken into the page colour, as in iMessage;
+on a Ticket that runs on another machine they darken under its machine label. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and
@@ -645,6 +658,10 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the scroll view's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
+A row that opens, such as a step, a run or a failed turn, always opens below and
+keeps its place, also at the bottom. A tap on a row stops following. Output follows
+again once the newest line is back at the bottom, for example after the row
+closes. Until then, output gives Latest its dot.
 See [the Latest review](ConversationLatest.md) for the diagnosis and focused proof.
 
 The foreground surface subscribes to the existing Focus/Full tail and applies its
@@ -730,8 +747,8 @@ effort the card does not offer. `--no-steer` makes the conversation say its back
 join a running turn, so a message queues.
 The detail-page scenario reuses that host and the existing Ticket/Orchestrator
 fixtures to check native push, edge swipe and Back, retained drafts and restored
-page scroll positions. It also checks that the back button and the Focus | Full switch are
-in the bar, no title shows, and the switch changes the lens. Ticket and Orchestrator run with both light and dark system appearances;
+page scroll positions. It also checks that the back button and ⋯ menu are in the
+bar, no title shows, and the lens changes through ⋯. Ticket and Orchestrator run with both light and dark system appearances;
 Panels retains its existing dark palette. The runner restores the previous system
 appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server
@@ -799,28 +816,42 @@ recording, shows it as done at once and sends it while the app is in the foregro
 
 ## Loading and retry states
 
-Review, Chief, Orchestrator, Ticket and artifact lists share a labeled
-delayed block skeleton on the first load. The retry screen appears only when nothing
+A page opens with what the phone already knows, at full size: the title from the row
+that opened it, and any saved copy. The rest of the page stays hidden until each of its
+reads has answered, then shows in one frame. Chief and Manager pages start the reads of
+their Tickets lists and authored page when the page is chosen, and show the recap,
+Tickets and sections together. Charts fill their own frames when their readings arrive.
+Chief and Manager pages show nothing in place of an empty active Tickets list.
+
+Review, Chief, Orchestrator and Ticket share one loading state. A read that answers
+within a second shows nothing while it loads; a slower one shows the loading ring. No
+placeholder stands in for content. The retry screen appears only when nothing
 has loaded and the server refused the read; a read that cannot reach the server
-keeps the skeleton until sustained loss requires the shared connection cover.
+keeps the ring until sustained loss requires the shared connection cover.
 Failed refreshes keep the last content visible, including an empty result, with no local note. Retry buttons remain disabled until their request
 finishes. Artifact previews also retain their downloaded document after a failed reload.
+
+The conversation dock takes a Ticket's machine from the page's Ticket or the row that
+opened it. Until it has read the status and the machine, its status line is blank at
+its full height. It says "Current activity is unknown" only after a failed read,
+while the server is unreachable, for a machine out of contact, or when no status has
+arrived after two seconds. The conversation shows "Loading messages" only after a
+second; a failed read says so at once.
 
 Ticket supports pull-to-refresh. Chief and Orchestrator use the system pull
 feedback without an extra haptic. Review's summary keeps its running-agent line and its return button.
 Artifact image, PDF, media and Quick Look viewers keep Refresh in the ••• menu; text, markdown and HTML retain their existing refresh gestures.
 
-These states are verified by a generic iOS Simulator SDK build only. The existing
-four macOS host model tests also pass, but do not exercise SwiftUI states. No new
-view-mirroring tests or connected hosts were added. Offline interaction, layout
-stability, animation and haptic feel still require a later runtime/device pass;
-this lane did not run a simulator or write to a live server.
+A one-off Simulator review recorded these openings frame by frame against the offline
+fixture, with each read delayed 150 ms. `SystemScreenTests` checks when the dock says
+"unknown" and when it waits.
 
 ## Scoped iOS fixes (pios-fix2)
 
-Rows and page titles share one activity mark: an unread dot takes precedence over
+Rows share one activity mark: an unread dot takes precedence over
 the fixed-size working spinner, matching the web. They never appear together. Reduce Motion substitutes a static
-working mark. Detail-page activity sits beside the full title in the scrolling page.
+working mark. Page titles carry no activity mark, as on the web. The conversation dock shows
+working with its spinner and unread with "New ›", together while the agent works.
 The Chief has no eyebrow or reserved eyebrow height; its header uses its natural
 content height, as do orchestrator headers.
 
@@ -990,13 +1021,17 @@ charts and extra checklists fold in place; each chart remembers its range and
 open state while the app runs. A folding chart stays in place while it closes,
 inside the card. A line follows a finger and clears inspection on release. A
 bar column is read by press and hold, with a haptic; a slide moves across
-columns, and release clears it. Its popup fits its content and leaves out parts
-at 0. Rings retain the selected reading. Missing readings stay
+columns, and release clears it. A chart works out its readings, scale and
+headline once per readings and range, so a press or slide only redraws. Its
+popup fits its content and leaves out parts at 0. A stacked column is one bar:
+one outline, rounded only at its end, parts edge to edge. A chart split by
+project paints each project in its server colour (the 16 `--seam-project-*`
+tokens, grey for other codes) and shows no legend. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers turn
-digit by digit in the direction they changed. Reduce Motion makes every change
+from what is on screen while its scale moves on the same spring. Numbers change
+with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 
 Page edits do not enter the outbox. Failed edits offer Retry save and Discard
@@ -1087,8 +1122,23 @@ belongs on the device checklist.
 ## Share into Panels
 
 Panels is in the iPhone share sheet. From another app, share a link, up to ten
-photos, up to four videos or up to ten files. The `PanelsShare` extension opens a sheet
-with the Chief selected, the active (not settled) Managers below it, and a message field.
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
+sheet: a Close button, previews of what was shared (one photo or video large, several as a
+four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
+and the active (not settled) Managers below it, and a dock with a note, a mic and one
+"Send to <name>" button.
+
+The sheet draws every item at once and prepares them behind it. Send works from the first
+frame: pressed while a photo or video still prepares, it shows "Preparing video" and sends
+when preparation ends. The sheet keeps the last Manager list for each home in its own
+defaults, shows it at once and refreshes it in the background, so a slow or unreachable home
+never holds Send. A link's title comes from the host app, or from a short metadata fetch
+that Send never waits for.
+
+The mic builds the conversation composer's recorder (`ConversationSpeech`, on-device
+speech) into the extension, and the words join the note. Apple's old guidance says that
+extensions cannot record, so this is unproven on a device. A refused permission, an error
+or silent audio shows one plain line; the note, the items and Send are unaffected.
 
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
@@ -1102,9 +1152,13 @@ preparation, video preparation and the file piece. So a share is prepared and se
 composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
 through a video upload, other files as file pieces, and a link, with any text that comes
 with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files. That also keeps
-the extension within its small memory limit. An item that cannot be prepared shows why
-and stays out.
+the server limits to 20 MiB, so one share carries at most 12 MB of files.
+
+The extension counts compressed photo bytes before it builds the message. It maps
+small files when possible and encodes only the final photos as base64. For a resize
+or rotation it draws strips of the source into one image to limit peak memory.
+It uses the same size limit and JPEG quality choices as the composer. An item that
+cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure shows its
@@ -1118,9 +1172,10 @@ second iPhone client.
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
 and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
-the Chief against a real test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
-CODE_SIGN_IDENTITY=-`), because the keychain group needs entitlements.
+CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`), because the keychain
+group needs entitlements.
 
 ## Text entry and navigation
 

@@ -9,7 +9,7 @@
   import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
   import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
-  import { promptLabelFor, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { editableWords, homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from '../../lib/conversation/heldPrompts';
@@ -30,7 +30,7 @@
   let busy = $state(false);
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
   // The record names the person as the sender when it was them: that is their bubble, under any label.
-  const label = $derived(row?.sender?.kind === 'owner' ? null : promptLabelFor(senderLabel, ownSenderLabel));
+  const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
   // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
   // ("Message received · from <name>"). Each is one item that opens to the message.
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));

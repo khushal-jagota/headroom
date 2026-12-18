@@ -6,3 +6,5 @@ export const UPDATE_STARTING_LIMIT_MS = 15_000;
 export const UPDATE_CONFIRMATION_MS = 8_000;
 /** One probe of the server while the connection recovers gives up after this long. */
 export const CONNECTION_PROBE_TIMEOUT_MS = 5_000;
+/** The take-over holds Updated this long before it hands back to the page. */
+export const UPDATE_DONE_HOLD_MS = 1_900;

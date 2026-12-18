@@ -58,7 +58,7 @@ struct ConversationTranscriptRow: View {
             let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
                                               settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
             let head = clock.head
-            let folded = model.lens == .focus && item.settled == true && (item.foldedMessageCount ?? 0) > 0
+            let folded = model.lens != .full && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
                     // The one place to open what this turn said before its answer.
@@ -238,6 +238,9 @@ struct ConversationTranscriptRow: View {
                     .accessibilityIdentifier("conversation-ask")
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
+            case "proposal_filed", "proposal_decided":
+                ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
+                    .accessibilityIdentifier("conversation-proposal")
             default:
                 let duration = row.item?.turnKey.flatMap(model.turnDuration)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: duration) {
@@ -289,7 +292,9 @@ struct ConversationTranscriptRow: View {
     // MARK: Messages
 
     @ViewBuilder private var message: some View {
-        if let body = row.body, body.kind == "message_to_agent" {
+        if let body = row.body, body.kind == "prompt", let opener = body.workerStep {
+            workerStep(opener)
+        } else if let body = row.body, body.kind == "message_to_agent" {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
@@ -303,6 +308,45 @@ struct ConversationTranscriptRow: View {
             agentMessage(line, body: body, failure: line.ended == nil ? nil : row.note, principal: body.sender)
         } else {
             plainMessage
+        }
+    }
+
+    /// A Worker step opener: each decision as its own line with its note under it, then the
+    /// Worker brief folded behind one line. Focus shows the decisions the server marks for it,
+    /// and no brief.
+    @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
+        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
+                ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision,
+                    name: agentName(decision.decidedBy, label: decision.decidedByLabel)))
+                    .accessibilityIdentifier("conversation-step-decision")
+                let note = decision.note.flatMap { $0.isEmpty ? nil : ConversationBody.Piece(piece: "text", text: $0, fileName: nil) }
+                let said = (note.map { [$0] } ?? []) + decision.attachments
+                if !said.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(said.enumerated()), id: \.offset) { _, piece in
+                            if piece.piece == "text" { markdown(piece.text ?? "") }
+                            else { ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil) }
+                        }
+                    }
+                    .padding(.leading, 24).padding(.bottom, 8)
+                    .accessibilityIdentifier("conversation-step-decision-note")
+                }
+            }
+            if let brief = shown.brief {
+                ConversationItemRow(line: ConversationItemPresentation.workerBrief(brief), open: $open, copyText: { brief }) {
+                    ConversationItemWords {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact) }
+                            ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
+                                ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
+                            }
+                        }
+                    }
+                }
+                .accessibilityIdentifier("conversation-worker-brief")
+            }
         }
     }
 

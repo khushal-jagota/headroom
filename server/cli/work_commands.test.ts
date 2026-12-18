@@ -426,6 +426,13 @@ test('approve respects the review assignment, refuses me, and send-back sends it
   });
   const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
   try {
+    const blank = await run(
+      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--note', ''],
+      chief,
+    );
+    expect(blank.exit_code).toBe(1);
+    expect(blank.stderr).toContain('--note');
+    expect(request).not.toHaveBeenCalled();
     request.mockResolvedValueOnce(detail('implementation'));
     const refused = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--holder', 'me'],
@@ -438,7 +445,15 @@ test('approve respects the review assignment, refuses me, and send-back sends it
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
+      [
+        'ticket',
+        'approve',
+        't_cli',
+        '--ceiling',
+        'needs_consequences',
+        '--note',
+        'Check the merge.\nKeep the branch.',
+      ],
       chief,
     );
     expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
@@ -448,6 +463,7 @@ test('approve respects the review assignment, refuses me, and send-back sends it
       field: 'implementation',
       proposal_id: 2,
       next_ceiling: 'needs_consequences',
+      message: 'Check the merge.\nKeep the branch.',
     });
     const onward = [
       'ticket',

@@ -2,7 +2,7 @@
  "page:focus:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -75,15 +75,15 @@
      "sequence": 1,
      "slot": 1
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
     "ending": "completed",
-    "duration_seconds": 28,
+    "duration_seconds": 30,
     "tool_call_count": 2,
     "folded_message_count": 0,
-    "latest_message_key": "e26",
+    "latest_message_key": "e28",
     "is_latest": false
    },
    {
@@ -119,7 +119,7 @@
     },
     "source_sequence": 9,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "created_at": 108,
     "turn_key": "turn:e1",
     "work_group_key": null,
@@ -331,16 +331,16 @@
    },
    {
     "kind": "row",
-    "key": "e21",
+    "key": "e23",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 21,
+     "sequence": 23,
      "slot": 0
     },
-    "source_sequence": 21,
+    "source_sequence": 23,
     "sender_message_id": null,
-    "changed_through_sequence": 22,
-    "created_at": 120,
+    "changed_through_sequence": 24,
+    "created_at": 122,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -357,16 +357,16 @@
    },
    {
     "kind": "row",
-    "key": "e23",
+    "key": "e25",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 23,
+     "sequence": 25,
      "slot": 0
     },
-    "source_sequence": 23,
+    "source_sequence": 25,
     "sender_message_id": null,
-    "changed_through_sequence": 23,
-    "created_at": 122,
+    "changed_through_sequence": 25,
+    "created_at": 124,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -383,16 +383,16 @@
    },
    {
     "kind": "row",
-    "key": "e24",
+    "key": "e26",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 24,
+     "sequence": 26,
      "slot": 0
     },
-    "source_sequence": 24,
+    "source_sequence": 26,
     "sender_message_id": null,
-    "changed_through_sequence": 24,
-    "created_at": 123,
+    "changed_through_sequence": 26,
+    "created_at": 125,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -434,16 +434,16 @@
    },
    {
     "kind": "row",
-    "key": "e25",
+    "key": "e27",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 25,
+     "sequence": 27,
      "slot": 0
     },
-    "source_sequence": 25,
+    "source_sequence": 27,
     "sender_message_id": null,
-    "changed_through_sequence": 25,
-    "created_at": 124,
+    "changed_through_sequence": 27,
+    "created_at": 126,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -478,16 +478,16 @@
    },
    {
     "kind": "row",
-    "key": "e26",
+    "key": "e28",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 26,
+     "sequence": 28,
      "slot": 0
     },
-    "source_sequence": 26,
+    "source_sequence": 28,
     "sender_message_id": null,
-    "changed_through_sequence": 26,
-    "created_at": 125,
+    "changed_through_sequence": 28,
+    "created_at": 127,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -515,49 +515,16 @@
    },
    {
     "kind": "row",
-    "key": "e27",
-    "row_kind": "message_to_agent",
-    "order": {
-     "sequence": 27,
-     "slot": 0
-    },
-    "source_sequence": 27,
-    "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
-    "turn_key": "turn:e1",
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "message_to_agent",
-      "content": [
-       {
-        "piece": "text",
-        "text": "Holding the PR"
-       }
-      ],
-      "recipient": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "delivery_failure": null
-     }
-    }
-   },
-   {
-    "kind": "row",
-    "key": "e30",
+    "key": "e32",
     "row_kind": "prompt_refused",
     "order": {
-     "sequence": 30,
+     "sequence": 32,
      "slot": 0
     },
-    "source_sequence": 30,
+    "source_sequence": 32,
     "sender_message_id": "m-Refusedone",
-    "changed_through_sequence": 30,
-    "created_at": 129,
+    "changed_through_sequence": 32,
+    "created_at": 131,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -583,16 +550,16 @@
    },
    {
     "kind": "row",
-    "key": "e31",
+    "key": "e33",
     "row_kind": "prompt_uncertain",
     "order": {
-     "sequence": 31,
+     "sequence": 33,
      "slot": 0
     },
-    "source_sequence": 31,
+    "source_sequence": 33,
     "sender_message_id": "m-Uncertainone",
-    "changed_through_sequence": 31,
-    "created_at": 130,
+    "changed_through_sequence": 33,
+    "created_at": 132,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -615,48 +582,13 @@
     }
    },
    {
-    "kind": "row",
-    "key": "e33",
-    "row_kind": "prompt",
-    "order": {
-     "sequence": 33,
-     "slot": 0
-    },
-    "source_sequence": 33,
-    "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
-    "turn_key": null,
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "prompt",
-      "content": [
-       {
-        "piece": "text",
-        "text": "From chief"
-       }
-      ],
-      "sender_label": "Chief",
-      "sender": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "mode": "queue",
-      "sent_at_unix_milliseconds": 1000
-     }
-    }
-   },
-   {
     "kind": "turn",
-    "key": "turn:e33",
+    "key": "turn:e35",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 1
     },
-    "changed_through_sequence": 36,
+    "changed_through_sequence": 38,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -669,17 +601,17 @@
    },
    {
     "kind": "row",
-    "key": "e36",
+    "key": "e38",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 36,
+     "sequence": 38,
      "slot": 0
     },
-    "source_sequence": 36,
+    "source_sequence": 38,
     "sender_message_id": null,
-    "changed_through_sequence": 36,
-    "created_at": 135,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -694,16 +626,16 @@
    },
    {
     "kind": "row",
-    "key": "e37",
+    "key": "e39",
     "row_kind": "prompt",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 0
     },
-    "source_sequence": 37,
+    "source_sequence": 39,
     "sender_message_id": "m-Third",
-    "changed_through_sequence": 37,
-    "created_at": 136,
+    "changed_through_sequence": 39,
+    "created_at": 138,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -729,12 +661,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e37",
+    "key": "turn:e39",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 1
     },
-    "changed_through_sequence": 41,
+    "changed_through_sequence": 43,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -747,17 +679,17 @@
    },
    {
     "kind": "row",
-    "key": "e39",
+    "key": "e41",
     "row_kind": "user_input",
     "order": {
-     "sequence": 39,
+     "sequence": 41,
      "slot": 0
     },
-    "source_sequence": 39,
+    "source_sequence": 41,
     "sender_message_id": null,
-    "changed_through_sequence": 40,
-    "created_at": 138,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -784,17 +716,17 @@
    },
    {
     "kind": "row",
-    "key": "e41",
+    "key": "e43",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 41,
+     "sequence": 43,
      "slot": 0
     },
-    "source_sequence": 41,
+    "source_sequence": 43,
     "sender_message_id": null,
-    "changed_through_sequence": 41,
-    "created_at": 140,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -809,16 +741,16 @@
    },
    {
     "kind": "row",
-    "key": "e42",
+    "key": "e44",
     "row_kind": "prompt",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 0
     },
-    "source_sequence": 42,
+    "source_sequence": 44,
     "sender_message_id": "m-Fourthstillrunning",
-    "changed_through_sequence": 42,
-    "created_at": 141,
+    "changed_through_sequence": 44,
+    "created_at": 143,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -844,12 +776,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -859,16 +791,95 @@
     "folded_message_count": 0,
     "latest_message_key": null,
     "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 4615,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
  "page:focus:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -941,15 +952,15 @@
      "sequence": 1,
      "slot": 1
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
     "ending": "completed",
-    "duration_seconds": 28,
+    "duration_seconds": 30,
     "tool_call_count": 2,
     "folded_message_count": 0,
-    "latest_message_key": "e26",
+    "latest_message_key": "e28",
     "is_latest": false
    },
    {
@@ -985,7 +996,7 @@
     },
     "source_sequence": 9,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "created_at": 108,
     "turn_key": "turn:e1",
     "work_group_key": null,
@@ -1197,16 +1208,16 @@
    },
    {
     "kind": "row",
-    "key": "e21",
+    "key": "e23",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 21,
+     "sequence": 23,
      "slot": 0
     },
-    "source_sequence": 21,
+    "source_sequence": 23,
     "sender_message_id": null,
-    "changed_through_sequence": 22,
-    "created_at": 120,
+    "changed_through_sequence": 24,
+    "created_at": 122,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -1223,16 +1234,16 @@
    },
    {
     "kind": "row",
-    "key": "e23",
+    "key": "e25",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 23,
+     "sequence": 25,
      "slot": 0
     },
-    "source_sequence": 23,
+    "source_sequence": 25,
     "sender_message_id": null,
-    "changed_through_sequence": 23,
-    "created_at": 122,
+    "changed_through_sequence": 25,
+    "created_at": 124,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -1249,16 +1260,16 @@
    },
    {
     "kind": "row",
-    "key": "e24",
+    "key": "e26",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 24,
+     "sequence": 26,
      "slot": 0
     },
-    "source_sequence": 24,
+    "source_sequence": 26,
     "sender_message_id": null,
-    "changed_through_sequence": 24,
-    "created_at": 123,
+    "changed_through_sequence": 26,
+    "created_at": 125,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -1300,16 +1311,16 @@
    },
    {
     "kind": "row",
-    "key": "e25",
+    "key": "e27",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 25,
+     "sequence": 27,
      "slot": 0
     },
-    "source_sequence": 25,
+    "source_sequence": 27,
     "sender_message_id": null,
-    "changed_through_sequence": 25,
-    "created_at": 124,
+    "changed_through_sequence": 27,
+    "created_at": 126,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -1344,16 +1355,16 @@
    },
    {
     "kind": "row",
-    "key": "e26",
+    "key": "e28",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 26,
+     "sequence": 28,
      "slot": 0
     },
-    "source_sequence": 26,
+    "source_sequence": 28,
     "sender_message_id": null,
-    "changed_through_sequence": 26,
-    "created_at": 125,
+    "changed_through_sequence": 28,
+    "created_at": 127,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -1381,49 +1392,16 @@
    },
    {
     "kind": "row",
-    "key": "e27",
-    "row_kind": "message_to_agent",
-    "order": {
-     "sequence": 27,
-     "slot": 0
-    },
-    "source_sequence": 27,
-    "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
-    "turn_key": "turn:e1",
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "message_to_agent",
-      "content": [
-       {
-        "piece": "text",
-        "text": "Holding the PR"
-       }
-      ],
-      "recipient": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "delivery_failure": null
-     }
-    }
-   },
-   {
-    "kind": "row",
-    "key": "e30",
+    "key": "e32",
     "row_kind": "prompt_refused",
     "order": {
-     "sequence": 30,
+     "sequence": 32,
      "slot": 0
     },
-    "source_sequence": 30,
+    "source_sequence": 32,
     "sender_message_id": "m-Refusedone",
-    "changed_through_sequence": 30,
-    "created_at": 129,
+    "changed_through_sequence": 32,
+    "created_at": 131,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -1449,16 +1427,16 @@
    },
    {
     "kind": "row",
-    "key": "e31",
+    "key": "e33",
     "row_kind": "prompt_uncertain",
     "order": {
-     "sequence": 31,
+     "sequence": 33,
      "slot": 0
     },
-    "source_sequence": 31,
+    "source_sequence": 33,
     "sender_message_id": "m-Uncertainone",
-    "changed_through_sequence": 31,
-    "created_at": 130,
+    "changed_through_sequence": 33,
+    "created_at": 132,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -1481,48 +1459,13 @@
     }
    },
    {
-    "kind": "row",
-    "key": "e33",
-    "row_kind": "prompt",
-    "order": {
-     "sequence": 33,
-     "slot": 0
-    },
-    "source_sequence": 33,
-    "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
-    "turn_key": null,
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "prompt",
-      "content": [
-       {
-        "piece": "text",
-        "text": "From chief"
-       }
-      ],
-      "sender_label": "Chief",
-      "sender": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "mode": "queue",
-      "sent_at_unix_milliseconds": 1000
-     }
-    }
-   },
-   {
     "kind": "turn",
-    "key": "turn:e33",
+    "key": "turn:e35",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 1
     },
-    "changed_through_sequence": 36,
+    "changed_through_sequence": 38,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -1535,17 +1478,17 @@
    },
    {
     "kind": "row",
-    "key": "e36",
+    "key": "e38",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 36,
+     "sequence": 38,
      "slot": 0
     },
-    "source_sequence": 36,
+    "source_sequence": 38,
     "sender_message_id": null,
-    "changed_through_sequence": 36,
-    "created_at": 135,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -1560,16 +1503,16 @@
    },
    {
     "kind": "row",
-    "key": "e37",
+    "key": "e39",
     "row_kind": "prompt",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 0
     },
-    "source_sequence": 37,
+    "source_sequence": 39,
     "sender_message_id": "m-Third",
-    "changed_through_sequence": 37,
-    "created_at": 136,
+    "changed_through_sequence": 39,
+    "created_at": 138,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -1595,12 +1538,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e37",
+    "key": "turn:e39",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 1
     },
-    "changed_through_sequence": 41,
+    "changed_through_sequence": 43,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -1613,17 +1556,17 @@
    },
    {
     "kind": "row",
-    "key": "e39",
+    "key": "e41",
     "row_kind": "user_input",
     "order": {
-     "sequence": 39,
+     "sequence": 41,
      "slot": 0
     },
-    "source_sequence": 39,
+    "source_sequence": 41,
     "sender_message_id": null,
-    "changed_through_sequence": 40,
-    "created_at": 138,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -1650,17 +1593,17 @@
    },
    {
     "kind": "row",
-    "key": "e41",
+    "key": "e43",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 41,
+     "sequence": 43,
      "slot": 0
     },
-    "source_sequence": 41,
+    "source_sequence": 43,
     "sender_message_id": null,
-    "changed_through_sequence": 41,
-    "created_at": 140,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -1675,16 +1618,16 @@
    },
    {
     "kind": "row",
-    "key": "e42",
+    "key": "e44",
     "row_kind": "prompt",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 0
     },
-    "source_sequence": 42,
+    "source_sequence": 44,
     "sender_message_id": "m-Fourthstillrunning",
-    "changed_through_sequence": 42,
-    "created_at": 141,
+    "changed_through_sequence": 44,
+    "created_at": 143,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -1710,12 +1653,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": true,
     "stopped": true,
     "started_at_unix_milliseconds": 1000,
@@ -1725,16 +1668,95 @@
     "folded_message_count": 0,
     "latest_message_key": null,
     "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 4615,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
  "page:focus:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1748,7 +1770,7 @@
      "sequence": 4,
      "slot": 0
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "turn_key": "turn:e1",
     "entry_count": 2,
     "latest_entry_key": "e6",
@@ -1759,41 +1781,41 @@
   "older": null,
   "newer": null
  },
- "page:focus:turn:turn:e33": {
+ "page:focus:turn:turn:e35": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
-   "key": "turn:e33"
+   "key": "turn:e35"
   },
   "items": [],
   "body_bytes": 0,
   "older": null,
   "newer": null
  },
- "page:focus:turn:turn:e37": {
+ "page:focus:turn:turn:e39": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
-   "key": "turn:e37"
+   "key": "turn:e39"
   },
   "items": [
    {
     "kind": "work_group",
-    "key": "work:e38",
+    "key": "work:e40",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 0
     },
-    "changed_through_sequence": 41,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "turn_key": "turn:e39",
     "entry_count": 1,
-    "latest_entry_key": "e38",
+    "latest_entry_key": "e40",
     "settled": true
    }
   ],
@@ -1801,14 +1823,14 @@
   "older": null,
   "newer": null
  },
- "page:focus:turn:turn:e42": {
+ "page:focus:turn:turn:e44": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
-   "key": "turn:e42"
+   "key": "turn:e44"
   },
   "items": [],
   "body_bytes": 0,
@@ -1818,7 +1840,7 @@
  "page:focus:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
@@ -1890,30 +1912,30 @@
   "older": null,
   "newer": null
  },
- "page:focus:work_group:work:e38": {
+ "page:focus:work_group:work:e40": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
-   "key": "work:e38"
+   "key": "work:e40"
   },
   "items": [
    {
     "kind": "row",
-    "key": "e38",
+    "key": "e40",
     "row_kind": "tool_call",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 1
     },
-    "source_sequence": 38,
+    "source_sequence": 40,
     "sender_message_id": null,
-    "changed_through_sequence": 38,
-    "created_at": 137,
-    "turn_key": "turn:e37",
-    "work_group_key": "work:e38",
+    "changed_through_sequence": 40,
+    "created_at": 139,
+    "turn_key": "turn:e39",
+    "work_group_key": "work:e40",
     "fold_rule": "work",
     "body": {
      "kind": "inline",
@@ -1943,17 +1965,17 @@
   "rest": {
    "latest_happened": {
     "kind": "prompt",
-    "sender_label": "You",
-    "excerpt": "Fourth, still running"
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -1966,7 +1988,7 @@
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -1980,7 +2002,7 @@
   "authority": "current",
   "activity": "working",
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
   "turn_running": true,
   "stopped_without_ending": false,
   "background_tasks": [],
@@ -2007,12 +2029,12 @@
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": true,
     "stopped": true,
     "started_at_unix_milliseconds": 1000,
@@ -2025,7 +2047,7 @@
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -2039,7 +2061,7 @@
   "authority": "current",
   "activity": "idle",
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
   "turn_running": false,
   "stopped_without_ending": true,
   "background_tasks": [],
@@ -2063,17 +2085,17 @@
   "rest": {
    "latest_happened": {
     "kind": "prompt",
-    "sender_label": "You",
-    "excerpt": "Fourth, still running"
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -2086,7 +2108,7 @@
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -2100,7 +2122,2384 @@
   "authority": "unknown",
   "activity": null,
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
+  "turn_running": null,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "page:team:timeline:stopped=false": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 31,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 30,
+    "tool_call_count": 2,
+    "folded_message_count": 0,
+    "latest_message_key": "e28",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 31,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "proposal_filed",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 21,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_decided",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_decided",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "Brief",
+      "decision": "send_back"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e28",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 28,
+     "slot": 0
+    },
+    "source_sequence": 28,
+    "sender_message_id": null,
+    "changed_through_sequence": 28,
+    "created_at": 127,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e29",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 29,
+     "slot": 0
+    },
+    "source_sequence": 29,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 128,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e32",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 32,
+     "slot": 0
+    },
+    "source_sequence": 32,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 32,
+    "created_at": 131,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e35",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 35,
+     "slot": 0
+    },
+    "source_sequence": 35,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 35,
+    "created_at": 134,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e35",
+    "order": {
+     "sequence": 35,
+     "slot": 1
+    },
+    "changed_through_sequence": 38,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 39,
+    "created_at": 138,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e39",
+    "order": {
+     "sequence": 39,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e43",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 43,
+     "slot": 0
+    },
+    "source_sequence": 43,
+    "sender_message_id": null,
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e44",
+    "order": {
+     "sequence": 44,
+     "slot": 1
+    },
+    "changed_through_sequence": 45,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
+   }
+  ],
+  "body_bytes": 5802,
+  "older": null,
+  "newer": null
+ },
+ "page:team:timeline:stopped=true": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "timeline",
+   "key": null
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e1",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 1,
+     "slot": 0
+    },
+    "source_sequence": 1,
+    "sender_message_id": "m-Firstwithfiles",
+    "changed_through_sequence": 1,
+    "created_at": 100,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "First with files"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-doc",
+        "media_type": "application/pdf",
+        "file_name": "notes.pdf",
+        "byte_count": 2048
+       },
+       {
+        "piece": "file",
+        "stored_file_id": "f-vid",
+        "media_type": "video/mp4",
+        "file_name": "clip.mp4",
+        "byte_count": 99999,
+        "width": 1080,
+        "height": 1920
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e1",
+    "order": {
+     "sequence": 1,
+     "slot": 1
+    },
+    "changed_through_sequence": 31,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "completed",
+    "duration_seconds": 30,
+    "tool_call_count": 2,
+    "folded_message_count": 0,
+    "latest_message_key": "e28",
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e2",
+    "row_kind": "agent_turn_started",
+    "order": {
+     "sequence": 2,
+     "slot": 0
+    },
+    "source_sequence": 2,
+    "sender_message_id": null,
+    "changed_through_sequence": 2,
+    "created_at": 101,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_turn_started",
+      "reason": "Scheduled check"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e9",
+    "row_kind": "permission_ask",
+    "order": {
+     "sequence": 9,
+     "slot": 0
+    },
+    "source_sequence": 9,
+    "sender_message_id": null,
+    "changed_through_sequence": 31,
+    "created_at": 108,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "permission_ask",
+      "ask_id": "ask1",
+      "title": "Allow write?",
+      "detail": "file a.txt",
+      "reason": "needs edit",
+      "options": [
+       {
+        "option_id": "o1",
+        "label": "Allow",
+        "option_kind": "allow_once"
+       },
+       {
+        "option_id": "o2",
+        "label": "Deny",
+        "option_kind": "reject_once"
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answered_option_label": "Allow",
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e12",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 12,
+     "slot": 0
+    },
+    "source_sequence": 12,
+    "sender_message_id": null,
+    "changed_through_sequence": 13,
+    "created_at": 111,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui1",
+      "questions": [
+       {
+        "question_id": "q1",
+        "header": "Pick",
+        "question": "Which one?",
+        "options": [
+         {
+          "label": "A",
+          "description": "first"
+         },
+         {
+          "label": "B",
+          "description": "second"
+         }
+        ],
+        "multi_select": false,
+        "allow_other": true
+       },
+       {
+        "question_id": "q2",
+        "header": "More",
+        "question": "Any more?",
+        "options": [
+         {
+          "label": "X",
+          "description": "x"
+         }
+        ],
+        "multi_select": true,
+        "allow_other": false
+       }
+      ],
+      "state": "answered",
+      "dead_reason": null,
+      "answers": [
+       {
+        "question_id": "q1",
+        "answers": [
+         "A"
+        ],
+        "attachments": [
+         {
+          "piece": "image",
+          "stored_file_id": "f-img",
+          "media_type": "image/png",
+          "file_name": "shot.png",
+          "width": 1206,
+          "height": 2622
+         }
+        ]
+       },
+       {
+        "question_id": "q2",
+        "answers": [
+         "X"
+        ]
+       }
+      ],
+      "failure_detail": null,
+      "answer_fate": "applied"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e17",
+    "row_kind": "safety_check_refused",
+    "order": {
+     "sequence": 17,
+     "slot": 0
+    },
+    "source_sequence": 17,
+    "sender_message_id": null,
+    "changed_through_sequence": 17,
+    "created_at": 116,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "safety_check_refused",
+      "tool_call_id": "tc3",
+      "tool_name": "shell",
+      "reason": "blocked"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e18",
+    "row_kind": "command_reply",
+    "order": {
+     "sequence": 18,
+     "slot": 0
+    },
+    "source_sequence": 18,
+    "sender_message_id": null,
+    "changed_through_sequence": 18,
+    "created_at": 117,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "command_reply",
+      "reply_text": "Command output"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e19",
+    "row_kind": "system_notice",
+    "order": {
+     "sequence": 19,
+     "slot": 0
+    },
+    "source_sequence": 19,
+    "sender_message_id": null,
+    "changed_through_sequence": 19,
+    "created_at": 118,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "system_notice",
+      "notice_text": "Notice text"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e20",
+    "row_kind": "ticket_created",
+    "order": {
+     "sequence": 20,
+     "slot": 0
+    },
+    "source_sequence": 20,
+    "sender_message_id": null,
+    "changed_through_sequence": 20,
+    "created_at": 119,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "ticket_created",
+      "ticket_id": "t_abc",
+      "title": "New ticket"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e21",
+    "row_kind": "proposal_filed",
+    "order": {
+     "sequence": 21,
+     "slot": 0
+    },
+    "source_sequence": 21,
+    "sender_message_id": null,
+    "changed_through_sequence": 21,
+    "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_decided",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_decided",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "Brief",
+      "decision": "send_back"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 122,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg1",
+      "task_description": "Long job",
+      "task_status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e25",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 25,
+     "slot": 0
+    },
+    "source_sequence": 25,
+    "sender_message_id": null,
+    "changed_through_sequence": 25,
+    "created_at": 124,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "background_task_started",
+      "task_id": "bg2",
+      "task_description": "Still running",
+      "task_status": null,
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e26",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 26,
+     "slot": 0
+    },
+    "source_sequence": 26,
+    "sender_message_id": null,
+    "changed_through_sequence": 26,
+    "created_at": 125,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr1",
+      "name": "API key",
+      "provider": "Example",
+      "use": "deploy",
+      "auth_kind": "header",
+      "header_name": "X-Key",
+      "fields": null,
+      "help": "Paste it",
+      "help_url": "https://example.com",
+      "replacement": {
+       "credential_id": "c0",
+       "name": "Old",
+       "revision": 2
+      },
+      "state": "saved",
+      "credential": {
+       "id": "c1",
+       "reference": {
+        "scheme": "local",
+        "name": "key"
+       },
+       "auth_kind": "header",
+       "revision": 3
+      },
+      "delivery": {
+       "attempt_id": "at1",
+       "status": "injected",
+       "refusal_reason": null
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e27",
+    "row_kind": "credential_request",
+    "order": {
+     "sequence": 27,
+     "slot": 0
+    },
+    "source_sequence": 27,
+    "sender_message_id": null,
+    "changed_through_sequence": 27,
+    "created_at": 126,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "credential_request",
+      "request_id": "cr2",
+      "name": "Login",
+      "provider": "Example",
+      "use": "login",
+      "auth_kind": "fields",
+      "header_name": null,
+      "fields": [
+       {
+        "name": "user",
+        "file": false
+       },
+       {
+        "name": "cert",
+        "file": true
+       }
+      ],
+      "help": null,
+      "help_url": null,
+      "replacement": null,
+      "state": "pending",
+      "credential": null,
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e28",
+    "row_kind": "agent_message",
+    "order": {
+     "sequence": 28,
+     "slot": 0
+    },
+    "source_sequence": 28,
+    "sender_message_id": null,
+    "changed_through_sequence": 28,
+    "created_at": 127,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "agent_message",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Message to owner"
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "to_owner": true
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e29",
+    "row_kind": "message_to_agent",
+    "order": {
+     "sequence": 29,
+     "slot": 0
+    },
+    "source_sequence": 29,
+    "sender_message_id": null,
+    "changed_through_sequence": 29,
+    "created_at": 128,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "message_to_agent",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Holding the PR"
+       }
+      ],
+      "recipient": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "delivery_failure": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e32",
+    "row_kind": "prompt_refused",
+    "order": {
+     "sequence": 32,
+     "slot": 0
+    },
+    "source_sequence": 32,
+    "sender_message_id": "m-Refusedone",
+    "changed_through_sequence": 32,
+    "created_at": 131,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_refused",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Refused one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "reason": "backend_cannot_steer",
+      "refusal_detail": "cannot steer"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e33",
+    "row_kind": "prompt_uncertain",
+    "order": {
+     "sequence": 33,
+     "slot": 0
+    },
+    "source_sequence": 33,
+    "sender_message_id": "m-Uncertainone",
+    "changed_through_sequence": 33,
+    "created_at": 132,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt_uncertain",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Uncertain one"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      }
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e35",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 35,
+     "slot": 0
+    },
+    "source_sequence": 35,
+    "sender_message_id": "m-Fromchief",
+    "changed_through_sequence": 35,
+    "created_at": 134,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "From chief"
+       }
+      ],
+      "sender_label": "Chief",
+      "sender": {
+       "kind": "chief",
+       "id": "chief"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e35",
+    "order": {
+     "sequence": 35,
+     "slot": 1
+    },
+    "changed_through_sequence": 38,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "failed",
+    "duration_seconds": 3,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e38",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 38,
+     "slot": 0
+    },
+    "source_sequence": 38,
+    "sender_message_id": null,
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "failed",
+      "error_summary": "Backend crashed",
+      "automatic_compaction_result": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e39",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 39,
+     "slot": 0
+    },
+    "source_sequence": 39,
+    "sender_message_id": "m-Third",
+    "changed_through_sequence": 39,
+    "created_at": 138,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Third"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e39",
+    "order": {
+     "sequence": 39,
+     "slot": 1
+    },
+    "changed_through_sequence": 43,
+    "settled": true,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": "interrupted",
+    "duration_seconds": 4,
+    "tool_call_count": 1,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": false
+   },
+   {
+    "kind": "row",
+    "key": "e41",
+    "row_kind": "user_input",
+    "order": {
+     "sequence": 41,
+     "slot": 0
+    },
+    "source_sequence": 41,
+    "sender_message_id": null,
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "user_input",
+      "request_id": "ui2",
+      "questions": [
+       {
+        "question_id": "q3",
+        "header": "H",
+        "question": "Dead ask?",
+        "options": [],
+        "multi_select": false,
+        "allow_other": false
+       }
+      ],
+      "state": "failed",
+      "dead_reason": null,
+      "answers": null,
+      "failure_detail": "expired"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e43",
+    "row_kind": "turn_ended",
+    "order": {
+     "sequence": 43,
+     "slot": 0
+    },
+    "source_sequence": 43,
+    "sender_message_id": null,
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "turn_ended",
+      "ending": "interrupted",
+      "error_summary": null,
+      "automatic_compaction_result": "not_compacted"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-Fourthstillrunning",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": null,
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Fourth, still running"
+       }
+      ],
+      "sender_label": "You",
+      "sender": {
+       "kind": "owner",
+       "id": "owner"
+      },
+      "mode": "queue",
+      "sent_at_unix_milliseconds": 1000
+     }
+    }
+   },
+   {
+    "kind": "turn",
+    "key": "turn:e44",
+    "order": {
+     "sequence": 44,
+     "slot": 1
+    },
+    "changed_through_sequence": 45,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
+   }
+  ],
+  "body_bytes": 5802,
+  "older": null,
+  "newer": null
+ },
+ "page:team:turn:turn:e1": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e1"
+  },
+  "items": [
+   {
+    "kind": "work_group",
+    "key": "work:e4",
+    "order": {
+     "sequence": 4,
+     "slot": 0
+    },
+    "changed_through_sequence": 31,
+    "turn_key": "turn:e1",
+    "entry_count": 2,
+    "latest_entry_key": "e6",
+    "settled": true
+   }
+  ],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:team:turn:turn:e35": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e35"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:team:turn:turn:e39": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e39"
+  },
+  "items": [
+   {
+    "kind": "work_group",
+    "key": "work:e40",
+    "order": {
+     "sequence": 40,
+     "slot": 0
+    },
+    "changed_through_sequence": 43,
+    "turn_key": "turn:e39",
+    "entry_count": 1,
+    "latest_entry_key": "e40",
+    "settled": true
+   }
+  ],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:team:turn:turn:e44": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "turn",
+   "key": "turn:e44"
+  },
+  "items": [],
+  "body_bytes": 0,
+  "older": null,
+  "newer": null
+ },
+ "page:team:work_group:work:e4": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e4"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e4",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 4,
+     "slot": 1
+    },
+    "source_sequence": 4,
+    "sender_message_id": null,
+    "changed_through_sequence": 5,
+    "created_at": 103,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc1",
+      "title": "Run tests",
+      "tool_kind": "execute",
+      "detail": "ok",
+      "started_detail": "npm test",
+      "capped_detail_sequence": null,
+      "status": "completed",
+      "launches_subagent": false
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e6",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 6,
+     "slot": 1
+    },
+    "source_sequence": 6,
+    "sender_message_id": null,
+    "changed_through_sequence": 7,
+    "created_at": 105,
+    "turn_key": "turn:e1",
+    "work_group_key": "work:e4",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc2",
+      "title": "Read",
+      "tool_kind": "read",
+      "detail": null,
+      "started_detail": null,
+      "capped_detail_sequence": null,
+      "status": "failed",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 387,
+  "older": null,
+  "newer": null
+ },
+ "page:team:work_group:work:e40": {
+  "conversation_id": "corpus",
+  "protocol_version": 1,
+  "projection_version": 8,
+  "lens": "team",
+  "scope": {
+   "kind": "work_group",
+   "key": "work:e40"
+  },
+  "items": [
+   {
+    "kind": "row",
+    "key": "e40",
+    "row_kind": "tool_call",
+    "order": {
+     "sequence": 40,
+     "slot": 1
+    },
+    "source_sequence": 40,
+    "sender_message_id": null,
+    "changed_through_sequence": 40,
+    "created_at": 139,
+    "turn_key": "turn:e39",
+    "work_group_key": "work:e40",
+    "fold_rule": "work",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "tool_call",
+      "tool_call_id": "tc4",
+      "title": "Unfinished",
+      "tool_kind": "execute",
+      "detail": "sleep",
+      "started_detail": "sleep",
+      "capped_detail_sequence": null,
+      "status": "running",
+      "launches_subagent": false
+     }
+    }
+   }
+  ],
+  "body_bytes": 201,
+  "older": null,
+  "newer": null
+ },
+ "status:team:running=true": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e44",
+    "order": {
+     "sequence": 44,
+     "slot": 1
+    },
+    "changed_through_sequence": 45,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 28,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "working",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e44",
+  "turn_running": true,
+  "stopped_without_ending": false,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:team:running=false": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "turn_stopped"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e44",
+    "order": {
+     "sequence": 44,
+     "slot": 1
+    },
+    "changed_through_sequence": 45,
+    "settled": true,
+    "stopped": true,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 28,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "current",
+  "activity": "idle",
+  "diagnostics_expired": false,
+  "turn_key": "turn:e44",
+  "turn_running": false,
+  "stopped_without_ending": true,
+  "background_tasks": [],
+  "pending_permission": null,
+  "pending_user_input": null,
+  "plan": {
+   "body_id": "plan:8",
+   "version": "8",
+   "byte_count": 138,
+   "media_type": "application/json"
+  },
+  "live_output": null,
+  "live_tool_key": null,
+  "live_tool_progress": null
+ },
+ "status:team:running=null": {
+  "runtime_epoch": "epoch",
+  "revision": 0,
+  "activity_at_unix_milliseconds": null,
+  "waiting_messages_revision": 0,
+  "rest": {
+   "latest_happened": {
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
+   },
+   "latest_turn": {
+    "kind": "turn",
+    "key": "turn:e44",
+    "order": {
+     "sequence": 44,
+     "slot": 1
+    },
+    "changed_through_sequence": 45,
+    "settled": false,
+    "stopped": false,
+    "started_at_unix_milliseconds": 1000,
+    "ending": null,
+    "duration_seconds": null,
+    "tool_call_count": 0,
+    "folded_message_count": 0,
+    "latest_message_key": null,
+    "is_latest": true
+   },
+   "latest_tool": null,
+   "permission_title_excerpt": null,
+   "latest_owner_message_sequence": 28,
+   "latest_owner_message_preview": "Message to owner",
+   "last_boundary_failed": false,
+   "plan_progress": {
+    "total_count": 3,
+    "completed_count": 1,
+    "current_position": 2,
+    "current_text_excerpt": "Step two",
+    "has_unfinished_entry": true
+   }
+  },
+  "authority": "unknown",
+  "activity": null,
+  "diagnostics_expired": false,
+  "turn_key": "turn:e44",
   "turn_running": null,
   "stopped_without_ending": false,
   "background_tasks": [],
@@ -2119,7 +4518,7 @@
  "page:full:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -2192,15 +4591,15 @@
      "sequence": 1,
      "slot": 1
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
     "ending": "completed",
-    "duration_seconds": 28,
+    "duration_seconds": 30,
     "tool_call_count": 2,
     "folded_message_count": 1,
-    "latest_message_key": "e28",
+    "latest_message_key": "e30",
     "is_latest": false
    },
    {
@@ -2262,7 +4661,7 @@
      "sequence": 4,
      "slot": 0
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "turn_key": "turn:e1",
     "entry_count": 2,
     "latest_entry_key": "e6",
@@ -2291,7 +4690,7 @@
     },
     "source_sequence": 9,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "created_at": 108,
     "turn_key": "turn:e1",
     "work_group_key": null,
@@ -2576,15 +4975,66 @@
    {
     "kind": "row",
     "key": "e21",
-    "row_kind": "background_task_started",
+    "row_kind": "proposal_filed",
     "order": {
      "sequence": 21,
      "slot": 0
     },
     "source_sequence": 21,
     "sender_message_id": null,
-    "changed_through_sequence": 22,
+    "changed_through_sequence": 21,
     "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_decided",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_decided",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "Brief",
+      "decision": "send_back"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 122,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2601,16 +5051,16 @@
    },
    {
     "kind": "row",
-    "key": "e23",
+    "key": "e25",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 23,
+     "sequence": 25,
      "slot": 0
     },
-    "source_sequence": 23,
+    "source_sequence": 25,
     "sender_message_id": null,
-    "changed_through_sequence": 23,
-    "created_at": 122,
+    "changed_through_sequence": 25,
+    "created_at": 124,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2627,16 +5077,16 @@
    },
    {
     "kind": "row",
-    "key": "e24",
+    "key": "e26",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 24,
+     "sequence": 26,
      "slot": 0
     },
-    "source_sequence": 24,
+    "source_sequence": 26,
     "sender_message_id": null,
-    "changed_through_sequence": 24,
-    "created_at": 123,
+    "changed_through_sequence": 26,
+    "created_at": 125,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2678,16 +5128,16 @@
    },
    {
     "kind": "row",
-    "key": "e25",
+    "key": "e27",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 25,
+     "sequence": 27,
      "slot": 0
     },
-    "source_sequence": 25,
+    "source_sequence": 27,
     "sender_message_id": null,
-    "changed_through_sequence": 25,
-    "created_at": 124,
+    "changed_through_sequence": 27,
+    "created_at": 126,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2722,16 +5172,16 @@
    },
    {
     "kind": "row",
-    "key": "e26",
+    "key": "e28",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 26,
+     "sequence": 28,
      "slot": 0
     },
-    "source_sequence": 26,
+    "source_sequence": 28,
     "sender_message_id": null,
-    "changed_through_sequence": 26,
-    "created_at": 125,
+    "changed_through_sequence": 28,
+    "created_at": 127,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2759,16 +5209,16 @@
    },
    {
     "kind": "row",
-    "key": "e27",
+    "key": "e29",
     "row_kind": "message_to_agent",
     "order": {
-     "sequence": 27,
+     "sequence": 29,
      "slot": 0
     },
-    "source_sequence": 27,
+    "source_sequence": 29,
     "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
+    "changed_through_sequence": 29,
+    "created_at": 128,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2792,16 +5242,16 @@
    },
    {
     "kind": "row",
-    "key": "e28",
+    "key": "e30",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 28,
+     "sequence": 30,
      "slot": 0
     },
-    "source_sequence": 28,
+    "source_sequence": 30,
     "sender_message_id": null,
-    "changed_through_sequence": 28,
-    "created_at": 127,
+    "changed_through_sequence": 30,
+    "created_at": 129,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "earlier_message",
@@ -2821,16 +5271,16 @@
    },
    {
     "kind": "row",
-    "key": "e29",
+    "key": "e31",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 29,
+     "sequence": 31,
      "slot": 0
     },
-    "source_sequence": 29,
+    "source_sequence": 31,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
-    "created_at": 128,
+    "changed_through_sequence": 31,
+    "created_at": 130,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -2846,16 +5296,16 @@
    },
    {
     "kind": "row",
-    "key": "e30",
+    "key": "e32",
     "row_kind": "prompt_refused",
     "order": {
-     "sequence": 30,
+     "sequence": 32,
      "slot": 0
     },
-    "source_sequence": 30,
+    "source_sequence": 32,
     "sender_message_id": "m-Refusedone",
-    "changed_through_sequence": 30,
-    "created_at": 129,
+    "changed_through_sequence": 32,
+    "created_at": 131,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -2881,16 +5331,16 @@
    },
    {
     "kind": "row",
-    "key": "e31",
+    "key": "e33",
     "row_kind": "prompt_uncertain",
     "order": {
-     "sequence": 31,
+     "sequence": 33,
      "slot": 0
     },
-    "source_sequence": 31,
+    "source_sequence": 33,
     "sender_message_id": "m-Uncertainone",
-    "changed_through_sequence": 31,
-    "created_at": 130,
+    "changed_through_sequence": 33,
+    "created_at": 132,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -2914,16 +5364,16 @@
    },
    {
     "kind": "row",
-    "key": "e33",
+    "key": "e35",
     "row_kind": "prompt",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 0
     },
-    "source_sequence": 33,
+    "source_sequence": 35,
     "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
+    "changed_through_sequence": 35,
+    "created_at": 134,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -2949,12 +5399,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e33",
+    "key": "turn:e35",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 1
     },
-    "changed_through_sequence": 36,
+    "changed_through_sequence": 38,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -2962,22 +5412,22 @@
     "duration_seconds": 3,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e35",
+    "latest_message_key": "e37",
     "is_latest": false
    },
    {
     "kind": "row",
-    "key": "e35",
+    "key": "e37",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 35,
+     "sequence": 37,
      "slot": 0
     },
-    "source_sequence": 35,
+    "source_sequence": 37,
     "sender_message_id": null,
-    "changed_through_sequence": 35,
-    "created_at": 134,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "earlier_message",
     "body": {
@@ -2996,17 +5446,17 @@
    },
    {
     "kind": "row",
-    "key": "e36",
+    "key": "e38",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 36,
+     "sequence": 38,
      "slot": 0
     },
-    "source_sequence": 36,
+    "source_sequence": 38,
     "sender_message_id": null,
-    "changed_through_sequence": 36,
-    "created_at": 135,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -3021,16 +5471,16 @@
    },
    {
     "kind": "row",
-    "key": "e37",
+    "key": "e39",
     "row_kind": "prompt",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 0
     },
-    "source_sequence": 37,
+    "source_sequence": 39,
     "sender_message_id": "m-Third",
-    "changed_through_sequence": 37,
-    "created_at": 136,
+    "changed_through_sequence": 39,
+    "created_at": 138,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -3056,12 +5506,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e37",
+    "key": "turn:e39",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 1
     },
-    "changed_through_sequence": 41,
+    "changed_through_sequence": 43,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -3074,31 +5524,31 @@
    },
    {
     "kind": "work_group",
-    "key": "work:e38",
+    "key": "work:e40",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 0
     },
-    "changed_through_sequence": 41,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "turn_key": "turn:e39",
     "entry_count": 1,
-    "latest_entry_key": "e38",
+    "latest_entry_key": "e40",
     "settled": true
    },
    {
     "kind": "row",
-    "key": "e38",
+    "key": "e40",
     "row_kind": "tool_call",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 1
     },
-    "source_sequence": 38,
+    "source_sequence": 40,
     "sender_message_id": null,
-    "changed_through_sequence": 38,
-    "created_at": 137,
-    "turn_key": "turn:e37",
-    "work_group_key": "work:e38",
+    "changed_through_sequence": 40,
+    "created_at": 139,
+    "turn_key": "turn:e39",
+    "work_group_key": "work:e40",
     "fold_rule": "work",
     "body": {
      "kind": "inline",
@@ -3117,17 +5567,17 @@
    },
    {
     "kind": "row",
-    "key": "e39",
+    "key": "e41",
     "row_kind": "user_input",
     "order": {
-     "sequence": 39,
+     "sequence": 41,
      "slot": 0
     },
-    "source_sequence": 39,
+    "source_sequence": 41,
     "sender_message_id": null,
-    "changed_through_sequence": 40,
-    "created_at": 138,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -3154,17 +5604,17 @@
    },
    {
     "kind": "row",
-    "key": "e41",
+    "key": "e43",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 41,
+     "sequence": 43,
      "slot": 0
     },
-    "source_sequence": 41,
+    "source_sequence": 43,
     "sender_message_id": null,
-    "changed_through_sequence": 41,
-    "created_at": 140,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -3179,16 +5629,16 @@
    },
    {
     "kind": "row",
-    "key": "e42",
+    "key": "e44",
     "row_kind": "prompt",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 0
     },
-    "source_sequence": 42,
+    "source_sequence": 44,
     "sender_message_id": "m-Fourthstillrunning",
-    "changed_through_sequence": 42,
-    "created_at": 141,
+    "changed_through_sequence": 44,
+    "created_at": 143,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -3214,12 +5664,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -3227,22 +5677,22 @@
     "duration_seconds": null,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e43",
+    "latest_message_key": "e45",
     "is_latest": true
    },
    {
     "kind": "row",
-    "key": "e43",
+    "key": "e45",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 43,
+     "sequence": 45,
      "slot": 0
     },
-    "source_sequence": 43,
+    "source_sequence": 45,
     "sender_message_id": null,
-    "changed_through_sequence": 43,
-    "created_at": 142,
-    "turn_key": "turn:e42",
+    "changed_through_sequence": 45,
+    "created_at": 144,
+    "turn_key": "turn:e44",
     "work_group_key": null,
     "fold_rule": "earlier_message",
     "body": {
@@ -3258,16 +5708,95 @@
       "to_owner": false
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 5486,
+  "body_bytes": 6673,
   "older": null,
   "newer": null
  },
  "page:full:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -3340,15 +5869,15 @@
      "sequence": 1,
      "slot": 1
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
     "ending": "completed",
-    "duration_seconds": 28,
+    "duration_seconds": 30,
     "tool_call_count": 2,
     "folded_message_count": 1,
-    "latest_message_key": "e28",
+    "latest_message_key": "e30",
     "is_latest": false
    },
    {
@@ -3410,7 +5939,7 @@
      "sequence": 4,
      "slot": 0
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "turn_key": "turn:e1",
     "entry_count": 2,
     "latest_entry_key": "e6",
@@ -3439,7 +5968,7 @@
     },
     "source_sequence": 9,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "created_at": 108,
     "turn_key": "turn:e1",
     "work_group_key": null,
@@ -3724,15 +6253,66 @@
    {
     "kind": "row",
     "key": "e21",
-    "row_kind": "background_task_started",
+    "row_kind": "proposal_filed",
     "order": {
      "sequence": 21,
      "slot": 0
     },
     "source_sequence": 21,
     "sender_message_id": null,
-    "changed_through_sequence": 22,
+    "changed_through_sequence": 21,
     "created_at": 120,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_decided",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_decided",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "Brief",
+      "decision": "send_back"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e23",
+    "row_kind": "background_task_started",
+    "order": {
+     "sequence": 23,
+     "slot": 0
+    },
+    "source_sequence": 23,
+    "sender_message_id": null,
+    "changed_through_sequence": 24,
+    "created_at": 122,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3749,16 +6329,16 @@
    },
    {
     "kind": "row",
-    "key": "e23",
+    "key": "e25",
     "row_kind": "background_task_started",
     "order": {
-     "sequence": 23,
+     "sequence": 25,
      "slot": 0
     },
-    "source_sequence": 23,
+    "source_sequence": 25,
     "sender_message_id": null,
-    "changed_through_sequence": 23,
-    "created_at": 122,
+    "changed_through_sequence": 25,
+    "created_at": 124,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3775,16 +6355,16 @@
    },
    {
     "kind": "row",
-    "key": "e24",
+    "key": "e26",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 24,
+     "sequence": 26,
      "slot": 0
     },
-    "source_sequence": 24,
+    "source_sequence": 26,
     "sender_message_id": null,
-    "changed_through_sequence": 24,
-    "created_at": 123,
+    "changed_through_sequence": 26,
+    "created_at": 125,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3826,16 +6406,16 @@
    },
    {
     "kind": "row",
-    "key": "e25",
+    "key": "e27",
     "row_kind": "credential_request",
     "order": {
-     "sequence": 25,
+     "sequence": 27,
      "slot": 0
     },
-    "source_sequence": 25,
+    "source_sequence": 27,
     "sender_message_id": null,
-    "changed_through_sequence": 25,
-    "created_at": 124,
+    "changed_through_sequence": 27,
+    "created_at": 126,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3870,16 +6450,16 @@
    },
    {
     "kind": "row",
-    "key": "e26",
+    "key": "e28",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 26,
+     "sequence": 28,
      "slot": 0
     },
-    "source_sequence": 26,
+    "source_sequence": 28,
     "sender_message_id": null,
-    "changed_through_sequence": 26,
-    "created_at": 125,
+    "changed_through_sequence": 28,
+    "created_at": 127,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3907,16 +6487,16 @@
    },
    {
     "kind": "row",
-    "key": "e27",
+    "key": "e29",
     "row_kind": "message_to_agent",
     "order": {
-     "sequence": 27,
+     "sequence": 29,
      "slot": 0
     },
-    "source_sequence": 27,
+    "source_sequence": 29,
     "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
+    "changed_through_sequence": 29,
+    "created_at": 128,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3940,16 +6520,16 @@
    },
    {
     "kind": "row",
-    "key": "e28",
+    "key": "e30",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 28,
+     "sequence": 30,
      "slot": 0
     },
-    "source_sequence": 28,
+    "source_sequence": 30,
     "sender_message_id": null,
-    "changed_through_sequence": 28,
-    "created_at": 127,
+    "changed_through_sequence": 30,
+    "created_at": 129,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "earlier_message",
@@ -3969,16 +6549,16 @@
    },
    {
     "kind": "row",
-    "key": "e29",
+    "key": "e31",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 29,
+     "sequence": 31,
      "slot": 0
     },
-    "source_sequence": 29,
+    "source_sequence": 31,
     "sender_message_id": null,
-    "changed_through_sequence": 29,
-    "created_at": 128,
+    "changed_through_sequence": 31,
+    "created_at": 130,
     "turn_key": "turn:e1",
     "work_group_key": null,
     "fold_rule": "never",
@@ -3994,16 +6574,16 @@
    },
    {
     "kind": "row",
-    "key": "e30",
+    "key": "e32",
     "row_kind": "prompt_refused",
     "order": {
-     "sequence": 30,
+     "sequence": 32,
      "slot": 0
     },
-    "source_sequence": 30,
+    "source_sequence": 32,
     "sender_message_id": "m-Refusedone",
-    "changed_through_sequence": 30,
-    "created_at": 129,
+    "changed_through_sequence": 32,
+    "created_at": 131,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -4029,16 +6609,16 @@
    },
    {
     "kind": "row",
-    "key": "e31",
+    "key": "e33",
     "row_kind": "prompt_uncertain",
     "order": {
-     "sequence": 31,
+     "sequence": 33,
      "slot": 0
     },
-    "source_sequence": 31,
+    "source_sequence": 33,
     "sender_message_id": "m-Uncertainone",
-    "changed_through_sequence": 31,
-    "created_at": 130,
+    "changed_through_sequence": 33,
+    "created_at": 132,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -4062,16 +6642,16 @@
    },
    {
     "kind": "row",
-    "key": "e33",
+    "key": "e35",
     "row_kind": "prompt",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 0
     },
-    "source_sequence": 33,
+    "source_sequence": 35,
     "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
+    "changed_through_sequence": 35,
+    "created_at": 134,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -4097,12 +6677,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e33",
+    "key": "turn:e35",
     "order": {
-     "sequence": 33,
+     "sequence": 35,
      "slot": 1
     },
-    "changed_through_sequence": 36,
+    "changed_through_sequence": 38,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -4110,22 +6690,22 @@
     "duration_seconds": 3,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e35",
+    "latest_message_key": "e37",
     "is_latest": false
    },
    {
     "kind": "row",
-    "key": "e35",
+    "key": "e37",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 35,
+     "sequence": 37,
      "slot": 0
     },
-    "source_sequence": 35,
+    "source_sequence": 37,
     "sender_message_id": null,
-    "changed_through_sequence": 35,
-    "created_at": 134,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 37,
+    "created_at": 136,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "earlier_message",
     "body": {
@@ -4144,17 +6724,17 @@
    },
    {
     "kind": "row",
-    "key": "e36",
+    "key": "e38",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 36,
+     "sequence": 38,
      "slot": 0
     },
-    "source_sequence": 36,
+    "source_sequence": 38,
     "sender_message_id": null,
-    "changed_through_sequence": 36,
-    "created_at": 135,
-    "turn_key": "turn:e33",
+    "changed_through_sequence": 38,
+    "created_at": 137,
+    "turn_key": "turn:e35",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -4169,16 +6749,16 @@
    },
    {
     "kind": "row",
-    "key": "e37",
+    "key": "e39",
     "row_kind": "prompt",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 0
     },
-    "source_sequence": 37,
+    "source_sequence": 39,
     "sender_message_id": "m-Third",
-    "changed_through_sequence": 37,
-    "created_at": 136,
+    "changed_through_sequence": 39,
+    "created_at": 138,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -4204,12 +6784,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e37",
+    "key": "turn:e39",
     "order": {
-     "sequence": 37,
+     "sequence": 39,
      "slot": 1
     },
-    "changed_through_sequence": 41,
+    "changed_through_sequence": 43,
     "settled": true,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -4222,31 +6802,31 @@
    },
    {
     "kind": "work_group",
-    "key": "work:e38",
+    "key": "work:e40",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 0
     },
-    "changed_through_sequence": 41,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "turn_key": "turn:e39",
     "entry_count": 1,
-    "latest_entry_key": "e38",
+    "latest_entry_key": "e40",
     "settled": true
    },
    {
     "kind": "row",
-    "key": "e38",
+    "key": "e40",
     "row_kind": "tool_call",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 1
     },
-    "source_sequence": 38,
+    "source_sequence": 40,
     "sender_message_id": null,
-    "changed_through_sequence": 38,
-    "created_at": 137,
-    "turn_key": "turn:e37",
-    "work_group_key": "work:e38",
+    "changed_through_sequence": 40,
+    "created_at": 139,
+    "turn_key": "turn:e39",
+    "work_group_key": "work:e40",
     "fold_rule": "work",
     "body": {
      "kind": "inline",
@@ -4265,17 +6845,17 @@
    },
    {
     "kind": "row",
-    "key": "e39",
+    "key": "e41",
     "row_kind": "user_input",
     "order": {
-     "sequence": 39,
+     "sequence": 41,
      "slot": 0
     },
-    "source_sequence": 39,
+    "source_sequence": 41,
     "sender_message_id": null,
-    "changed_through_sequence": 40,
-    "created_at": 138,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 42,
+    "created_at": 140,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -4302,17 +6882,17 @@
    },
    {
     "kind": "row",
-    "key": "e41",
+    "key": "e43",
     "row_kind": "turn_ended",
     "order": {
-     "sequence": 41,
+     "sequence": 43,
      "slot": 0
     },
-    "source_sequence": 41,
+    "source_sequence": 43,
     "sender_message_id": null,
-    "changed_through_sequence": 41,
-    "created_at": 140,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "created_at": 142,
+    "turn_key": "turn:e39",
     "work_group_key": null,
     "fold_rule": "never",
     "body": {
@@ -4327,16 +6907,16 @@
    },
    {
     "kind": "row",
-    "key": "e42",
+    "key": "e44",
     "row_kind": "prompt",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 0
     },
-    "source_sequence": 42,
+    "source_sequence": 44,
     "sender_message_id": "m-Fourthstillrunning",
-    "changed_through_sequence": 42,
-    "created_at": 141,
+    "changed_through_sequence": 44,
+    "created_at": 143,
     "turn_key": null,
     "work_group_key": null,
     "fold_rule": "never",
@@ -4362,12 +6942,12 @@
    },
    {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": true,
     "stopped": true,
     "started_at_unix_milliseconds": 1000,
@@ -4375,22 +6955,22 @@
     "duration_seconds": null,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e43",
+    "latest_message_key": "e45",
     "is_latest": true
    },
    {
     "kind": "row",
-    "key": "e43",
+    "key": "e45",
     "row_kind": "agent_message",
     "order": {
-     "sequence": 43,
+     "sequence": 45,
      "slot": 0
     },
-    "source_sequence": 43,
+    "source_sequence": 45,
     "sender_message_id": null,
-    "changed_through_sequence": 43,
-    "created_at": 142,
-    "turn_key": "turn:e42",
+    "changed_through_sequence": 45,
+    "created_at": 144,
+    "turn_key": "turn:e44",
     "work_group_key": null,
     "fold_rule": "earlier_message",
     "body": {
@@ -4406,16 +6986,95 @@
       "to_owner": false
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e46",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 46,
+     "slot": 0
+    },
+    "source_sequence": 46,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 46,
+    "created_at": 145,
+    "turn_key": "turn:e44",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 145000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 5486,
+  "body_bytes": 6673,
   "older": null,
   "newer": null
  },
  "page:full:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -4458,7 +7117,7 @@
      "sequence": 4,
      "slot": 0
     },
-    "changed_through_sequence": 29,
+    "changed_through_sequence": 31,
     "turn_key": "turn:e1",
     "entry_count": 2,
     "latest_entry_key": "e6",
@@ -4482,41 +7141,41 @@
   "older": null,
   "newer": null
  },
- "page:full:turn:turn:e33": {
+ "page:full:turn:turn:e35": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
-   "key": "turn:e33"
+   "key": "turn:e35"
   },
   "items": [],
   "body_bytes": 0,
   "older": null,
   "newer": null
  },
- "page:full:turn:turn:e37": {
+ "page:full:turn:turn:e39": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
-   "key": "turn:e37"
+   "key": "turn:e39"
   },
   "items": [
    {
     "kind": "work_group",
-    "key": "work:e38",
+    "key": "work:e40",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 0
     },
-    "changed_through_sequence": 41,
-    "turn_key": "turn:e37",
+    "changed_through_sequence": 43,
+    "turn_key": "turn:e39",
     "entry_count": 1,
-    "latest_entry_key": "e38",
+    "latest_entry_key": "e40",
     "settled": true
    }
   ],
@@ -4524,14 +7183,14 @@
   "older": null,
   "newer": null
  },
- "page:full:turn:turn:e42": {
+ "page:full:turn:turn:e44": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
-   "key": "turn:e42"
+   "key": "turn:e44"
   },
   "items": [],
   "body_bytes": 0,
@@ -4541,7 +7200,7 @@
  "page:full:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "work_group",
@@ -4613,30 +7272,30 @@
   "older": null,
   "newer": null
  },
- "page:full:work_group:work:e38": {
+ "page:full:work_group:work:e40": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "work_group",
-   "key": "work:e38"
+   "key": "work:e40"
   },
   "items": [
    {
     "kind": "row",
-    "key": "e38",
+    "key": "e40",
     "row_kind": "tool_call",
     "order": {
-     "sequence": 38,
+     "sequence": 40,
      "slot": 1
     },
-    "source_sequence": 38,
+    "source_sequence": 40,
     "sender_message_id": null,
-    "changed_through_sequence": 38,
-    "created_at": 137,
-    "turn_key": "turn:e37",
-    "work_group_key": "work:e38",
+    "changed_through_sequence": 40,
+    "created_at": 139,
+    "turn_key": "turn:e39",
+    "work_group_key": "work:e40",
     "fold_rule": "work",
     "body": {
      "kind": "inline",
@@ -4665,18 +7324,18 @@
   "waiting_messages_revision": 0,
   "rest": {
    "latest_happened": {
-    "kind": "agent_message",
-    "sender_label": null,
-    "excerpt": "Working on it"
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -4684,12 +7343,12 @@
     "duration_seconds": null,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e43",
+    "latest_message_key": "e45",
     "is_latest": true
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -4703,7 +7362,7 @@
   "authority": "current",
   "activity": "working",
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
   "turn_running": true,
   "stopped_without_ending": false,
   "background_tasks": [],
@@ -4730,12 +7389,12 @@
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": true,
     "stopped": true,
     "started_at_unix_milliseconds": 1000,
@@ -4743,12 +7402,12 @@
     "duration_seconds": null,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e43",
+    "latest_message_key": "e45",
     "is_latest": true
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -4762,7 +7421,7 @@
   "authority": "current",
   "activity": "idle",
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
   "turn_running": false,
   "stopped_without_ending": true,
   "background_tasks": [],
@@ -4785,18 +7444,18 @@
   "waiting_messages_revision": 0,
   "rest": {
    "latest_happened": {
-    "kind": "agent_message",
-    "sender_label": null,
-    "excerpt": "Working on it"
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
-    "key": "turn:e42",
+    "key": "turn:e44",
     "order": {
-     "sequence": 42,
+     "sequence": 44,
      "slot": 1
     },
-    "changed_through_sequence": 43,
+    "changed_through_sequence": 45,
     "settled": false,
     "stopped": false,
     "started_at_unix_milliseconds": 1000,
@@ -4804,12 +7463,12 @@
     "duration_seconds": null,
     "tool_call_count": 0,
     "folded_message_count": 0,
-    "latest_message_key": "e43",
+    "latest_message_key": "e45",
     "is_latest": true
    },
    "latest_tool": null,
    "permission_title_excerpt": null,
-   "latest_owner_message_sequence": 26,
+   "latest_owner_message_sequence": 28,
    "latest_owner_message_preview": "Message to owner",
    "last_boundary_failed": false,
    "plan_progress": {
@@ -4823,7 +7482,7 @@
   "authority": "unknown",
   "activity": null,
   "diagnostics_expired": false,
-  "turn_key": "turn:e42",
+  "turn_key": "turn:e44",
   "turn_running": null,
   "stopped_without_ending": false,
   "background_tasks": [],

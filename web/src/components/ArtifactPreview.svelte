@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { resolvePreview, type ManagedFileTarget } from "../lib/filePreview";
-  import { isDesktopWindow } from "../lib/stage/frame.svelte";
+  import { resolvePreview, type ViewerTarget } from "../lib/filePreview";
+  import { appPreview, panelsOrigin } from "../lib/appPreview";
+  import { connectDesktopPreview } from "../lib/desktopPreview";
+  import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
   import {
-    artifactViewerOpened,
     viewerFades,
     watchFileReady,
     VIEWER_OPEN_WAIT_MS,
@@ -36,12 +37,12 @@
     revealed = true,
     onReveal
   }: {
-    target: ManagedFileTarget;
+    target: ViewerTarget;
     reloadSignal?: number;
     registerArtifactFrame?: RegisterManagedArtifactFrame;
     element?: HTMLElement | null;
     /** The artifacts the viewer moved through, when a link inside one opened another. */
-    history?: { canGoBack: boolean; canGoForward: boolean; back(): void; forward(): void };
+    history?: { canGoBack: boolean; canGoForward: boolean; back(): void; forward(): void; follow(file: ViewerTarget): void };
     onRefresh: () => void;
     onClose: () => void;
     /** The controls of what held the link, such as a proposal's note and decisions. Given,
@@ -53,15 +54,14 @@
     /** The file is ready, or the viewer has waited long enough for it: bring it on screen. */
     onReveal?: () => void;
   } = $props();
-  let resolved = $derived(resolvePreview(target));
+  let resolved = $derived(target.kind === "app-preview"
+    ? { href: target.href, label: "App preview", kind: "html" } : resolvePreview(target));
   const desktop = isDesktopWindow();
-
-  // The open viewer covers the whole window, so the sidebar steps aside while it is on screen.
-  $effect(() => { if (revealed) return artifactViewerOpened(); });
 
   /** The frame of an HTML artifact, and where it is in its own history. */
   let containedHref = $state<string | null>(null);
   let frame = $state<HTMLIFrameElement | null>(null);
+  let remote: ReturnType<typeof connectDesktopPreview> | null = null;
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
@@ -76,12 +76,14 @@
     : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
   function back(): void {
-    if (frame && frameState.canGoBack) frameBack(frame, frameState);
+    if (remote && frameState.canGoBack) remote.move("back");
+    else if (frame && frameState.canGoBack) frameBack(frame, frameState);
     else if (containedHref) containedHref = null;
     else history?.back();
   }
   function forward(): void {
-    if (frame && frameState.canGoForward) frameForward(frame);
+    if (remote && frameState.canGoForward) remote.move("forward");
+    else if (frame && frameState.canGoForward) frameForward(frame);
     else history?.forward();
   }
   /** The page the viewer is on, in a browser: Chrome on desktop, a new tab on the web. A
@@ -95,9 +97,21 @@
   function registerFrame(element: HTMLIFrameElement): () => void {
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
-    const stopWatching = watchArtifactFrame(element, {
+    function changed(state: FrameState) { if (frame === element) frameState = state; }
+    const connection = target.kind === "app-preview" && location.protocol === "panels:"
+      ? connectDesktopPreview(element, target.href, { changed, back, forward, close: onClose, sidebar: toggleStageSidebar })
+      : null;
+    remote = connection;
+    const stopWatching = connection?.destroy ?? watchArtifactFrame(element, {
       desktop,
-      changed: (state) => { if (frame === element) frameState = state; },
+      changed,
+      openPreview(url) {
+        if (!wideLayout.current || !history || target.kind === "app-preview") return false;
+        const preview = appPreview(url.href, panelsOrigin());
+        if (!preview) return false;
+        history.follow(preview);
+        return true;
+      },
       link: (action, url) => {
         if (action === "inside") element.contentWindow?.location.assign(url.href);
         else window.open(url.href, "_blank", "noopener");
@@ -117,6 +131,7 @@
       stopWatching();
       stopShared?.();
       if (frame === element) {
+        remote = null;
         frame = null;
         frameState = EMPTY_FRAME_STATE;
       }
@@ -126,7 +141,7 @@
   /** What the viewer shows: the file, then each file it moves to. Back, Forward, Refresh or a
    *  link keep the file on screen while the next one loads, for up to a second, and the next
    *  one then fades in over it. The one that has arrived replaces those under it. */
-  type FileBody = { id: number; key: string; target: ManagedFileTarget; reloadSignal: number; containedHref: string | null; kind: string; first: boolean };
+  type FileBody = { id: number; key: string; target: ViewerTarget; reloadSignal: number; containedHref: string | null; kind: string; first: boolean };
   let nextBodyId = 0;
   let bodyKey = $derived(`${resolved.href}\n${reloadSignal}\n${containedHref ?? ""}`);
   let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
@@ -250,7 +265,12 @@
         <div class="ticket-artifact-file" data-artifact-file use:fileBody={body}
           data-artifact-file-leaving={index < bodies.length - 1 ? "" : undefined} inert={index < bodies.length - 1}>
           <div class="ticket-artifact-file-content">
-            {#if body.containedHref}
+            {#if body.target.kind === "app-preview"}
+              {#key body.key}
+                <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
+                  label="App preview" full registerArtifactFrame={registerFrame} />
+              {/key}
+            {:else if body.containedHref}
               <ManagedHtmlDocument href={body.containedHref} label="Linked page" full registerArtifactFrame={registerFrame} />
             {:else}
               <FileDocument retainWhileSelected target={body.target} reloadSignal={body.reloadSignal} registerArtifactFrame={registerFrame} />

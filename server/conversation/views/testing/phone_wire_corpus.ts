@@ -13,10 +13,9 @@ import {
   message_content_json_entries,
   message_content_from_stored,
 } from '../../message_content.ts';
-import { conversation_event_payload_from_canonical_json } from '../../record/codec.ts';
 import { ConversationStorePrimitives } from '../../record/data/store.ts';
-import { append_projection } from '../data/writer.ts';
 import { encode_wire, read_page } from '../data/storage.ts';
+import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
 import { read_status, type ViewStatusLiveOutput } from '../status.ts';
 
 export const PHONE_WIRE_FIXTURE_PATH = 'ios/PanelsTests/Fixtures/conversation-wire.json';
@@ -153,6 +152,19 @@ const EVENTS: [ConversationEventKind, object][] = [
   ['command_reply', { reply_text: 'Command output' }],
   ['system_notice', { notice_text: 'Notice text' }],
   ['ticket_created', { ticket_id: 't_abc', title: 'New ticket' }],
+  [
+    'proposal_filed',
+    { ticket_id: 't_abc', ticket_title: 'New ticket', field_label: 'What Changes' },
+  ],
+  [
+    'proposal_decided',
+    {
+      ticket_id: 't_abc',
+      ticket_title: 'New ticket',
+      field_label: 'Brief',
+      decision: 'send_back',
+    },
+  ],
   ['background_task_started', { task_id: 'bg1', task_description: 'Long job' }],
   [
     'background_task_ended',
@@ -288,6 +300,46 @@ const EVENTS: [ConversationEventKind, object][] = [
   ],
   ['prompt', prompt('Fourth, still running')],
   ['agent_message', { content: text('Working on it') }],
+  // A Worker step opener: the owner's send-back with a picture, the Chief's approval, the brief.
+  [
+    'prompt',
+    {
+      content: [
+        ...text(
+          'Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\n' +
+            'Chief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief.',
+        ),
+        image,
+      ],
+      sender_label: 'loop',
+      mode: 'steer',
+      sender_message_id: 'm-opener',
+      sender: null,
+      system_generated: true,
+      step_decisions: [
+        {
+          decision: 'send_back',
+          field_label: 'Plan',
+          proposal_id: 2,
+          decided_by: owner,
+          decided_by_label: 'Khushal',
+          note: 'Shorter, please.',
+          attachment_count: 1,
+          worker_text: 'Khushal sent back the Plan proposal #2 with this note:\nShorter, please.',
+        },
+        {
+          decision: 'approve',
+          field_label: 'Wireframe',
+          proposal_id: 1,
+          decided_by: chief,
+          decided_by_label: 'Chief',
+          note: null,
+          attachment_count: 0,
+          worker_text: 'Chief approved the Wireframe proposal.',
+        },
+      ],
+    },
+  ],
 ];
 
 const no_live_output: ViewStatusLiveOutput = {
@@ -323,15 +375,6 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
         [conversation_id, sequence, kind, encoded, 100 + index],
       );
-      append_projection(tx, [
-        {
-          conversation_id,
-          sequence,
-          kind,
-          payload: conversation_event_payload_from_canonical_json(kind, encoded),
-          created_at: 100 + index,
-        },
-      ]);
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [
       EVENTS.length,
@@ -341,13 +384,13 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
   const corpus: Record<string, unknown> = {};
   const wire = (value: unknown) => JSON.parse(encode_wire(value)) as unknown;
   database.read((sql) => {
-    for (const lens of ['focus', 'full'] as const) {
+    for (const lens of CONVERSATION_VIEW_LENSES) {
       for (const stopped of [false, true])
         corpus[`page:${lens}:timeline:stopped=${stopped}`] = wire(
           read_page(sql, conversation_id, lens, { stopped }),
         );
       const scopes = new Map<string, { kind: 'turn' | 'work_group'; key: string }>();
-      for (const either of ['focus', 'full'] as const)
+      for (const either of CONVERSATION_VIEW_LENSES)
         for (const item of read_page(sql, conversation_id, either).items)
           if (item.kind === 'turn' || item.kind === 'work_group')
             scopes.set(`${item.kind}:${item.key}`, { kind: item.kind, key: item.key });

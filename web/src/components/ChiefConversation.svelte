@@ -31,8 +31,8 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
 
-  import type { ManagedFileTarget } from "../lib/filePreview";
-  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ManagedFileTarget | null; onOpenFile?: (file: ManagedFileTarget | null) => void } = $props();
+  import type { ViewerTarget } from "../lib/filePreview";
+  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ViewerTarget | null; onOpenFile?: (file: ViewerTarget | null) => void } = $props();
   const navigation = (() => {
     const value = navigationApplication();
     if (!value) throw new Error("Chief conversation requires the application navigation owner");
@@ -89,7 +89,7 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} place="All projects" signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
+  <HolderPageHeader owner={{kind:"chief"}} place="All projects"
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}Chief of Staff{/snippet}

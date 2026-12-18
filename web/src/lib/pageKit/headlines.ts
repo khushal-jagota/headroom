@@ -8,7 +8,7 @@ export function headlineFor(headlines:readonly HolderHeadline[]|undefined,holder
  return headlines?.find(headline=>headline.holder_kind===holder.kind&&(holder.kind==='chief'||headline.holder_id===holder.id))??null;
 }
 
-/** The sidebar tag and tint. A neutral status shows neither. */
+/** The status tag on a Manager's or the Chief's hover card. A neutral status shows none. */
 export function headlineTag(headline:HolderHeadline|null|undefined):{status:Exclude<HeadlineStatus,'neutral'>;label:string}|null{
  if(!headline||headline.status==='neutral')return null;
  const status=headline.status;

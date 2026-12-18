@@ -16,7 +16,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, ViewPrincipal } from './view/contracts';
+import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -58,6 +58,8 @@ export type TranscriptRow =
        *  clock — or the whole second the row was written in, for the messages whose
        *  senders minted no instant. */
       sentAtUnixMilliseconds: number;
+      /** The decisions and Worker brief of a prompt that opens a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -196,6 +198,9 @@ export type TranscriptRow =
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
+  /** A proposal this agent filed, or a decision it made on one. */
+  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
+  | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
       key: string;
       kind: "turn_ended";
@@ -516,12 +521,6 @@ export function millisecondsUntilNextSecond(
   return 1_000 - pastTheSecond + LIVE_COUNTER_TICK_MARGIN_MILLISECONDS;
 }
 
-/** What a settled turn's fold holds in Focus: only what the turn said on the way to its
- *  answer. Focus never counts or opens tool calls; that work belongs to Full. */
-export function earlierMessagesSentence(messageCount: number): string {
-  return messageCount <= 0 ? "" : `${messageCount} earlier message${messageCount === 1 ? "" : "s"}`;
-}
-
 /** What the seam where the backend cut the thread says. */
 export const CONTEXT_COMPACTED_SENTENCE = "Context compacted";
 
@@ -536,6 +535,16 @@ export function promptLabelFor(
   ownSenderLabel: string | null
 ): string | null {
   return ownSenderLabel !== null && senderLabel === ownSenderLabel ? null : senderLabel;
+}
+
+/** Whether the person wrote this message: it is drawn as their bubble, with its time and
+ *  Copy row. A message from another agent or from Panels is one item row instead. */
+export function isOwnMessage(
+  sender: { kind: string } | null | undefined,
+  senderLabel: string,
+  ownSenderLabel: string | null
+): boolean {
+  return sender?.kind === 'owner' || promptLabelFor(senderLabel, ownSenderLabel) === null;
 }
 
 /** The ask that is waiting for a person right now, as the rows tell it.

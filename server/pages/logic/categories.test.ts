@@ -105,6 +105,7 @@ function project(
     labels?: DatasetReading['labels'];
     ranges?: ReadonlySet<'week' | 'month' | 'all'>;
     now?: number;
+    projects?: ReadonlyMap<string, { name: string; colour: number }>;
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -125,6 +126,7 @@ function project(
     first_date: options.first === null ? null : (options.first ?? '2026-10-28'),
     last_date: options.last ?? '2026-10-29',
     ranges: options.ranges,
+    projects: options.projects,
   });
 }
 const selected = (projection: CategoryChartProjection, id = 'all') =>
@@ -815,7 +817,7 @@ test('headline validation and empty complete periods preserve missing data', () 
   }
 });
 
-test('a legend line chart takes palette hues and dashed lines, and a legend needs a line', () => {
+test('a legend line chart takes palette hues and dashed lines, a legend needs a line, and a chart split by project takes project colours', () => {
   const line = (name: string, extra: object = {}) => ({
     name,
     points: [{ label: 'R1', value: 7 }],
@@ -834,6 +836,61 @@ test('a legend line chart takes palette hues and dashed lines, and a legend need
     validate_chart({ ...chart, series: [line('Overall', { color: 'pink' })] } as never),
   ).toThrow();
   expect(() => validate_chart({ ...chart, kind: 'bar' })).toThrow(/legend needs a line chart/);
+
+  // Distinct risk: a chart split by project must paint each project in its own colour and name
+  // it, matching codes by exact project id only, in every form; any other split is unchanged.
+  const projects = new Map([
+    ['project_panels', { name: 'Panels', colour: 1 }],
+    ['project_wren', { name: 'Wren', colour: 9 }],
+  ]);
+  const by_project: Dataset = { ...dataset(), dimensions: [{ name: 'project', label: 'Project' }] };
+  const rows = ['project_panels', 'project_wren', 'panels', 'tools-repo'].map(
+    (code, index): DatasetRow => ({
+      dimensions: { project: code },
+      values: { n: index + 1, d: 1 },
+    }),
+  );
+  const split_chart = (group_by: string, stacked = true): ChartBlock => {
+    const base = dataset_chart();
+    return { ...base, stacked, binding: { ...base.binding!, group_by } } as ChartBlock;
+  };
+  const read = (block: ChartBlock, definition: Dataset) =>
+    project(block, [result('2026-10-29', rows)], { definition, projects });
+  const parts = [
+    ['category:"panels"', 'panels', null],
+    ['category:"project_panels"', 'Panels', 1],
+    ['category:"project_wren"', 'Wren', 9],
+    ['category:"tools-repo"', 'tools-repo', null],
+  ];
+  // Stacked bars and lines: each series is one part.
+  for (const block of [
+    split_chart('project'),
+    { ...split_chart('project', false), kind: 'line' } as ChartBlock,
+  ]) {
+    const split = read(block, by_project);
+    expect(split.split_by_project).toBe(true);
+    expect(
+      selected(split, 'week').series.map((item) => [item.key, item.label, item.project_colour]),
+    ).toEqual(parts);
+  }
+  // Grouped bars: each bar is one part.
+  const grouped = read(split_chart('project', false), by_project);
+  expect(grouped.split_by_project).toBe(true);
+  expect(
+    selected(grouped, 'week')
+      .series.flatMap((item) => item.points)
+      .map((point) => [point.key, point.label, point.project_colour]),
+  ).toEqual(expect.arrayContaining(parts));
+  expect(selected(grouped, 'week').series.flatMap((item) => item.points)).toHaveLength(4);
+  // The same codes under another dimension name take no project colour.
+  const other: Dataset = { ...dataset(), dimensions: [{ name: 'repo', label: 'Repo' }] };
+  const renamed = rows.map((row) => ({ ...row, dimensions: { repo: row.dimensions.project! } }));
+  const plain = project(split_chart('repo'), [result('2026-10-29', renamed)], {
+    definition: other,
+    projects,
+  });
+  expect(plain.split_by_project).toBeUndefined();
+  expect(selected(plain, 'week').series.every((item) => !('project_colour' in item))).toBe(true);
 });
 
 test('weekly dataset averages and most recent exclude unfinished and missing weeks', () => {

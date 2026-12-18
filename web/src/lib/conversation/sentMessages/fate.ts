@@ -11,6 +11,7 @@ import { messageContentOf, type HeldPrompt, type MessagePiece, type OwnerSendBod
   type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason,
   type SentMessagePiece } from "../wire";
 import type { PendingAttachment } from "../videoUploads/contracts";
+import type { ConversationLens } from "../lens";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import { fateSentence, type RunSelection } from "../composer";
 import { queuedMessageLabel } from "../heldPrompts";
@@ -41,8 +42,8 @@ export type SentMessage = {
   restored: boolean;
   /** Another sender's message, known only from the server's held or pending lists. */
   fromServer?: boolean;
-  /** Whether Focus shows another sender's message. Own messages always show. */
-  inFocusLens?: boolean;
+  /** The lenses that show another sender's message. Own messages always show. */
+  shownInLenses?: readonly ConversationLens[];
   /** The Review composer that sent it, by its draft key. */
   sentFrom?: string;
   /** The conversation it was sent to, or settled in. Null before one exists. */
@@ -183,7 +184,7 @@ export type SentMessageInput =
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. */
   | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
-  | { kind: "view"; conversationId: string; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; focusLens: (prompt: HeldPrompt | PendingMessage) => boolean }
+  | { kind: "view"; conversationId: string; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
@@ -317,7 +318,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
           ? { kind: "uncertain", heldPromptId: held.held_prompt_id }
           : { kind: "held", heldPromptId: held.held_prompt_id, position: queued.indexOf(held) + 1, count: queued.length, queueReason: held.queue_reason };
         place(id, fate, () => ({
-          messageId: id, restored: true, fromServer: true, inFocusLens: input.focusLens(held),
+          messageId: id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(held),
           conversationId: input.conversationId, content: messageContentOf(held), senderLabel: held.sender_label,
           mode: held.requested_mode ?? "queue", sentAtUnixMilliseconds: held.sent_at_unix_milliseconds, fate
         }));
@@ -331,7 +332,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
           const pieces = messageContentOf(pending);
           const attached = pieces.filter((piece): piece is Exclude<MessagePiece, { piece: "text" }> => piece.piece !== "text");
           return {
-            messageId: pending.sender_message_id, restored: true, fromServer: true, inFocusLens: input.focusLens(pending),
+            messageId: pending.sender_message_id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(pending),
             conversationId: input.conversationId,
             // Its files stay at home until delivery. The bubble names them, as a send on its way does.
             content: pieces.filter(piece => piece.piece === "text"),

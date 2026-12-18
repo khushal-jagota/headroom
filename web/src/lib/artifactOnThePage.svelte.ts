@@ -1,6 +1,6 @@
 import { artifactForPressOnThePage, artifactOriginOfPress } from "./managedArtifactPress";
 import { fadeViewer } from "./artifactViewer.svelte";
-import { previewHashHref, type ManagedFileTarget } from "./filePreview";
+import { previewHashHref, type ViewerTarget } from "./filePreview";
 import type { ConversationState } from "./conversation/conversationState";
 
 /** The artifact a pane is showing, and everything that goes with showing it there.
@@ -15,8 +15,8 @@ import type { ConversationState } from "./conversation/conversationState";
  * link show them, and a pane with no address of its own keeps its in the pane.
  */
 export function createArtifactOnThePage(host: {
-  shown: () => ManagedFileTarget | null;
-  keep: (file: ManagedFileTarget | null) => void;
+  shown: () => ViewerTarget | null;
+  keep: (file: ViewerTarget | null) => void;
   conversationState: () => ConversationState;
   dismissConversation: () => void;
   /** The pane this artifact is drawn in, so the keyboard can be given back to something
@@ -35,7 +35,7 @@ export function createArtifactOnThePage(host: {
   /** The artifacts this viewer showed since it opened, in order, and the one it is on. A
    *  link inside the shown artifact adds one; Back and Forward walk them. A frame's own
    *  moves inside one artifact are the frame's history, not these. */
-  let places = $state<ManagedFileTarget[]>([]);
+  let places = $state<ViewerTarget[]>([]);
   let placeIndex = $state(0);
   /** Where the shown artifact is among the places, or -1. The host keeps the artifact, and
    *  something else (the browser's own Back, on the web) can move it to another place. */
@@ -113,7 +113,7 @@ export function createArtifactOnThePage(host: {
       ?.focus({ preventScroll: true });
   }
 
-  function show(file: ManagedFileTarget | null, origin: string | null = null): void {
+  function show(file: ViewerTarget | null, origin: string | null = null): void {
     openedFrom = file && origin ? { file: previewHashHref(file), origin } : null;
     if (file && !host.shown()) {
       whatHadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -134,7 +134,7 @@ export function createArtifactOnThePage(host: {
 
   /** Move the viewer to another artifact without leaving it. The holder's controls stay
    *  under it, as they were for the artifact first opened. */
-  function moveTo(file: ManagedFileTarget, index: number, next: ManagedFileTarget[]): void {
+  function moveTo(file: ViewerTarget, index: number, next: ViewerTarget[]): void {
     if (openedFrom) openedFrom = { file: previewHashHref(file), origin: openedFrom.origin };
     places = next;
     placeIndex = index;
@@ -174,6 +174,11 @@ export function createArtifactOnThePage(host: {
   });
 
   const history = {
+    follow(file: ViewerTarget): void {
+      const index = shownPlace();
+      const previous = index >= 0 ? places.slice(0, index + 1) : [host.shown()!];
+      moveTo(file, previous.length, [...previous, file]);
+    },
     get canGoBack(): boolean {
       return shownPlace() > 0;
     },
@@ -194,7 +199,7 @@ export function createArtifactOnThePage(host: {
   return {
     /** The artifacts this viewer moved through, for its Back and Forward. */
     history,
-    get shown(): ManagedFileTarget | null {
+    get shown(): ViewerTarget | null {
       return host.shown();
     },
     /** What held the link, while the artifact it opened is still the one shown. */
@@ -231,11 +236,7 @@ export function createArtifactOnThePage(host: {
       event.preventDefault();
       // A link inside the shown artifact moves the viewer, and Back returns from it.
       const inside = host.shown() !== null && element?.contains(event.target as Node);
-      const index = shownPlace();
-      if (inside) {
-        const previous = index >= 0 ? places.slice(0, index + 1) : [host.shown()!];
-        moveTo(file, previous.length, [...previous, file]);
-      }
+      if (inside) history.follow(file);
       else show(file, artifactOriginOfPress(event));
     },
     /** Escape closes the artifact, unless the conversation is open over it.

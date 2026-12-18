@@ -156,10 +156,22 @@ export function dump(db: Database): unknown {
   // Compare application rows. Virtual tables and their shadow tables are derived storage.
   return db.read((sql) =>
     sql
-      .all<{ name: string }>(
-        "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      .all<{ name: string; wr: number }>(
+        "SELECT name,wr FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
-      .map((r) => [r.name, sql.all(`SELECT * FROM "${r.name}" ORDER BY rowid`)]),
+      .map(({ name, wr }) => {
+        // WITHOUT ROWID tables use the declared primary key for stable row order.
+        const order = wr
+          ? sql
+              .all<{ name: string }>(
+                'SELECT name FROM pragma_table_info(?) WHERE pk>0 ORDER BY pk',
+                [name],
+              )
+              .map((column) => `"${column.name.replaceAll('"', '""')}"`)
+              .join(',')
+          : 'rowid';
+        return [name, sql.all(`SELECT * FROM "${name.replaceAll('"', '""')}" ORDER BY ${order}`)];
+      }),
   );
 }
 export function manager(db: Database, title: string): string {

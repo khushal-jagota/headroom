@@ -3,6 +3,7 @@ import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { expect, test, vi } from 'vitest';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
+import { decode_notification } from './protocol.ts';
 import { ASK_WITHDRAWAL_TIMEOUT_SECONDS } from './adapter_configuration.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
 import {
@@ -27,6 +28,7 @@ async function setup(
   started: {
     reasoning_effort?: string | null;
     vendor_session_cursor?: string | null;
+    worker?: boolean;
     before_thread?: (methods: string[]) => Promise<void>;
   } = {},
 ) {
@@ -78,7 +80,15 @@ async function setup(
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
     workspace_folder: '/tmp',
     access: ConversationAccess.full,
-    role_materials: null,
+    role_materials: started.worker
+      ? {
+          role_text: 'Worker',
+          identity_environment_variables: [
+            ['PLAN_ACTOR', 'worker'],
+            ['PLAN_TICKET_ID', 'synthetic'],
+          ],
+        }
+      : null,
   });
   const child = new CodexAppServerBackendChild({
     child_processes: new ChildProcesses(),
@@ -773,30 +783,52 @@ test('cancels a pending native admission before stopping the client', async () =
   expect(state.report.mock.calls.some(([, event]) => event instanceof B.TurnEnded)).toBe(false);
 });
 
-// Risk: foreground commands cause wake prompts, or a command outlives its parent unnoticed.
-// Existing coverage proves agents, not commandExecution items that remain inProgress.
-test('reports only commands that outlive their parent and consumes their late terminal item', async () => {
-  const state = await setup();
+// A terminal can survive its turn. The stop must target its process, even with a second
+// command still producing output and a late completion after the termination receipt.
+test('times out only the idle Worker terminal after its turn and consumes late completion once', async () => {
+  const admission = new Deferred<B.TurnToken>();
+  const state = await setup(undefined, () => admission.promise, { worker: true });
+  const hours = 60 * 60 * 1000;
   try {
     const writing = state.prompt();
     await Promise.resolve();
     state.reply(1, { turn: { id: 'root-turn', status: 'inProgress' } });
     await writing;
-    const command = (id: string, status: string) => ({
-      threadId: 'thread',
-      turnId: 'root-turn',
-      item: {
-        type: 'commandExecution',
-        id,
-        command: 'sleep 25',
-        cwd: '/workspace',
-        status,
-        aggregatedOutput: null,
-      },
+    vi.useFakeTimers();
+    const turn = { threadId: 'thread', turnId: 'root-turn' };
+    const command = (id: string, status = 'inProgress') => {
+      const method = status === 'inProgress' ? 'item/started' : 'item/completed';
+      return state.handler.on_notification(
+        method,
+        decode_notification(method, {
+          ...turn,
+          item: {
+            type: 'commandExecution',
+            id,
+            processId: 'native-' + id,
+            command: 'run ' + id,
+            cwd: '/workspace',
+            status,
+            aggregatedOutput: null,
+          },
+        })!,
+      );
+    };
+    const request = state.client.request;
+    vi.spyOn(state.client, 'request').mockImplementation(async (method, params, options) => {
+      if (method !== 'thread/backgroundTerminals/terminate')
+        return request(method, params, options);
+      state.calls.push([method, params]);
+      const id = params?.processId === 'native-idle' ? 'idle' : 'failed';
+      // Real Codex sends the terminal event before its reply, even for an intentional stop.
+      await command(id, 'failed');
+      return { terminated: id === 'idle' };
     });
-    await state.handler.on_notification('item/started', command('foreground', 'inProgress'));
-    await state.handler.on_notification('item/completed', command('foreground', 'completed'));
-    await state.handler.on_notification('item/started', command('background', 'inProgress'));
+    await command('foreground');
+    await command('foreground', 'completed');
+    await command('idle');
+    await command('active');
+    await vi.advanceTimersByTimeAsync(6 * hours);
     expect(
       state.report.mock.calls.some(([, event]) => event instanceof B.BackgroundTaskStarted),
     ).toBe(false);
@@ -809,22 +841,53 @@ test('reports only commands that outlive their parent and consumes their late te
     ).toEqual([
       [
         null,
-        new B.BackgroundTaskStarted({
-          task_id: 'command:background',
-          task_description: 'sleep 25',
-        }),
+        new B.BackgroundTaskStarted({ task_id: 'command:idle', task_description: 'run idle' }),
+      ],
+      [
+        null,
+        new B.BackgroundTaskStarted({ task_id: 'command:active', task_description: 'run active' }),
       ],
     ]);
-    await state.handler.on_notification('item/completed', command('background', 'completed'));
+    await vi.advanceTimersByTimeAsync(5 * hours);
+    const next = {
+      threadId: 'thread',
+      turn: { id: 'next-turn', status: 'inProgress', error: null },
+    };
+    const starting = state.handler.on_notification('turn/started', next);
+    await vi.advanceTimersByTimeAsync(2 * hours);
+    admission.resolve({ conversation_id: 'conversation', turn_number: 2 });
+    await starting;
+    await vi.advanceTimersByTimeAsync(7 * hours);
+    await state.handler.on_notification('turn/completed', {
+      ...next,
+      turn: { ...next.turn, status: 'completed' },
+    });
+    await command('failed');
+    await vi.advanceTimersByTimeAsync(5 * hours);
+    await state.handler.on_notification('item/commandExecution/outputDelta', {
+      ...turn,
+      itemId: 'active',
+      delta: 'next',
+    });
+    const stops = () =>
+      state.calls.filter(([method]) => method === 'thread/backgroundTerminals/terminate');
+    expect(stops()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(hours);
+    expect(stops()).toEqual([
+      ['thread/backgroundTerminals/terminate', { threadId: 'thread', processId: 'native-idle' }],
+      ['thread/backgroundTerminals/terminate', { threadId: 'thread', processId: 'native-failed' }],
+    ]);
+    await command('idle', 'failed');
+    await command('active', 'completed');
     expect(
       state.report.mock.calls.filter(([, event]) => event instanceof B.BackgroundTaskEnded),
     ).toEqual([
-      [
-        null,
-        new B.BackgroundTaskEnded({ task_id: 'command:background', task_status: 'completed' }),
-      ],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:idle', task_status: 'timed_out' })],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:failed', task_status: 'failed' })],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:active', task_status: 'completed' })],
     ]);
   } finally {
+    vi.useRealTimers();
     await state.child.stop();
   }
 });

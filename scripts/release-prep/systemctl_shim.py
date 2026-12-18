@@ -12,6 +12,8 @@ REAL_ENV = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": "/run/user/1000",
             "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "HOME": "/home/vps", "LANG": "C.UTF-8", "MACH_REV": cfg.get("mach_rev", ""), "LIVE_SHA": cfg["live_sha"]}
 if cfg.get("executor_socket"):
     REAL_ENV["REHEARSAL_EXECUTOR_SOCKET"] = cfg["executor_socket"]
+if cfg.get("executor_bind_path"):
+    REAL_ENV["REHEARSAL_EXECUTOR_BIND_PATH"] = cfg["executor_bind_path"]
 
 def log(msg):
     with open(LOG, "a") as f:

@@ -2,6 +2,9 @@ import {
   conversationFileMediaType,
   isSafeConversationFileName
 } from "./conversation/pendingFiles";
+import type { AppPreview } from "./appPreview";
+
+export type ViewerTarget = ManagedFileTarget | AppPreview;
 
 export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
@@ -243,7 +246,8 @@ export function chiefFileTarget(
  * and the Workspace address of a Ticket with an artifact open. One vocabulary, written
  * and read by one pair of functions, so no address can name a file its own way.
  */
-export function previewQuery(target: ManagedFileTarget): string {
+export function previewQuery(target: ViewerTarget): string {
+  if (target.kind === "app-preview") return `source=app&url=${encodeURIComponent(target.href)}`;
   const suffix = (target.htmlSearch ? `&htmlSearch=${encodeURIComponent(target.htmlSearch)}` : "") +
     (target.htmlHash ? `&htmlHash=${encodeURIComponent(target.htmlHash)}` : "");
   if (target.kind === "chief-file") {
@@ -289,7 +293,7 @@ function baseTargetFromPreviewQuery(params: URLSearchParams): ManagedFileTarget 
   return null;
 }
 
-export function previewHashHref(target: ManagedFileTarget): string {
+export function previewHashHref(target: ViewerTarget): string {
   return `#/preview?${previewQuery(target)}`;
 }
 

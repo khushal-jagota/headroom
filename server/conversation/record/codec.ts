@@ -103,6 +103,30 @@ function promptFields(stored: ObjectValue) {
     }),
   };
 }
+function step_decisions(stored: ObjectValue): E.StepDecision[] {
+  if (stored.step_decisions === undefined) return [];
+  return sequence(stored, 'step_decisions').map((value) => {
+    const fields = object(value, 'step decision must be an object');
+    const decided_by = principal(fields, 'decided_by');
+    if (decided_by === null) throw new Error('decided_by must be a principal');
+    const attachment_count = optionalNumber(fields, 'attachment_count', true) ?? 0;
+    if (attachment_count < 0) throw new Error('attachment_count must not be negative');
+    return {
+      decision: choice(
+        text(fields, 'decision'),
+        { approve: 'approve', send_back: 'send_back' } as const,
+        'StepDecision',
+      ),
+      field_label: text(fields, 'field_label'),
+      proposal_id: optionalNumber(fields, 'proposal_id', true),
+      decided_by,
+      decided_by_label: text(fields, 'decided_by_label'),
+      note: optionalText(fields, 'note'),
+      attachment_count,
+      worker_text: text(fields, 'worker_text'),
+    };
+  });
+}
 function mode(stored: ObjectValue) {
   const value = text(stored, 'mode');
   return value === 'run_when_free'
@@ -250,11 +274,14 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'background_task_started':
       return new E.BackgroundTaskStartedEventPayload({
+        run_id: optionalText(stored, 'run_id') ?? undefined,
+        tool_call_id: optionalText(stored, 'tool_call_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
       });
     case 'background_task_ended':
       return new E.BackgroundTaskEndedEventPayload({
+        run_id: optionalText(stored, 'run_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
         task_status: text(stored, 'task_status'),
@@ -266,6 +293,7 @@ export function conversation_event_payload_from_canonical_json(
         reconciles_sequence: optionalNumber(stored, 'reconciles_sequence', true),
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -283,6 +311,7 @@ export function conversation_event_payload_from_canonical_json(
         ...promptFields(stored),
         mode: mode(stored),
         failure_detail: optionalText(stored, 'failure_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_discarded':
       return new E.PromptDiscardedEventPayload({
@@ -466,6 +495,23 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         title: text(stored, 'title'),
       });
+    case 'proposal_filed':
+      return new E.ProposalFiledEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+      });
+    case 'proposal_decided': {
+      const decision = text(stored, 'decision');
+      if (decision !== 'approve' && decision !== 'send_back')
+        throw new Error('proposal decision is not approve or send_back');
+      return new E.ProposalDecidedEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+        decision,
+      });
+    }
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -507,12 +553,18 @@ export function conversation_event_payload_json_object(
     case 'agent_turn_started':
       return { reason: payload.reason, turn_number: payload.turn_number };
     case 'background_task_started':
-      return { task_id: payload.task_id, task_description: payload.task_description };
+      return {
+        task_id: payload.task_id,
+        task_description: payload.task_description,
+        ...(payload.run_id && { run_id: payload.run_id }),
+        ...(payload.tool_call_id && { tool_call_id: payload.tool_call_id }),
+      };
     case 'background_task_ended':
       return {
         task_id: payload.task_id,
         task_description: payload.task_description,
         task_status: payload.task_status,
+        ...(payload.run_id && { run_id: payload.run_id }),
       };
     case 'credential_request':
       return { request: payload.request };
@@ -542,6 +594,21 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+            }
+          : {}),
+        ...((payload.kind === 'prompt' || payload.kind === 'prompt_delivery_uncertain') &&
+        payload.step_decisions.length
+          ? {
+              step_decisions: payload.step_decisions.map((decision) => ({
+                decision: decision.decision,
+                field_label: decision.field_label,
+                proposal_id: decision.proposal_id,
+                decided_by: { kind: decision.decided_by.kind, id: decision.decided_by.id },
+                decided_by_label: decision.decided_by_label,
+                note: decision.note,
+                attachment_count: decision.attachment_count,
+                worker_text: decision.worker_text,
+              })),
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'
@@ -663,6 +730,19 @@ export function conversation_event_payload_json_object(
       };
     case 'ticket_created':
       return { ticket_id: payload.ticket_id, title: payload.title };
+    case 'proposal_filed':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+      };
+    case 'proposal_decided':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+        decision: payload.decision,
+      };
     case 'system_notice':
       return { notice_text: payload.notice_text };
     case 'command_reply':

@@ -42,7 +42,7 @@ test('replay joins live publication without a hole and bounded tails reset safel
       mode: 'queue',
     }),
   ]);
-  let during_replay = true;
+  let during_replay = false;
   const runtime: ConversationViewRuntime = {
     database,
     store,
@@ -62,6 +62,12 @@ test('replay joins live publication without a hole and bounded tails reset safel
       return { running: true, permissions: [], inputs: [] };
     },
   };
+  // The dock hands its turn to the transcript. A commit between subscribe
+  // and snapshot must also invalidate that turn for the first page.
+  const dock = conversation_view_frames(runtime, id, 'focus', false, null, []);
+  await dock.next();
+  await dock.return(undefined);
+  during_replay = true;
   // Each frame as text, so that the assertions read what a subscriber receives.
   const frames = (async function* () {
     for await (const frame of conversation_view_frames(
@@ -80,6 +86,7 @@ test('replay joins live publication without a hole and bounded tails reset safel
     const first = await frames.next();
     expect(first.value).toContain('event: snapshot');
     expect(first.value).toContain('"through_sequence":2');
+    expect(first.value).toContain('During replay');
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');

@@ -229,9 +229,8 @@ test('the screens reach the server through the app, and links leave it', async (
     }, { timeout: WAIT_MS * 3 });
 
     // Links that leave the app go to the browser, and the app stays on its screens.
-    await page.locator('details[data-stage-fold]').evaluate(node => { (node as HTMLDetailsElement).open = true; });
-    const brief = page.locator('details[data-field="brief"]').first();
-    await brief.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    const brief = page.locator('[data-stage-state][data-field="brief"]');
+    await brief.locator('.step').click();
     await brief.locator('[data-markdown-inline-edit] a').click();
     await page.evaluate(() => {
       const link = Object.assign(document.createElement('a'), { href: 'https://example.org/plain-link' });
@@ -633,7 +632,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    await page.getByRole('button', { name: 'Server connection details' }).click();
+    await page.getByRole('button', { name: "Can't reach Panels" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();

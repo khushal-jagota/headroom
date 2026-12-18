@@ -1,4 +1,7 @@
 /** Bounded closures over the shared navigation projection. */
+import { canonical_principal } from '../../agent_identity/data.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { redacted_failure_text } from '../../conversation/logic/backend_events.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type {
   Continuity,
@@ -16,7 +19,7 @@ import { compact, digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
-import type { Key, WindowPosition } from './contracts.ts';
+import type { Key, WindowPosition, WorkingTask, WorkingAgents } from './contracts.ts';
 import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
@@ -312,4 +315,67 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   if (Buffer.byteLength(compact(content)) > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');
   return [sourceCoverage, content];
+}
+
+// A start event gives the task's age. There are no per-task progress events.
+function workingTasks(sql: ReadSql, conversation_id: string): WorkingTask[] {
+  return sql
+    .all<WorkingTask>(
+      `
+    SELECT b.task_description, (
+      SELECT e.created_at FROM conversation_events e
+      WHERE e.conversation_id=b.conversation_id AND e.kind='background_task_started'
+        AND json_extract(e.payload,'$.task_id')=b.task_id
+      ORDER BY e.sequence DESC LIMIT 1
+    ) AS started_at
+    FROM conversation_background_tasks b WHERE b.conversation_id=? ORDER BY b.rowid`,
+      [conversation_id],
+    )
+    .map((task) => ({ ...task, task_description: redacted_failure_text(task.task_description) }));
+}
+
+export function workingAgents(sql: ReadSql): WorkingAgents {
+  continuity(sql);
+  const count = sql.get<{ value: number }>(
+    "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
+  );
+  if (!count) throw new NavigationUnavailable('working count is unavailable');
+  // One row per conversation, including when several owners point to it.
+  const current = sql.all<{ conversation_id: string }>(
+    'SELECT conversation_id FROM navigation_view_current_conversations WHERE working=1 ORDER BY conversation_id',
+  );
+  const agents = current.map(({ conversation_id }) => {
+    const principal = canonical_principal(sql, conversation_id);
+    const owner =
+      principal && principal.kind !== 'owner' && principal.kind !== 'unidentified'
+        ? { kind: principal.kind, id: principal.id }
+        : null;
+    const source = owner && record(sql, [owner.kind, owner.id]);
+    const title = (owner?.kind === 'chief' ? source?.label : source?.title) ?? null;
+    const conversation = record(sql, ['conversation', conversation_id]);
+    const activity = conversation?.attention?.current?.activity ?? null;
+    const machine_id = conversation_machine_id(sql, conversation_id);
+    const machine_name =
+      sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [machine_id])
+        ?.name ?? null;
+    const missing = [];
+    if (!owner) missing.push('owner');
+    else if (title === null) missing.push('title');
+    if (activity === null) missing.push('activity');
+    if (machine_name === null) missing.push('machine');
+    const background_tasks = workingTasks(sql, conversation_id);
+    return {
+      conversation_id,
+      kind: owner?.kind ?? null,
+      id: owner?.id ?? null,
+      title,
+      activity,
+      machine_id,
+      machine_name,
+      reason: missing.length ? `Missing ${missing.join(', ')}` : null,
+      background_task_count: background_tasks.length,
+      background_tasks,
+    };
+  });
+  return { running_conversations: count.value, agents };
 }

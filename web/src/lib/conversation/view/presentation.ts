@@ -37,7 +37,7 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'agent_turn_started': return { ...base, kind: body.kind, reason: body.reason };
         case 'background_task_started': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status, launchesSubagent: body.launches_subagent };
         case 'background_task_ended': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status };
-        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds };
+        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds, workerStep: body.worker_step ?? null };
         case 'prompt_refused': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, reason: body.reason, sentence: refusalSentence(body.reason, body.refusal_detail) };
         case 'prompt_uncertain':
         case 'prompt_discarded': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender };
@@ -53,6 +53,8 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'command_reply': return { ...base, kind: body.kind, replyText: body.reply_text };
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
+        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label };
+        case 'proposal_decided': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, decision: body.decision };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
     }

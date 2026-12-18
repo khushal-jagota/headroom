@@ -8,14 +8,16 @@
   import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import type { UpdateStatus } from "../lib/updates/contracts";
-  import { machineFailureCard, updateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
+  import { machineFailureCard, updateCard, type UpdateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import { RAIL_MOTION } from "../lib/workspaceRailMotion";
 
   let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
-    blocked, actionError, oninstall, onretry }: {
+    blocked, actionError, version = null, oninstall, onretry }: {
     connectionState: ConnectionStatus; navigationHealth?: NavigationHealth; showsSavedSession?: boolean;
     status: UpdateStatus | undefined; presentation: UpdateCardState | null;
     blocked: boolean; actionError: string | null;
+    /** The Mac app's version, which the Updated card names. Null in a browser. */
+    version?: string | null;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
   const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
@@ -59,23 +61,25 @@
     : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
   const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
   let displayedWord = $state<UpdateCardState | "navigation" | null>(null);
-  const desktopUnreachable = $derived(desktop && displayedWord === "unreachable");
   let displayedHealth = $state.raw<ShownHealth>(null);
   let textOut = $state(false);
   // The card follows the displayed word, so its text changes with the crossfade.
   const card = $derived(displayedWord === "machine_failed" ? machineFailureCard(status)
-    : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
+    : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status, version));
   const additionalFailure = $derived(
     (displayedWord === "available" || displayedWord === "mac_available" || displayedWord === "failed") &&
     connectionState === "connected" && !$releaseState.pageBehindServer ? machineFailureCard(status) : null);
-  function activate(): void {
-    if (!card?.action) return;
-    switch (card.action.does) {
-      case "install": oninstall(); break;
-      case "refresh": requestReleaseReload(); break;
-      case "reconnect": retryChangeStream(); break;
-      case "retry": onretry("retry"); break;
-      case "retry_machines": onretry("retry_machines"); break;
+  /** The whole card is the press. The desktop app refreshes on its own, and its lost
+   * connection opens the connection dialog instead of trying at once. */
+  function press(shown: UpdateCard): (() => void) | null {
+    const action = shown.action;
+    if (!action || (desktop && action.does === "refresh")) return null;
+    switch (action.does) {
+      case "install": return oninstall;
+      case "refresh": return requestReleaseReload;
+      case "reconnect": return desktop && displayedWord === "unreachable" ? () => void openReachDialog() : retryChangeStream;
+      case "retry": return () => onretry("retry");
+      case "retry_machines": return () => onretry("retry_machines");
     }
   }
   let open = $state(false);
@@ -207,47 +211,43 @@
   });
 </script>
 
+<!-- One card per message, the height and gaps of the stage cards. A message with an action is one button. -->
+{#snippet row(shown: UpdateCard, extra: Record<string, string | undefined> = {})}
+  {@const action = press(shown)}
+  {#snippet inside()}
+    <span class="status-label swap" data-out={textOut ? "" : undefined}>
+      {#if shown.mark === "done"}
+        <svg class="status-mark status-mark--done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+      {:else if shown.mark === "problem"}
+        <svg class="status-mark status-mark--problem" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg>
+      {/if}
+      <span class="status-word">{shown.word}</span>
+      {#if shown.version}<span class="status-version">{shown.version}</span>{/if}
+    </span>
+    {#if action}
+      <svg class="status-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.25 12A7.25 7.25 0 0 1 6.6 16.85" /><path d="M4.75 12A7.25 7.25 0 0 1 17.4 7.15" /><path d="M17.75 3.75v3.6h-3.6" /><path d="M6.25 20.25v-3.6h3.6" /></svg>
+    {/if}
+  {/snippet}
+  {#if action}
+    <button type="button" class="status-card" data-tone={shown.tone} data-status-action={shown.action?.does} {...extra} onclick={action}>{@render inside()}</button>
+  {:else}
+    <div class="status-card" data-tone={shown.tone} {...extra}>{@render inside()}</div>
+  {/if}
+{/snippet}
+
 <div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={status?.attempt?.attempt_id}
   data-open={open ? "" : undefined} data-closing={closing ? "" : undefined}
   aria-hidden={statusKey === null ? "true" : undefined} style={motionStyle}>
   <div role="status" aria-live="polite" inert={closing ? true : undefined}>
     {#if displayedWord}
-      <div class="status-card" data-state={card?.tone ?? "changing"}
-        data-connection-status data-connection-state={connectionState} data-status-state={presentation ?? "none"}>
-        {#if card}
-          <span class="status-base">
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="status-word swap" data-out={textOut ? "" : undefined}>{card.word}</span>
-            {#if card.action && !desktopUnreachable && !(desktop && card.action.does === "refresh")}
-              <button type="button" class="swap status-action" data-out={textOut ? "" : undefined}
-                data-shell-refresh={card.action.does === "refresh" ? "" : undefined} onclick={activate}>{card.action.label}</button>
-            {/if}
-            {#if desktopUnreachable}
-              <button type="button" class="swap status-info status-info--alone" aria-label="Server connection details" data-out={textOut ? "" : undefined}
-                data-desktop-connection-info onclick={openReachDialog}>i</button>
-            {/if}
-          </span>
-          {#if actionError && !blocked}<span role="alert">{actionError}</span>{/if}
-          {#if card.detail && !desktopUnreachable}<span class="swap status-detail" data-out={textOut ? "" : undefined}>{card.detail}</span>{/if}
-        {/if}
-        {#if displayedHealth}
-          <span class="navigation-health" data-navigation-health={displayedHealth.state} data-state={"changing"}>
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="navigation-health-text"><span>{displayedHealth.state === "saved_session" ? "Showing your last session" : `Navigation ${displayedHealth.state}`}</span>
-            </span>
-          </span>
-        {/if}
-      </div>
-      {#if additionalFailure}
-        <div class="status-card" data-state="wrong">
-          <span class="status-base">
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="status-word">{additionalFailure.word}</span>
-            {#if additionalFailure.action}
-              <button type="button" class="status-action" onclick={() => onretry("retry_machines")}>{additionalFailure.action.label}</button>
-            {/if}
-          </span>
-        </div>
+      {#if additionalFailure}{@render row(additionalFailure)}{/if}
+      {#if card}
+        {@render row(card, { "data-connection-status": "", "data-connection-state": connectionState, "data-status-state": presentation ?? "none" })}
+        {#if actionError && !blocked}<span class="status-error" role="alert">{actionError}</span>{/if}
+      {/if}
+      {#if displayedHealth}
+        {@render row({ word: displayedHealth.state === "saved_session" ? "Showing your last session" : `Navigation ${displayedHealth.state}`, tone: "quiet" },
+          { "data-navigation-health": displayedHealth.state })}
       {/if}
     {/if}
   </div>
@@ -288,43 +288,42 @@
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
   .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--glide-exit); }
+  /* The size and rounding of the stage cards, with the Review card's padding. */
   .status-card {
-    display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); width: 100%; border: 0; font: inherit; text-align: left; padding: var(--space-2); margin-bottom: var(--space-2);
-    border-radius: var(--radius-sm); background: var(--accent-surface); color: var(--accent-text); font-size: var(--type-xs);
+    display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: var(--stage-card-height);
+    padding: 0 13px 0 14px; margin: 0 0 var(--stage-gap); border: 0; border-radius: var(--radius-lg);
+    background-color: var(--surface-rail); color: var(--tone-primary); font: inherit; font-size: var(--type-row); font-weight: 500; line-height: 20px;
+    text-align: left; white-space: nowrap;
     opacity: 0; transform: translateY(var(--space-1));
     transition: opacity var(--glide-fade) var(--glide-enter) var(--glide-delay), transform var(--glide-fade) var(--glide-enter) var(--glide-delay), background-color var(--motion-slow) var(--motion-ease);
   }
+  .status-card[data-tone="update"] { background-color: var(--accent-surface); color: var(--accent-text); }
+  .status-card[data-tone="quiet"] { color: var(--tone-tertiary); font-weight: var(--weight-small); }
+  button.status-card { cursor: pointer; }
+  button.status-card:hover { background-image: var(--interaction-hover); }
+  button.status-card:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
   .status-slot[data-open] .status-card { opacity: 1; transform: none; }
   .status-slot[data-closing] .status-card {
     opacity: 0; transform: translateY(calc(var(--space-1) * -1));
     transition: opacity var(--glide-exit) var(--glide-leave), transform var(--glide-exit) var(--glide-leave);
   }
-  .status-card[data-state="wrong"] { background: var(--error-surface); color: var(--text-strong); }
-  .status-card[data-state="done"] .status-mark { background: var(--accent-done); }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }
-  .status-detail { flex-basis: 100%; }
-  .status-base { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-  .navigation-health { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-  .navigation-health .status-mark { align-self: start; margin-top: .4em; }
-  .navigation-health-text { min-width: 0; overflow-wrap: anywhere; }
-  .status-mark { width: 7px; height: 7px; flex: none; border-radius: var(--radius-pill); background: var(--accent-bright); }
-  .status-card[data-state="wrong"] .status-mark { background: var(--accent-error); }
-  .status-card[data-state="changing"] .status-mark { animation: status-pulse 1.6s var(--motion-ease) infinite; }
-  .navigation-health[data-state="changing"] .status-mark { background: var(--accent-bright); animation: status-pulse 1.6s var(--motion-ease) infinite; }
-  .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .status-action { flex: none; margin-left: auto; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 660; cursor: pointer; }
-  .status-action:hover { text-decoration: underline; }
-  .status-info { flex: none; width: 16px; height: 16px; margin-left: var(--space-1); padding: 0; border: var(--border-hairline) solid currentColor; border-radius: var(--radius-pill); background: transparent; color: inherit; font: 600 10px/14px var(--font-ui); opacity: .75; cursor: pointer; }
-  .status-info--alone { margin-left: auto; }
-  .status-info:hover { opacity: 1; }
-  .status-action:focus-visible, .status-info:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
-  @keyframes status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  @media (max-width: 720px) {
-    .status-card { margin: 0; border-radius: 0; padding: var(--space-3); }
-  }
+  .status-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); overflow: hidden; }
+  .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .status-version { flex: none; color: var(--tone-tertiary); font-weight: var(--weight-small); font-variant-numeric: tabular-nums; }
+  .status-card[data-tone="update"] .status-version { color: color-mix(in srgb, var(--accent-text) 55%, transparent); }
+  .status-mark { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  .status-mark--done { color: var(--accent-done); stroke-width: 1.8; }
+  .status-mark--problem { color: var(--accent-error); stroke-width: 1.6; }
+  /* Drawn like the bottom card's place icons. */
+  .status-glyph { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+    color: var(--tone-secondary); transition: transform var(--motion-enter) var(--motion-ease); }
+  .status-card[data-tone="update"] .status-glyph { color: var(--accent-bright); }
+  button.status-card:hover .status-glyph { transform: rotate(180deg); }
+  .status-error { display: block; margin: calc(var(--space-1) * -1) var(--space-1) var(--stage-gap); color: var(--accent-error); font-size: var(--type-small); white-space: normal; }
   @media (prefers-reduced-motion: reduce) {
-    .status-slot, .status-card, .swap { transition-duration: 0ms; transition-delay: 0ms; }
-    .status-card[data-state="changing"] .status-mark, .navigation-health[data-state="changing"] .status-mark { animation: none; }
+    .status-slot, .status-card, .swap, .status-glyph { transition-duration: 0ms; transition-delay: 0ms; }
+    button.status-card:hover .status-glyph { transform: none; }
   }
 </style>

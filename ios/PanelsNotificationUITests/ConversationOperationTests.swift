@@ -16,7 +16,7 @@ final class ConversationOperationTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         line.tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.readableText("The plan is ready. What should I work on next?").waitForExistence(timeout: 5))
         let input = app.textFields["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
@@ -46,7 +46,7 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
         edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.5)
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].exists, "The short Back swipe must cancel")
+        XCTAssertTrue(app.buttons["conversation-actions"].exists, "The short Back swipe must cancel")
         XCTAssertTrue(app.keyboards.firstMatch.exists, "A canceled Back swipe must retain editing")
         XCTAssertEqual(input.value as? String, "Please check this image.")
         XCTAssertTrue(attachment.exists)

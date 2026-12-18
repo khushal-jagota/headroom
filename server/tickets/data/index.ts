@@ -1,5 +1,5 @@
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
-import { isAbove, requireAbove } from '../../core/authority/service.ts';
+import { isAbove, requireAbove, supervisor } from '../../core/authority/service.ts';
 import { proposalTarget } from '../../core/authority/logic.ts';
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { same_principal } from '../logic/review_transfer.ts';
@@ -9,7 +9,7 @@ import { require_usable_model } from '../../conversation/backend_state.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
-import { PlannerError, OWNER, legacyActor } from '../../core/contracts.ts';
+import { PlannerError, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
@@ -401,6 +401,8 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const ceiling =
     o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
   admission.validate_creation_ceiling(ceiling);
+  if (o.principal.kind === 'ticket')
+    admission.validate_worker_creation(o.brief, ceiling, m, supervisor(tx, o.principal.id));
   const values: Record<string, string> = {},
     approvals: Record<string, TicketFieldApproval> = {};
   let proposal: PendingTicketProposal | null = null;
@@ -413,7 +415,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       proposal = {
         field: 'brief',
         body: o.brief,
-        proposed_by: legacyActor(o.principal),
+        proposed_by: admission.brief_author(o.principal),
         created_at: o.now,
       };
   }
@@ -1077,14 +1079,18 @@ function ticket_turn_refusal(
   ticket_id: string,
   sender: Principal | null,
 ): turns.TurnRefusal | null {
-  const ticket = sql.get<{ stage: string; is_backlogged: number; workflow_json: string }>(
-    'SELECT stage,is_backlogged,workflow_json FROM tickets WHERE id=?',
-    [ticket_id],
-  );
+  const ticket = sql.get<
+    Pick<Stored, 'stage' | 'is_backlogged' | 'workflow_json' | 'pending_proposal'>
+  >('SELECT stage,is_backlogged,workflow_json,pending_proposal FROM tickets WHERE id=?', [
+    ticket_id,
+  ]);
   if (ticket === undefined) return null;
   const workflow = JSON.parse(ticket.workflow_json) as TicketWorkflowDefinition;
   return turns.may_start_turn(
     {
+      awaits_worker_brief_review: admission.brief_from_another_ticket(
+        codec.proposal_from_json(ticket.pending_proposal),
+      ),
       is_terminal: !!workflow.stages?.find((stage) => stage.id === ticket.stage)?.is_terminal,
       is_backlogged: !!ticket.is_backlogged,
       is_blocked: blocks.is_blocked(sql, ticket_id),

@@ -1,10 +1,14 @@
 const { test } = require('node:test');
+const { EventEmitter } = require('node:events');
 const assert = require('node:assert/strict');
 const { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { ScreenStore, hash, verifyPayload } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/store.js'));
 const { ScreenController } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/controller.js'));
+const { observeScreenStart } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/observer.js'));
+const { SCREEN_START_TIMEOUT_MS, WORKSPACE_STABLE_MS, MAX_SCREEN_LOG_BYTES } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
+const loadFailure = { event: 'did-fail-load', code: -20 };
 function payload(text) {
   const bytes = Buffer.from(text);
   const manifest = { version: 1, files: [{ path: 'web/dist/index.html', sha256: hash(bytes) }] };
@@ -79,7 +83,7 @@ function controller(t, overrides = {}) {
     canActivate: () => hasWindow,
     request: async path => { if (path === '/api/meta') reads.meta++; return new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }); },
     requireBridgeVersion: async floor => { calls.push(floor); return allowed; },
-    present: (value, reload) => presentations.push({ value, reload }),
+    present: (value, action) => presentations.push({ value, action }),
     ...overrides,
   };
   return { store, copy, calls, presentations, reads, controller: new ScreenController(store, dependencies),
@@ -109,19 +113,116 @@ test('activation waits for the bridge and a window, binds the release, and never
   host.sha('release-b'); await host.controller.check();
   assert.equal(host.reads.meta - reads, 2);
   assert.equal(host.store.current.appSha, 'release-b');
-  host.controller.failed();
+  host.controller.failed(loadFailure);
   assert.equal(host.store.current.appSha, 'release-a');
-  assert.equal(host.controller.recovery, true);
-  assert.equal(host.presentations.at(-1).value.screenRecovery, true);
+  assert.equal(host.controller.recovery, 'update');
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'update');
   const before = host.calls.length;
   await host.controller.check();
   assert.equal(host.calls.length, before);
   assert.equal(host.store.current.appSha, 'release-a');
   await host.controller.retry();
   assert.equal(host.store.current.appSha, 'release-b');
-  assert.equal(host.controller.recovery, false);
-  assert.equal(host.presentations.at(-1).value.screenRecovery, false);
+  assert.equal(host.controller.recovery, null);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, null);
   assert.equal(host.store.pending, true);
+});
+// Startup rollback cannot prove that a verified workspace survives a late
+// version check, or that another failure waits for an explicit retry.
+test('runtime recovery keeps the active copy and waits for manual retry after one attempt', async t => {
+  const host = controller(t);
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  const active = host.store.current;
+  host.sha('release-b');
+  const probe = host.controller.check();
+  host.controller.failed(loadFailure);
+  await probe;
+  assert.equal(host.controller.awaitingReady, true);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, null);
+  assert.equal(host.presentations.at(-1).action, 'reload');
+  assert.equal(host.store.pending, false);
+  host.controller.failed(loadFailure);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'workspace');
+  const count = host.presentations.length;
+  await host.controller.check();
+  host.controller.failed(loadFailure);
+  assert.equal(host.presentations.length, count);
+  await host.controller.retry();
+  assert.equal(host.controller.awaitingReady, true);
+  assert.equal(host.store.current, active);
+  assert.equal(host.store.rejected, null);
+  host.controller.ready();
+  assert.equal(host.controller.awaitingReady, false);
+  await host.controller.check();
+  assert.equal(host.store.current.appSha, 'release-b');
+});
+// A briefly ready renderer must not feed an endless crash/reload loop.
+test('a second crash soon after ready needs Try again, but a stable workspace can retry automatically', async t => {
+  const host = controller(t);
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  t.mock.timers.enable({ apis: ['Date'] });
+  const exit = { event: 'render-process-gone', reason: 'killed' };
+  host.controller.failed(exit);
+  assert.equal(host.presentations.at(-1).action, 'navigate');
+  host.controller.ready();
+  t.mock.timers.tick(3000);
+  host.controller.failed(exit);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'workspace');
+  await host.controller.retry();
+  host.controller.ready();
+  t.mock.timers.tick(WORKSPACE_STABLE_MS);
+  host.controller.failed(exit);
+  assert.equal(host.controller.reopening, true);
+  assert.equal(host.store.rejected, null);
+});
+// The controller alone cannot distinguish a frame error from a workspace
+// failure, or tell whether the native observer still enforces the deadline.
+test('only a failed main workspace load starts recovery and an unready retry times out', async t => {
+  const host = controller(t);
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  const url = 'panels://app/#/review';
+  const contents = Object.assign(new EventEmitter(), {
+    getURL: () => url,
+    executeJavaScript: async () => false,
+  });
+  const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false });
+  const logs = join(host.store.folder, 'logs');
+  const file = join(logs, 'screen-failures.jsonl');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  observeScreenStart(window, host.controller, logs);
+  const fail = (code, address, main) => contents.emit('did-fail-load', {}, code, '', address, main);
+  const before = host.presentations.length;
+  fail(-20, url, false);
+  fail(-3, url, true);
+  fail(-20, 'panels://app/files/artifact.html', true);
+  fail(-20, 'panels://setup/', true);
+  assert.equal(host.presentations.length, before);
+  assert.equal(existsSync(file), false);
+  fail(-20, url, true);
+  assert.equal(host.presentations.length, before + 1);
+  assert.equal(host.controller.reopening, true);
+  const first = readFileSync(file, 'utf8');
+  const { at, ...record } = JSON.parse(first);
+  assert.ok(Number.isFinite(Date.parse(at)));
+  assert.deepEqual(record, { ...loadFailure, startupPending: false, reopening: false });
+  // Rotate at the deadline without losing the first event.
+  writeFileSync(file, first.padEnd(MAX_SCREEN_LOG_BYTES));
+  contents.emit('did-start-navigation', {}, url, false, true);
+  contents.emit('did-finish-load');
+  await Promise.resolve();
+  t.mock.timers.tick(SCREEN_START_TIMEOUT_MS - 1);
+  assert.equal(host.controller.recovery, null);
+  t.mock.timers.tick(1);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'workspace');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).event, 'timeout');
+  assert.equal(readFileSync(file + '.1', 'utf8').trim(), first.trim());
+  assert.equal(host.store.rejected, null);
 });
 // The store rollback test does not prove that a new controller blocks rejected screens.
 // Reuse its native host and prove the persisted recovery state without an Electron host.
@@ -146,8 +247,8 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   });
   await restarted.connect();
   assert.equal(first.store.rejected, first.copy.digest);
-  assert.equal(restarted.recovery, true);
-  assert.equal(presentations.at(-1).screenRecovery, true);
+  assert.equal(restarted.recovery, 'update');
+  assert.equal(presentations.at(-1).screenRecovery, 'update');
   // A rollback or server change between handoff and confirmation must release the old renderer.
   const changed = controller(t, {
     prepareActivation: async () => { changed.sha('release-after-handoff'); return true; },
@@ -175,7 +276,7 @@ test('a late network result cannot activate after a server change; offline first
   await connecting;
   assert.equal(host.store.current, null);
   assert.equal(host.store.root, host.store.baseline);
-  assert.equal(host.presentations.filter(item => item.reload).length, 0);
+  assert.equal(host.presentations.filter(item => item.action !== 'select').length, 0);
   const offline = controller(t, { request: async () => { throw new Error('offline'); } });
   await offline.controller.connect();
   assert.equal(offline.store.root, offline.store.baseline);

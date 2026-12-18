@@ -1,3 +1,4 @@
+import { noteServerTime } from "./serverClock";
 import { liveRequest } from "./liveRequests";
 import { is_body_read } from '../../../server/core/http/body_reads';
 import type { ClientIdentity } from '../../../server/client_versions/contracts';
@@ -66,6 +67,10 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
     const http = () => fetch(input, {
       ...init, signal,
       ...(local ? { headers: clientIdentityHeaders(init.headers) } : {})
+    }).then(response => {
+      const date = local ? response.headers?.get("date") : null;
+      if (date) noteServerTime(Date.parse(date), "header");
+      return response;
     });
     if (transport === "http") return http();
     return liveRequest(input, init, signal, transport === "identified-send" ? http : undefined) ?? http();

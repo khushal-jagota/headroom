@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack, setContext } from "svelte";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
@@ -20,7 +20,7 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
-  import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
+  import { reviewCardPulses, seamColourOf, seamMoments } from "../lib/stage/seams";
   import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -29,7 +29,7 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
-  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
+  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -149,14 +149,14 @@
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
-    ? { label: NEW_RETURN_LABEL, shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
+    ? { label: NEW_RETURN_LABEL, phoneLabel: 'New', shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
     : null);
   const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass === 'new')
     ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
     : null);
   setContext(REVIEW_PASS_CONTEXT, {
     action: () => pass === 'skipped' ? reviewNew : reviewSkipped && finalSummary && {
-      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`,
+      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`, phoneLabel: `Skipped ${finalSummary.skipped}`,
     },
   });
 
@@ -176,12 +176,9 @@
     return { queries: (ask ? [ask] : []).map(reviewQuestion) };
   });
 
-  // The top line's place: "Review", then where the shown card stands among those in this pass.
-  const placeFacts = $derived.by(() => {
-    const waiting = waitingCards;
-    const at = currentCard ? waiting.findIndex((card) => card.key === currentCard.key) : -1;
-    return at < 0 || showFinal ? ["Review"] : ["Review", `${at + 1} of ${waiting.length}`];
-  });
+  // The top line's place: the shown card's owner, and "Review" on the final page.
+  const placeFacts = $derived(reviewPlaceFacts(showFinal ? null : currentItem,
+    navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).ticketMastheadsById : undefined));
   setContext(REVIEW_PLACE_CONTEXT, { facts: () => placeFacts });
 
   function choiceQueue() {
@@ -360,7 +357,7 @@
     }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'left' : 'drop');
   }
 
-  let heldFile = $state<ManagedFileTarget | null>(null);
+  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
     keep: (file) => { heldFile = file; },
@@ -387,19 +384,26 @@
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
-  // Character (DESIGN.md): the count of cards left, top right; on each move the seams flash full
-  // blue as the next card lands; the final page holds blue seams (full while new cards wait,
-  // dimmed when nothing is new) and the cut-out square.
+  // Character (DESIGN.md): the count of cards left, top right; the seams take each card's project
+  // colour, and pulse in it when the card lands after another card; the final page holds blue
+  // seams (full while new cards wait, dimmed when nothing is new) and the cut-out square.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
+  const projectsForSeams = createQuery(() => queries.projects());
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
     const view = viewKey;
     if (!opened || view === 'none') return;
+    const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
+    const colour = card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null;
     untrack(() => {
+      // A card whose colour is not known yet keeps the colour on screen.
+      if (view === FINAL_VIEW) seamMoments.card(null);
+      else if (colour) seamMoments.card(colour);
       if (seenView !== null && view !== seenView) {
         moved = true;
-        if (view !== FINAL_VIEW) seamMoments.pulse(SEAM_REVIEW, ARRIVAL_DELAY_MS);
+        const cardOf = (key: string) => (key === FINAL_VIEW ? null : key);
+        if (colour && reviewCardPulses(cardOf(seenView), cardOf(view))) seamMoments.pulse(colour, ARRIVAL_DELAY_MS);
       }
       seenView = view;
     });
@@ -408,7 +412,7 @@
     const final = !opened || !showFinal ? null : finalSummary?.new ? "new" : "quiet";
     untrack(() => seamMoments.finalPage(final, moved));
   });
-  $effect(() => () => seamMoments.finalPage(null, true));
+  $effect(() => () => { seamMoments.card(null); seamMoments.finalPage(null, true); });
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;
@@ -472,6 +476,8 @@
     }
     // While the stage picker is open, the keys are its own.
     if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
+    // The full-width viewer hides its decisions. A key must not activate a hidden button.
+    if (artifact.shown && !button?.getClientRects().length) return null;
     return button && !button.disabled ? button : null;
   }
 

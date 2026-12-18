@@ -1,7 +1,8 @@
+import { appPreview, panelsOrigin } from "./appPreview";
 import {
   previewQuery,
   targetFromPreviewQuery,
-  type ManagedFileTarget
+  type ViewerTarget
 } from "./filePreview";
 
 export type WorkspaceView = "tickets" | "managers";
@@ -17,7 +18,7 @@ export type WorkspaceAddress = {
   selection: WorkspaceSelection;
   view: WorkspaceView;
   // The file that the selected Ticket or Chief reader shows in place of its document.
-  openFile: ManagedFileTarget | null;
+  openFile: ViewerTarget | null;
   selectedConversationId?: string | null;
 };
 
@@ -84,7 +85,11 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   const params = new URLSearchParams(query);
   const asked = params.get("view");
   const view = asked === "items" ? "managers" : asked === "tickets" || asked === "managers" ? asked : null;
-  const openFile = selection.kind === "ticket" || selection.kind === "chief" ? targetFromPreviewQuery(params) : null;
+  let openFile: ViewerTarget | null = null;
+  if (selection.kind === "ticket" || selection.kind === "chief") {
+    openFile = params.get("source") === "app"
+      ? appPreview(params.get("url"), panelsOrigin()) : targetFromPreviewQuery(params);
+  }
   return { selection, view: view ?? impliedWorkspaceView(selection), openFile,
     ...(params.get("conversation") ? {selectedConversationId: params.get("conversation")} : {}) };
 }
@@ -92,7 +97,7 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
 export function workspaceAddress(
   selection: WorkspaceSelection,
   view?: WorkspaceView,
-  openFile?: ManagedFileTarget | null,
+  openFile?: ViewerTarget | null,
   selectedConversationId?: string | null
 ): string {
   const path = selectionPath(selection);

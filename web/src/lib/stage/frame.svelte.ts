@@ -6,7 +6,6 @@
  * that changes only the room for the window buttons. */
 import { untrack, type Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
-import { artifactViewerWindow } from "../artifactViewer.svelte";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import type { PageMenuEntry } from "../pageHeader/contracts";
 
@@ -20,21 +19,11 @@ export function isDesktopWindow(): boolean {
 const compactLayout = new MediaQuery(COMPACT_LAYOUT_MEDIA_QUERY, false);
 export const wideLayout = { get current(): boolean { return !compactLayout.current; } };
 
-/** Whether the sidebar is hidden while no artifact is open. Kept for this run of the app
- *  only (owner: not across a restart). */
-const restingSidebar = $state({ hidden: false });
-
-/** Whether the sidebar is hidden. An open artifact covers the whole window, so the sidebar
- *  steps aside for it unless the reader brought it back. */
-export const stageSidebar = {
-  get hidden(): boolean {
-    return artifactViewerWindow.open > 0 ? !artifactViewerWindow.sidebarShown : restingSidebar.hidden;
-  }
-};
+/** The reader's choice lasts for this run of Panels, across pages and previews. */
+export const stageSidebar = $state({ hidden: false });
 
 export function toggleStageSidebar(): void {
-  if (artifactViewerWindow.open > 0) artifactViewerWindow.sidebarShown = !artifactViewerWindow.sidebarShown;
-  else restingSidebar.hidden = !restingSidebar.hidden;
+  stageSidebar.hidden = !stageSidebar.hidden;
 }
 
 /** What the open pages hand to the top line. The newest one shows: a page that arrives while

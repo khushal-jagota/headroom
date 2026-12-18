@@ -1,3 +1,4 @@
+import { read_page } from '../conversation/views/data/storage.ts';
 import {
   for_every_built_in_backend,
   registry_of_factories,
@@ -148,17 +149,14 @@ test('backend news waits for the accepted prompt receipt and each finished reply
         : [],
     ),
   ).toEqual(['before the tool', 'after the tool']);
-  // Full reads these rows on reload. Focus leaves the replies out.
-  expect(
-    f.database.read((sql) =>
-      sql.all(
-        "SELECT row_kind,focus_visible FROM conversation_view_rows WHERE conversation_id='core' AND row_kind='agent_message' ORDER BY sequence",
-      ),
-    ),
-  ).toEqual([
-    { row_kind: 'agent_message', focus_visible: 0 },
-    { row_kind: 'agent_message', focus_visible: 0 },
-  ]);
+  f.database.read((sql) => {
+    const messages = (lens: 'focus' | 'full') =>
+      read_page(sql, 'core', lens).items.filter(
+        (item) => item.kind === 'row' && item.row_kind === 'agent_message',
+      );
+    expect(messages('full')).toHaveLength(2);
+    expect(messages('focus')).toEqual([]);
+  });
   // A recorded reply is not addressed to the owner: no unread mark, so no owner notification.
   expect(
     f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.unread_message),
@@ -679,6 +677,8 @@ function failing_claude(): BackendChildFactory {
         wait_for_user_message_settlement: unreachable,
         interrupt_and_cancel_queued: unreachable,
         interrupt_running_command: unreachable,
+        stop_task: unreachable,
+        task_output_bytes: unreachable,
         apply_reasoning_effort: unreachable,
         async disconnect() {},
       }),

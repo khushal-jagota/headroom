@@ -2,7 +2,6 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
-import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import { conversationMenuRows } from "../src/lib/pageHeader/logic/conversationMenu";
 
 const quiet: ConversationStateFacts = { readOnly: false, activityUncertain: false, activity: "idle", workerSetup: false, elapsed: null };
@@ -94,22 +93,21 @@ describe("the dock's status line", () => {
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
-  // Risk: a running turn with an open ask read "Working" in the dock and on its turn line while
-  // the rest of the app said it waits. Every reader draws the server's one activity.
-  it("says a running turn with an open ask waits, in the dock line, the conversation state and the turn line", () => {
+  // Risk: a running turn with an open ask read "Working" in the dock while the rest of the app
+  // said it waits. Every reader draws the server's one activity. The open row is the open
+  // conversation's only live clock, so it must keep its status, readable, once opened.
+  it("says a running turn with an open ask waits, in the closed and the open dock row and the conversation state", () => {
     for (const waitingFor of ["approval", "answer"] as const) {
       const facts = { ...quiet, activity: "waiting_for_you" as const, waitingFor, elapsed: "41s" };
       const words = waitingFor === "approval" ? "Needs your approval" : "Needs your answer";
-      const readers = {
-        dock: rest(dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" })),
-        state: conversationState(facts).text,
-        turn: render(TurnAnchor, { props: { activity: "waiting_for_you", waitingFor, startedAtUnixMilliseconds: Date.now() - 41_000 } }).body
-      };
+      const dock = dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" });
+      const readers = { closed: rest(dock), open: rest(dock, { opened: true }), state: conversationState(facts).text };
       for (const html of Object.values(readers)) {
         expect(html).toContain(words);
         expect(html).not.toContain("Working");
         expect(html).not.toContain('data-conversation-system-mark="spinner"');
       }
+      expect(readers.open.match(/<span class="c2-rest-status[^>]*>/)?.[0]).not.toContain("aria-hidden");
     }
   });
 });

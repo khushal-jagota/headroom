@@ -61,6 +61,15 @@ test('a download needs ten continuous windowless minutes, reopening resets them,
   assert.equal(installed, 1, 'quit cancels outstanding timer');
 });
 
+function testRun(options) {
+  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
+  return desktopUpdateRun({
+    address: () => 'https://private-test.example',
+    store: { save() {}, clear() {} },
+    ...options,
+  });
+}
+
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
 function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }) {
@@ -171,17 +180,16 @@ test('a compatibility prompt cannot install a candidate below the current bridge
 });
 
 test('one confirmed run waits for its server and selected machine, including across screen reload', async () => {
-  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const target = { machine_id: 'desk', name: 'Desk', changed: true, state: 'available', target_build_id: 'new' };
   const from = { available: { app_sha: 'new-server' }, app_sha: 'old-server', allowed_actions: ['update'], available_machines: [target] };
-  const receipt = { attempt_id: 'selected', state: 'preparing', to_sha: 'new-server' };
+  const receipt = { attempt_id: 'selected', from_sha: 'old-server', deadline_at: null, state: 'preparing', to_sha: 'new-server' };
   const machine = { ...target, attempt_id: 'selected', state: 'updating', build_id: 'old' };
   let status = from;
   let installs = 0;
   const retriedMachines = [];
   const polls = [];
-  const run = desktopUpdateRun({
+  const run = testRun({
     server: () => ({
       status: async () => status,
       install: async (offer) => {
@@ -230,12 +238,11 @@ test('one confirmed run waits for its server and selected machine, including acr
 });
 
 test('initial checks require success for no update and confirmation for a recovered Mac offer', async () => {
-  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   let server = { status: async () => ({ state: 'check_unavailable', available: null }) };
   let checkMac = async () => false;
   let installs = 0;
-  const run = desktopUpdateRun({
+  const run = testRun({
     server: () => server, checkMac: () => checkMac(), changed: () => {},
     installMac: async () => { installs++; return true; },
   });
@@ -268,9 +275,8 @@ test('initial checks require success for no update and confirmation for a recove
 });
 
 test('a Mac-only offer confirms and retries without a server write', async () => {
-  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   let installs = 0;
-  const run = desktopUpdateRun({
+  const run = testRun({
     server: () => ({
       status: async () => ({ state: 'check_unavailable', available: null, allowed_actions: [] }),
       install: async () => assert.fail('Mac-only updates do not start a server attempt'),
@@ -296,12 +302,45 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
   run.stop();
 });
 
+test('Try again from the card confirms on the update page and retries only the failed attempt', async () => {
+  const failed = { attempt_id: 'failed', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
+  const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
+  let status = { state: 'failed', app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], available: null, attempt: failed, machines: [] };
+  const retried = [];
+  let installs = 0;
+  const run = testRun({
+    server: () => ({
+      status: async () => status,
+      install: async () => assert.fail('a retry does not install a new offer'),
+      retry: async prior => {
+        retried.push(prior.attempt_id);
+        status = { ...status, state: 'up_to_date', app_sha: 'next', allowed_actions: [], attempt: replacement };
+        return replacement;
+      },
+    }),
+    checkMac: async () => false,
+    installMac: async () => { installs++; return false; },
+    changed: () => {},
+  });
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'offer');
+  assert.equal(run.view().withServer, true);
+  assert.equal(run.view().serverRetry, true);
+  assert.deepEqual(retried, [], 'opening the page sends nothing');
+  run.confirm();
+  await settle();
+  assert.deepEqual(retried, ['failed']);
+  assert.equal(run.view().phase, 'done');
+  assert.equal(installs, 1);
+  run.stop();
+});
+
 test('Update selects the Mac part from a fresh feed check and keeps the server update independent', async (t) => {
-  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
   const offer = { available: { app_sha: 'next' }, app_sha: 'old', allowed_actions: ['update'] };
-  const receipt = { attempt_id: 'accepted', state: 'done', to_sha: 'next' };
+  const receipt = { attempt_id: 'accepted', from_sha: 'old', deadline_at: null, state: 'done', to_sha: 'next' };
   for (const [mac, name] of [
     ['available', 'one Update includes a Mac release published after the last check'],
+    ['late', 'the final Mac check includes a release after confirmation'],
     ['current', 'one Update finishes with the server when the Mac app is current'],
     ['check_failed', 'a feed failure allows the server update and retries only the Mac'],
   ]) {
@@ -311,7 +350,7 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
       let status = offer;
       let serverInstalls = 0;
       let statusReads = 0;
-      run = desktopUpdateRun({
+      run = testRun({
         server: () => ({
           status: async () => { statusReads++; return status; },
           install: async () => {
@@ -331,14 +370,15 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         if (mac === 'check_failed') harness.feedFails(true);
         await run.loadOffer();
         const warning = mac === 'check_failed' ? 'The Mac app could not check for updates.' : null;
-        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac, warning });
+        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac: mac === 'late' ? 'current' : mac, warning, serverRetry: false });
         assert.equal(serverInstalls, 0);
         run.confirm();
+        if (mac === 'late') harness.releases('0.0.3', 1);
         await settle();
         assert.equal(serverInstalls, 1);
         if (mac === 'check_failed') {
           assert.equal(run.view().phase, 'failed');
-          assert.match(run.view().detail, /Mac app could not check/);
+          assert.match(run.view().detail, /could not download or verify/);
           assert.equal(run.view().retry, true);
           assert.equal(harness.restarts(), 0);
           assert.equal(run.view().status, status);
@@ -352,6 +392,8 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         }
         if (mac === 'current') {
           assert.equal(run.view().phase, 'done');
+          assert.equal(run.result().attemptId, receipt.attempt_id);
+          assert.ok(Number.isFinite(run.result().completedAt));
           assert.equal(harness.restarts(), 0);
         } else {
           assert.deepEqual(harness.requests.map(candidate => candidate.version), ['0.0.3']);
@@ -362,5 +404,399 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         harness.updater.stop();
       }
     });
+  }
+});
+
+// Use the real atomic files with a fictional Electron userData folder.
+function diskStore(t) {
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const folder = mkdtempSync(join(require('node:os').tmpdir(), 'confirmed-update-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const Module = require('node:module');
+  const load = Module._load;
+  const build = process.env.PANELS_DESKTOP_TEST_BUILD;
+  const json = join(build, 'stored_json.js');
+  const store = join(build, 'updates/store.js');
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === json && request === 'electron') return { app: { getPath: () => folder } };
+    return load.call(this, request, parent, ...rest);
+  };
+  try {
+    delete require.cache[json];
+    delete require.cache[store];
+    return require(store).updateStore;
+  } finally {
+    Module._load = load;
+  }
+}
+
+const home = 'https://fictional.example';
+function savedRun() {
+  return {
+    version: 1, savedAt: Date.now(), address: home, retryStep: null, step: 'server', macTarget: null, failure: null,
+    server: { from: 'old', to: 'next', priorAttempt: 'prior', receipt: 'receipt',
+      deadline: null, machines: [{ machine_id: 'desk', target_build_id: 'new' }], minimumBridge: 3 },
+  };
+}
+
+// Drive the real startup decision and controller with a window that emits only the events under test.
+function firstLaunch(t, record) {
+  const { EventEmitter } = require('node:events');
+  const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [];
+  const run = testRun({
+    address: () => home,
+    store: { load: () => record },
+    server: () => ({ status: () => { events.push('resume'); return new Promise(() => {}); } }),
+  });
+  run.restore('0.0.1');
+  const window = new EventEmitter();
+  window.show = () => events.push('show');
+  const workspace = Promise.withResolvers();
+  let ready;
+  const launch = openFirstWindow(run, (url, resume) => {
+    events.push(url);
+    ready = showWhenReady(window, false, resume);
+  }, () => {
+    events.push('connect');
+    return workspace.promise;
+  });
+  return {
+    events, window, run, ready: () => ready(),
+    connected: () => { workspace.resolve('panels://app/'); return launch; },
+  };
+}
+
+test('a restored step opens before the workspace connects and appears before recovery', async t => {
+  const page = firstLaunch(t, { ...savedRun(), step: 'machines' });
+  page.window.emit('ready-to-show');
+  assert.deepEqual(page.events, ['panels://update/', 'connect']);
+  await page.run.loadOffer();
+  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null, startedAt: page.run.view().startedAt, serverAnswers: false });
+  page.ready();
+  await page.connected();
+  t.mock.timers.runAll();
+  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+});
+
+test('a silent update page cannot hide the window or stall recovery', t => {
+  const page = firstLaunch(t, savedRun());
+  t.mock.timers.tick(2_000);
+  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+  page.ready(); // A late renderer must not start another recovery.
+  assert.equal(page.events.length, 4);
+});
+
+test('ordinary startup waits for both the workspace and ready-to-show', async t => {
+  const page = firstLaunch(t, null);
+  assert.deepEqual(page.events, ['connect']);
+  await page.connected();
+  t.mock.timers.runAll();
+  assert.deepEqual(page.events, ['connect', 'panels://app/']);
+  page.window.emit('ready-to-show');
+  assert.deepEqual(page.events, ['connect', 'panels://app/', 'show']);
+});
+
+test('quit before receipt, machine retry and Mac handoff survive separate launches with one install', async t => {
+  const store = diskStore(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const expected = savedRun();
+  const receipt = { from_sha: 'old', to_sha: 'next', attempt_id: 'receipt', state: 'done', deadline_at: null };
+  const machine = { machine_id: 'desk', attempt_id: 'receipt', state: 'failed', can_retry: true, name: 'Desk' };
+  let status = {
+    app_sha: 'old', attempt: { ...receipt, attempt_id: 'prior' }, allowed_actions: ['update'],
+    available: { app_sha: 'next', compatibility: { desktop_shell: { minimum_bridge_version: 3 } } },
+    available_machines: [{ ...expected.server.machines[0], changed: true }],
+  };
+  let posts = 0, retries = 0, handoffs = 0;
+  const launch = (version = '0.0.1') => {
+    const run = testRun({
+      address: () => home, store,
+      server: () => ({
+        status: async () => status,
+        install: async () => {
+          posts++;
+          assert.deepEqual(store.load(home), { ...expected, server: { ...expected.server, receipt: null } });
+          return new Promise(() => {});
+        },
+        retryMachine: async row => {
+          assert.equal(row.machine_id, 'desk');
+          retries++;
+          status.machines = [{ ...machine, state: 'current', build_id: 'new' }];
+        },
+      }),
+      checkMac: async () => false,
+      installMac: async (floor, remember) => {
+        assert.equal(floor, 3);
+        remember('0.0.10');
+        assert.equal(store.load(home).macTarget, '0.0.10');
+        handoffs++;
+        return true;
+      },
+      changed: () => {},
+    });
+    run.restore(version);
+    return run;
+  };
+  let run = launch();
+  await run.loadOffer();
+  run.confirm();
+  run.stop();
+  run = launch();
+  assert.equal(run.current(), true);
+  // A relaunch waits for the server before it names a step.
+  assert.deepEqual(run.view(), { phase: 'running', step: 'server', status: null, startedAt: run.view().startedAt, serverAnswers: false });
+  status = { app_sha: 'next', writes_admitted: true, attempt: receipt, machines: [machine] };
+  run.resume();
+  await settle();
+  assert.equal(store.load(home).server.receipt, 'receipt');
+  assert.equal(store.load(home).retryStep, 'machines');
+  run.stop();
+  run = launch();
+  assert.equal(run.view().phase, 'failed');
+  assert.equal(run.view().status, null);
+  run.resume();
+  await settle();
+  assert.equal(retries, 0);
+  await run.retry();
+  await settle();
+  assert.equal(retries, 1);
+  assert.equal(handoffs, 1);
+  assert.equal(posts, 1);
+  run.stop();
+  run = launch('0.0.9');
+  assert.match(run.view().detail, /0\.0\.9 instead of 0\.0\.10/);
+  assert.equal(run.result(), null);
+  assert.equal(run.view().retry, true);
+  run.stop();
+  run = launch('0.0.10');
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: Date.now() });
+  assert.equal(run.current(), false);
+  assert.equal(store.load(home), null);
+});
+
+test('another server never inherits a run and an expired record clears before any request', t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  for (const address of ['https://other.example', home]) {
+    if (address === home) record.server.deadline = '2001-01-01T00:00:00Z';
+    store.save(record);
+    const run = testRun({ store, address: () => address, server: () => assert.fail('unexpected request') });
+    run.restore('0.0.1');
+    run.resume();
+    assert.equal(run.current(), false);
+    assert.deepEqual(run.view(), { phase: 'unavailable', status: null });
+    assert.deepEqual(store.load(home), address === home ? null : record);
+  }
+});
+
+test('the first reply from a superseding build clears the cover without an install', async t => {
+  const store = diskStore(t);
+  store.save(savedRun());
+  let reads = 0;
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    server: () => ({ status: async () => { reads++; return { app_sha: 'newer' }; } }),
+  });
+  run.restore('0.0.1');
+  assert.equal(run.current(), true);
+  run.resume();
+  await settle();
+  assert.equal(reads, 1);
+  assert.equal(run.current(), false);
+  assert.equal(run.view().phase, 'done');
+  assert.equal(store.load(home), null);
+});
+
+test('a missing reply cannot trap the user and a previous attempt cannot satisfy the press', async t => {
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const store = diskStore(t);
+  const record = savedRun();
+  record.server.receipt = null;
+  store.save(record);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  let offline = true;
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    delay: async () => t.mock.timers.tick(UPDATE_WAIT_MS),
+    server: () => ({ status: async () => {
+      if (offline) throw new UpdateConnectionError('offline');
+      return { app_sha: 'next', attempt: { attempt_id: 'prior', from_sha: 'old', to_sha: 'next' } };
+    } }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  assert.equal(run.view().detail, 'offline');
+  assert.equal(run.view().retry, true);
+  offline = false;
+  await run.retry();
+  await settle();
+  assert.match(run.view().detail, /different update attempt/);
+  assert.equal(run.dismiss(), true);
+  assert.equal(store.load(home), null);
+});
+
+test('a lost receipt that already expired clears without a Mac install', async t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  record.server.receipt = null;
+  store.save(record);
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    server: () => ({ status: async () => ({
+      app_sha: 'next', writes_admitted: true,
+      attempt: { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: '2001-01-01T00:00:00Z' },
+      machines: [{ attempt_id: 'receipt', machine_id: 'desk', state: 'current', build_id: 'new' }],
+    }) }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  assert.equal(run.current(), false);
+  assert.equal(store.load(home), null);
+});
+
+test('a reachable server with a stalled machine offers retry and exit', async t => {
+  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const store = diskStore(t);
+  store.save({ ...savedRun(), step: 'machines' });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    delay: async () => t.mock.timers.tick(UPDATE_WAIT_MS),
+    server: () => ({ status: async () => ({
+      app_sha: 'next', writes_admitted: true,
+      attempt: { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: null },
+      machines: [{ attempt_id: 'receipt', machine_id: 'desk', state: 'waiting' }],
+    }) }),
+  });
+  run.restore('0.0.1');
+  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null, startedAt: run.view().startedAt, serverAnswers: false });
+  run.resume();
+  await settle();
+  assert.match(run.view().detail, /selected machines/);
+  assert.equal(run.view().retry, true);
+  assert.equal(run.dismiss(), true);
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: null });
+});
+
+test('only install uses Node fetch and a disconnect after headers counts as a lost reply', async t => {
+  const Module = require('node:module');
+  const load = Module._load;
+  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/server.js');
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const nativeFetch = t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
+  }));
+  const electronFetch = t.mock.fn(async () => ({ ok: true, json: async () => ({ app_sha: 'next' }) }));
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === path && request === 'electron') return { net: { fetch: electronFetch } };
+    if (parent?.filename === path && request === '../client_identity') return { desktopIdentityHeaders: () => ({}) };
+    return load.call(this, request, parent, ...rest);
+  };
+  try {
+    const api = require(path).desktopUpdateServer(home);
+    await assert.rejects(api.install({ app_sha: 'old', available: { app_sha: 'next' } }, new AbortController().signal),
+      UpdateConnectionError);
+    const signal = new AbortController().signal;
+    assert.equal((await api.status(signal)).app_sha, 'next');
+    await api.retry({ attempt_id: 'old', from_sha: 'old' }, signal);
+    await api.retryMachine({ attempt_id: 'old', machine_id: 'desk' }, signal);
+    assert.equal(nativeFetch.mock.callCount(), 1);
+    assert.deepEqual(electronFetch.mock.calls.map(call => call.arguments[1].method), ['GET', 'POST', 'POST']);
+  } finally {
+    Module._load = load;
+  }
+});
+
+test('a saved server retry survives quit before dispatch and never repeats after acceptance', async t => {
+  const store = diskStore(t);
+  store.save(savedRun());
+  const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
+  const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
+  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], attempt: failed };
+  let retries = 0, installs = 0, paused = false;
+  const launch = () => {
+    const run = testRun({
+      address: () => home, store, changed: () => {},
+      server: () => ({
+        status: async () => paused ? new Promise(() => {}) : current,
+        install: async () => { installs++; },
+        retry: async prior => {
+          assert.equal(prior.attempt_id, failed.attempt_id);
+          retries++;
+          current = { app_sha: 'next', writes_admitted: true, attempt: replacement,
+            machines: [{ machine_id: 'desk', attempt_id: 'replacement', state: 'current', build_id: 'new' }] };
+          return new Promise(() => {}); // Quit again after acceptance, before receipt.
+        },
+      }),
+      installMac: async () => false,
+    });
+    run.restore('0.0.1');
+    run.resume();
+    return run;
+  };
+  let run = launch();
+  await settle();
+  assert.equal(run.view().phase, 'failed');
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(retries, 0, 'a saved failure alone does not authorize retry');
+  paused = true;
+  await run.retry();
+  run.stop();
+  assert.equal(store.load(home).server.receipt, null);
+  assert.equal(store.load(home).server.priorAttempt, failed.attempt_id);
+  assert.equal(retries, 0);
+  paused = false;
+  run = launch();
+  await settle();
+  assert.equal(retries, 1);
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(run.view().phase, 'done');
+  assert.equal(retries, 1);
+  assert.equal(installs, 0);
+  assert.equal(store.load(home), null);
+});
+
+test('a confirmation without a receipt expires in one day even if file removal fails', t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  record.server.receipt = null;
+  record.savedAt -= 24 * 60 * 60 * 1000;
+  store.save(record);
+  const warning = t.mock.method(console, 'warn', () => {});
+  const blocked = { ...store, clear() { throw new Error('EPERM'); } };
+  for (const files of [blocked, store]) {
+    const run = testRun({ address: () => home, store: files });
+    run.restore('0.0.1');
+    run.resume();
+    assert.equal(run.current(), false);
+    assert.equal(run.view().phase, 'unavailable');
+  }
+  assert.equal(warning.mock.callCount(), 1);
+  assert.equal(store.load(home), null);
+});
+
+test('malformed records cannot activate the cover or authorize an install', t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  for (const change of [
+    { savedAt: 'yesterday' }, { step: 'unknown' }, { server: null },
+    { server: { ...record.server, machines: [null] } },
+    { server: { ...record.server, minimumBridge: '3' } },
+    { step: 'mac', macTarget: {} }, { failure: { phase: 'running' } },
+  ]) {
+    store.save({ ...record, ...change });
+    const run = testRun({ address: () => home, store });
+    run.restore('0.0.1');
+    assert.equal(run.current(), false);
+    assert.equal(run.view().phase, 'unavailable');
   }
 });
