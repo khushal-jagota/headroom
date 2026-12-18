@@ -8,7 +8,14 @@ publish:
     owner: khushal-jagota
     repo: panels
 mac:
+  # scripts/app-icons/make_app_icons.py compiles both files with actool. macOS draws the
+  # asset catalog's icon, named in CFBundleIconName. icon.icns is actool's fallback.
   icon: resources/icon.icns
+  extraResources:
+    - from: resources/Assets.car
+      to: Assets.car
+  extendInfo:
+    CFBundleIconName: Panels
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity
