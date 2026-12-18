@@ -333,9 +333,9 @@
   --focus-pulse-2-track: #0c7a44;
   --focus-pulse-2-knob: #f0418a;
   --focus-pulse-2-stop: rgb(240 65 138 / 62%);
-  /* Inline links in text: pink at rest, a cobalt block with white words on hover. */
-  --link-ink: #ff5fa2;
-  --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
+  /* Inline links in text: rose at rest, a cobalt block with white words on hover. */
+  --link-ink: #de90ab;
+  --link-underline: color-mix(in srgb, #de90ab 60%, transparent);
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
   /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named

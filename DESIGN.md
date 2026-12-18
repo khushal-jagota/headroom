@@ -132,7 +132,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
   the phone too), and a cut-out square in one of five designed spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
-  Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
+  Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
