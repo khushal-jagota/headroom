@@ -6,8 +6,8 @@ The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
-The app icon is the deadpan helmet. `scripts/app-icons/make_app_icons.py` makes
-it, with its dark and tinted versions, from the master picture in that folder,
+`scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
+versions when the art allows, from a master picture in that folder,
 together with the Mac and web icons and the update-flow picture. The 1024×1024
 PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
 `AppIcon` for the Panels target.

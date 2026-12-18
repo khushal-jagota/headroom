@@ -9,8 +9,11 @@ because the Mac icon needs iconutil. Requires Pillow.
 The written files are committed build inputs; nothing else needs Python.
 """
 
+import base64
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +26,7 @@ APP_ICON_SET = ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset"
 UPDATE_ICON = ROOT / "ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
 DESKTOP = ROOT / "desktop/resources"
 STATIC = ROOT / "static"
+SITE = ROOT / "site/index.html"
 CANVAS = 1024
 LANCZOS = Image.Resampling.LANCZOS
 
@@ -181,6 +185,18 @@ def main(name):
         STATIC / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32)],
         append_images=[small(art, config["small_crop"], 16)],
     )
+
+    # The landing page is one self-contained file: its favicon and masthead mark are inline.
+    picture = BytesIO()
+    art.crop(config["small_crop"]).resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
+    inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
+    page = SITE.read_text()
+    page, count = re.subn(
+        r'(<link rel="icon" href="|<header class="mast"><img src=")data:image/[a-z]+;base64,[A-Za-z0-9+/=]+',
+        lambda match: match.group(1) + inline, page,
+    )
+    assert count == 2, f"expected the favicon and masthead mark in {SITE}, found {count}"
+    SITE.write_text(page)
 
 
 if __name__ == "__main__":
