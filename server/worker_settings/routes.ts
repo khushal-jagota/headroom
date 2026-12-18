@@ -13,6 +13,7 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
+import { parse_avatar_choice, set_chief_avatar } from '../managers/avatars.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -56,6 +57,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/workers/chief-of-staff/recap', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     return service.update_chief_recap(database, request.body, services.clock.nowUnix());
+  });
+  app.put('/workers/chief-of-staff/avatar', (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    if (Object.keys(request.body).join(',') !== 'avatar')
+      throw new PlannerError('validation', 'Chief avatar requires exactly one avatar');
+    const avatar = parse_avatar_choice(request.body.avatar);
+    return database.write((tx) => set_chief_avatar(tx, avatar));
   });
   app.put('/workers/chief-of-staff/launch-defaults', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

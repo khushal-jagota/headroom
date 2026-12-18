@@ -9,23 +9,29 @@
   import { railFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
-  import { colourStep } from "../lib/stage/seams";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../lib/queryCatalogue";
+  import { shownAvatar } from "../lib/avatars/avatars.svelte";
+  import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
-  let { suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, href, ticketHref, title, projectColour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+  let { suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, href, ticketHref, title, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
     suppressBackgroundPreview?: boolean;
     scrollCoordinator?:ScrollWindowCoordinator;scrollPublicationId?:number|null;
     navigationWindow?:ViewWindow;onWindow?:(anchor:string,direction:'before'|'after')=>void;
     id: string;
     /** The address of this Manager's or the Chief's page, and of each of its Tickets' pages. */
     href: string; ticketHref: (id: string) => string;
-    /** The project's colour, as the gutter takes it (lib/stage/seams.ts); null shows no mark. */
-    title: string; projectColour?: string | null; chief?: boolean; signal?: Partial<ConversationSignal>; conversationId?: string | null; selected: boolean;
+    title: string; chief?: boolean; signal?: Partial<ConversationSignal>; conversationId?: string | null; selected: boolean;
     selectedTicketId: string | null; groups: WorkspaceTicketGroup[];
     onSelect: () => void; onTicket: (id: string) => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
+  // The 40 px avatar leads the name once the avatars are read; until then the name starts at the edge.
+  const avatars = createQuery(() => queries.avatars());
+  const owner = $derived(chief ? { kind: "chief" as const } : { kind: "manager" as const, id });
+  const marked = $derived(Boolean(shownAvatar(avatars.data, owner)));
   // A card that shows no rows (Managers only, Focus with nothing left, or no Tickets) is its header alone.
   let bare = $derived(focusVisibleGroups(groups, railFocus.setting).length === 0);
   // The header's preview input. Each Ticket row's input lives in TicketGroups.
@@ -36,9 +42,9 @@
 <div class="manager-card-slot">
 <section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" class:chief class:selected class:bare data-manager={chief ? undefined : id}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+  <div class="identity" class:marked data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => input().focus(event)} onblur={(event) => input().leave(event)}>
-      <span class="item-title" class:marked={Boolean(projectColour)} style:--mark-rest={projectColour ? colourStep(projectColour, "rest") : null} style:--mark-lit={projectColour ? colourStep(projectColour, "lit") : null}>{#if projectColour}<span class="project-mark" data-project-mark aria-hidden="true"></span>{/if}{title}</span>
+      <span class="item-title" class:marked>{#if marked}<FeltAvatar {owner} size={40} role="mini" class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
       <ConversationSignalMark {signal} {conversationId} />
     </a>
   </div>
@@ -79,16 +85,18 @@
      It rests dim unless it needs the person (an unread message for them); the pointer on its
      header, keyboard focus on it, or its own page open brings it to full brightness. */
   .item-title { grid-column:1; min-width:0; overflow-wrap:anywhere; font-size:var(--type-rail-title); font-weight:var(--weight-title); line-height:var(--rail-title-line); letter-spacing:-0.014em; color:var(--rail-tone-title); transition:color var(--motion-fast) var(--motion-ease); }
-  /* The mark: a rounded square in the project's colour at its rest step (DESIGN.md, "Colour steps"), set in
-     the name's line and centred on its capitals. It reaches --rail-mark-over
-     past them above and below and never makes the line taller. Wrapped lines hang under the
-     name's first letter, clear of the mark. */
-  .item-title.marked { --mark-size:calc(round(1cap, 1px) + 2 * var(--rail-mark-over)); --mark-room:calc(var(--mark-size) + var(--space-2)); padding-left:var(--mark-room); text-indent:calc(-1 * var(--mark-room)); }
-  .project-mark { display:inline-block; width:var(--mark-size); height:var(--mark-size); margin-right:var(--space-2); vertical-align:calc(-1 * var(--rail-mark-over)); border-radius:var(--radius-sm); text-indent:0; background:var(--mark-rest); transition:background-color var(--motion-fast) var(--motion-ease); }
-  /* The name and its mark light together, the mark at its colour's lit step: an unread message
-     for you, the pointer on its header, keyboard focus on it, or its own page open. */
+  /* The avatar (Felt 2): 40 px before the name, centred on the header, which grows to 52 px
+     (6 px above and below). A wrapped name stays in its own column, clear of the avatar. */
+  .identity.marked { padding-block:var(--button-gap); }
+  .identity.marked .item-head { min-height:var(--page-ring-size); align-items:center; }
+  .identity.marked .item-head > :global(.conversation-signal-marks) { align-self:center; }
+  .item-title.marked { display:grid; grid-template-columns:var(--page-ring-size) minmax(0,1fr); column-gap:var(--space-2); align-items:center; }
+  .item-title :global(.rail-avatar) { opacity:.94; transition:opacity var(--motion-base); }
+  /* The name and its avatar light together: an unread message for you, the pointer on its
+     header, keyboard focus on it, or its own page open. */
   .item-head[data-unread="true"] .item-title, .identity:hover .item-title, .item-head:focus-visible .item-title, .item-head[aria-current="page"] .item-title { color:var(--rail-tone-title-bright); }
-  .item-head[data-unread="true"] .project-mark, .identity:hover .project-mark, .item-head:focus-visible .project-mark, .item-head[aria-current="page"] .project-mark { background-color:var(--mark-lit); }
+  .item-head[data-unread="true"] .item-title :global(.rail-avatar), .identity:is(:hover, :focus-within) .item-title :global(.rail-avatar), .item-head[aria-current="page"] .item-title :global(.rail-avatar) { opacity:1; }
+  @media (prefers-reduced-motion: reduce) { .item-title :global(.rail-avatar) { transition:none; } }
   /* A Manager's name is bright under staging's condition alone: an unread message for you, the
      pointer on its header, or its own page open. Being inside it (one of its items open) has
      no mark of its own: only the open item is lit (owner). */
