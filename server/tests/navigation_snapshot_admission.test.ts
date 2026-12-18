@@ -965,11 +965,19 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     ]);
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    // The gutter paints each card in its project's colour. A settled Manager's Ticket keeps the
+    // Manager's project, and the Chief's card has none (the Chief's yellow).
     expect(ticketEntries()[0]).toMatchObject({
       id: childProp.id,
+      project_id: 'project_vylo',
       proposal: { ticket_id: childProp.id },
       messages: [],
       ask: null,
+    });
+    const queue = f.database.read(read_review_queue);
+    expect(queue.entries.find((entry) => entry.kind === 'conversation')).toMatchObject({
+      owner_kind: 'chief',
+      project_id: null,
     });
     expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
     expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);

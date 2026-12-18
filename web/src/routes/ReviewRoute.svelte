@@ -20,7 +20,7 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
-  import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
+  import { reviewCardPulses, seamColourOf, seamMoments } from "../lib/stage/seams";
   import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -384,19 +384,26 @@
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
-  // Character (DESIGN.md): the count of cards left, top right; on each move the seams flash full
-  // blue as the next card lands; the final page holds blue seams (full while new cards wait,
-  // dimmed when nothing is new) and the cut-out square.
+  // Character (DESIGN.md): the count of cards left, top right; the seams take each card's project
+  // colour, and pulse in it when the card lands after another card; the final page holds blue
+  // seams (full while new cards wait, dimmed when nothing is new) and the cut-out square.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
+  const projectsForSeams = createQuery(() => queries.projects());
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
     const view = viewKey;
     if (!opened || view === 'none') return;
+    const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
+    const colour = card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null;
     untrack(() => {
+      // A card whose colour is not known yet keeps the colour on screen.
+      if (view === FINAL_VIEW) seamMoments.card(null);
+      else if (colour) seamMoments.card(colour);
       if (seenView !== null && view !== seenView) {
         moved = true;
-        if (view !== FINAL_VIEW) seamMoments.pulse(SEAM_REVIEW, ARRIVAL_DELAY_MS);
+        const cardOf = (key: string) => (key === FINAL_VIEW ? null : key);
+        if (colour && reviewCardPulses(cardOf(seenView), cardOf(view))) seamMoments.pulse(colour, ARRIVAL_DELAY_MS);
       }
       seenView = view;
     });
@@ -405,7 +412,7 @@
     const final = !opened || !showFinal ? null : finalSummary?.new ? "new" : "quiet";
     untrack(() => seamMoments.finalPage(final, moved));
   });
-  $effect(() => () => seamMoments.finalPage(null, true));
+  $effect(() => () => { seamMoments.card(null); seamMoments.finalPage(null, true); });
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;
