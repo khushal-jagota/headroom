@@ -859,18 +859,19 @@ test('iPhone confirmation updates an open Mac with an unsaved draft', async t =>
       let run = harness.start();
       await settle();
       const attempt = confirmedAttempt({}, { client: { kind, device_id: `owner-${kind}`, version: '1' } });
+      // While the server installs, the screens show its progress. The Mac app waits.
       harness.status = serverRunning(attempt);
+      assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
+      assert.deepEqual(harness.saves, []);
+      harness.status = serverFinished(attempt);
       assert.equal(await run.adopt(harness.status, harness.protect()), 'adopted');
       // The draft is saved before anything else changes, and the receipt is the other device's.
       assert.deepEqual(harness.saves, [true]);
       assert.equal(harness.store.load(home).server.receipt, 'from-iphone');
       assert.equal(harness.store.load(home).server.expiresAt, attempt.confirmation.expires_at);
-      await settle();
-      assert.equal(run.view().step, 'server');
       // The next status read is a duplicate of the same receipt.
       assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
-      harness.status = serverFinished(attempt);
-      await harness.poll();
+      await settle();
       // Writes reopened and the selected build matches: the feed is read again, then one verified restart.
       assert.deepEqual(harness.native.requests.map(candidate => candidate.version), ['0.0.3']);
       assert.equal(harness.native.restarts(), 1);
@@ -961,7 +962,7 @@ test('a failed save keeps the workspace and a later save adopts the same confirm
   const harness = adoptionHarness(t);
   const run = harness.start();
   await settle();
-  harness.status = serverRunning();
+  harness.status = serverFinished();
   assert.equal(await run.adopt(harness.status, harness.protect(false)), 'unprotected');
   assert.equal(run.current(), false);
   assert.equal(harness.store.load(home), null);
@@ -988,19 +989,43 @@ test('a failed verification stays a Mac retry, and a newer confirmation replaces
   assert.equal(harness.native.restarts(), 1);
   assert.equal(harness.serverInstalls, 0);
 
-  // A server failure ends the adopted run. The owner's retry on the iPhone is a new attempt.
-  const second = adoptionHarness(t);
+  // A failed run gives way to a newer confirmation, which the owner pressed on the iPhone.
+  const second = adoptionHarness(t, { release: null });
   const failing = second.start();
   await settle();
-  second.status = serverRunning();
+  second.native.releases('0.0.3', 1, true);
+  second.status = serverFinished();
   assert.equal(await failing.adopt(second.status, second.protect()), 'adopted');
   await settle();
-  second.status = { ...serverRunning(confirmedAttempt({ state: 'failed', detail: 'Backup failed.' })), allowed_actions: [] };
-  await second.poll();
   assert.equal(failing.view().phase, 'failed');
-  const retried = confirmedAttempt({ attempt_id: 'iphone-retry' });
-  second.status = serverRunning(retried);
+  second.native.releases('0.0.4', 1);
+  const newer = confirmedAttempt({ attempt_id: 'iphone-later', from_sha: 'next', to_sha: 'newer' });
+  second.status = { ...serverFinished(newer), app_sha: 'newer', machines: [{ ...deskCurrent, attempt_id: 'iphone-later' }] };
   assert.equal(await failing.adopt(second.status, second.protect()), 'adopted');
-  assert.equal(second.store.load(home).server.receipt, 'iphone-retry');
+  assert.equal(second.store.load(home).server.receipt, 'iphone-later');
+  await settle();
+  assert.equal(second.native.restarts(), 1);
   assert.equal(second.serverInstalls, 0);
+});
+
+test('a confirmation that changes only the server shows nothing on the Mac', async t => {
+  const harness = adoptionHarness(t, { release: null });
+  const run = harness.start();
+  await settle();
+  // Risk: the Mac app took the window while the server installed and then opened on Updated,
+  // although no Mac release existed. It waits for the server and the selected machine instead.
+  for (const status of [
+    serverRunning(),
+    { ...serverFinished(), writes_admitted: false },
+    { ...serverFinished(), machines: [deskUpdating] },
+    { ...serverFinished(), machines: [{ ...deskCurrent, build_id: 'other' }] },
+  ]) assert.equal(await run.adopt(status, harness.protect()), 'ignored');
+  assert.equal(harness.store.handled(home), null, 'a waiting confirmation stays open for the next check');
+  assert.equal(await run.adopt(serverFinished(), harness.protect()), 'ignored');
+  assert.deepEqual(harness.saves, []);
+  assert.equal(run.current(), false);
+  assert.equal(run.view().phase, 'unavailable');
+  assert.equal(run.result(), null);
+  assert.equal(harness.native.restarts(), 0);
+  assert.equal(harness.store.handled(home), 'from-iphone');
 });

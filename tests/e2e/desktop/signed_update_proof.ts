@@ -252,18 +252,22 @@ try {
     feed = releases.c;
     stage = 'server';
     log(`the iPhone confirmed ${to} and ${feed.version} is published`);
+    // While the server and machine update, the Mac app leaves the workspace alone. Two checks pass.
+    await delay(35_000);
+    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the server and machine.');
+    assertStillA();
+    stage = 'machine';
+    log('server completed, machine still updates');
+    await delay(20_000);
+    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the selected machine.');
+    stage = 'done';
+    log('machine completed selected build');
     await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
     // The copy that outlives the session is on disk before the restart.
     const indexed = join(resources, 'IndexedDB');
     const kept = execFileSync('/usr/bin/grep', ['-rl', 'proof draft before the iPhone update', indexed], { encoding: 'utf8' });
     log(`restart copy written: ${kept.trim()}`);
-    assertStillA();
-    stage = 'machine';
-    log('server completed, machine still updates');
-    await page.getByText('Updating machines', { exact: true }).waitFor();
-    stage = 'done';
-    log('machine completed selected build');
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
   } else {

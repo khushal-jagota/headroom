@@ -265,7 +265,9 @@ export function desktopUpdateRun({
   /**
    * A confirmation on the iPhone, in a browser or in this app covers this Mac app too. The server
    * records it on the attempt. The Mac app runs each one once per server, with the receipt it
-   * already has, so it sends no install request and needs no second press.
+   * already has, so it sends no install request and needs no second press. It waits until the
+   * server and the selected machines finish, and it shows nothing unless a Mac release waits.
+   * Until then the screens show the server update, as in a browser.
    */
   async function adopt(current: DesktopServerStatus, protect: () => Promise<boolean>): Promise<Adoption> {
     const at = address();
@@ -274,17 +276,20 @@ export function desktopUpdateRun({
     if (!at || adopting || !attempt || confirmation?.mac !== true) return 'ignored';
     // An expired or failed attempt starts nothing. A retry is a new attempt with its own confirmation.
     if (!(Date.parse(confirmation.expires_at) > Date.now()) || attempt.state === 'failed') return 'ignored';
-    // A server that runs neither build moved on to another update.
-    const superseded = attempt.state === 'done' ? current.app_sha !== attempt.to_sha
-      : current.app_sha !== attempt.from_sha && current.app_sha !== attempt.to_sha;
-    if (superseded || store.handled(at) === attempt.attempt_id) return 'ignored';
+    // A server that runs another build moved on to another update.
+    if (current.app_sha !== attempt.to_sha || store.handled(at) === attempt.attempt_id) return 'ignored';
+    // The Mac part starts after the server admits writes and each selected machine reached its build.
+    const finished = attempt.state === 'done' && current.writes_admitted && confirmation.machines.every(target =>
+      current.machines.some(row => row.attempt_id === attempt.attempt_id && row.machine_id === target.machine_id &&
+        row.state === 'current' && (!target.target_build_id || row.build_id === target.target_build_id)));
+    if (!finished) return 'ignored';
     // A run in progress owns the update. Only a failed run gives way to a newer confirmation.
     if (run && (!run.failure || run.server?.receipt === attempt.attempt_id)) return 'ignored';
     adopting = true;
     try {
-      // After the server finished, a Mac app with no newer release has nothing to restart for.
+      // A Mac app with no newer release has nothing to restart for, so it shows nothing.
       // A failed check still adopts, so the run names the failure and offers its retry.
-      if (attempt.state === 'done' && await checkMac().catch(() => true) === false) {
+      if (await checkMac().catch(() => true) === false) {
         markHandled(at, attempt.attempt_id);
         return 'ignored';
       }
