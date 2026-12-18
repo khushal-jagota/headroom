@@ -3199,12 +3199,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 }
 
-/* A Ticket group: a readable heading (12/600 at 64%, no count) 4px over its rows, the rows
-   tight under it with no gap, so the group reads as one list. The header unit (eyebrow and
-   name) and every group stand 12px apart; all of it on the rail's 4px grid. */
-.workspace-ticket-bucket { display:flex; flex-direction:column; margin-top:var(--rail-group-gap); }
-.manager-card > :not(.workspace-ticket-bucket) + .workspace-ticket-bucket { margin-top:var(--rail-header-clear); }
-.workspace-ticket-bucket .bucket-label { box-sizing:border-box; display:block; min-height:var(--rail-heading-line); padding:0 var(--rail-pad); margin:0 0 var(--rail-heading-gap); position:relative; top:var(--rail-heading-nudge); border:0; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); overflow-wrap:anywhere; }
+/* A card's Tickets: one list straight under its header, with no headings and no gaps. Each
+   block of rows that show one mark is a plain column. */
+.workspace-ticket-bucket { display:flex; flex-direction:column; }
 /* A Ticket row: 13.5/400 on a 20px line inside its 24px fill (padding 2/2), on the rail's one text edge,
    the unread dot in a fixed column at the right. A row that needs the person is bright; every
    other row rests dim (tone only). */
@@ -3213,10 +3210,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* As staging: a Ticket's title stays on one line and ends in an ellipsis (CSS only); the full
    title is in its hover preview and on its page. */
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-/* Every mark in a row's mark column (the Review icon, the unread dot, the working mark) stands in
-   one 14px box, centred, so a dot and an icon share one centre line (owner). */
-.workspace-ticket-bucket .worker-row .conversation-signal-marks { grid-column:2; justify-self:end; align-self:start; height:var(--rail-row-line); width:14px; justify-content:center; }
-.workspace-ticket-bucket:is([data-bucket-key="awaiting_approval"], [data-bucket-key="awaiting_answer"], [data-bucket-key="errored"]) .worker-row,
+/* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
+   14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
+.workspace-ticket-bucket .worker-row .rail-mark { align-self:start; }
+.workspace-ticket-bucket .worker-row:is([data-ticket-group="awaiting_approval"], [data-ticket-group="awaiting_answer"], [data-ticket-group="errored"]),
 .workspace-ticket-bucket .worker-row[data-unread="true"] { color:var(--rail-tone-attention); }
 .workspace-ticket-bucket .worker-row:is(:hover, [aria-current="page"]) { color:var(--rail-tone-bright); }
 .workspace-ticket-bucket .worker-row:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
@@ -3339,7 +3336,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .approved-rail :is(.utility:hover, .utility[aria-current="page"], .utility[aria-expanded="true"]) { border-color:transparent; background:none; }
 .approved-rail :is(.item-head, .worker-row, .settled-title, .utility):focus-visible { outline:none; }
 .approved-rail .workspace-ticket-bucket .worker-row { background:none; }
-.approved-rail .bucket-label { border-bottom:0; }
 .approved-rail .settled-row:hover .settled-title, .approved-rail .settled-title[aria-current="page"] { color:var(--rail-tone-bright); }
 
 /* === The main pane's page system ==========================================

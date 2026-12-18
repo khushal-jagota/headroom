@@ -521,12 +521,11 @@
   --rail-pad: 10px;
   /* The rail stands on a 4px grid: every block, fill and line box below is a multiple of 4,
    * so every top lands on it. Size, weight and space make the hierarchy, in this order:
-   *   a Manager's header: the project eyebrow (12/500, line 16) directly over the name
-   *     (18/600, line 24), 4px inside its fill: 48px, 32px for the Chief (name alone);
-   *   12px clear, then its Tickets in headed groups: a heading in capitals, as staging (11/600,
-   *     line 16) 2px over its first row; rows tight, no gap, each 13.5/400 on a 20px line 2px
-   *     inside its fill (24px: tighter than staging's 27.5px row, by the owner's request);
-   *     12px between groups;
+   *   a Manager's header: the name (18/600, line 24) 8px inside a fill that runs the bubble's
+   *     full width and meets its top: 40px;
+   *   then its Tickets as one list, ordered by mark, with no headings: rows tight, no gap,
+   *     each 13.5/400 on a 20px line 2px inside its fill (24px: tighter than staging's 27.5px
+   *     row, by the owner's request);
    *   8px between Manager bubbles. */
   --rail-row-height: 24px;
   --rail-row-line: 20px;
@@ -537,13 +536,9 @@
    * split 5/3 for the same reason, its dot moving with its words. */
   --rail-row-pad-top: 2px;
   --rail-row-pad-bottom: 2px;
-  --rail-heading-nudge: 0px;
   --rail-heading-line: 16px;
-  --rail-head-pad: 4px;
+  --rail-head-pad: 8px;
   --rail-title-line: 24px;
-  --rail-header-clear: 12px;
-  --rail-group-gap: 12px;
-  --rail-heading-gap: 2px;
   --rail-block-gap: var(--rail-bubble-gap);
   /* Bubbles (this version): the column takes the page's colour and every Manager, the Chief
    * first, is a bubble in the old sidebar colour (#1b1b1b), 12px corners, 8px from the column's
@@ -566,7 +561,7 @@
   /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
-  /* A group heading is a label to read, not a whisper: in capitals as staging (owner), 11/500
+  /* A heading in capitals (Usage, Settings) is a label to read, not a whisper: as staging (owner), 11/500
    * at 64% white, opened 0.06em as capitals need (600 made them the loudest texture). */
   --rail-heading-size: 11px;
   --rail-heading-weight: 500;
@@ -589,7 +584,7 @@
   --rail-tone-attention: var(--rail-tone-rest);
   /* Step up (owner): a Manager's name rests a step above the dim level, so it always leads its
    * rows; every Ticket row has one tone, a row that needs you no brighter than the rest (its
-   * group's heading and its mark say so). A Manager that needs you, and any hovered or open
+   * mark says so). A Manager that needs you, and any hovered or open
    * item, is full white. */
   --rail-tone-title: #c2c2c2;
   /* A Manager's name: the largest words in the rail. */

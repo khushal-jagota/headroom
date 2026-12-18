@@ -15,7 +15,8 @@ describe("conversation dots across Worker references", () => {
       stage: "needs_implementation", ticket_status: "agent_owned", conversation_id: null
     };
     const card = buildWorkspaceRail([], [{ id: "item", title: "Item", tickets: [ticket], ...quiet } as BoardManager]).items[0].groups[0];
-    expect(card.key).toBe("agent");
+    expect(card.key).toBe("idle");
+    expect(card.cards[0].group).toBe("agent");
     expect(card.cards[0].conversation_signal).toBeUndefined();
   });
 

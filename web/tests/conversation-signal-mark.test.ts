@@ -53,8 +53,8 @@ describe("shared conversation signal consumers", () => {
   it("does not let child activity supply a Chief mark", () => {
     const html = render(WorkspaceRailCard, { props: {
       id: "chief", href: "#/workspace/chief-of-staff", ticketHref: (id: string) => `#/workspace/${id}`, title: "Chief", chief: true, selected: false, selectedTicketId: null,
-      groups: [{key:"awaiting_approval",label:"Needs your approval",defaultCollapsed:false,cards:[{
-        id:"child",title:"Child",stage:"done",ticket_status:"empty",
+      groups: [{key:"approval_message",cards:[{
+        id:"child",title:"Child",stage:"done",ticket_status:"empty",group:"awaiting_approval",
         awaiting_reply:false,awaiting_answer:false,awaiting_approval:true,awaiting_agent_approval:false,
         assigned:false,agent_state:"idle",conversation_id:"child-exact",
         conversation_signal:{working:true,message_for_owner:true}

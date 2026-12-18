@@ -1,16 +1,18 @@
 import { expect, it, vi } from "vitest";
 import { focusVisibleGroups } from "../src/lib/railFocus.svelte";
 
-const card = (id: string, message: boolean) => ({ id, conversation_signal: { message_for_owner: message } });
+const card = (id: string, group: string, message: boolean) => ({ id, group, conversation_signal: { message_for_owner: message } });
+// The sidebar's groups are its mark groups. Focus reads each row's own server group.
 const groups = [
-  { key: "agent", cards: [card("quiet", false), card("loud", true)] },
-  { key: "status_awaiting_approval", cards: [card("only-quiet", false)] },
-  { key: "assigned", cards: [card("kept", false)] },
+  { key: "dot", cards: [card("loud", "agent", true), card("answer", "awaiting_answer", false)] },
+  { key: "paired", cards: [card("kept", "assigned", false)] },
+  { key: "working", cards: [card("quiet", "agent", false), card("parked-working", "status_awaiting_approval", false)] },
+  { key: "agent_review", cards: [card("only-quiet", "status_awaiting_approval", false)] },
 ];
 
-it("filters sidebar groups for each Focus choice, including a Ticket with a message", () => {
+it("filters sidebar rows for each Focus choice, including a Ticket with a message", () => {
   const shown = focusVisibleGroups(groups, 1);
-  expect(shown.map(g => [g.key, g.cards.map(c => c.id)])).toEqual([["agent", ["loud"]], ["assigned", ["kept"]]]);
+  expect(shown.map(g => [g.key, g.cards.map(c => c.id)])).toEqual([["dot", ["loud", "answer"]], ["paired", ["kept"]]]);
   expect(focusVisibleGroups(groups, 0)).toBe(groups);
   expect(focusVisibleGroups(groups, 2)).toEqual([]);
 });
