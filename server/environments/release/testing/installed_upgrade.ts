@@ -15,6 +15,7 @@ import {
   check_committed_views,
 } from './large_conversation.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
+import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
 import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
 import { healthy } from '../../updates/installer/health.ts';
@@ -101,7 +102,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       return null; // The listener disappears during the restart.
     }
   };
-  assert.equal((await read_status())?.app_sha, o.predecessor);
+  const installed = await read_status();
+  assert.equal(installed?.app_sha, o.predecessor);
+  // This same build serves the offer and, after the verified rollback, the recovery dialog.
+  const labels = installed_update_labels(installed.card.experience.copy.failed);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
@@ -174,7 +178,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       await page
         .locator('[data-shell-status]')
-        .getByRole('button', { name: 'Update', exact: true })
+        .getByRole('button', { name: labels.install, exact: true })
         .click();
       const confirm = page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true });
       if (
@@ -324,10 +328,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     phase = 'checking the rollback dialog';
     const retryReadinessStarted = performance.now();
     await page.goto(url);
-    const rollbackHeading = 'Not updated.';
-    const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
-    // The heading holds the headline and its second line.
-    await recoveryDialog.getByRole('heading', { name: /^Not updated\./ }).waitFor();
+    const recoveryDialog = page.getByRole('dialog', { name: labels.dialog, exact: true });
+    await recoveryDialog.getByRole('heading', { name: labels.heading, exact: true }).waitFor();
     await page.screenshot({
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',
@@ -597,20 +599,21 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       const response = await fetch(url + '/api/updates', { signal: AbortSignal.timeout(10_000) });
       assert.ok(response.ok, `Update status returned HTTP ${response.status}`);
       const settled = await response.json();
+      assert.equal(settled.app_sha, candidate);
       assert.equal(settled.state, 'up_to_date');
       assert.equal(settled.attempt?.to_sha, candidate);
       assert.ok(Date.parse(settled.attempt.completed_at), 'Expected the saved completion time');
       const selector = `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`;
       const slot = rail.locator(selector);
       await slot.waitFor({ state: 'attached' });
-      if (alreadyQuiet)
-        assert.equal(await slot.locator('[data-status-state="machines"]').count(), 0);
+      const cards = slot.locator('.status-card');
+      if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
         await slot.getByText('This update stops your agents', { exact: false }).count(),
         0,
       );
       await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });
-      await slot.locator('.status-card').waitFor({ state: 'detached' });
+      await cards.waitFor({ state: 'detached' });
     };
     await reopen();
     await reopen(true); // A second visit must not revive a completed update.

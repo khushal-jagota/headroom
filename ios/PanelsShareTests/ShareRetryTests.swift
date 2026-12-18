@@ -11,7 +11,8 @@ import XCTest
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ShareRequestStub.self]
         let session = URLSession(configuration: configuration)
-        let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session), finish: finished)
+        let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session),
+                               saved: UserDefaults(suiteName: "share-retry-\(UUID().uuidString)")!, finish: finished)
         await model.load([])
         return (model, session)
     }

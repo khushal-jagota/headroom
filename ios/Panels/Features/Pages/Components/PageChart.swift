@@ -10,6 +10,7 @@ struct PageChart: View {
     private var preference: PageChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
     @State private var drawnRange: String?
+    @State private var memo = PageChartMemo()
     private var projection: PageJSON { session.readings?.charts[block.id] ?? .null }
     /// A holder page reads its charts in parts. A chart whose part has not come draws nothing.
     /// An answer without a chart list holds every chart, as from a server before parts.
@@ -25,12 +26,15 @@ struct PageChart: View {
         guard projection.kind == "category", !ids.contains(wanted) else { return wanted }
         return drawnRange.flatMap { ids.contains($0) ? $0 : nil } ?? wanted
     }
-    private var data: [PageChartDatum] { PageChartPresentation.data(block, values: session.readings?.values ?? [], range: range, projection: projection) }
-    /// A held bar column changes the big number at once; the roll back after release still turns.
-    private var holding: Bool { active != nil && block.kind == "bar" }
-    private var headline: PageChartHeadline { PageChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: range) }
+    private func key(_ range: String) -> PageChartMemo.Key { .init(readings: session.chartKey, block: block.id, range: range) }
+    private var data: [PageChartDatum] { memo.value("data", key(range)) { PageChartPresentation.data(block, values: session.readings?.values ?? [], range: range, projection: projection) } }
+    private var series: [PageJSON] { memo.value("series", key(range)) { PageChartPresentation.selectedSeries(block, range: range, projection: projection) } }
+    private var headline: PageChartHeadline {
+        let shown = supporting && !preference.expanded ? nil : active
+        return memo.value("headline:" + (shown ?? ""), key(range)) { PageChartPresentation.headline(block, data: data, active: shown, projection: projection, range: range) }
+    }
     /// Each chart offers its own choices. A bound chart's come with its readings.
-    private var choices: [(String, String)] { PageChartPresentation.rangeChoices(block, projection: projection) }
+    private var choices: [(String, String)] { memo.value("choices", key("")) { PageChartPresentation.rangeChoices(block, projection: projection) } }
     /// A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
     /// No readings is missing data; all zeros is a real reading.
     private var quiet: String? {
@@ -80,7 +84,7 @@ struct PageChart: View {
                             Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0))
                                 .animation(reduceMotion ? nil : PanelsTheme.PageKit.standard, value: preference.expanded)
                         }
-                        PageCounter(block: block, value: headline.value, size: 28, instant: holding).allowsHitTesting(false)
+                        PageCounter(block: block, value: headline.value, size: 28).allowsHitTesting(false)
                         comparison
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
@@ -88,7 +92,7 @@ struct PageChart: View {
                 title
                 if let quiet {
                     if block["binding"]["kind"].text == "dataset" {
-                        PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading, instant: holding)
+                        PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
                         comparison
                     }
                     Text(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
@@ -96,7 +100,7 @@ struct PageChart: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading, instant: holding)
+                            PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
                             if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + PageChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.PageKit.faint) }
                         }
                         if block["stacked"].bool != true || !block["binding"].isNull { comparison }
@@ -113,7 +117,8 @@ struct PageChart: View {
     }
     private var chartBody: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if quiet == nil { plot }
+            // A held column's popup can reach below the plot, over the range switch.
+            if quiet == nil { plot.zIndex(1) }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
             rangeSwitch
             if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
@@ -136,9 +141,10 @@ struct PageChart: View {
             if headline.value != nil { PageGauge(block: block.setting("domain", .array(PageChartPresentation.domain(block, range: range).map(PageJSON.number))), headline: headline) }
             else { Text("No readings yet").textSelection(.enabled).foregroundStyle(PanelsTheme.PageKit.faint) }
         case "progress": PageProgressMeter(block: block, headline: headline)
-        case "time-budget", "allocation": PageRing(block: block, data: data, series: PageChartPresentation.selectedSeries(block, range: range, projection: projection), headline: headline, projection: projection, range: range)
+        case "time-budget", "allocation": PageRing(block: block, data: data, series: series, headline: headline, projection: projection, range: range)
         case "number": EmptyView()
-        default: PagePlot(block: block, data: data, series: PageChartPresentation.selectedSeries(block, range: range, projection: projection), range: range, active: $active, integerTicks: PageChartPresentation.hasCountAxis(block, projection: projection, range: range))
+        default: PagePlot(block: block, data: data, series: series, range: range, active: $active, integerTicks: PageChartPresentation.hasCountAxis(block, projection: projection, range: range),
+                          showsLegend: projection["split_by_project"].bool != true)
         }
     }
     private func toggle() {
@@ -146,6 +152,19 @@ struct PageChart: View {
         withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.disclosure) {
             var next = preference; next.expanded.toggle(); session.remember(block.id, next)
         }
+    }
+}
+
+/// What a chart works out from its readings, kept until the page, its readings or the range change.
+/// A press or slide changes only the held column, so each step redraws from these and rebuilds none.
+@MainActor final class PageChartMemo {
+    struct Key: Equatable { var readings: [Int]; var block: String; var range: String }
+    private var slots: [String: (key: Key, value: Any)] = [:]
+    func value<Value>(_ slot: String, _ key: Key, _ build: () -> Value) -> Value {
+        if let kept = slots[slot], kept.key == key, let value = kept.value as? Value { return value }
+        let value = build()
+        slots[slot] = (key, value)
+        return value
     }
 }
 

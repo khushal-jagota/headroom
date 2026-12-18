@@ -97,38 +97,6 @@ enum PageCurve {
     static let inOut = UnitCurve.bezier(startControlPoint: .init(x: 0.65, y: 0), endControlPoint: .init(x: 0.35, y: 1))
 }
 
-/// Animates a view's laid-out width between zero and its natural width, so
-/// neighbours slide as content arrives or leaves (Motion's `width: 0 ↔ auto`).
-struct PageWidthReveal: Layout, Animatable {
-    var fraction: Double
-    var animatableData: Double { get { fraction } set { fraction = newValue } }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
-        return CGSize(width: size.width * max(0, fraction), height: size.height)
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let subview = subviews.first else { return }
-        let size = subview.sizeThatFits(.unspecified)
-        subview.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
-    }
-}
-
-struct PageWidthPresence: ViewModifier {
-    let fraction: Double
-    func body(content: Content) -> some View {
-        PageWidthReveal(fraction: fraction) { content }.clipShape(PageHorizontalClip()).opacity(fraction)
-    }
-}
-
-/// Clips sideways only, so a wheel's feathered window can reach past its line box.
-struct PageHorizontalClip: Shape {
-    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: 0, dy: -rect.height)) }
-}
-
-extension AnyTransition {
-    /// Motion's presence for counter columns: width and opacity from zero.
-    static var pageWidth: AnyTransition { .modifier(active: PageWidthPresence(fraction: 0), identity: PageWidthPresence(fraction: 1)) }
-}
 
 extension View {
     /// Motion's `useInView({ once: true, amount })`: fires once the given share of this

@@ -599,7 +599,9 @@ waits, or only a chevron. It shows no message preview. The docked composer sits 
 above the bottom of the screen and 8 pt above the keyboard. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
-Team and Full are in ⋯, and Team shows only when the home serves it. The docked composer exists only while its page is the top page, so
+Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
+line or edge effect there. Messages scroll under it and darken into the page colour, as in iMessage;
+on a Ticket that runs on another machine they darken under its machine label. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and
@@ -1019,13 +1021,17 @@ charts and extra checklists fold in place; each chart remembers its range and
 open state while the app runs. A folding chart stays in place while it closes,
 inside the card. A line follows a finger and clears inspection on release. A
 bar column is read by press and hold, with a haptic; a slide moves across
-columns, and release clears it. Its popup fits its content and leaves out parts
-at 0. Rings retain the selected reading. Missing readings stay
+columns, and release clears it. A chart works out its readings, scale and
+headline once per readings and range, so a press or slide only redraws. Its
+popup fits its content and leaves out parts at 0. A stacked column is one bar:
+one outline, rounded only at its end, parts edge to edge. A chart split by
+project paints each project in its server colour (the 16 `--seam-project-*`
+tokens, grey for other codes) and shows no legend. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers turn
-digit by digit in the direction they changed. Reduce Motion makes every change
+from what is on screen while its scale moves on the same spring. Numbers change
+with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 
 Page edits do not enter the outbox. Failed edits offer Retry save and Discard
@@ -1116,8 +1122,23 @@ belongs on the device checklist.
 ## Share into Panels
 
 Panels is in the iPhone share sheet. From another app, share a link, up to ten
-photos, up to four videos or up to ten files. The `PanelsShare` extension opens a sheet
-with the Chief selected, the active (not settled) Managers below it, and a message field.
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
+sheet: a Close button, previews of what was shared (one photo or video large, several as a
+four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
+and the active (not settled) Managers below it, and a dock with a note, a mic and one
+"Send to <name>" button.
+
+The sheet draws every item at once and prepares them behind it. Send works from the first
+frame: pressed while a photo or video still prepares, it shows "Preparing video" and sends
+when preparation ends. The sheet keeps the last Manager list for each home in its own
+defaults, shows it at once and refreshes it in the background, so a slow or unreachable home
+never holds Send. A link's title comes from the host app, or from a short metadata fetch
+that Send never waits for.
+
+The mic builds the conversation composer's recorder (`ConversationSpeech`, on-device
+speech) into the extension, and the words join the note. Apple's old guidance says that
+extensions cannot record, so this is unproven on a device. A refused permission, an error
+or silent audio shows one plain line; the note, the items and Send are unaffected.
 
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
@@ -1131,9 +1152,8 @@ preparation, video preparation and the file piece. So a share is prepared and se
 composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
 through a video upload, other files as file pieces, and a link, with any text that comes
 with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files. That also keeps
-the extension within its small memory limit. An item that cannot be prepared shows why
-and stays out.
+the server limits to 20 MiB, so one share carries at most 12 MB of files. An item that
+cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure shows its
@@ -1147,9 +1167,10 @@ second iPhone client.
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
 and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
-the Chief against a real test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
-CODE_SIGN_IDENTITY=-`), because the keychain group needs entitlements.
+CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`), because the keychain
+group needs entitlements.
 
 ## Text entry and navigation
 

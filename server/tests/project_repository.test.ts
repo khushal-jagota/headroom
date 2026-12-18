@@ -4,7 +4,13 @@
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
-import { createProject, readProject, updateProject } from '../projects/data/index.ts';
+import {
+  createProject,
+  listProjects,
+  projectsRevision,
+  readProject,
+  updateProject,
+} from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -14,7 +20,7 @@ import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configurati
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
 
-test('Project stores repository_url and default_branch with branch-requires-url validation', () => {
+test('Project stores repository_url and default_branch with branch-requires-url validation, and a colour by creation order that charts follow', () => {
   const database = fixture();
   expect(() =>
     database.write((tx) =>
@@ -42,6 +48,36 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   );
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
+
+  // The colour rule, in a fresh home. Distinct risk: every screen paints the colour number the
+  // server reads out. It must follow the order projects were made (ties by id), so adding or
+  // renaming one never moves another's colour, and repeat only past the sixteenth.
+  const coloured = fixture();
+  // The fixture's own projects were made earlier and hold the first colours.
+  const earlier = coloured.read((sql) => listProjects(sql)).length;
+  const make = (name: string, at: number) =>
+    coloured.write((tx) => createProject(tx, { name, summary: '' }, at)).id;
+  // Made out of name order; two share a second, so their ids break the tie.
+  const names = ['Zulu', 'Bravo', 'Alpha', ...Array.from({ length: 14 }, (_, i) => `P${i + 10}`)];
+  const ids = names.map((name, index) => make(name, now + (index < 2 ? 0 : index)));
+  const colour = () =>
+    new Map(coloured.read((sql) => listProjects(sql)).map((p) => [p.id, p.colour]));
+  // project_bravo < project_zulu at the same second, so Bravo is first.
+  expect(ids.map((id) => colour().get(id))).toEqual(
+    [2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(
+      (place) => ((place + earlier - 1) % 16) + 1,
+    ),
+  );
+  const before = colour();
+  coloured.write((tx) => updateProject(tx, ids[2]!, { name: 'Aardvark' }, now + 100));
+  make('Late', now + 200);
+  for (const [id, value] of before) expect(colour().get(id)).toBe(value);
+  expect(coloured.read((sql) => readProject(sql, ids[0]!)).colour).toBe(before.get(ids[0]!));
+  // Charts keep their names and colours while projectsRevision holds. A rename in the same second
+  // as the last write (here, Late's) must still move it: the second alone does not.
+  const kept = coloured.read((sql) => projectsRevision(sql));
+  coloured.write((tx) => updateProject(tx, ids[1]!, { name: 'Bravo Two' }, now + 200));
+  expect(coloured.read((sql) => projectsRevision(sql))).not.toBe(kept);
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {

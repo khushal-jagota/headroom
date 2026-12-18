@@ -88,17 +88,27 @@ struct PagePlot: View {
     @Binding var active: String?
     var integerTicks = false
     var manual = false
+    /// A chart split by project shows no legend: each project is known by its colour, and a press names it.
+    var showsLegend = true
     var select: ((String) -> Void)? = nil
+    /// The value scale, worked out once per drawing: every bar segment and grid line reads it.
+    private let bounds: (Double, Double)
+    init(block: PageJSON, data: [PageChartDatum], series: [PageJSON], range: String, active: Binding<String?>, integerTicks: Bool = false, manual: Bool = false, showsLegend: Bool = true, select: ((String) -> Void)? = nil) {
+        self.block = block; self.data = data; self.series = series; self.range = range; _active = active
+        self.integerTicks = integerTicks; self.manual = manual; self.showsLegend = showsLegend; self.select = select
+        bounds = Self.bounds(block, data: data, range: range)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
     @State private var hidden: Set<String> = []
+    @State private var columnLabels = PageColumnLabels()
     private var keys: [String] {
         var result = series.enumerated().map { PageChartPresentation.seriesKey($0.element, $0.offset) }
         if !block["measure_id"].isNull || result.isEmpty { result = ["actual"] }
         if data.contains(where: { $0.values["target"] != nil }) { result.append("target") }
         return result
     }
-    private var bounds: (Double, Double) {
+    private static func bounds(_ block: PageJSON, data: [PageChartDatum], range: String) -> (Double, Double) {
         let explicit = PageChartPresentation.domain(block, range: range)
         if explicit.count == 2, explicit[1] > explicit[0] { return (explicit[0], explicit[1]) }
         var values = data.flatMap { $0.values.values }
@@ -119,6 +129,7 @@ struct PagePlot: View {
     }
     private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
         if key == "target" { return PanelsTheme.PageKit.reference }
+        if let name = datum?.color { return PanelsTheme.PageKit.seriesColor(name, index: index, composed: true) }
         if block["stacked"].bool == true || series.count > 1 || index > 0 || !block["binding"].isNull && block.kind != "bar" {
             return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
         }
@@ -164,7 +175,7 @@ struct PagePlot: View {
     }
     var body: some View {
         VStack(spacing: 12) {
-            if block.kind == "bar" { barPlot } else {
+            if block.kind == "bar" { barPlot.zIndex(1) } else {
                 PageLineChart(data: data, series: lineSeries, hidden: hidden, height: manual ? 196 : CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)),
                               domain: manualDomain ?? { let explicit = PageChartPresentation.domain(block, range: range); return explicit.count == 2 && explicit[1] > explicit[0] ? explicit : nil }(),
                               integerTicks: integerTicks, title: block["title"].string ?? "Reading",
@@ -173,7 +184,7 @@ struct PagePlot: View {
                               active: $active, select: select, revealAtOnce: manual)
                     .accessibilityIdentifier("page-plot-\(block.id)")
             }
-            if !manual { legend }
+            if !manual, showsLegend { legend }
         }
     }
     private var barPlot: some View {
@@ -198,7 +209,8 @@ struct PagePlot: View {
             }
             .padding(.trailing, 32).padding(.bottom, 22)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
+            // Under the popup, which can reach down over them.
+            .background(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
         }.frame(height: CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)))
             .accessibilityElement(children: .contain).accessibilityLabel(block["title"].string ?? "Reading chart")
             .accessibilityIdentifier("page-plot-\(block.id)")
@@ -232,30 +244,26 @@ struct PagePlot: View {
     private var bars: some View {
         GeometryReader { geometry in
             let gaps = PageChartPresentation.barGaps(width: geometry.size.width, count: data.count)
+            let labels = columnLabels.labels(data, names: keys.map(name), format: block["format"], hidden: hidden, read: barLabel)
+            // A stacked column's corners: at most 6 pt, and a quarter of its width, so a thin column stays a bar.
+            let radius = min(6, (geometry.size.width - gaps.bars * CGFloat(max(0, data.count - 1))) / CGFloat(max(1, data.count)) / 4)
             HStack(alignment: .bottom, spacing: gaps.bars) {
                 ForEach(data) { datum in
                     ZStack(alignment: .bottom) {
                         let barKeys = keys.filter { $0 != "target" }
                         if block["stacked"].bool == true {
                             let zero = geometry.size.height * bounds.1 / (bounds.1 - bounds.0)
-                            let positive = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) > 0 }
-                            let negative = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) < 0 }
-                            let positiveHeight = positive.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
-                            let negativeHeight = negative.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                            let up = stack(Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) > 0 }, datum: datum, in: geometry.size.height)
+                            let down = stack(Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) < 0 }, datum: datum, in: geometry.size.height)
+                            let upHeight = up.last?.reach ?? 0, downHeight = down.last?.reach ?? 0
                             VStack(spacing: 0) {
-                                VStack(spacing: 0) {
-                                    ForEach(positive.reversed(), id: \.element) { index, key in
-                                        Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
-                                            .frame(height: height(datum.values[key], in: geometry.size.height))
-                                    }
-                                }.frame(height: positiveHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6))
-                                VStack(spacing: 0) {
-                                    ForEach(negative, id: \.element) { index, key in
-                                        Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
-                                            .frame(height: height(datum.values[key], in: geometry.size.height))
-                                    }
-                                }.frame(height: negativeHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6))
-                            }.offset(y: zero + negativeHeight - geometry.size.height)
+                                ZStack(alignment: .bottom) {
+                                    ForEach(up.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum)).frame(height: piece.reach) }
+                                }.frame(height: upHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: min(radius, upHeight), topTrailingRadius: min(radius, upHeight)))
+                                ZStack(alignment: .top) {
+                                    ForEach(down.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum)).frame(height: piece.reach) }
+                                }.frame(height: downHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: min(radius, downHeight), bottomTrailingRadius: min(radius, downHeight)))
+                            }.offset(y: zero + downHeight - geometry.size.height)
                         } else {
                             HStack(alignment: .bottom, spacing: gaps.series) {
                                 ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
@@ -268,10 +276,11 @@ struct PagePlot: View {
                             }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .compositingGroup()
                         .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(barLabel(datum))
+                        .accessibilityLabel(labels[datum.id] ?? datum.label)
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
@@ -294,6 +303,17 @@ struct PagePlot: View {
         let index = keys.firstIndex(of: key) ?? 0
         return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current"
     }
+    /// One side of a stacked column, from the zero line out. Each piece reaches from the zero line to
+    /// its far edge and the farthest is painted first, so neighbours meet on one edge and no seam
+    /// shows between them. A hidden series adds nothing.
+    private func stack(_ parts: [(offset: Int, element: String)], datum: PageChartDatum, in plot: CGFloat) -> [StackPiece] {
+        var reach: CGFloat = 0
+        return parts.map { part in
+            reach += hidden.contains(part.element) ? 0 : height(datum.values[part.element], in: plot)
+            return StackPiece(id: part.element, index: part.offset, reach: reach)
+        }
+    }
+    private struct StackPiece: Identifiable { let id: String; let index: Int; let reach: CGFloat }
     private func height(_ value: Double?, in height: CGFloat) -> CGFloat { max(0, abs(value ?? 0) / (bounds.1 - bounds.0) * height) }
     /// The held column's popup, in the line chart's popup style. It is as wide as what it
     /// holds, and lists only the parts with a reading other than 0.
@@ -339,6 +359,19 @@ struct PagePlot: View {
                 }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
             }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
+    }
+}
+
+/// What VoiceOver reads for each bar column, kept until the readings change. A press or slide
+/// moves only the held column, so its steps format none of them again.
+@MainActor private final class PageColumnLabels {
+    private var source: (data: [PageChartDatum], names: [String], format: PageJSON, hidden: Set<String>)?
+    private var labels: [String: String] = [:]
+    func labels(_ data: [PageChartDatum], names: [String], format: PageJSON, hidden: Set<String>, read: (PageChartDatum) -> String) -> [String: String] {
+        if let source, source.data == data, source.names == names, source.format == format, source.hidden == hidden { return labels }
+        source = (data, names, format, hidden)
+        labels = Dictionary(data.map { ($0.id, read($0)) }, uniquingKeysWith: { first, _ in first })
+        return labels
     }
 }
 

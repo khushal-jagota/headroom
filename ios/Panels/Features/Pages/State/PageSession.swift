@@ -23,6 +23,10 @@ import Observation
         merged = (key, value)
         return value
     }
+    /// Moves whenever the page or its readings do, so a chart can keep what it works out from them.
+    var chartKey: [Int] {
+        [holderHandle.entry.publication] + ([readingsHandle] + partHandles).map { $0.entry.publication } + [revision]
+    }
     /// Retain the last accepted projection while its document advances or a refresh fails.
     /// Holder readings are unversioned, and the resource owner marks every unversioned
     /// read stale, so for them only a failed read counts.
