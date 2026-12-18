@@ -118,7 +118,7 @@ keyboard remains open. The test checks small-drag visibility, button clearance,
 reader-position preservation during streaming, the new-output cue, return and
 completion, and keyboard/draft preservation. Screenshot text recognition checks
 the final visible line above the conversation line with and without a keyboard.
-The final connected case passed in 40.941 seconds. All 40 host checks passed.
+The final connected case, with the link sequence, passed in about 86 seconds (85.7 seconds, and 86.8 seconds with the iPhone dock). All 40 host checks passed.
 Ruff and Python syntax checks passed for the stub harness. Strict mypy is not
 clean for this pre-existing untyped script: the base reports 46 errors and this
 revision reports 49 (the three extra reports are calls into existing untyped
