@@ -21,6 +21,7 @@
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
+  import { updateRoute } from "./lib/updates/route";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
@@ -151,9 +152,13 @@
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
   /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
-    const bridge = desktopBridge();
-    const nativeUpdate = await (bridge?.supportsDesktopUpdate?.() ?? bridge?.macUpdateAvailable?.())?.catch(() => false);
-    if (!nativeUpdate) return false;
+    const route = await updateRoute(desktopBridge());
+    // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
+    if (route === "bridge_failed") {
+      updateError = "Panels could not open the Mac update. Try again.";
+      return true;
+    }
+    if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
     if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {

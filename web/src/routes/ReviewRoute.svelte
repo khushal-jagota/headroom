@@ -18,9 +18,9 @@
   import ReviewProposalRead from "../components/ReviewProposalRead.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
-  import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
-  import { reviewSeams, seamColourOf, type ReviewSeamView } from "../lib/stage/seams";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
+  import { colourStep, reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -30,7 +30,7 @@
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
-  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, type ReviewPassAction } from "../lib/review/pass";
+  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -106,6 +106,7 @@
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
   let deckItemElement = $state<HTMLElement | null>(null);
+  let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
   let coverEpoch = $state(0);
   let layerOpening = $state(0);
@@ -188,7 +189,9 @@
   // The top line's place: the shown card's owner, and "Review" on the final page.
   const placeFacts = $derived(reviewPlaceFacts(showFinal ? null : currentItem,
     navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).ticketMastheadsById : undefined));
-  setContext(REVIEW_PLACE_CONTEXT, { facts: () => placeFacts });
+  const placeOwner = $derived(reviewPlaceOwner(showFinal ? null : currentItem,
+    navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).ticketMastheadsById : undefined));
+  setContext(REVIEW_PLACE_CONTEXT, { facts: () => placeFacts, owner: () => placeOwner });
 
   function choiceQueue() {
     return {
@@ -400,10 +403,14 @@
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
-  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's dots and
-  // cut-out square land with the page after a move within Review.
+  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's
+  // cut-out square lands with the page after a move within Review.
+  // A fast return can overlap the last square's fade. Never resume that visit.
+  const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
-  const projectsForSeams = createQuery(() => queries.projects());
+  const avatars = createQuery(() => queries.avatars());
+  const reviewColour = $derived(seamColourOf(null, avatars.data));
+  const light = $derived(reviewColour && colourStep(reviewColour, "light"));
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
@@ -412,7 +419,7 @@
     const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
     const seams: ReviewSeamView = view === FINAL_VIEW
       ? { final: finalSummary?.new ? "new" : "quiet" }
-      : { card: view, colour: card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null };
+      : { card: view, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
     untrack(() => {
       reviewSeams.show(seams);
       if (seenView !== null && view !== seenView) moved = true;
@@ -592,11 +599,13 @@
 {/each}
 
 <div class="review-root" data-review-root>
-  <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
-  {#if opened && showFinal}<ReviewFinalDots animate={moved} />{/if}
-  <div class="review-character" aria-hidden="true">
+  <div class="review-character" aria-hidden="true"
+    style:--review-count-flash={light}
+    style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
-    {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}
+    {#each squareVisits as visit (visit)}
+      <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
+    {/each}
   </div>
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -607,7 +616,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
           {#key coverEpoch}
           {#if showFinal}
-            <ReviewFinalState summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
+            <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
           {:else if currentItem}
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}

@@ -526,8 +526,10 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(newConversation).toHaveText('Confirm — this ends the current one');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
-  // The top line is not the conversation's row.
-  await page.locator('[data-stage-top-line] [data-page-facts]').click();
+  // The Ticket type is plain text. The adjacent owner name is a link.
+  const facts = page.locator('[data-stage-top-line] [data-page-facts]');
+  await facts.getByText('Coding', { exact: true }).click();
+  await expect(page.locator(`[data-screen="ticket"][data-ticket-id="${ticketId}"]`)).toBeVisible();
   await expect(opened).toHaveCount(1);
 
   // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
@@ -553,4 +555,8 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await pickFromHistory('__current__');
   await expect(readOnly).toHaveCount(0, { timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-input]')).toHaveCount(1);
+
+  // The owner link leaves the Ticket for the Chief's page.
+  await facts.getByRole('link', { name: 'Chief of Staff', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Chief of Staff', level: 1, exact: true })).toBeVisible();
 });

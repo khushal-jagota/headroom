@@ -96,9 +96,9 @@
 <style>
   .cover { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: var(--text-default); outline: none; }
   .cover::backdrop { background: transparent; }
-  /* The ground round the sheet takes the update's blue, by the place seams' rule. Over the
-     page it crossfades from the place's own colour; the sheet arrives with the cover. */
-  .frame { position: absolute; inset: 0; background: color-mix(in srgb, var(--accent-bright) var(--seam-tint), var(--stage-ground)); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
+  /* The ground round the sheet takes the update's deep steel, by the place
+     seams' rule. Over the page it crossfades from the place's own colour; the sheet arrives with the cover. */
+  .frame { position: absolute; inset: 0; background: var(--colour-steel-deep); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
   .boot .frame { animation: none; }
   .drag { display: none; }
   :global(:root[data-desktop-window]) .drag { display: block; position: absolute; inset: 0 0 auto; height: var(--window-top-row); -webkit-app-region: drag; }
@@ -112,11 +112,10 @@
   .now :global(.what) { flex: 1; min-width: 0; height: 18px; }
   .time { min-width: 30px; }
   .separator { color: var(--tone-faint); }
-  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: spin var(--motion-loop-spin) linear infinite; }
+  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .reason { margin: 22px 0 0; font-size: var(--type-small); color: var(--tone-tertiary); overflow-wrap: anywhere; user-select: text; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-6); }
   @keyframes frame-in { from { opacity: 0; } }
-  @keyframes spin { to { transform: rotate(360deg); } }
   @container (max-width: 720px) { h1 { font-size: var(--type-review-hero-compact); } }
   @media (max-width: 720px) { .sheet { inset: 0; border-radius: 0; } }
   @media (prefers-reduced-motion: reduce) { .frame, .spinner { animation: none; } }

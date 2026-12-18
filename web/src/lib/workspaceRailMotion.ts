@@ -102,12 +102,8 @@ export function createRailMotionController(root: () => HTMLElement | null,
     let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, read().rail)}; pending = null;
     const beforeExit = measure();
     const remaining = new Set<string>(["card:chief", "settled-section", ...next.rail.items.map((item) => `card:${item.id}`)]);
-    for (const [id, groups] of [["chief", next.rail.chiefGroups], ...next.rail.items.map((item) => [item.id, item.groups] as const)] as const) {
-      for (const group of groups) {
-        remaining.add(`heading:${id}:${group.key}`);
-        for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
-      }
-    }
+    for (const groups of [next.rail.chiefGroups, ...next.rail.items.map((item) => item.groups)])
+      for (const group of groups) for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
     for (const [, part] of exits) void spring(part.node, { opacity: 0 }, "state", { hold: true });

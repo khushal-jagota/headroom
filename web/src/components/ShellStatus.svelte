@@ -273,8 +273,7 @@
   .reach-dialog p { font-size: var(--type-body); color: var(--text-muted); overflow-wrap: anywhere; margin: 0; }
   .reach-dialog .reach-problem { color: var(--accent-error); }
   .reach-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: reach-spin var(--motion-loop-spin) linear infinite; }
-  @keyframes reach-spin { to { transform: rotate(360deg); } }
+  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
   /* The slot is the sidebar's frame and opens on the frame spring. The card is content: it

@@ -34,6 +34,7 @@ import {
   ATTEMPT_OBSERVER_SECONDS,
   STAGED_APP_PREFIX,
   UPDATE_AVAILABILITY_REFRESH_SECONDS,
+  UPDATE_CONFIRMATION_SECONDS,
   UPDATE_HEALTH_TIMEOUT_SECONDS,
   UPDATE_SEND_DRAIN_SECONDS,
 } from './configuration.ts';
@@ -47,10 +48,12 @@ import type {
   ReleaseStaging,
   UpdateAttempt,
   UpdateAttemptState,
+  UpdateConfirmation,
   UpdateProvider,
   UpdateRuntimeContext,
   UpdateStatus,
 } from './contracts.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
 
 export const RESTARTED_DETAIL = 'Panels restarted before the update began, so nothing changed.';
 const states = (...values: UpdateAttemptState[]): ReadonlySet<UpdateAttemptState> =>
@@ -403,8 +406,12 @@ export class UpdateService {
   private deadline(seconds: number): string {
     return timestamp(this.now() + seconds);
   }
-  /** A press always starts the update. Running work is never asked. */
-  install(app_sha: string): UpdateAttempt {
+  /**
+   * A press always starts the update. Running work is never asked. The press is the owner's one
+   * confirmation for the server, the selected machines and each Mac app. `client` only names the
+   * device that pressed. A repeated press returns the pending attempt with its first client.
+   */
+  install(app_sha: string, client: ClientIdentity | null = null): UpdateAttempt {
     this.require_running();
     const pending = this.attempts.read();
     if (pending?.to_sha === app_sha && states('preparing', 'installing').has(pending.state))
@@ -421,6 +428,7 @@ export class UpdateService {
       throw new UpdateConflict('Writes are paused. Try again when Panels is open.');
     this.options.runtime.assert_database_owned();
     const now = this.record_now();
+    const machines = this.options.machine_updates.machine_states(release);
     const attempt = this.attempts.create({
       attempt_id: randomUUID().replaceAll('-', ''),
       from_sha: this.current_app_sha ?? '',
@@ -442,7 +450,21 @@ export class UpdateService {
           ? null
           : randomUUID().replaceAll('-', ''),
       extra: {
-        interruption: this.interruption(this.options.machine_updates.machine_states(release)),
+        interruption: this.interruption(machines),
+        confirmation: {
+          client: client && {
+            kind: client.kind,
+            device_id: client.device_id,
+            version: client.version,
+          },
+          mac: true,
+          expires_at: this.deadline(UPDATE_CONFIRMATION_SECONDS),
+          machines: machines
+            .filter((machine) => machine.changed && machine.state !== 'unavailable')
+            .map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
+          minimum_bridge_version:
+            release.compatibility?.desktop_shell.minimum_bridge_version ?? null,
+        } satisfies UpdateConfirmation,
       },
     });
     // New sends wait from the press. The next status read already shows the pause.
@@ -450,12 +472,12 @@ export class UpdateService {
     this.launch();
     return attempt;
   }
-  retry(attempt_id: string): UpdateAttempt {
+  retry(attempt_id: string, client: ClientIdentity | null = null): UpdateAttempt {
     this.require_running();
     const attempt = this.attempts.read();
     if (attempt === null || attempt.attempt_id !== attempt_id || attempt.state !== 'failed')
       throw new UpdateConflict('The update changed or already moved on.');
-    return this.install(attempt.to_sha);
+    return this.install(attempt.to_sha, client);
   }
   retry_machine(
     machine_id: string,

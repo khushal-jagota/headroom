@@ -11,6 +11,7 @@ A Manager is an agent that holds one direction and the Tickets that serve it. It
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
+- **An avatar** combines a colour, a felt character and a pair of eyes. The owner and Chief can change all three together. The server stores each Manager’s defaults at creation. It chooses the least used character and eyes. It assigns the first of 13 colours that no active Manager or Chief uses. If all colours are in use, it chooses the least shared one. Managers can share a colour. Changes to a Project or another Manager leave these defaults alone. Reset restores them. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` and `colour` sets or clears the choices. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing.
 
 The sidebar follows one saved Manager order across web, desktop, and iPhone. The owner or Chief can move a Manager with `panels manager order <MANAGER_ID> --before <MANAGER_ID>` or `--after <MANAGER_ID>`. New Managers go last. A settled Manager retains its place for reactivation. Chief stays above Managers, and the Settled list keeps its recent-first order.
 
@@ -24,7 +25,7 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 ## Chief
 
-Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled.
+Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its default avatar is a steel Centurion. The Chief can use steel, gold or any Manager colour. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
 
 The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
 
@@ -38,7 +39,7 @@ The Manager can edit its own page directly. A captured document revision protect
 
 Chief and each Manager keep a page in the shared page kit: text, checklists, tables, layouts, and charts. The page is a dashboard for the owner. Steps are checklists and numbers are charts. Text adds context that they do not show.
 
-Charts read the shared, dated [measures](measures.md) and datasets. The server does the arithmetic and the browser only draws it. A chart with a date axis offers daily, weekly, and monthly bars. A page's charts come in one read with a revision that moves with the page, the measure data, and the day, so the browser reads them again only when it moves. Some charts carry manual controls that write to a shared manual measure. A missing value stays missing. A line or bar chart keeps its whole card in every state: with no readings it says "No data yet" inside an empty plot, and while its readings load it draws the empty frame. Lines run straight from reading to reading, whole readings get whole-number ticks, and a measure chart's headline says which day its number is. A line chart with a legend draws many named lines, each in its own palette hue or dashed, and its legend turns single lines on and off for that browser tab. A chart split by the `project` field paints each project in its [project colour](projects.md) and shows no legend; pressing or hovering a column or point names the projects. A stacked column reads as one bar: one outline, rounded only at its end, with its parts edge to edge.
+Charts read the shared, dated [measures](measures.md) and datasets. The server does the arithmetic and the browser only draws it. A chart with a date axis offers daily, weekly, and monthly bars. A page's charts come in one read with a revision that moves with the page, the measure data, and the day, so the browser reads them again only when it moves. Some charts carry manual controls that write to a shared manual measure. A missing value stays missing. A line or bar chart keeps its whole card in every state: with no readings it says "No data yet" inside an empty plot, and while its readings load it draws the empty frame. Lines run straight from reading to reading, whole readings get whole-number ticks, and a measure chart's headline says which day its number is. A line chart with a legend draws many named lines, each in its own palette hue or dashed, and its legend turns single lines on and off for that browser tab. Charts split by `project` or `project_id` use the shared series colours in order and show no legend. A press names the [projects](projects.md). A stacked column reads as one bar: one outline, rounded only at its end, with its parts edge to edge.
 
 A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
 
@@ -75,9 +76,9 @@ The owner and Chief set the default backend, model, and reasoning for new Manage
 
 Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.
 
-The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page shows its header, recap, conversation, and current work. The Goal and Artifacts rows start closed on each visit and open into a card. The Goal row says "Not set" when the Manager has no goal, and the Artifacts row shows the file count.
+The Workspace shows Chief first, then active Managers. Each card is the Manager's name in a full-width header, then its Tickets as one list with no headings. Each row shows one mark, and rows with the same mark stand together: Needs your approval, then the blue dot (a message for you or a question to answer), Paired, Errored, working, Awaiting an agent's approval, and idle rows last. A pointer resting on a mark names it. The marks that need you take the card's colour, and every spinner in a card is grey. Every spinner in the app turns in step. `web/src/lib/railMark.ts` decides the mark and its place. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page shows its header, recap, conversation, and current work. The Goal and Artifacts rows start closed on each visit and open into a card. The Goal row says "Not set" when the Manager has no goal, and the Artifacts row shows the file count.
 
-The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
+The web sidebar saves its Focus choice. All shows every Ticket. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
 
 Ticket groups appear below the header, before the document. They use the sidebar order, with Backlogged and Done last. Sidebar Focus does not affect the page. Needs your approval and Paired start open. Each group keeps its count when open or closed. An open group loads one page at a time and shows activity and unread marks. A closed group hides every Ticket. The choice lasts for the visit. Empty groups stay hidden. Recap previews stay in the sidebar.
 
@@ -95,7 +96,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 ## Code
 
-- `server/managers/`: the record, settlement, and launch settings.
+- `server/managers/`: the record, settlement, launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/pages/`: page charts, readings, and headlines.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.

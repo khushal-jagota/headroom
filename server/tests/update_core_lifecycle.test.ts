@@ -419,8 +419,21 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     });
     // The card names the running work, and the press carries no confirmation.
     expect((await owned.status()).detail).toContain('Panels resumes it afterwards');
-    const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+    // Risk: a press from another device reaches no Mac app. The route records the device that
+    // pressed, and the status carries that confirmation to every Mac app.
+    const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };
+    const install = await fetch(owned.server.address + '/api/updates/install', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-panels-client': JSON.stringify(iphone) },
+      body: JSON.stringify({ app_sha: 'b'.repeat(40) }),
+    });
     expect(install.status).toBe(200);
+    const pressed_by = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816' };
+    expect((await install.json()).attempt.confirmation).toMatchObject({
+      client: pressed_by,
+      mac: true,
+    });
+    expect((await owned.status()).attempt.confirmation.client).toEqual(pressed_by);
     await reached(launch_entered.promise, 'installer launch while work runs', attempt);
     // The turn still runs. The update did not stop it or wait for it.
     expect(owned.context.core!.runtime_turn(delivery.conversation_id)).not.toBeNull();

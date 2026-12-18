@@ -1,43 +1,24 @@
 /* The seams: the dark ground of the Stage, seen in the gaps between the sidebar's cards and round
- * the page. Their colour is the project of the thing you are looking at (DESIGN.md, "Character in
- * the frame"):
- *   - a Manager's page and a Ticket take their project's colour (a Ticket's project is its
- *     Manager's); a Ticket with no project, which only the Chief can have, takes the Chief's yellow.
- *     The server numbers each project's colour (server/projects), so the gutters, sidebar marks
- *     and charts all paint the same one;
- *   - the Chief of Staff is All projects, its yellow;
- *   - Review's base page keeps its blue, each Review card takes its project's colour, and the final
- *     page holds a stronger blue;
- *   - every other page leaves the ground as it is.
+ * the page. The Manager or Chief gives its deep avatar colour to its page, Tickets and
+ * Review cards. Review's base and final pages use the Chief’s colour. The final page takes its lit
+ * step while new cards wait. Every other page leaves the ground as it is.
  * One owner moves them: StageSeams.svelte. Callers give intents only, never a timing or a flag:
  * the place's colour (BoardRoute), and what Review shows (reviewSeams.show). The rule: every change
- * of colour or strength crossfades on the colour spring (lib/motion), and a Review card that lands after
- * another card also pulses in its colour. The first paint, and reduced motion, show at once.
- * seamTarget and reviewCardLanded below are that owner's decision. The colours, strengths and
- * timings are tokens in assets/tokens.css. */
+ * of colour or step crossfades on the colour spring (lib/motion), and a Review card that lands
+ * after another card also pulses in its colour. The first paint, and reduced motion, show at once.
+ * seamTarget and reviewCardLanded below are that owner's decision. The colours and timings are
+ * tokens in assets/tokens.css. */
 
-export const SEAM_CHIEF = "var(--seam-chief)";
-export const SEAM_REVIEW = "var(--seam-review)";
+/** A colour's steps, darkest first (DESIGN.md, "Colour steps"). Each is a token: --<colour>-<step>. */
+export type ColourStep = "deep" | "rest" | "lit" | "fill" | "light";
 
-export type SeamProject = { id: string; colour: number };
-
-/** A project's colour as a token: the number the server gives each project (server/projects).
- *  Null when the project is not known yet. */
-export function projectSeamColour(projectId: string | null | undefined, projects: readonly SeamProject[] | undefined): string | null {
-  const project = projectId ? projects?.find((item) => item.id === projectId) : undefined;
-  return project ? projectColourToken(project.colour) : null;
+/** One step of a colour, as CSS. */
+export function colourStep(colour: string, step: ColourStep): string {
+  return `var(--${colour}-${step})`;
 }
 
-/** The token for a project colour number. */
-export function projectColourToken(colour: number): string {
-  return `var(--seam-project-${colour})`;
-}
-
-/** The seam colour of a thing in a project: its project's colour, or the Chief's yellow (All
- *  projects) when it has none. Null while its project's colour is not known. */
-export function seamColourOf(projectId: string | null, projects: readonly SeamProject[] | undefined): string | null {
-  return projectId === null ? SEAM_CHIEF : projectSeamColour(projectId, projects);
-}
+/** The step Review's pulse rises to as a card lands, from the card's deep step and back. */
+export const SEAM_PULSE_STEP: ColourStep = "rest";
 
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
 
@@ -66,8 +47,9 @@ export function pulseTiming(element: Element = document.documentElement): PulseT
  *  keeps its own curve here rather than a spring. */
 export const PULSE_OUT_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 
-/** The one pulse's opacity keyframes: up to its peak over its in, held, then down over its out. */
-export function pulseKeyframes(timing: PulseTiming, peak: number): Keyframe[] {
+/** The one pulse's opacity keyframes: up to full over its in, held, then down over its out. */
+export function pulseKeyframes(timing: PulseTiming): Keyframe[] {
+  const peak = 1;
   return [
     { opacity: 0, easing: "ease-out" },
     { opacity: peak, offset: timing.in / timing.total, easing: "linear" },
@@ -88,17 +70,16 @@ export type ReviewSeamView =
   | { final: "new" | "quiet" }
   | null;
 
-/** What the seams settle on: a colour mixed into the ground by a mix token. A null colour is the
- *  ground as it is. */
-export type SeamTarget = { colour: string | null; mix: string };
+/** What the seams settle on: one step of a colour. A null colour is the ground as it is. */
+export type SeamTarget = { colour: string | null; step: ColourStep };
 
-/** The seams' colour and strength for a place and what Review shows: Review's view stands in for
- *  the place while there is one. Null keeps the colour on screen: a card whose colour is not
- *  known yet. */
+/** The seams' colour and step for a place and what Review shows: Review's view stands in for the
+ *  place while there is one. Null keeps the colour on screen: a card whose colour is not known
+ *  yet. */
 export function seamTarget(place: string | null, review: ReviewSeamView): SeamTarget | null {
-  if (!review) return { colour: place, mix: "--seam-tint" };
-  if ("final" in review) return { colour: SEAM_REVIEW, mix: review.final === "new" ? "--seam-final-new" : "--seam-final-idle" };
-  return review.colour ? { colour: review.colour, mix: "--seam-tint" } : null;
+  if (!review) return { colour: place, step: "deep" };
+  if ("final" in review) return { colour: place, step: review.final === "new" ? "lit" : "deep" };
+  return review.colour ? { colour: review.colour, step: "deep" } : null;
 }
 
 /** The colour to pulse in when a Review card lands after another card, after Approve or Skip for

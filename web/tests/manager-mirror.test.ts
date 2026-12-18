@@ -145,7 +145,7 @@ describe("the shared Item and Ticket presentation", () => {
     const summary = boardItem([full, offDay]);
     const rail = buildWorkspaceRail([boardCard(today)], [summary]);
     expect(rail.items[0].conversationSignal).toBeUndefined();
-    expect(rail.items[0].groups[0].key).toBe("awaiting_approval");
+    expect(rail.items[0].groups[0].key).toBe("review");
     expect(rail.items[0].groups[0].cards.map((row) => row.id)).toEqual(["same", "off-day"]);
     expect(buildWorkspaceRail([], []).items).toEqual([]);
   });

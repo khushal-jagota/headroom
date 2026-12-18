@@ -15,7 +15,7 @@
   const action = $derived(pass?.action() ?? null);
 </script>
 
-<PageLine facts={place?.facts() ?? ["Review"]} foldControls>
+<PageLine facts={place?.facts() ?? ["Review"]} factOwner={place?.owner() ?? null} foldControls>
   {#snippet controls()}
     {#if card}
       <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>

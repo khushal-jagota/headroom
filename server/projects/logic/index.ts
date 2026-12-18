@@ -1,54 +1,5 @@
 import { PlannerError } from '../../core/contracts.ts';
 
-/**
- * The project colours, in order: colour 1 is the first value. This is the one list. The web
- * copies it as --seam-project-1 to --seam-project-16 in assets/tokens.css, and the iPhone as
- * PanelsTheme.PageKit.projectColours; web/tests/project-colours.test.ts checks both copies.
- * Add a colour only at the end, so no project's colour moves.
- */
-export const PROJECT_COLOUR_VALUES = [
-  '#e0266f', // pink
-  '#c8102e', // red
-  '#ff5a1f', // orange
-  '#0f8a4b', // green
-  '#0098c8', // cyan
-  '#1f46e0', // cobalt
-  '#6b2bd9', // violet
-  '#72ad04', // lime
-  '#bb12bc', // magenta
-  '#f075aa', // rose
-  '#75caf2', // sky
-  '#911b6a', // plum
-  '#ac89e8', // lavender
-  '#b64e10', // brick
-  '#3932a0', // indigo
-  '#26652b', // forest
-] as const;
-export const PROJECT_COLOURS = PROJECT_COLOUR_VALUES.length;
-/** A part of a chart split by project whose code is no project's id. Copied like the list. */
-export const PROJECT_UNMATCHED_COLOUR = '#6f6f6f';
-
-export const PROJECT_COLUMNS =
-  'id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at';
-/**
- * Count every project in creation order, even those with a chosen colour. A choice or
- * reset then leaves every other colour alone. Keep this count if projects can be removed.
- * IDs break ties between projects created in the same second.
- */
-export const PROJECTS_WITH_COLOURS = `SELECT ${PROJECT_COLUMNS},
-  COALESCE(colour_override, (ROW_NUMBER() OVER (ORDER BY created_at, id) - 1) % ${PROJECT_COLOURS} + 1) AS colour
-  FROM projects`;
-
-export function projectColour(raw: unknown): number | null {
-  if (raw === null) return null;
-  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > PROJECT_COLOURS)
-    throw new PlannerError(
-      'validation',
-      `colour must be an integer from 1 to ${PROJECT_COLOURS} or null`,
-    );
-  return raw;
-}
-
 export function projectIdForName(name: string): string {
   const slug = name
     .trim()

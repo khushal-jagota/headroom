@@ -29,9 +29,8 @@ export interface WebReviewCard {
   key: string;
   /** The item shape consumed by Review card components. */
   item: NavigationReviewItem;
-  /** The card's project, for its seam colour: a Ticket's own, or the Manager's whose conversation
-   *  it is. Null for the Chief and for a Chief Ticket with no project. */
-  project_id: string | null;
+  /** Null for the Chief and its Tickets. */
+  manager_id: string | null;
   /** True when saved or local skips cover every visible part of this card. */
   skipped: boolean;
   /** Server-stamped skip entry sent back to `POST /api/review-skips` when skipped. */
@@ -180,9 +179,6 @@ export function skipShownByQueue(
 
 function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMasks): WebReviewCard[] {
   const cards: WebReviewCard[] = [];
-  const conversationProjects = new Map(
-    entries.flatMap((entry) => (entry.kind === 'conversation' ? [[entry.id, entry.project_id] as const] : [])),
-  );
   for (const { kind, part: entry } of orderedReviewCards(entries)) {
     if (kind === 'ticket') {
       const pending = masks.pendingSkips[skipTargetKey('ticket', entry.id)];
@@ -204,7 +200,7 @@ function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMa
       cards.push({
         key: itemKey(item),
         item,
-        project_id: entry.project_id,
+        manager_id: entry.manager_id,
         skipped: [proposal, ...messages, ask].every(
           (part) => !part || part.skipped || pendingCovers(pending, part.skip_mark),
         ),
@@ -219,7 +215,7 @@ function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMa
       cards.push({
         key: itemKey(item),
         item,
-        project_id: conversationProjects.get(id) ?? null,
+        manager_id: entry.owner_kind === 'manager' ? entry.owner_id : null,
         skipped: entry.skipped || pendingCovers(pending, entry.skip_mark),
         skipTarget: { kind: 'conversation', id, marks: entry.skip_mark },
       });

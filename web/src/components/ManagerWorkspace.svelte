@@ -137,7 +137,7 @@
       {#if rawPublicItem}
           {@const head = rawPublicItem}
           <div bind:this={headerElement}>
-          <HolderPageHeader owner={{kind:"manager",id:head.id}} place={head.project ?? "No project"} stateFact={head.settled ? "Settled" : null}
+          <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={head.settled ? "Settled" : null}
             machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} recapArrives={bodyComesLate}
             recap={whole && workspace.data ? {text:workspace.data.recap, updatedAt:workspace.data.recap_updated_at, requestedAt:workspace.data.recap_requested_at} : undefined}>
             {#snippet title()}{head.title}{/snippet}

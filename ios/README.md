@@ -6,10 +6,11 @@ The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
-The app icon uses the Chief of Staff portrait from
-`web/src/assets/chief-of-staff-profile.webp`, centered on its black background.
-Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
-`project.yml` selects `AppIcon` for the Panels target.
+`scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
+versions when the art allows, from a master picture in that folder,
+together with the Mac and web icons and the update-flow picture. The 1024×1024
+PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
+`AppIcon` for the Panels target.
 
 Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
@@ -1031,8 +1032,10 @@ columns, and release clears it. A chart works out its readings, scale and
 headline once per readings and range, so a press or slide only redraws. Its
 popup fits its content and leaves out parts at 0. A stacked column is one bar:
 one outline, rounded only at its end, parts edge to edge. A chart split by
-project paints each project in its server colour (the 16 `--seam-project-*`
-tokens, grey for other codes) and shows no legend. Rings retain the selected reading. Missing readings stay
+project paints each project in its server colour (grey for other codes) and
+shows no legend. It draws the same colour steps as the web, in Display P3: bars,
+lines and keys at lit; while a column is held, that column at fill and the
+others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes

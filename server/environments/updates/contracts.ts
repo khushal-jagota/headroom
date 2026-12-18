@@ -8,6 +8,7 @@ import type {
   UpdateInterruption,
   UpdateAttemptView,
   ServerUpdateStep,
+  UpdateConfirmation,
 } from './view_contracts.d.ts';
 export type {
   UpdateState,
@@ -17,6 +18,7 @@ export type {
   UpdateInterruption,
   UpdateAttemptView,
   ServerUpdateStep,
+  UpdateConfirmation,
 } from './view_contracts.d.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { ExecutorIdentity } from '../../execution_identity.ts';

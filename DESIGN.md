@@ -26,6 +26,10 @@ bubble-less assistant, recessed composer).
   It highlights the local foreground without assuming what lies beneath it.
   A row that opens into a card keeps this look on the card's header while the card is
   open, so the header reads as what opened the card and what closes it.
+  The stage that holds a proposal splits its header into two keys, the stage and
+  "Approver User", 8px apart like the Manager cards. Each lights only under the pointer,
+  open or closed: this header is the one that does not keep the open card's hover look. The
+  approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
 - `--shadow-float` is the common shadow for menus, popovers, and floating notices.
@@ -47,10 +51,11 @@ bubble-less assistant, recessed composer).
 4. **One accent, one meaning.** `--accent-bright` means *needs the human* — a pending
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
-   The deep colours of "Character in the frame" below are not accents: they live in the frame, in
-   short moments and on a few controls under the pointer, never on a working surface. The one
-   exception is a chart split by project: each part is its project's colour, so a project reads the
-   same in the frame and in the chart.
+   The deep colours of "Character in the frame" live in the frame, short moments and a few controls under the pointer.
+   Charts use their own series palette. One exception: in a sidebar card, the marks that need you (the dot,
+   your Review icon, Paired) take the card's colour in place of the accent. There the mark's shape says
+   "needs you", and every spinner in the card stays grey.
+
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
@@ -62,7 +67,8 @@ bubble-less assistant, recessed composer).
 
 7. **Feedback for anything that waits.** A real gateway round trip is ~10s. Show it: dots that
    hand off to smooth streaming, a working marker on a running ticket. Never leave a surface
-   frozen and silent.
+   frozen and silent. Every spinner turns in step: one turn (`--motion-loop-spin`), started on the
+   page's clock, so all spinners point the same way at every moment.
 
 8. **Use the shared scales.** Text uses six roles and five tones (the "Direction v2 roles"
    block in `tokens.css`): page title 26/600, section head 15/600, body 14/400 at 1.55,
@@ -101,39 +107,50 @@ Working surfaces stay quiet: cards, rows, type and the conversation are as above
 character lives in the frame (the seams, the dark ground between the panels) and in short moments.
 
 - **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
-  intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
-- **Seam colour is the project of what you look at.** A Manager's page and a Ticket take their
-  project's colour, and so does each Review card. The Chief of Staff is All projects, its yellow,
-  and so is a Ticket or card with no project. Review's base page keeps the needs-you blue.
-- **A project has one colour everywhere.** The server numbers each project's colour: the next of
-  the sixteen `--seam-project-*` colours in the order projects were made, starting again only past
-  the last. The server holds the list; `tokens.css` and the iPhone copy it, and a test checks
-  the copies. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
-  split by project (stacked, grouped or lines) paints each part in its project's colour and needs no key; pressing a bar names
-  the parts.
-- **One solid colour.** The tint that stays (`--seam-tint`) is the colour mixed into the ground. A
-  layer on top replaces the colour beneath it, so the frame never shows a muddy third colour.
-  Hovering a sidebar card leaves the seams as they are.
-- **The mark carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with a small rounded square in its project's colour, mixed into the ground the same way: at
-  `--rail-mark-rest-mix` at rest, and at `--seam-hover-mix` while its name is lit.
+  intense, with the richness of the gutter blue and crimson.
+- **Colour steps.** Every colour has five steps of one depth, darkest first: **deep** (the gutter),
+  **rest** (a small mark at rest), **lit** (a mark pointed at, open or unread),
+  **fill** (the swatch; a sidebar mark that needs you) and **light** (the felt highlights; that
+  sidebar mark on a row or header pointed at or open). Each step has a token, `--colour-<name>-<step>`.
+  The blue and crimson gutters retain their original hex values. Other steps use OKLCH for Display P3 screens.
+  A fade within one colour moves along its steps. A change between colours uses the crossfade below.
+- **The bright set.** Buttons, icons and moments keep one bright colour each, outside the steps:
+  the bottom card's tiles, the Focus switch, links, Review's final squares and the controls
+  below.
+- **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
+  The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
+  The gutter uses the deep step. StageSeams handles each change, including the preview in the avatar editor.
+- **The editor starts with Colour.** The 13 numbered colours appear in seven columns above Character and Eyes.
+  The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
+  Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
+  Shuffle keeps the colour. Reset restores all defaults.
+- **Charts use the shared series palette.** For a split by project, each stack segment, line or grouped bar takes the next series colour.
+  A press names the parts. These charts have no legend.
+- **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour
+  beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
+  seams as they are.
+- **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
+  with its Felt 2 avatar, dyed in its colour: 52 px in the active sidebar, 40 px in the hover card and the page
+  title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
+  with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
+  The avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
-- **Every change crossfades.** A new colour or strength is drawn underneath and the old one fades
+- **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
   off the top on the colour spring, never darker or brighter on the way. The first paint and
   reduced motion show at once.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
-  pulses the seams in its project's colour up to `--seam-pulse-peak`. The first card after the base
-  page, or one reached from another page, only crossfades. The count of cards left flashes, then
-  rests grey. The final page holds its blue mixed stronger into the seams,
-  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, and
-  reaches it with the same crossfade, from a card or from another page. It also holds a field of
-  faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
-  the phone too), and a cut-out square in one of five designed spots, the next each visit.
+  pulses the seams in its Manager’s or the Chief’s colour, from its deep step up to its rest step. The first card
+  after the base page, or one reached from another page, only crossfades. The count of cards left
+  flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
+  The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
+  Each visit advances the square through five positions and the portrait through the Manager roster independently.
+  The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
+  The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
   white words on hover.
