@@ -27,7 +27,7 @@ export const PROJECT_COLOUR_STEPS = [
   },
   {
     name: 'orange',
-    deep: 'oklch(0.256 0.0488 49.0)',
+    deep: 'oklch(0.256 0.0696 49.0)',
     rest: 'oklch(0.330 0.0718 47.7)',
     lit: 'oklch(0.410 0.1008 46.3)',
     fill: 'oklch(0.520 0.1435 45.0)',
@@ -35,7 +35,7 @@ export const PROJECT_COLOUR_STEPS = [
   },
   {
     name: 'viridian',
-    deep: 'oklch(0.220 0.0435 172.0)',
+    deep: 'oklch(0.240 0.0620 170.0)',
     rest: 'oklch(0.330 0.0679 172.0)',
     lit: 'oklch(0.410 0.0883 172.0)',
     fill: 'oklch(0.520 0.1169 172.0)',
@@ -67,7 +67,7 @@ export const PROJECT_COLOUR_STEPS = [
   },
   {
     name: 'leaf',
-    deep: 'oklch(0.250 0.0602 128.0)',
+    deep: 'oklch(0.250 0.0858 128.0)',
     rest: 'oklch(0.330 0.0875 132.6)',
     lit: 'oklch(0.410 0.1215 137.3)',
     fill: 'oklch(0.520 0.1749 141.9)',
@@ -91,7 +91,7 @@ export const PROJECT_COLOUR_STEPS = [
   },
   {
     name: 'azure',
-    deep: 'oklch(0.228 0.0497 247.9)',
+    deep: 'oklch(0.248 0.0708 247.9)',
     rest: 'oklch(0.330 0.0807 248.2)',
     lit: 'oklch(0.410 0.1118 248.4)',
     fill: 'oklch(0.520 0.1567 248.7)',
@@ -99,7 +99,7 @@ export const PROJECT_COLOUR_STEPS = [
   },
   {
     name: 'chocolate',
-    deep: 'oklch(0.210 0.0241 55.0)',
+    deep: 'oklch(0.230 0.0343 55.0)',
     rest: 'oklch(0.330 0.0390 55.0)',
     lit: 'oklch(0.410 0.0503 55.0)',
     fill: 'oklch(0.520 0.0661 55.0)',
