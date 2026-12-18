@@ -40,6 +40,11 @@ struct TicketView: View {
                         steps(presentation)
                         artifactRow
                     }
+                } else if let row = store.presentation?.ticketsById[ticketID] {
+                    // The row that opened the page already names it; the rest arrives together.
+                    VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+                        mastheadHead(managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
+                    }
                 }
             }.frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
@@ -102,14 +107,7 @@ struct TicketView: View {
 
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Text(detail.managerTitle ?? "Chief of Staff").textSelection(.enabled)
-                .panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                .foregroundStyle(PanelsTheme.Web.tertiary)
-            PanelsSelectableText(detail.title, font: .systemFont(ofSize: titleSize, weight: .semibold),
-                color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("ticket-title")
-            TicketMachineLabel(locale: detail.locale, machineId: detail.machineId, selectable: true)
+            mastheadHead(managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
             if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
             if let reason = detail.workerErrorReason {
                 Text(reason).textSelection(.enabled).foregroundStyle(.red)
@@ -128,6 +126,18 @@ struct TicketView: View {
                 Text("Backlogged.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }
+    }
+
+    /// The masthead's first lines, which the opening row already knows.
+    @ViewBuilder private func mastheadHead(managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
+        Text(managerTitle ?? "Chief of Staff").textSelection(.enabled)
+            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .foregroundStyle(PanelsTheme.Web.tertiary)
+        PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+            color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("ticket-title")
+        TicketMachineLabel(locale: locale, machineId: machineId, selectable: true)
     }
 
     @ViewBuilder private func stageCard(_ presentation: TicketPresentation) -> some View {

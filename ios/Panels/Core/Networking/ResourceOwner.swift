@@ -94,6 +94,8 @@ fileprivate struct ResourceDecoder: Sendable {
         return entry.failure?.note ?? entry.decodeErrors[type]
     }
     var failure: ServerReadFailure? { entry.failure }
+    /// The read has its body, saved or fresh, or it failed.
+    var answered: Bool { value != nil || failure != nil || error != nil }
     var isStale: Bool { entry.isStale }
     var key: String { entry.key }
     func acquire() {

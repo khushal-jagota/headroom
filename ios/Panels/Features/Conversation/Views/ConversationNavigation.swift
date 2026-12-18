@@ -177,10 +177,22 @@ private struct ConversationSurface: View {
         return !currentConversationConfirmed
     }
     @State private var changingQueue = false
+    /// A status that has not arrived after this wait is unknown, not still on its way.
+    @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
+
+    private var dockActivity: TicketMachine.DockActivity {
+        TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
+            readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
+            health: store.executorHealth, waitEnded: activityWaitEnded)
+    }
 
     var body: some View {
         conversation
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")") {
+            activityWaitEnded = false
+            do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
+        }
         .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.serverUnreachable)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
@@ -192,6 +204,12 @@ private struct ConversationSurface: View {
                 let ticket = store.resources.handle(TicketResources.detail(id))
                 ticket.acquire()
                 defer { ticket.release() }
+                // The page's Ticket, or the row that opened it, already names the machine.
+                if let detail = ticket.value?.detail {
+                    model.machineLocale = detail.locale; model.machineId = detail.machineId
+                } else if let row = store.presentation?.ticketsById[id] {
+                    model.machineLocale = row.locale; model.machineId = row.machineId
+                }
                 await ticket.refresh()
                 guard !Task.isCancelled, api.baseURL == store.baseURL else { return }
                 model.machineLocale = ticket.value?.detail.locale
@@ -320,20 +338,25 @@ private struct ConversationSurface: View {
         if !isPage {
             Button(action: open) {
                 HStack(spacing: 8) {
-                    let known = model.status?.authority == "current" && model.error == nil && !TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
+                    let state = dockActivity
+                    let known = state == .known
                     let activity = model.status?.activity
                     let latest = model.latestMessage
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
                             if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
-                            if !known { Text("Current activity is unknown") }
+                            if state == .notReadYet { Text(" ") }
+                            else if !known { Text("Current activity is unknown") }
                             else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
                         if !model.compactPreview.isEmpty, model.compactPreview != "Conversation" {
                             Text(model.compactPreview).lineLimit(1)
+                        } else if state == .notReadYet {
+                            // The second line keeps its place until the status says what it holds.
+                            Text(" ")
                         }
                     }
                     .font(ConversationTypography.body)
@@ -432,6 +455,8 @@ struct ConversationThread: View {
     var readOnly = false
     var active = false
     @State private var appeared = false
+    /// A transcript that arrives within a second opens with no loading line.
+    @State private var loadingLineDue = false
     @State private var visibleRowIDs: Set<String> = []
     @State private var choosingModel = false
     private var requests: [ConversationStatus.RequestIdentity] {
@@ -498,7 +523,7 @@ struct ConversationThread: View {
                     }
                     // Until the server's rows arrive, the chat says so. It never passes off the
                     // phone's own unsent messages as the whole conversation.
-                    if model.items.isEmpty, model.transcriptLoading || model.transcriptReadFailed {
+                    if model.items.isEmpty, model.transcriptReadFailed || (model.transcriptLoading && loadingLineDue) {
                         ConversationStatusLineView(line: .init(mark: .icon(.info), words: model.transcriptReadFailed ? "Messages did not load. The app tries again." : "Loading messages"))
                             .padding(.bottom, 16)
                             .accessibilityIdentifier("conversation-transcript-loading")
@@ -665,6 +690,10 @@ struct ConversationThread: View {
             }
         }
         .reviewArtifactLinks(dock: .conversation(owner))
+        .task(id: model.conversationID) {
+            loadingLineDue = false
+            do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
+        }
     }
 
     @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {

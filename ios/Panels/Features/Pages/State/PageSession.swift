@@ -87,6 +87,11 @@ import Observation
         _ = await (detail, observations)
         // Let the first view draw, then read the rest of the page.
         await Task.yield()
+        await refreshParts()
+    }
+    /// The page's first read is in; read its other chart parts.
+    var firstReadAnswered: Bool { holderHandle.answered && readingsHandle.answered }
+    func refreshParts() async {
         addParts()
         for handle in partHandles { await handle.refresh() }
     }
