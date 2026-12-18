@@ -1041,6 +1041,33 @@ import UniformTypeIdentifiers
         XCTAssertLessThanOrEqual(bytes.reduce(0, +), limit, "The server limits the whole message, not each photo")
     }
 
+    func testSharedPhotosKeepTheirOrientationAndAllRowsAfterTheProviderCopyGoesAway() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 48, height: 537, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 48, height: 537))
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        // Each file fits alone. Two together must take the share sheet's JPEG path.
+        encoded.length = ConversationImagePreparation.maximumImageBytes / 2 + 1
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        try (encoded as Data).write(to: file)
+        let photo = try await ConversationImagePreparation.readSharedPhoto(file)
+        try FileManager.default.removeItem(at: file)
+        let pieces = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
+        XCTAssertEqual(pieces.count, 2)
+        let image = try Self.readJPEG(pieces[0])
+        XCTAssertEqual(image.width, 537)
+        XCTAssertEqual(image.height, 48)
+        let line = try XCTUnwrap(CGContext(data: nil, width: 537, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        line.draw(image, in: CGRect(x: 0, y: 0, width: 537, height: 1))
+        let pixels = try XCTUnwrap(line.data).assumingMemoryBound(to: UInt8.self)
+        XCTAssertTrue(UnsafeBufferPointer(start: pixels, count: 537).allSatisfy { $0 > 240 }, "No gaps at band boundaries")
+    }
+
     func testNormalJPEGPhotoKeepsItsBytesAndFilename() async throws {
         let original = try Self.jpegPhoto(size: 16)
         let model = ConversationModel()
