@@ -595,8 +595,9 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 Chief, Orchestrator and Ticket share a docked status line and a composer. The line
 shows the spinner while the agent works, the status words, and "New ›" while a message
-waits, or only a chevron. It shows no message preview. The docked composer sits 16 pt
-above the bottom of the screen and 8 pt above the keyboard. Tapping
+waits, or only a chevron. It shows no message preview. The docked composer and the full
+conversation's composer both sit 16 pt above the bottom of the screen and 8 pt above the
+keyboard, so the composer does not step when the conversation opens or closes. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
 Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
