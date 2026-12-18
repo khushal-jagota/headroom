@@ -17,8 +17,7 @@ import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 
 const INPUTS = [
   { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
-  // Keep the rail in view while Chromium also exposes a coarse touch pointer.
-  { name: 'touch', viewport: { width: 1280, height: 800 }, hasTouch: true },
+  { name: 'touch', viewport: { width: 390, height: 820 }, hasTouch: true },
 ];
 
 for (const { name, viewport, hasTouch } of INPUTS) {
@@ -48,6 +47,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     };
     await expect(recap).toBeVisible();
     await expect(pageActions).toBeVisible();
+    // A phone shows the Manager page and the sidebar on separate screens.
+    if (hasTouch) await page.locator('.compact-bar a[data-screen="workspace"]').tap();
     const rowMenu = page.locator('[data-row-menu]');
     const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
     const head = card.locator('a.item-head');
@@ -55,10 +56,21 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const panel = page.locator('[data-rail-hover-panel]');
     // The avatar rests a little dim and lights with the name (docs/managers.md).
     const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
+    const avatar = card.locator('.item-title canvas[data-felt]');
+    // The transparent margin varies by character. Check the paint as well as the box.
+    await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
+      const header = canvas.closest('.identity')!.getBoundingClientRect();
+      const box = canvas.getBoundingClientRect();
+      const title = canvas.nextElementSibling!.getBoundingClientRect();
+      const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let left = canvas.width;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
+      }
+      return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
+    })).toEqual([60, 52, 12, 4, 72]);
     if (name === 'desktop') {
-      // A Manager's 40 px avatar leads its name. With the avatars unread, it shows no avatar
-      // and its name starts at the header's own edge.
-      await expect(card.locator('.item-title canvas[data-felt]')).toBeVisible();
+      // With the avatars unread, the name starts at the header's own edge.
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
       const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
@@ -128,13 +140,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await page.unroute(detail);
       await page.waitForTimeout(300);
       await expect(rowMenu).toHaveCount(0);
-      // Its right-click menu runs the Ticket page menu's Backlog.
-      await row.click({ button: 'right' });
-      await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
-      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup']);
-      await shoot('row-menu-ticket');
-      await rowMenu.locator('[data-page-action="backlog"]').click();
-      await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
       // A plain click still opens the page in place.
       await row.click();
       await expect(page.locator(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`)).toBeVisible();
@@ -142,7 +147,19 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       // One of its Tickets open: the Manager's avatar rests, and the Ticket's hover card has no status.
       await expect.poll(avatarOpacity).toBe('0.94');
       await page.mouse.move(-5, -5);
+      // A Ticket moves its Manager's gaze without activating the header.
+      const paint = () => avatar.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const rest = await paint();
       await row.hover();
+      await expect(panel).toHaveClass(/visible/);
+      expect(await paint()).toBe(rest);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await row.hover({ position: { x: 30, y: 10 } });
+      await expect.poll(async () => await paint() !== rest).toBe(true);
+      await expect.poll(avatarOpacity).toBe('0.94');
+      expect(await card.evaluate(node => node.querySelector('.worker-row')!.getBoundingClientRect().top
+        - node.querySelector('.identity')!.getBoundingClientRect().bottom)).toBeCloseTo(4, 0);
       await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
       await expect(panel).toHaveClass(/visible/);
       await expect(panel.locator('.headline-tag')).toHaveCount(0);
@@ -159,6 +176,13 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
       await page.mouse.move(-5, -5);
       await expect.poll(avatarOpacity).toBe('1');
+      // Its right-click menu runs the Ticket page menu's Backlog.
+      await row.click({ button: 'right' });
+      await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup']);
+      await shoot('row-menu-ticket');
+      await rowMenu.locator('[data-page-action="backlog"]').click();
+      await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
     }
   });
 }

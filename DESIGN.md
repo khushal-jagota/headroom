@@ -129,9 +129,10 @@ character lives in the frame (the seams, the dark ground between the panels) and
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with its Felt 2 avatar, dyed in its colour: 40 px in the sidebar, the hover card and the page
+  with its Felt 2 avatar, dyed in its colour: 52 px in the active sidebar, 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
-  with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. It looks toward the pointer over its own row and is still otherwise.
+  with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
+  The avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
