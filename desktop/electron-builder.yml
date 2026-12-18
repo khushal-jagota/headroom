@@ -8,8 +8,8 @@ publish:
     owner: khushal-jagota
     repo: panels
 mac:
-  # scripts/app-icons/make_app_icons.py compiles both files. macOS 26 and later draw the
-  # asset catalog's icon. macOS 15 and earlier draw icon.icns.
+  # scripts/app-icons/make_app_icons.py compiles both files with actool. macOS draws the
+  # asset catalog's icon, named in CFBundleIconName. icon.icns is actool's fallback.
   icon: resources/icon.icns
   extraResources:
     - from: resources/Assets.car

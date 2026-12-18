@@ -122,15 +122,19 @@ def write_mac_icon(art, folder):
     macOS 26 and later draw an icon that comes only as a pre-shaped icns inside a grey
     plate at 16 and 32 px. From the asset catalog's square art, macOS cuts the shape
     itself at every size and appearance. The app names the catalog's icon in
-    CFBundleIconName (desktop/electron-builder.yml). actool also writes an icns for
-    macOS 15 and earlier.
+    CFBundleIconName (desktop/electron-builder.yml). The catalog also holds flat images
+    for earlier macOS, and actool writes a fallback icns.
     """
     with tempfile.TemporaryDirectory() as scratch:
         source = Path(scratch) / "Panels.icon"
         (source / "Assets").mkdir(parents=True)
         save(art, source / "Assets/art.png")
+        # Translucency lets the system fill show through, which paled the art in light mode.
         (source / "icon.json").write_text(json.dumps({
-            "groups": [{"layers": [{"image-name": "art.png", "name": "art"}]}],
+            "groups": [{
+                "layers": [{"image-name": "art.png", "name": "art"}],
+                "translucency": {"enabled": False, "value": 0.5},
+            }],
             "supported-platforms": {"squares": ["macOS"]},
         }, indent=2) + "\n")
         compiled = Path(scratch) / "compiled"
