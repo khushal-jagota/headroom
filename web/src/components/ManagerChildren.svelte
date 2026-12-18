@@ -27,6 +27,14 @@
   let opened = $state<Record<string, boolean>>({});
   let pages = $state<Record<string, Page>>({});
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
+  // A closing group keeps its rows until its fold has shut, so the card never folds over an
+  // empty box.
+  let closing = $state<Record<string, boolean>>({});
+  const isShown = (key: string) => isOpen(key) || closing[key] === true;
+  function toggle(key: string, open: boolean): void {
+    if (open) closing[key] = true;
+    opened[key] = !open;
+  }
 
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
   let doneWindow = $derived(navigationWindow(shared, "children", owner, "done"));
@@ -44,9 +52,9 @@
   const demand = `children:${crypto.randomUUID()}`;
   $effect(() => {
     const windows = [
-      ...groupWindows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, isOpen(key), pages[key])),
-      ticketsCardWindow(owner, "backlog", backlogWindow?.total ?? 0, isOpen("backlog"), pages.backlog),
-      ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isOpen("done"), pages.done),
+      ...groupWindows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, isShown(key), pages[key])),
+      ticketsCardWindow(owner, "backlog", backlogWindow?.total ?? 0, isShown("backlog"), pages.backlog),
+      ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), pages.done),
     ];
     navigation?.owner.setDemand(demand, { windows });
   });
@@ -83,13 +91,13 @@
       {#each groups as group (group.key)}
         {@const open = isOpen(group.key)}
         <div class="list-card" class:open data-workspace-group={group.key}>
-          <button type="button" class="page-line page-heading group-head" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => opened[group.key] = !open}>
+          <button type="button" class="page-line page-heading group-head" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key, open)}>
             <span class="page-slot"><PageIcon name={icon(group.key)} /></span>
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
-          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open }}>
-            <div use:navigationScrollWindow={paging(group, open)}>
+          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; } }}>
+            <div use:navigationScrollWindow={paging(group, isShown(group.key))}>
               <div class="group-body">
                 {#if groupLoading(group, open)}
                   <div class="skeleton" aria-busy="true">

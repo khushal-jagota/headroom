@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
 import { closeDialog, openDialog } from "../src/lib/motion/presence";
+import { fold } from "../src/lib/motion/fold";
 import { SPRINGS, springState, springTokens } from "../src/lib/motion/springs";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
@@ -81,6 +82,36 @@ describe("the motion module", () => {
     expect(dialog.inert).toBe(false);
     escape();
     expect(cancels).toHaveLength(1);
+  });
+
+  // A card opens to its content, but its rows can arrive after it opened, behind a placeholder.
+  // A fold that measured only once stopped at the placeholder's height and then jumped (seen by
+  // the owner on a Manager page's Needs your approval card).
+  it("grows an opening fold on to rows that arrive while it opens", async () => {
+    let time = 0;
+    const plays: Keyframe[][] = [];
+    vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    let resized = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    const content = { scrollHeight: 116, offsetWidth: 400 };
+    const node = { firstElementChild: content, animate: (frames: Keyframe[]) => {
+      plays.push(frames);
+      return { finished: new Promise(() => undefined), cancel() {} };
+    } } as unknown as HTMLElement;
+    const height = (frame: Keyframe) => parseFloat(String(frame.height));
+
+    const action = fold(node, { open: false });
+    await action.update({ open: true });
+    time = 80;
+    content.scrollHeight = 490;
+    resized();
+
+    const last = plays.at(-1)!;
+    expect(height(last.at(-1)!)).toBeCloseTo(490, 0);
+    // It goes on from where the opening move stood, not from the top or from the placeholder.
+    expect(height(last[0])).toBeGreaterThan(0);
+    expect(height(last[0])).toBeLessThan(116);
   });
 
   // Callers name a spring and never a timing. A duration or a curve written anywhere else is a
