@@ -930,12 +930,13 @@ test('decisions split from their Worker brief, keep through storage, and every t
     );
     expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
   }
+  every_drawn_row_has_its_turn_line();
 });
 
 // Risk: a lens draws a turn's rows but not its line, so a gap between turns says nothing.
 // Web and iPhone both draw a gap where the turn changes, and both read these pages, so the
 // pages must carry a turn's line wherever they carry a row of it.
-test('every lens that draws a row of a turn draws that turn’s line, for every ending', () => {
+function every_drawn_row_has_its_turn_line() {
   const ended = (ending: string): [ConversationEventKind, unknown] => [
     'turn_ended',
     { ending, error_summary: ending === 'failed' ? 'Rate limited' : null },
@@ -1019,4 +1020,4 @@ test('every lens that draws a row of a turn draws that turn’s line, for every 
       expect(live.sort(), lens).toEqual([...turns].sort());
     }
   });
-});
+}
