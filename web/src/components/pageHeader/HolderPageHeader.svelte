@@ -15,7 +15,8 @@
     /** The owner's name, for its avatar's editor. */
     name: string;
     machineId?: string;
-    place: string;
+    /** Managers show their project. Chief shows its own name and avatar. */
+    place?: string;
     stateFact?: string | null;
     /** Whether the Manager is settled; see HolderActions. */
     settled?: boolean;
@@ -30,7 +31,7 @@
 <ManagerHeader {title}>
   {#snippet avatar()}<AvatarTrigger {owner} {name} />{/snippet}
   {#snippet line()}
-    <PageLine facts={[place]} {stateFact} nameOwner={owner}>
+    <PageLine facts={[place ?? name]} factOwner={owner.kind === "chief" ? owner : null} {stateFact} nameOwner={owner}>
       {#snippet controls()}
         <HolderActions {owner} {machineId} {settled} bind:error />
       {/snippet}
