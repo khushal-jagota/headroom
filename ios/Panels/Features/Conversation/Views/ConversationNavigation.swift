@@ -184,9 +184,12 @@ private struct ConversationSurface: View {
     }
     @State private var changingQueue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The home bar's inset under the docked surface, and whether the keyboard is up.
-    @State private var containerBottomInset: CGFloat = 0
     @State private var keyboardUp = false
+    /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
+    /// so the dock takes its place in its first frame.
+    private var homeBarInset: CGFloat {
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
+    }
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -339,17 +342,9 @@ private struct ConversationSurface: View {
         }
         // The docked composer sits a fixed distance from the bottom of the screen, inside the
         // home bar's inset, or a fixed distance above the keyboard.
-        .padding(.bottom, isPage ? 0 : keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - containerBottomInset)
-        .background {
-            if !isPage {
-                // The bottom inset counts the keyboard while it is up, so only a reading taken
-                // without the keyboard is the home bar's.
-                Color.clear.ignoresSafeArea(edges: .bottom)
-                    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if !keyboardUp { containerBottomInset = $0 } }
-                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-            }
-        }
+        .padding(.bottom, isPage ? 0 : keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .background((isPage ? PanelsTheme.surface : PanelsTheme.raised).ignoresSafeArea(edges: isPage ? .all : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
