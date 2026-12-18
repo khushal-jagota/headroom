@@ -7,6 +7,7 @@
     box: "M4 8v12h16V8M3 4h18v4H3zM10 12h4",
     check: "M5 12l4 4L19 6",
     folder: "M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z",
+    flag: "M5 21V4M5 4h13l-3 4.5 3 4.5H5",
     folderOpen: "M3 18V6q0-2 2-2h5l2 3h7q2 0 2 2M3 19l3-8h16l-3 9H4z",
     file: "M6 2h8l5 5v15H5V2zM14 2v6h5M8 12h8M8 16h6",
     html: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
