@@ -760,6 +760,11 @@
    [data-conversation-pane] block below holds the values that differ inside the conversation
    pane. Contrast is WCAG 2.x on each surface. */
 :root {
+  /* The Surface's corner, and the composer's height at rest: one line, 32px controls 4px
+     inside its 1px edge. Here, not in the composer's block, so that buttons beside a composer
+     outside the conversation pane (the Review decisions) read the same two values. */
+  --cv-surface-radius: 20px;
+  --cv-composer-rest-height: 42px;
   /* Surfaces: four levels plus one floating plane. A container never sits on its own level. */
   --cv-canvas: #121212;  /* page, transcript, header, dock; the command well inside an ask */
   --cv-well: #191919;    /* block shell: code, chart, tool detail, callout, task pill, segment track */
@@ -912,7 +917,6 @@
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;       /* the person's message */
   --cv-surface-edge: #2a2a2a;
-  --cv-surface-radius: 20px;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
   --cv-media-edge: rgb(255 255 255 / 16%);

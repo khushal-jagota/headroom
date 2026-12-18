@@ -350,8 +350,9 @@
   :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
   :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:52px; }
+  /* Beside the note the decisions take the composer's own rest height and corner (one source in
+     tokens.css), so their edges and shapes line up whatever the composer's size. */
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
