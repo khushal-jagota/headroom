@@ -102,7 +102,8 @@
   .rail-mark-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; }
   .rail-mark-icon :global(svg) { width:14px; height:14px; stroke-width:1.8; }
   .rail-mark-icon--yours :global(svg), .rail-mark-icon--errored :global(svg) { stroke-width:2.4; }
-  .rail-mark-icon--yours { color:var(--accent-bright); }
+  /* In a sidebar card, the card's colour (WorkspaceRailCard); elsewhere the accent. */
+  .rail-mark-icon--yours { color:var(--rail-mark-yours-shown, var(--accent-bright)); }
   .rail-mark-icon--errored { color:var(--accent-error); }
   .rail-mark-icon--agent { color:var(--rail-tone-label); }
   /* The mark's name, after the pointer rests 300ms on the mark itself. It shows nothing while a

@@ -51,7 +51,9 @@ bubble-less assistant, recessed composer).
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
    The deep colours of "Character in the frame" live in the frame, short moments and a few controls under the pointer.
-   Charts use their own series palette.
+   Charts use their own series palette. One exception: in a sidebar card, the marks that need you (the dot,
+   your Review icon, Paired) take the card's colour in place of the accent. There the mark's shape says
+   "needs you", and every spinner in the card stays grey.
 
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
@@ -64,7 +66,8 @@ bubble-less assistant, recessed composer).
 
 7. **Feedback for anything that waits.** A real gateway round trip is ~10s. Show it: dots that
    hand off to smooth streaming, a working marker on a running ticket. Never leave a surface
-   frozen and silent.
+   frozen and silent. Every spinner turns in step: one turn (`--motion-loop-spin`), started on the
+   page's clock, so all spinners point the same way at every moment.
 
 8. **Use the shared scales.** Text uses six roles and five tones (the "Direction v2 roles"
    block in `tokens.css`): page title 26/600, section head 15/600, body 14/400 at 1.55,
@@ -106,7 +109,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intense, with the richness of the gutter blue and crimson.
 - **Colour steps.** Every colour has five steps of one depth, darkest first: **deep** (the gutter),
   **rest** (a small mark at rest), **lit** (a mark pointed at, open or unread),
-  **fill** (the swatch) and **light** (the felt highlights). Each step has a token, `--colour-<name>-<step>`.
+  **fill** (the swatch; a sidebar mark that needs you) and **light** (the felt highlights; that
+  sidebar mark on a row or header pointed at or open). Each step has a token, `--colour-<name>-<step>`.
   The blue and crimson gutters retain their original hex values. Other steps use OKLCH for Display P3 screens.
   A fade within one colour moves along its steps. A change between colours uses the crossfade below.
 - **The bright set.** Buttons, icons and moments keep one bright colour each, outside the steps:
