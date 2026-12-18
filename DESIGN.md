@@ -165,6 +165,10 @@ a duration (how long the move feels) and a bounce (how far it overshoots).
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.
+- **A page comes at the click.** It draws its line, title and composer at once from what the
+  sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
+  came after the page drew. A wait under a second shows no placeholder. A placeholder that does
+  show stays at least 400 ms, so it never flashes.
 - **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
   spinner, keep theirs (`--motion-loop-*`).
 - **Reduced motion** puts every move at its end at once. Review keeps its short fade.

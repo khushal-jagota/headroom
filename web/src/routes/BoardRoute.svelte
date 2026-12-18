@@ -27,8 +27,7 @@
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { createPageHold } from "../lib/pageHold.svelte";
-  import { readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
+  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
@@ -44,7 +43,7 @@
   import type { Snippet } from "svelte";
   // The Stage: the sidebar's two cards and the list between them, and the page panel. A page
   // outside the workspace (Review, Settings, a file) comes in as `externalPane`.
-  let { address: requestedAddress, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, selectReview, settingsSection = null }: {
+  let { address, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, selectReview, settingsSection = null }: {
     address: WorkspaceAddress;
     /** The address on screen. */
     place: string;
@@ -63,14 +62,10 @@
     if (!context) throw new Error("Workspace requires the application navigation owner");
     return context;
   })();
-  // The page on screen stays until the next page has what it reads (lib/pageHold).
-  const pageHold = createPageHold({
-    requested: () => requestedAddress,
-    external: () => Boolean(externalPane),
-    read: (next) => readPage(whatTheAddressOpens(next), navigation),
-    shown: () => requestAnimationFrame(() => releasePageAhead(navigation)),
-  });
-  const address = $derived(pageHold.address);
+  // Windows read ahead for a page with a Tickets card go once its card asks for them
+  // (ManagerChildren). A Ticket page has no card, so they go once it shows.
+  const shownPage = $derived(pageOf(address));
+  $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
   // Chief recap is dedicated content outside navigation records, so the popover
   // reads it from the same settings query the Chief conversation pane already uses.
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -219,8 +214,8 @@
     railMoving = shell.getAnimations().some((animation) => animation instanceof CSSTransition
       && animation.transitionProperty === "grid-template-columns" && animation.playState === "running");
   }
-  // A page waits for what it reads (lib/pageReads). Start the reads when the pointer or the focus
-  // reaches a link to it, so a click finds the page ready and it changes at once.
+  // A page draws its body once it has what it reads (lib/pageReads). Start the reads when the
+  // pointer or the focus reaches a link to it, so a click usually finds the page whole.
   function readPageAhead(event: Event): void {
     const target = event.target as Element;
     const ticketId = target.closest?.<HTMLElement>("a[data-ticket-id]")?.dataset.ticketId;
@@ -294,8 +289,13 @@
     if (restoringFocus) return;
     hover.enter(value, immediate);
   }
-  function dismissHover(): void {
+  /** `chosen`: a press on the row chose its page, so the preview goes in the same frame and does
+   *  not fade over the page change. */
+  function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
+    if (!chosen) return;
+    hoverInstant = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
   }
   onMount(() => {
     railWidth = readRailWidth(preferenceStorage());
@@ -305,7 +305,7 @@
       // its page, so the preview leaves at once and does not stand over the page change.
       const target = event.target as Node;
       const choosing = event.pointerType === "mouse" && hoverTarget?.contains(target) && (target as Element).closest?.("a[href]") !== null;
-      if (hoverVisible && !hoverElement?.contains(target) && (!hoverTarget?.contains(target) || choosing)) dismissHover();
+      if (hoverVisible && !hoverElement?.contains(target) && (!hoverTarget?.contains(target) || choosing)) dismissHover(Boolean(choosing));
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !hoverVisible || event.defaultPrevented) return;
@@ -490,7 +490,6 @@
           class:board-workspace-right--chief={opening.chiefMarked && !managerId}
           class:board-workspace-right--item={itemPane}
           class="board-workspace-right"
-          style:--skeleton-delay={pageHold.placeholdersAtOnce ? "0ms" : undefined}
           aria-label={opening.chiefMarked && !managerId ? "Chief of Staff conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
         >
           {#if externalPane}

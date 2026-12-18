@@ -387,7 +387,11 @@
   --skeleton-line:rgba(255,255,255,.045);
   --skeleton-block:rgba(255,255,255,.028);
   --skeleton-fade:var(--spring-state-duration);
-  --skeleton-delay:200ms;
+  /* No placeholder for a wait under a second: the content comes whole when it is read (owner, 18 Dec:
+     "why do we have placeholder for things that update in a third of a second"). The iPhone waits
+     the same second. One that draws stays for --skeleton-hold, so it never flashes. */
+  --skeleton-delay:1000ms;
+  --skeleton-hold:400ms;
 
   /* Spacing scale */
   --credential-request-width: 380px;

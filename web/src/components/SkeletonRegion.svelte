@@ -16,7 +16,10 @@
   let visible = $state(false);
   let announced = $state(false);
   let fading = $state(false);
-  let entering = $state(true);
+  // A placeholder that drew stays for --skeleton-hold, so content that lands just after it never
+  // makes it flash.
+  let holding = $state(false);
+  let shownAt = 0;
   let wait = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
   let height = $state(0);
@@ -54,18 +57,23 @@
       cancelTimers();
       announced = false;
       if (pending) {
+        if (holding) { holding = false; announced = true; return; }
         fading = false;
         visible = false;
         const currentWait = ++wait;
         const delay = duration("--skeleton-delay");
-        // No delay: the page it stands in for already waited (lib/pageHold), so it shows at once
-        // and whole, in the same frame as the page.
-        entering = delay > 0;
-        if (delay === 0) { announced = true; visible = true; }
-        else timers = [
+        timers = [
           setTimeout(() => { if (wait === currentWait && loading) announced = true; }, delay * announcementDelayRatio),
-          setTimeout(() => { if (wait === currentWait && loading) visible = true; }, delay)
+          setTimeout(() => { if (wait === currentWait && loading) { visible = true; shownAt = performance.now(); } }, delay)
         ];
+      } else if (shape !== "frame" && visible && performance.now() - shownAt < duration("--skeleton-hold")) {
+        holding = true;
+        const currentWait = wait;
+        timers = [setTimeout(() => {
+          if (wait !== currentWait || loading) return;
+          holding = false;
+          visible = false;
+        }, duration("--skeleton-hold") - (performance.now() - shownAt))];
       } else if (shape === "frame" && visible) {
         // Both layers exist for one crossfade, so the drawn skeleton leaves over the
         // revealed frame rather than at the instant it arrives.
@@ -79,6 +87,7 @@
       } else {
         visible = false;
         fading = false;
+        holding = false;
       }
     });
   });
@@ -97,10 +106,10 @@
 
 <!-- Keep the live announcement outside the busy subtree. Its stable node also
      announces later waits after an idle interval. -->
-<span class="skeleton-status" role="status">{loading && announced ? loadingText : ""}</span>
+<span class="skeleton-status" role="status">{(loading || holding) && announced ? loadingText : ""}</span>
 <svelte:element this={shape === "inline" ? "span" : "div"} bind:this={region} class="resource skeleton-region" class:skeleton-region--fill={layout === "fill"}
-  class:skeleton-region--inline={shape === "inline"} data-active={loading || undefined}
-  data-shape={shape} aria-busy={loading} style:--skeleton-reservation={reserved === null ? undefined : `${reserved}px`}>
+  class:skeleton-region--inline={shape === "inline"} data-active={loading || holding || undefined}
+  data-shape={shape} aria-busy={loading || holding} style:--skeleton-reservation={reserved === null ? undefined : `${reserved}px`}>
   {#if shape === "frame"}
   <!-- The frame layer stays mounted through the wait, so the artifact can draw behind the
        skeleton and report that it painted. -->
@@ -117,10 +126,9 @@
   {/if}
   {:else}
   {#key wait}
-  {#if loading && visible}
+  {#if (loading || holding) && visible}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="resource-state skeleton" class:skeleton--up={shape === "conversation"}
-      class:skeleton--inline={shape === "inline"} aria-hidden="true"
-      data-entering={entering || undefined}>
+      class:skeleton--inline={shape === "inline"} aria-hidden="true">
       {#if shape === "rows"}
         <div class="skeleton-rows"><div class="skeleton-rows-head"></div>
         <div class="skeleton-rows-body">
@@ -147,7 +155,7 @@
       {/if}
     </svelte:element>
   {/if}
-  {#if !loading}
+  {#if !loading && !holding}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="skeleton-content" class:skeleton-content--inline={shape === "inline"} class:resource-state={layout === "fill"}>
       {@render children?.()}
     </svelte:element>

@@ -3253,8 +3253,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-row--title{height:34.72px}
 
 /* 4 — only the placeholder has an entrance. Ready content appears immediately. */
-.skeleton[data-entering]{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease)}
+.skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
+
+/* 4b — a page draws its line and title at once. Its body comes in one piece when it is read:
+       at once when it was read before the page drew, or with a short fade when it comes after. */
+.page-arrives{animation:skeleton-in var(--spring-state-duration) var(--spring-ease) both}
 
 /* 5 — an inline wait: a hole one or two lines tall inside something already drawn.
        No edge dissolve; the bar shares the delay and entrance of other shapes. */
@@ -3262,7 +3266,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   background:var(--skeleton-line)}
 
 @media (prefers-reduced-motion:reduce){
-  .skeleton[data-entering]{animation:none}
+  .skeleton,.page-arrives{animation:none}
   .skeleton--frame,
   .skeleton-region[data-shape="frame"] > .skeleton-content{transition:none}
 }

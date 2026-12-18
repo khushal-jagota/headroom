@@ -12,7 +12,7 @@
    * It stays separate from the Agents layout because this component owns the canonical
    * Chief conversation while the route owns roster selection and responsive navigation.
    */
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
   import { createQuery } from "@tanstack/svelte-query";
@@ -57,7 +57,9 @@
     if (requestedConversationId) conversationState = "opened";
   });
   let observedPointer: string | undefined = $state();
-  let backends = $state<readonly BackendSnapshot[]>([]);
+  const backendCards = createQuery(() => queries.backends());
+  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
+  let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
   // What a conversation for the Chief would start on. It is a query rather than a read on
   // arrival because the owner changes it on the Config screen, and this must not go on
   // showing what the Chief was configured on before they did.
@@ -83,7 +85,6 @@
   }
 
   // The cards follow the change signal, so a usage refresh in progress ends on screen too.
-  const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 </script>
 

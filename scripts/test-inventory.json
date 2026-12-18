@@ -89,7 +89,7 @@
       "ticket_file_previews.spec.ts :: test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place": "Prove the browser renders interactive artifacts with real sibling requests and refreshes the same view.",
       "ticket_file_previews.spec.ts :: test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer": "Prove real browser URL resolution reaches Markdown siblings and leaves an invalid link in the viewer.",
       "ticket_file_previews.spec.ts :: test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner": "Prove a live authority move keeps the browser artifact and unsent draft open.",
-      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that opening a Ticket from that page never paints an empty pane while its read is slow.",
+      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that a Ticket opened from that page while its read is slow comes at the click with its title, never as an empty pane or a placeholder, then whole.",
       "ticket_lifecycle_browser.spec.ts :: test_ticket_backlog_resume_and_settled_discovery": "Prove the actual browser workspace updates as a Ticket backlogs, resumes, and appears in settled discovery."
     }
   },

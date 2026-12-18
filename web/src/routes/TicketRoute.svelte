@@ -16,12 +16,8 @@
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
-  import {
-    buildLifecycle,
-    stageLabelFor
-  } from "../lib/lifecycle";
+  import { stageLabelFor } from "../lib/lifecycle";
   import { holderLabelFor } from "../lib/ceilingHolder";
-  import type { TicketDetail } from "../lib/types";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -50,6 +46,9 @@
   import { type ViewerTarget } from "../lib/filePreview";
   import PageLine from "../components/pageHeader/PageLine.svelte";
   import PageRecap from "../components/pageHeader/PageRecap.svelte";
+  import { readPage } from "../lib/pageReads";
+  import { createPageBody } from "../lib/pageBody.svelte";
+  import PageBodyPlaceholder from "../components/PageBodyPlaceholder.svelte";
 
   let {
     id,
@@ -91,8 +90,6 @@
   const conversationStartValues = createQuery(() =>
     queries.ticketConversationStartValues(stableId)
   );
-  // The Ticket's saved workflow is authoritative, independent of later preset edits.
-  let conversationLifecycle = $derived(healthyTicket?.workflow ? buildLifecycle(healthyTicket.workflow) : null);
   let manifestMissingWorkerType = $derived(Boolean(healthyTicket && !healthyTicket.workflow));
   let canonicalTicket=$derived(currentView ? navigation.presentationFor(currentView).rawTicketsById.get(stableId) : undefined);
   let sectionConfiguration=$derived(healthyTicket?.workflow);
@@ -107,6 +104,13 @@
     selected: historyOwner,
     selected_conversation_id: selectedPastConversationId, windows: []
   }));
+  // The page draws its line, title and composer at once from what the sidebar holds. The rest
+  // waits for what the page reads (lib/pageReads) and comes in one piece: at once when the reads
+  // are done before the page draws, as usual after a pointer rests on the link, or with a short
+  // fade when they come after it.
+  const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section));
+  const bodyComesLate = body.comesLate;
+  let whole = $derived(body.whole);
   let routeMounted = true;
   onDestroy(() => {
     routeMounted = false;
@@ -253,13 +257,10 @@
       method: "PATCH", body: settledFieldEdit(field, body, replaced)});
   }
 
-  function conversationWorkerTypeLabel(detail: TicketDetail): string {
-    return conversationLifecycle?.workerTypeLabel ?? (detail.worker_type ? labelize(detail.worker_type) : 'Custom workflow');
-  }
-
-  function conversationEmployeeLabel(detail: TicketDetail): string {
-    const workerTypeLabel = conversationWorkerTypeLabel(detail);
-    return /worker$/i.test(workerTypeLabel) ? workerTypeLabel : `${workerTypeLabel} worker`;
+  // The composer names the worker from the sidebar's record, so it reads the same before and
+  // after the Ticket's own record comes.
+  function conversationEmployeeLabel(): string {
+    return /worker$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
   }
 
   async function removeBlocker(blockerTicketId: string): Promise<void> {
@@ -308,15 +309,14 @@
       </main>
     </div>
   {:else}
-  <ResourceState shape="document" layout="fill" error={ticket.error} loading={ticket.isFetching || !masthead || !section} hasData={Boolean(healthyTicket && masthead && (section || manifestMissingWorkerType))} loadingText="Loading ticket...">
+  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading ticket...">
     {#if healthyTicket && manifestMissingWorkerType}
       <div class="ticket-page" data-ticket-manifest-error>
         <ErrorLine
           error={{ code: "invalid_workflow", message: "The Ticket workflow is unavailable." }}
         />
       </div>
-    {:else if healthyTicket && masthead}
-      {@const detail = healthyTicket}
+    {:else if masthead}
       <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
@@ -327,7 +327,7 @@
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
             {#snippet mark()}<MachineIdentity machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
-            {#snippet controls()}{#if section}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal}
+            {#snippet controls()}{#if section && whole}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal}
               machineId={masthead.machine_id} locale={masthead.locale} bind:cleanupNote bind:error={actionError} />{/if}{/snippet}
           </PageLine>
           <div class="ticket-title-row">
@@ -339,6 +339,9 @@
                 onSave={(raw) => patch({ title: raw })}
               /></h1>
             </div>
+            {#if whole && healthyTicket}
+            {@const detail = healthyTicket}
+            <div class:page-arrives={bodyComesLate}>
             <PageRecap kind="ticket" id={stableId} recap={detail.recap ?? ""}
               times={{updatedAt: detail.recap_updated_at ?? null, requestedAt: detail.recap_requested_at ?? null}}
               stageChanged={Boolean(detail.recap_stage_changed)}
@@ -348,8 +351,13 @@
                 {#if actionError}<ErrorLine error={actionError} />{/if}
               {/snippet}
             </PageRecap>
+            </div>
+            {/if}
           </div>
           {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if whole && healthyTicket}
+          {@const detail = healthyTicket}
+          <div class:page-arrives={bodyComesLate}>
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
               <span class="ticket-blocker-heading">Blocked by</span>
@@ -370,12 +378,15 @@
           <DecisionFeedbackDelivery ticket={detail} />
           {#if detail.worker_error_reason}<ErrorLine error={{message: detail.worker_error_reason}} />{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
+          </div>
+          {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
         </header>
 
-        {#if section}
+        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading ticket..." />{/if}
+        {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
-        <div bind:this={sectionElement} class="ticket-col" data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
+        <div bind:this={sectionElement} class="ticket-col" class:page-arrives={bodyComesLate} data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
@@ -457,10 +468,10 @@
             readOnly={selectedPastConversationId !== null}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
-            label={conversationWorkerTypeLabel(detail)}
-            title={masthead.title || conversationEmployeeLabel(detail)}
-            subtitle={masthead.title ? conversationEmployeeLabel(detail) : null}
-            composerPlaceholder={`Message ${conversationEmployeeLabel(detail)}...`}
+            label={mastheadTypeLabel}
+            title={masthead.title || conversationEmployeeLabel()}
+            subtitle={masthead.title ? conversationEmployeeLabel() : null}
+            composerPlaceholder={`Message ${conversationEmployeeLabel()}...`}
             startValues={conversationStartValues.data ?? null}
             senderLabel="owner"
             sendMessage={sendToTicketWorker}

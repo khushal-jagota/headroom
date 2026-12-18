@@ -7,10 +7,11 @@
  * message signal and the stored Focus choice meet only in a real browser against a real server.
  * Unit tests cover the Focus filter and the card's group rules alone.
  *
- * It then opens a Ticket from the card while the Ticket's read is slow, and proves the pane is
- * never empty: the Manager page stays until the Ticket page can draw (web/src/lib/pageHold). The
- * owner saw an empty pane, then the page, over a slow link. Only a real browser paints the frames
- * between the click and the read, so no unit test can see that gap.
+ * It then opens a Ticket from the card while the Ticket's read is slow, and proves how the page
+ * comes: at the click, with its title, and never as an empty pane or a placeholder; its body then
+ * comes in one piece (web/src/lib/pageReads). The owner saw the old page wait, then a placeholder
+ * flash, then the page, over a slow link. Only a real browser paints the frames between the click
+ * and the read, so no unit test can see them.
  */
 import { WAIT_MS, agentHeaders, api, decide, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
@@ -77,30 +78,41 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   await expect(awaitingHead).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator(`[data-workspace-group="status_awaiting_approval"] [data-ticket-id="${parked}"]`)).toBeVisible({ timeout: WAIT_MS });
 
-  // A slow Ticket read, under the skeleton delay: every frame shows the Manager page or the
-  // Ticket page with its title, never a pane with neither.
+  // A slow Ticket read, under the one-second placeholder delay. Each frame shows the Manager page,
+  // the Ticket's title alone, or the whole Ticket: never an empty pane and never a placeholder.
   // The page reads its record through the resource endpoint, keyed by the record's path.
   const ticketRead = encodeURIComponent(`/api/tickets/${working}/workspace`);
   await page.route((url) => url.search.includes(ticketRead), async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await new Promise((resolve) => setTimeout(resolve, 600));
     await route.continue();
   });
   await page.evaluate(({ managerId, title }) => {
     const frames: string[] = [];
     (window as unknown as { paneFrames: string[] }).paneFrames = frames;
+    const seen = (node: Element | null | undefined) => {
+      for (let at = node; at; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.05) return false;
+      }
+      return Boolean(node && node.getBoundingClientRect().height > 0);
+    };
     const sample = () => {
       const pane = document.querySelector('.board-workspace-right');
       const ticket = pane?.querySelector<HTMLElement>('.ticket-screen');
-      const shown = ticket ? (ticket.innerText.includes(title) ? 'ticket' : 'empty')
-        : pane?.querySelector(`[data-manager-children="manager:${managerId}"] [data-ticket-id]`) ? 'manager' : 'empty';
+      const placeholder = [...(pane?.querySelectorAll('.skeleton') ?? [])].some(seen);
+      const shown = placeholder ? 'placeholder'
+        : ticket ? (!ticket.innerText.includes(title) ? 'empty' : seen(ticket.querySelector('.ticket-steps')) ? 'whole' : 'title')
+          : pane?.querySelector(`[data-manager-children="manager:${managerId}"] [data-ticket-id]`) ? 'manager' : 'empty';
       frames.push(shown);
-      if (shown !== 'ticket' || frames.filter((frame) => frame === 'ticket').length < 3) requestAnimationFrame(sample);
+      if (frames.filter((frame) => frame === 'whole').length < 3) requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
   }, { managerId: item.id, title: 'Working with a message' });
   await agent.locator(`[data-ticket-id="${working}"]`).click();
-  await expect(page.locator(`.ticket-screen[data-ticket-id="${working}"]`)).toContainText('Working with a message', { timeout: WAIT_MS });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { paneFrames: string[] }).paneFrames.filter((frame) => frame === 'ticket').length)).toBeGreaterThanOrEqual(3);
+  await expect(page.locator(`.ticket-screen[data-ticket-id="${working}"] .ticket-steps`)).toBeVisible({ timeout: WAIT_MS });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { paneFrames: string[] }).paneFrames.filter((frame) => frame === 'whole').length)).toBeGreaterThanOrEqual(3);
   const frames = await page.evaluate(() => (window as unknown as { paneFrames: string[] }).paneFrames);
-  expect(frames).not.toContain('empty');
+  // The order is the Manager page, the title, then the whole page, with nothing in between.
+  const runs = frames.filter((frame, index) => frame !== frames[index - 1]);
+  expect(runs).toEqual(['manager', 'title', 'whole']);
 });

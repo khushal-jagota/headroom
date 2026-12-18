@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { releasePageAhead } from "../lib/pageReads";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { fold } from "../lib/motion/fold";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
@@ -17,7 +18,7 @@
   type Page = { anchor: string | null; direction: "before" | "after" };
 
   const navigation = navigationApplication();
-  let effective = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | undefined>(undefined);
+  let effective = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | undefined>(untrack(() => navigation?.selectors.effective ?? undefined));
   $effect(() => { const view = navigation?.selectors.effective; if (view) effective = view; });
   let shared = $derived(effective && navigation ? navigation.presentationFor(effective) : undefined);
   let chief = $derived(principal.kind === "chief");
@@ -62,6 +63,8 @@
     ["done", ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), pages.done)] as const,
   ]));
   $effect(() => { navigation?.owner.setDemand(demand, { windows: [...requests.values()] }); });
+  // The card now asks for its own windows, so the ones read ahead for its page can go.
+  $effect(() => { releasePageAhead(navigation); });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
 
   const ticketHref = (ticket: WorkItemTicketFacts) => workspaceAddress(principal.kind === "manager"
@@ -150,7 +153,10 @@
   .manager-workspace-empty { padding:var(--space-1) var(--space-3) var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); line-height:20px; }
   /* Loading: the card's own shape, three headings' worth. A row is --cv-s6 tall: its padding
      and its line add up to that. */
-  .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); }
+  /* Like every placeholder, it shows only for a wait of a second or more (--skeleton-delay). */
+  .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
+    animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease) var(--skeleton-delay) both; }
+  @media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } }
   .skeleton-head { display:flex; align-items:center; height:28px; padding:0 var(--space-3); }
   .page-line.skeleton-ticket { height:var(--cv-s6); padding-block:0; cursor:default; }
   .skeleton-line { display:block; height:9px; border-radius:var(--radius-sm); background:var(--skeleton-line); }

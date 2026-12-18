@@ -9,14 +9,23 @@ import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } from "./ticketsCard";
 import { EXTERNAL_LOCALE } from "./ticketMachines";
 import type { WorkItemTicketGroupKey } from "./workItemPresentation";
-import type { WorkspaceOpening } from "./workspaceAddress";
+import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
 
-// What a page in the workspace reads before it can draw whole, in one place. The pointer on a
-// link starts these reads, and a page change waits for them (lib/pageHold), so the page that
-// comes draws with its content and does not fill in after it shows.
+// What a page in the workspace reads before its body can draw whole, in one place. The pointer
+// on a link starts these reads. A page changes at the click and draws its head from what the
+// sidebar already holds. Its body waits for these reads and then comes in one piece, so it does
+// not fill in part by part and shows no placeholder for a short wait.
 
 export const ticketView = () => cachedImport("./TicketRoute.svelte", () => import("../routes/TicketRoute.svelte"));
 export const managerView = () => cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
+
+/** The page an address shows: another view or file on the same page is the same page. */
+export function pageOf(address: WorkspaceAddress): string {
+  const opening = whatTheAddressOpens(address);
+  if (opening.markedTicketId) return `ticket:${opening.markedTicketId}`;
+  if (opening.openManagerId) return `manager:${opening.openManagerId}`;
+  return opening.chiefMarked ? "chief" : "none";
+}
 
 export type PageReads = {
   /** Everything is already here, so the page can draw now. */
@@ -88,7 +97,7 @@ export function releasePageAhead(navigation: NavigationApplication | undefined):
   navigation?.owner.setDemand(AHEAD_DEMAND, undefined);
 }
 
-export function readPage(opening: WorkspaceOpening, navigation: NavigationApplication | undefined): PageReads {
+export function readPage(opening: Pick<WorkspaceOpening, "markedTicketId" | "openManagerId" | "chiefMarked">, navigation: NavigationApplication | undefined): PageReads {
   const reads: Read[] = [];
   const waits: PageReads[] = [];
   const module = (load: () => Promise<unknown>, key: string) => {
