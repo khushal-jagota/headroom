@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { jsonQuery } from '../lib/queryCatalogue';
   import PagedArtifacts from './PagedArtifacts.svelte';
@@ -7,7 +8,7 @@
 
   let { owner }: { owner: {kind:ArtifactOwnerKind;id:string} } = $props();
   let preview = $state<string | null>(null);
-  let open = $state(true);
+  let open = $state(untrack(() => owner.kind === 'ticket'));
   const path = $derived(`/api/artifact-catalog/${owner.kind}/${encodeURIComponent(owner.id)}`);
   // Only watch one folder on a change check. A new inventory merits a fresh file count.
   const closed = createQuery(() => ({
