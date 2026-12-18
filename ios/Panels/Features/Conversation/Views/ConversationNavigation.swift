@@ -19,6 +19,38 @@ enum ConversationLayout {
     static let dockAboveKeyboard: CGFloat = 8
 }
 
+/// The keyboard across a conversation's own push and pop. While the dock on its owner's page,
+/// or its full page, holds the keyboard, opening the full page, Back and the edge swipe hand the
+/// keyboard to the composer that arrives, so the keyboard and both composers stay still.
+/// A dock under an artifact takes no part: its Back closes the keyboard, as any other page's.
+@MainActor final class ConversationKeyboard {
+    static let shared = ConversationKeyboard()
+    /// Whether the keyboard is up, so a composer that appears during a transition starts at its height.
+    private(set) var up = false
+    /// The conversation composer that holds the keyboard.
+    private var holder: (owner: ConversationOwner, input: UUID)?
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.up = true }
+            },
+            center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.up = false; self?.holder = nil }
+            },
+        ]
+    }
+
+    func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
+        if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+    }
+
+    /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
+    func keepsKeyboard(for owner: ConversationOwner) -> Bool { up && holder?.owner == owner }
+}
+
 /// Each page's docked conversation model and voice recorder, by owner. The full conversation
 /// opened from that page uses the same model, so the draft, the outbox state, the transcript
 /// and the read point stay one, and the same recorder, so a recording keeps going into it.
@@ -56,6 +88,8 @@ struct ConversationNavigation: ViewModifier {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.conversationModels) private var conversationModels
     var textEntry: ScreenTextEntryContext? = nil
+    /// False for the dock under an artifact, which keeps no keyboard across navigation.
+    var passesKeyboard = true
     /// The docked composer exists only while its page is the top page, so a pushed
     /// page, the full conversation included, never has a second composer under it.
     @State private var pageVisible = false
@@ -78,8 +112,12 @@ struct ConversationNavigation: ViewModifier {
                     AfterSidebarClose {
                         ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
                                             active: !(conversationModels?.openPages.contains(owner) ?? false),
-                                            open: { textEntry.endEditingBeforeNavigation { open() } },
-                                            model: model, speech: speech, refreshError: refreshError, retry: retry)
+                                            open: {
+                                                if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
+                                                else { textEntry.endEditingBeforeNavigation { open() } }
+                                            },
+                                            model: model, speech: speech, refreshError: refreshError, retry: retry,
+                                            passesKeyboard: passesKeyboard)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
                     }
                 } else {
@@ -122,7 +160,8 @@ struct ConversationScreen: View {
     var body: some View {
         ScreenTextEntryScope { textEntry in
             ConversationSurface(owner: owner, conversationID: conversationID, isPage: true, active: true, open: {},
-                                model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
+                                model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil,
+                                passesKeyboard: !linked)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .modifier(ConversationBarWithoutEdge())
                 .toolbar {
@@ -226,6 +265,7 @@ private struct ConversationSurface: View {
     var refreshError: String?
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
+    var passesKeyboard = true
     @State private var currentConversationConfirmed = false
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
@@ -242,7 +282,7 @@ private struct ConversationSurface: View {
     }
     @State private var changingQueue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var keyboardUp = false
+    @State private var keyboardUp = ConversationKeyboard.shared.up
     /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
     /// so the dock takes its place in its first frame.
     private var homeBarInset: CGFloat {
@@ -513,7 +553,8 @@ private struct ConversationSurface: View {
                     }
                 }.frame(minHeight: 44)
             } else {
-                ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
+                ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry,
+                                     passesKeyboard: passesKeyboard)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1003,8 +1044,8 @@ struct ConversationModelSheet: View {
 }
 
 extension View {
-    func conversationNavigation(owner: ConversationOwner, conversationID: String?, refreshError: String? = nil, retry: (() async -> Void)? = nil, textEntry: ScreenTextEntryContext? = nil) -> some View {
-        modifier(ConversationNavigation(owner: owner, conversationID: conversationID, refreshError: refreshError, retry: retry, textEntry: textEntry))
+    func conversationNavigation(owner: ConversationOwner, conversationID: String?, refreshError: String? = nil, retry: (() async -> Void)? = nil, textEntry: ScreenTextEntryContext? = nil, passesKeyboard: Bool = true) -> some View {
+        modifier(ConversationNavigation(owner: owner, conversationID: conversationID, refreshError: refreshError, retry: retry, textEntry: textEntry, passesKeyboard: passesKeyboard))
     }
 }
 
