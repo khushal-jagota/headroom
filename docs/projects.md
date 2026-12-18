@@ -4,7 +4,7 @@ A Project is a named catalog entry that classifies work and points at a folder. 
 
 ## What it is made of
 
-A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
+A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. Each Project also has a colour, a number from 1 to 16 that the server gives in the order Projects were made and repeats only past 16. Since the catalog has no delete, a colour never moves. The web and the iPhone paint the gutters, sidebar marks and charts from that number. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
 ## How work is classified
 
@@ -20,10 +20,10 @@ The optional folder on disk is a stored note. No system reads it. The summary do
 
 ## Where it shows up
 
-Project selectors on Ticket and Manager editing. `panels project` and `/api/projects` read and write the same catalog.
+Project selectors on Ticket and Manager editing. A page chart split by the `project` field matches each code to a Project by its exact id (for example `project_panels`) and paints it in that Project's colour. Any other code is grey and shows its own code. `panels project` and `/api/projects` read and write the same catalog.
 
 ## Code
 
 `server/projects/`. Workspace preparation is in `server/ticket_workspaces/filesystem/preparation.ts`, and conversation start is in `server/runtime/conversation_start.ts`.
 
-_Last verified: 2026-12-14._
+_Last verified: 2026-12-18._

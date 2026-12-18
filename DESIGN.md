@@ -45,7 +45,9 @@ bubble-less assistant, recessed composer).
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
    The deep colours of "Character in the frame" below are not accents: they live in the frame, in
-   short moments and on a few controls under the pointer, never on a working surface.
+   short moments and on a few controls under the pointer, never on a working surface. The one
+   exception is a chart split by project: each part is its project's colour, so a project reads the
+   same in the frame and in the chart.
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
