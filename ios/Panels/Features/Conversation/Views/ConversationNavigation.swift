@@ -149,40 +149,36 @@ struct ConversationScreen: View {
     }
 }
 
-/// The full conversation's top edge, as in iMessage: messages scroll under the bar and darken
-/// into the page colour, solid behind the status bar and clear just below the bar. The system bar
+/// The full conversation's top edge, as in iMessage: messages darken into the page colour,
+/// solid behind the status bar, and clear where the thread's first row rests. The system bar
 /// draws no background, line or edge effect of its own here, so nothing else marks the edge.
-private struct ConversationTopFade<Content: View>: View {
-    @ViewBuilder let content: Content
-    /// How far below the bar, and below anything shown under it, the fade clears.
-    private static var tail: CGFloat { 32 }
-    /// The fade's top is the screen's top; its content starts under the bar.
-    @State private var aboveContent: CGFloat = 0
-    @State private var contentHeight: CGFloat = 0
+private struct ConversationTopFade: View {
+    /// How far into the thread the fade clears: the thread's own top margin, so the first row
+    /// rests clear of it.
+    static let tail: CGFloat = 12
+    /// The thread starts under the bar. Otherwise a machine label sits between them, and the
+    /// fade stays below it.
+    let underBar: Bool
+    /// From the screen's top to the thread's top, while the thread starts under the bar.
+    @State private var measuredAbove: CGFloat = 0
 
     var body: some View {
-        let total = max(aboveContent + contentHeight, 1)
-        let tailStart = (total - Self.tail) / total
-        // Solid behind the status bar and the bar's buttons, and behind a machine label when one
-        // shows; it then clears over the tail, so messages darken away rather than stop at an edge.
-        let solidEnd = contentHeight > Self.tail + 0.5 ? tailStart : aboveContent * 0.6 / total
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, Self.tail)
-            .onGeometryChange(for: CGSize.self) { CGSize(width: $0.frame(in: .global).minY, height: $0.size.height) } action: {
-                aboveContent = max($0.width, 0); contentHeight = $0.height
-            }
+        let aboveThread = underBar ? measuredAbove : 0
+        let total = max(aboveThread + Self.tail, 1)
+        Color.clear
+            .frame(height: Self.tail)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { measuredAbove = max($0, 0) }
             .background(alignment: .bottom) {
                 LinearGradient(stops: [
                     .init(color: PanelsTheme.surface, location: 0),
-                    .init(color: PanelsTheme.surface, location: solidEnd),
-                    .init(color: PanelsTheme.surface.opacity(solidEnd == tailStart ? 1 : 0.85), location: tailStart),
+                    .init(color: PanelsTheme.surface, location: aboveThread * 0.6 / total),
+                    .init(color: PanelsTheme.surface.opacity(0.85), location: aboveThread / total),
                     .init(color: PanelsTheme.surface.opacity(0), location: 1),
                 ], startPoint: .top, endPoint: .bottom)
                 .frame(height: total)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -355,11 +351,21 @@ private struct ConversationSurface: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             header
+            if isPage, TicketMachine.isExternal(model.machineLocale) {
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                    TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
+                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                        PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                    }
+                }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
+            }
             if isPage {
-                // The thread runs to the top of the screen and darkens into the page there.
-                // A Ticket on another machine names it inside that fade, not in a strip above it.
+                // Messages darken into the page at the thread's top: under the bar, or under the
+                // machine label when a Ticket runs on another machine.
                 ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered)
-                    .safeAreaInset(edge: .top, spacing: 0) { ConversationTopFade { machine } }
+                    .overlay(alignment: .top) { ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale)) }
             }
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
@@ -373,19 +379,6 @@ private struct ConversationSurface: View {
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         .preferredColorScheme(.dark)
-    }
-
-    @ViewBuilder private var machine: some View {
-        if TicketMachine.isExternal(model.machineLocale) {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
-                    PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                    PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                }
-            }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
-                .padding(.horizontal, AgentPageLayout.gutter)
-        }
     }
 
     /// The docked line that opens the full conversation. The full page has no header row.
@@ -661,7 +654,7 @@ struct ConversationThread: View {
                 position.scrollTo(edge: .bottom)
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
-            .contentMargins(.top, 12, for: .scrollContent)
+            .contentMargins(.top, ConversationTopFade.tail, for: .scrollContent)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(scrollPolicy.shouldFollowContent ? .bottom : .top, for: .sizeChanges)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
