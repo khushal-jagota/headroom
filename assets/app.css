@@ -4254,7 +4254,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* --- The composer -------------------------------------------------------------------------
  * One Surface, the same box wherever a person writes (Composer.svelte, which also styles its
  * shapes: one line, two rows, an ask): the draft (and, over it, waiting messages and pending
- * attachments) on top, the controls on a 32px row under it. Meaning is carried by placement, weight and tone; the
+ * attachments) on top, the controls on a 32px row under it, 4px from the frame. Meaning is carried by placement, weight and tone; the
  * shell's own edge is the only line it draws. */
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
@@ -4263,7 +4263,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--cv-s3) var(--cv-s2);
+  padding: var(--cv-s2) var(--cv-s1) var(--cv-s1);
   border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-surface-radius);
   background: var(--cv-surface);
@@ -4400,13 +4400,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-box.drag .chat-drop-label { display: flex; }
 
-/* Row 1: the draft, in the strongest tone, 8px in from the shell's own inset. */
+/* Row 1: the draft, in the strongest tone, 12px in from the shell's own inset. */
 .chat-ta {
   display: block;
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: 0 var(--cv-s2);
+  padding: 0 var(--cv-s3);
   background: none;
   border: none;
   outline: none;
@@ -4421,7 +4421,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * while a voice take owns the draft's row. */
 .chat-ta[hidden] { display: none; }
 .chat-ta::placeholder { color: var(--cv-placeholder); opacity: 1; }
-/* Row 2: the controls, 32px tall, 8px under the draft. Add at the left; the run choice,
+/* Row 2: the controls, 32px tall, 4px under the draft (8px under an ask's well). Add at the left; the run choice,
  * delivery, voice and send at the right. Nothing here moves between states. */
 .chat-foot {
   display: flex;
@@ -4431,7 +4431,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: 100%;
   min-width: 0;
   height: 32px;
-  margin-top: var(--cv-s2);
+  margin-top: var(--cv-s1);
   color: var(--cv-t3);
   font-family: var(--cv-font);
   font-size: var(--cv-type-meta);

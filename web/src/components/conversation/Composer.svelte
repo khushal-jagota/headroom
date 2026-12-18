@@ -724,7 +724,7 @@
   }
 
   /* --- one line, two rows, an ask: the box's three shapes ------------------------------------ */
-  /* At rest the composer is one line, 52 tall (9 + 32 + 9 inside its 1px edge): add, the
+  /* At rest the composer is one line, 42 tall (4 + 32 + 4 inside its 1px edge): add, the
      draft, the run chips, the microphone and send/stop on a single row inside the one frame.
      Its foot gives its controls to that row (display: contents), so nothing is drawn twice and
      nothing is re-made between shapes. Grown to two rows, or wearing the keyboard's focus, the
@@ -734,9 +734,9 @@
     flex-wrap: wrap;
     align-items: center;
     column-gap: var(--cv-s1);
-    min-height: 52px;
+    min-height: 42px;
     box-sizing: border-box;
-    padding: 9px;
+    padding: var(--cv-s1);
   }
   .chat-box.keyboard-focus, .chat-box:not(.is-compact) { border-color: var(--cv-control-edge); outline: none; }
   .chat-box.is-compact > .chat-ta { flex: 1 1 0; order: 1; min-width: 0; padding-inline: var(--cv-s1) var(--cv-s2); }
@@ -755,6 +755,7 @@
      last row: the draft, microphone and the ask's send. Add follows the same attachment
      capability as drop and paste. Model and mode controls stay hidden under asks. */
   .chat-box.has-ask, .chat-box.has-ask.is-compact { padding: var(--cv-s1) var(--cv-s2) var(--cv-s2); }
+  .chat-box.has-ask > .chat-foot { margin-top: var(--cv-s2); }
   .chat-ask:not(.animate-ask) :global(.cv-ask) { animation: none; }
   /* The ask fills a row only in the compact, wrapping layout. In the grown column its
      natural height leaves room for attachments, the measured draft and the send row. */
@@ -764,6 +765,8 @@
      or attachment tiles to fit beside a tall question. */
   .chat-box:not(.is-compact) > :is(.chat-ta, .chat-foot),
   .chat-box:not(.is-compact) > :global(.chat-attachments) { flex-shrink: 0; }
+  /* Grown, the attachment tiles stand on the draft's 17px start edge (1 + 4 + 12). */
+  .chat-box:not(.is-compact, .has-ask) > :global(.chat-attachments) { padding-inline-start: var(--cv-s3); }
   .chat-box > .chat-ask :global(.cv-ask-body) { padding: var(--cv-s4) var(--cv-s2) 0; }
   .chat-box > .chat-ask :global(.cv-ask-footer) { padding: var(--cv-s3) var(--cv-s2) 0; }
   .chat-box.has-ask > .chat-foot :global([data-conversation-model-picker]) { display: none; }
