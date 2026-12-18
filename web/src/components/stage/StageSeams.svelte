@@ -1,9 +1,9 @@
 <script lang="ts">
   /** The seams' colour (lib/stage/seams.ts): a layer inside the Stage's ground, under every card
    *  and the page, so it shows only in the gaps. Three layers, bottom to top:
-   *    - the tint that stays on the place you are on;
+   *    - the tint that stays on the place you are on, or on the Review card on screen;
    *    - Review's final page: its blue, stronger while new cards wait;
-   *    - Review's pulse as each card lands.
+   *    - Review's pulse as a card lands after another card.
    *  The tint is one solid colour, mixed into the ground. A move crossfades and never pulses. */
   import { onMount, untrack } from "svelte";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
@@ -61,16 +61,18 @@
     settled = { colour: next, node };
     if (previous) fadeAway(previous, "--seam-crossfade", !reducedMotion());
   }
+  // Review's card on screen: its colour stands in for the place's while it shows.
+  let reviewCard = $state<string | null>(null);
   $effect(() => {
-    const next = colour;
+    const next = reviewCard ?? colour;
     if (!baseLayer) return;
     untrack(() => settle(next));
   });
 
   // ---------------------------------------------------------------- Review: its pulse and final page
   let pulseSheets: HTMLElement[] = [];
-  /** Review's pulse: every seam up to --seam-pulse-peak, in fast, a short hold, out slowly. An
-   *  earlier pulse goes at this one's peak, so two never stack. */
+  /** Review's pulse, in the colour of the card that landed: every seam up to --seam-pulse-peak, in
+   *  fast, a short hold, out slowly. An earlier pulse goes at this one's peak, so two never stack. */
   function pulse(colour: string, delayMs: number): void {
     if (!pulseLayer || reducedMotion()) return;
     const timing = pulseTiming(host!);
@@ -105,7 +107,7 @@
   }
 
   onMount(() => {
-    const stop = receiveSeamMoments({ pulse, finalPage });
+    const stop = receiveSeamMoments({ card: (next) => { reviewCard = next; }, pulse, finalPage });
     return stop;
   });
 </script>

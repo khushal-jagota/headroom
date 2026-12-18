@@ -35,7 +35,7 @@
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
-  import { projectSeamColour, SEAM_CHIEF, SEAM_REVIEW } from "../lib/stage/seams";
+  import { projectSeamColour, SEAM_CHIEF, SEAM_REVIEW, seamColourOf } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
@@ -104,18 +104,20 @@
   const projectsForSeams = createQuery(() => queries.projects());
   const managerProjectId = (id: string | null | undefined) => id ? workspace?.rawManagersById.get(id)?.value.project_id ?? null : null;
   const seamColourOfProject = (projectId: string | null) => projectSeamColour(projectId, projectsForSeams.data?.projects);
-  const seamTicketProjectId = $derived.by(() => {
+  const seamTicketColour = $derived.by(() => {
     const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
-    // Not loaded yet: a Ticket opened from a Manager's page belongs to that Manager.
-    if (!raw) return opening.openManagerId ? managerProjectId(opening.openManagerId) : null;
-    const managerId = "manager_id" in raw ? raw.manager_id : null;
-    // A settled Manager's record carries no project, so its Ticket's own project stands in.
-    return (managerId ? managerProjectId(managerId) : null) ?? ("project_id" in raw ? raw.project_id : null);
+    // Not loaded yet: a Ticket opened from a Manager's page belongs to that Manager. Otherwise the
+    // ground waits, so that it never flashes the Chief's yellow.
+    if (!raw) return opening.openManagerId ? seamColourOfProject(managerProjectId(opening.openManagerId)) : null;
+    // The record's project is the Ticket's Manager's, also once the Manager is settled. Only a
+    // Chief Ticket can have none, and that is the Chief's yellow.
+    return seamColourOf("project_id" in raw ? raw.project_id : null, projectsForSeams.data?.projects);
   });
   const seamColour = $derived.by<string | null>(() => {
+    // Review's base page; a Review card's own colour stands in for it (ReviewRoute).
     if (onReview) return SEAM_REVIEW;
     if (externalPane) return null;
-    if (opening.markedTicketId) return seamColourOfProject(seamTicketProjectId);
+    if (opening.markedTicketId) return seamTicketColour;
     if (managerId) return seamColourOfProject(managerProjectId(managerId));
     if (opening.chiefMarked) return SEAM_CHIEF;
     return null;

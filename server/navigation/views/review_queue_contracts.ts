@@ -59,6 +59,8 @@ export interface ReviewQueueTicketEntry {
   id: string;
   title: string;
   stage: string;
+  /** The Ticket's project, which is its Manager's. Null for a Chief Ticket with no project. */
+  project_id: string | null;
   waiting_since: number;
   /** True when every waiting part on this Ticket is skipped. */
   skipped: boolean;
@@ -75,6 +77,8 @@ export interface ReviewQueueConversationEntry {
   address_id: string;
   owner_kind: 'manager' | 'chief';
   owner_id: string;
+  /** The Manager's project. Null for the Chief, which belongs to no project. */
+  project_id: string | null;
   title: string;
   waiting_since: number;
   /** True when every waiting part on this conversation is skipped. */
