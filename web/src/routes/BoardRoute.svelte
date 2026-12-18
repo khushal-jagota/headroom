@@ -35,7 +35,8 @@
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
-  import { CHIEF_COLOUR, projectSeamColour, REVIEW_COLOUR, seamColourOf } from "../lib/stage/seams";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
+  import { REVIEW_COLOUR } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
@@ -101,26 +102,19 @@
     const corrected = correctedWorkspaceAddress(address, (id) => managerIds.has(id));
     if (corrected !== null) window.location.replace(corrected);
   });
-  // The seams' colour (lib/stage/seams.ts): the place's project, the Chief's own, or Review's.
-  const projectsForSeams = createQuery(() => queries.projects());
-  const managerProjectId = (id: string | null | undefined) => id ? workspace?.rawManagersById.get(id)?.value.project_id ?? null : null;
-  const seamColourOfProject = (projectId: string | null) => projectSeamColour(projectId, projectsForSeams.data?.projects);
+  const avatars = createQuery(() => queries.avatars());
   const seamTicketColour = $derived.by(() => {
     const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
-    // Not loaded yet: a Ticket opened from a Manager's page belongs to that Manager. Otherwise the
-    // ground waits, so that it never flashes the Chief's gold.
-    if (!raw) return opening.openManagerId ? seamColourOfProject(managerProjectId(opening.openManagerId)) : null;
-    // The record's project is the Ticket's Manager's, also once the Manager is settled. Only a
-    // Chief Ticket can have none, and that is the Chief's gold.
-    return seamColourOf("project_id" in raw ? raw.project_id : null, projectsForSeams.data?.projects);
+    if (raw) return seamColourOf(raw.manager_id, avatars.data);
+    return opening.openManagerId ? seamColourOf(opening.openManagerId, avatars.data) : null;
   });
   const seamColour = $derived.by<string | null>(() => {
     // Review's base page; a Review card's own colour stands in for it (ReviewRoute).
     if (onReview) return REVIEW_COLOUR;
     if (externalPane) return null;
     if (opening.markedTicketId) return seamTicketColour;
-    if (managerId) return seamColourOfProject(managerProjectId(managerId));
-    if (opening.chiefMarked) return CHIEF_COLOUR;
+    if (managerId) return seamColourOf(managerId, avatars.data);
+    if (opening.chiefMarked) return seamColourOf(null, avatars.data);
     return null;
   });
   const selectedItemWorkspace = createQuery(() => ({ ...queries.managerWorkspaceContent(managerId ?? ""), enabled: managerId !== null }));
@@ -415,9 +409,9 @@
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
-            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={CHIEF_COLOUR} title={workspace?.chief?.label ?? "Chief of Staff"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "Chief of Staff",kicker:"Chief of Staff",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "Chief of Staff"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "Chief of Staff",kicker:"Chief of Staff",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#each rail.items as item (item.id)}
-              <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOfProject(managerProjectId(item.id))} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+              <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
             {#if settleError}<p role="alert">{settleError}</p>{/if}
             {#if rowMenu}{#key rowMenu.key}<RailRowMenu target={rowMenu.target} at={rowMenu.at} onclose={closeRowMenu} />{/key}{/if}

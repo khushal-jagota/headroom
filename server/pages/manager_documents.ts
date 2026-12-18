@@ -53,8 +53,7 @@ export function configure_page_documents(): void {
         calendar_iso,
         part: page_part_query(part?.part, part?.ranges, part?.chart_ranges),
       }),
-    // Measure and data set data, the day in each zone read, and the projects whose names and
-    // colours a chart split by project shows: a new or renamed project moves it.
+    // Measure and data set data, the day in each zone read, and project names on charts split by project.
     document_readings_revision: (sql, subject, now, calendar_iso) => {
       const [dates, next] = reading_calendar(sql, subject, with_calendar_iso(now, calendar_iso)),
         data =

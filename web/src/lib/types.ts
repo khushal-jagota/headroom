@@ -63,8 +63,6 @@ export type ProjectSummary = {
   default_branch: string | null;
   created_at: number;
   updated_at: number;
-  /** The project's colour, 1 to 13 (--colour-N-<step>), from the server. */
-  colour: number;
 };
 
 export type ProjectsResponse = {

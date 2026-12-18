@@ -33,6 +33,9 @@
   // The 40 px avatar leads the name once the avatars are read; until then the name starts at the edge.
   const avatars = createQuery(() => queries.avatars());
   const owner = $derived(chief ? { kind: "chief" as const } : { kind: "manager" as const, id });
+  let pointed = $state(false);
+  let focused = $state(false);
+  const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
   const marked = $derived(Boolean(shownAvatar(avatars.data, owner)));
   // A card that shows no rows (Managers only, Focus with nothing left, or no Tickets) is its header alone.
   let bare = $derived(focusVisibleGroups(groups, railFocus.setting).length === 0);
@@ -44,9 +47,9 @@
 <div class="manager-card-slot">
 <section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" class:marked data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
-    <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => input().focus(event)} onblur={(event) => input().leave(event)}>
-      <span class="item-title" class:marked>{#if marked}<FeltAvatar {owner} size={40} role="mini" class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
+  <div class="identity" class:marked data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+    <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
+      <span class="item-title" class:marked class:lit>{#if marked}<FeltAvatar {owner} size={40} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
       <ConversationSignalMark {signal} {conversationId} />
     </a>
   </div>
@@ -96,8 +99,8 @@
   .item-title :global(.rail-avatar) { opacity:.94; transition:opacity var(--motion-base); }
   /* The name and its avatar light together: an unread message for you, the pointer on its
      header, keyboard focus on it, or its own page open. */
-  .item-head[data-unread="true"] .item-title, .identity:hover .item-title, .item-head:focus-visible .item-title, .item-head[aria-current="page"] .item-title { color:var(--rail-tone-title-bright); }
-  .item-head[data-unread="true"] .item-title :global(.rail-avatar), .identity:is(:hover, :focus-within) .item-title :global(.rail-avatar), .item-head[aria-current="page"] .item-title :global(.rail-avatar) { opacity:1; }
+  .item-title.lit { color:var(--rail-tone-title-bright); }
+  .item-title.lit :global(.rail-avatar) { opacity:1; }
   @media (prefers-reduced-motion: reduce) { .item-title :global(.rail-avatar) { transition:none; } }
   /* A Manager's name is bright under staging's condition alone: an unread message for you, the
      pointer on its header, or its own page open. Being inside it (one of its items open) has

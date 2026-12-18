@@ -6,10 +6,6 @@ A Project is a named catalog entry that classifies work and points at a folder. 
 
 A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
-The server assigns colours in creation order and repeats the palette after 13 Projects. A colour chosen when the palette was longer wraps round it the same way. The [owner and Chief](authority.md) can choose a palette colour or clear the choice to restore the automatic colour. Projects can share a colour. A choice never changes another Project’s colour.
-
-The web and iPhone use the same palette as the server. New Projects, names and colours reach open sidebars, gutters and charts through the usual Project refresh.
-
 ## How work is classified
 
 Managers and standalone Tickets each store a Project. A standalone Ticket made without one has none. A Ticket under a Manager takes its effective Project from that Manager. Moving a Manager moves its children. Measure sources are scoped to a Project too. A source's datasets must match its Project.
@@ -24,7 +20,7 @@ The optional folder on disk is a stored note. No system reads it. The summary do
 
 ## Where it shows up
 
-Project selectors on Ticket and Manager editing. A page chart split by the `project` field matches each code to a Project by its exact id (for example `project_panels`) and paints it in that Project's colour: each series of stacked bars or lines, and each bar of grouped bars. Any other code is grey and shows its own code. `panels project` and `/api/projects` read and write the same catalog.
+Ticket and Manager editors use the Project catalog. Charts split by `project` or `project_id` match exact ids to Project names. Other codes keep their dataset label or code. Each chart uses the shared series palette in order. A press names the parts. `panels project` and `/api/projects` read and write the same catalog.
 
 ## Code
 

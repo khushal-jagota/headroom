@@ -71,13 +71,48 @@ const assertions: Record<string, UpgradeAssertion> = {
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('orchid','Orchid',2,2)");
     return {
       read: (sql) =>
-        sql.all(
-          "SELECT id,name,colour_override FROM projects WHERE id IN ('p','orchid') ORDER BY created_at",
-        ),
+        sql.all("SELECT id,name FROM projects WHERE id IN ('p','orchid') ORDER BY created_at"),
       expected: [
-        { id: 'p', name: 'Garden', colour_override: null },
-        { id: 'orchid', name: 'Orchid', colour_override: null },
+        { id: 'p', name: 'Garden' },
+        { id: 'orchid', name: 'Orchid' },
       ],
+    };
+  },
+  ts_20261229_manager_colour(tx) {
+    // All pending steps share one before-image. Old homes predate the override column.
+    const overrides = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='colour_override'",
+    );
+    if (overrides) tx.run("UPDATE projects SET colour_override=16 WHERE id='p'");
+    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('z','Zinnia',3,3)");
+    tx.run("UPDATE managers SET project_id='z' WHERE title='birch'");
+    const defaults = tx.all<{ title: string; project_id: string }>(
+      'SELECT title,project_id FROM managers ORDER BY title',
+    );
+    const order = tx.all<{ id: string }>('SELECT id FROM projects ORDER BY created_at,id');
+    return {
+      read: (sql) => ({
+        managers: sql.all(
+          'SELECT title,project_id,colour_default,colour FROM managers ORDER BY title',
+        ),
+        override: sql.get(
+          "SELECT 1 FROM pragma_table_info('projects') WHERE name='colour_override'",
+        ),
+        chief: sql.get('SELECT 1 FROM chief_settings WHERE colour IS NOT NULL'),
+      }),
+      expected: {
+        managers: defaults.map((row) => ({
+          ...row,
+          colour_default:
+            'colour-' +
+            (overrides && row.project_id === 'p'
+              ? 3
+              : order.findIndex((p) => p.id === row.project_id) + 1),
+          colour: null,
+        })),
+        override: undefined,
+        chief: undefined,
+      },
     };
   },
   ts_20261228_manager_avatar(tx) {

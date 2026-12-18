@@ -267,6 +267,9 @@
     "ts_20261228_manager_avatar": [
       "ts_20261227_project_colour"
     ],
+    "ts_20261229_manager_colour": [
+      "ts_20261228_manager_avatar"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

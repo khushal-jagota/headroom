@@ -71,9 +71,34 @@ export function next_default_avatar(existing_defaults: readonly Avatar[]): Avata
     ),
   };
 }
-function least_used<Key extends string>(catalog: readonly Key[], uses: readonly Key[]): Key {
-  const counts = new Map<Key, number>(catalog.map((key) => [key, 0]));
+function least_used<Key extends string>(catalog: readonly Key[], uses: readonly string[]): Key {
+  const counts = new Map<string, number>(catalog.map((key) => [key, 0]));
   for (const key of uses) if (counts.has(key)) counts.set(key, counts.get(key)! + 1);
   // reduce keeps the first of equal counts, so the catalog order breaks ties.
   return catalog.reduce((best, key) => (counts.get(key)! < counts.get(best)! ? key : best));
+}
+
+/** In token order, followed by the two choices reserved for the Chief. */
+export const MANAGER_COLOURS = [
+  'colour-1',
+  'colour-2',
+  'colour-3',
+  'colour-4',
+  'colour-5',
+  'colour-6',
+  'colour-7',
+  'colour-8',
+  'colour-9',
+  'colour-10',
+  'colour-11',
+  'colour-12',
+  'colour-13',
+] as const;
+export type ManagerColour = (typeof MANAGER_COLOURS)[number];
+export const AVATAR_COLOURS = [...MANAGER_COLOURS, 'colour-gold', 'colour-steel'] as const;
+export type AvatarColour = (typeof AVATAR_COLOURS)[number];
+
+/** First free colour, then the least shared colour in palette order. */
+export function next_manager_colour(used: readonly AvatarColour[]): ManagerColour {
+  return least_used(MANAGER_COLOURS, used);
 }

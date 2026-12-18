@@ -1,14 +1,7 @@
 /* The seams: the dark ground of the Stage, seen in the gaps between the sidebar's cards and round
- * the page. Their colour is the project of the thing you are looking at (DESIGN.md, "Character in
- * the frame"), at its deep step (DESIGN.md, "Colour steps"):
- *   - a Manager's page and a Ticket take their project's colour (a Ticket's project is its
- *     Manager's); a Ticket with no project, which only the Chief can have, takes the Chief's gold.
- *     The server numbers each project's colour (server/projects), so the gutters, sidebar marks
- *     and charts all paint the same one;
- *   - the Chief of Staff is All projects, its gold;
- *   - Review's base page keeps its blue, each Review card takes its project's colour, and the final
- *     page holds Review's blue at its lit step while new cards wait;
- *   - every other page leaves the ground as it is.
+ * the page. The Manager or Chief gives its deep avatar colour to its page, Tickets and
+ * Review cards. Review's base and final pages keep their blue. The final page takes its lit
+ * step while new cards wait. Every other page leaves the ground as it is.
  * One owner moves them: StageSeams.svelte. Callers give intents only, never a timing or a flag:
  * the place's colour (BoardRoute), and what Review shows (reviewSeams.show). The rule: every change
  * of colour or step crossfades over --seam-crossfade, and a Review card that lands after another
@@ -20,10 +13,8 @@
 export type ColourStep = "deep" | "rest" | "lit" | "fill" | "light";
 
 /** A colour is named by the start of its step tokens in assets/tokens.css. A colour belongs to
- *  no one kind of thing: the Chief takes gold, Review steel, and each project a numbered colour. */
-export const CHIEF_COLOUR = "colour-gold";
+ *  no one kind of thing. */
 export const REVIEW_COLOUR = "colour-steel";
-export const GREY_COLOUR = "colour-grey";
 
 /** One step of a colour, as CSS. */
 export function colourStep(colour: string, step: ColourStep): string {
@@ -32,26 +23,6 @@ export function colourStep(colour: string, step: ColourStep): string {
 
 /** The step Review's pulse rises to as a card lands, from the card's deep step and back. */
 export const SEAM_PULSE_STEP: ColourStep = "rest";
-
-export type SeamProject = { id: string; colour: number };
-
-/** A project's colour: the number the server gives each project (server/projects). Null when the
- *  project is not known yet. */
-export function projectSeamColour(projectId: string | null | undefined, projects: readonly SeamProject[] | undefined): string | null {
-  const project = projectId ? projects?.find((item) => item.id === projectId) : undefined;
-  return project ? numberedColour(project.colour) : null;
-}
-
-/** A numbered colour, as the server numbers them (server/projects). */
-export function numberedColour(colour: number): string {
-  return `colour-${colour}`;
-}
-
-/** The seam colour of a thing in a project: its project's colour, or the Chief's gold (All
- *  projects) when it has none. Null while its project's colour is not known. */
-export function seamColourOf(projectId: string | null, projects: readonly SeamProject[] | undefined): string | null {
-  return projectId === null ? CHIEF_COLOUR : projectSeamColour(projectId, projects);
-}
 
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
 
