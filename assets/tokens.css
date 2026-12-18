@@ -417,6 +417,7 @@
   --control-open-fill-hover: #e0266f; /* pink: the dock's Open and Close */
   --control-sidebar-fill-hover: #6b2bd9; /* violet: show or hide the sidebar */
   --control-decision-fill-hover: #1f46e0; /* cobalt: Approve and Send it back */
+  --control-approver-fill-hover: #1f46e0; /* cobalt: the approver key on a Ticket page's proposal stage */
   --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
   --review-count-rest: #2a2a2a;

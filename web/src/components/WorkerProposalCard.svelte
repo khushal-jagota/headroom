@@ -359,12 +359,28 @@
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .worker-proposal.in-step { background:none; padding:0; border:0; }
-  .in-step .proposal-line { flex-wrap:nowrap; gap:var(--cv-s1); }
-  .in-step .approver { font:var(--list-meta); gap:var(--cv-s1); padding-right:var(--list-pad); align-items:center; }
+  /* On a Ticket page the header is two keys, the stage and its approver, as far apart as the
+     Manager cards (owner, 18 Dec). Each lights only under the pointer. "Approver User" is one key
+     at the row's full height: the reviewer button's target covers it. It turns cobalt under the
+     pointer and while the reviewer list is open; the stage key keeps the page rows' grey hover. */
+  .in-step .proposal-line { flex-wrap:nowrap; align-items:stretch; gap:var(--rail-bubble-gap); }
+  .in-step .approver { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
+    border-radius:var(--cv-r-lg); transition:background-color var(--list-fade); }
   .in-step .reviewer-chevron { display:none; }
-  .in-step .approver-label { color:var(--cv-system-ink); }
-  .in-step .reviewer { font:inherit; color:var(--cv-narration-ink); margin:calc(-1 * var(--cv-s1)) calc(-1 * var(--cv-s1)) calc(-1 * var(--cv-s1)) 0; padding:var(--cv-s1); }
+  .in-step .approver-label { color:var(--cv-system-ink); transition:color var(--list-fade); }
+  .in-step .reviewer { height:auto; font:inherit; color:var(--cv-narration-ink); margin:0; padding:0; border-radius:0; transition:color var(--list-fade); }
+  .in-step .reviewer::after { content:""; position:absolute; inset:0; border-radius:inherit; }
+  .in-step .reviewer:is(:hover, [aria-expanded="true"]) { background:none; }
+  .in-step .reviewer:focus-visible { outline:none; }
+  .in-step .approver:has(.reviewer:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
+  .in-step .approver:has(.reviewer[aria-expanded="true"]) { background:var(--control-approver-fill-hover); }
+  .in-step .approver:has(.reviewer[aria-expanded="true"]) .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
+  .in-step .approver:has(.reviewer[aria-expanded="true"]) .reviewer { color:var(--control-lit-ink); }
+  @media (hover:hover) {
+    .in-step .approver:hover { background:var(--control-approver-fill-hover); }
+    .in-step .approver:hover .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
+    .in-step .approver:hover .reviewer { color:var(--control-lit-ink); }
+  }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:var(--section-pad) var(--control-pad) var(--cv-s4); }
   .step-content .proposal-prose { margin:0 0 0 calc(var(--list-inset) - var(--control-pad)); }
-  @media (max-width:430px) { .in-step .approver { gap:0; } }
 </style>
