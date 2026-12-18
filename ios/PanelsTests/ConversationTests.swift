@@ -702,7 +702,7 @@ import UniformTypeIdentifiers
                 XCTAssertEqual(held.map(\.text), ["Plain words", "Words and a file"])
             }
         }
-        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 6)
+        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 3 * ConversationLens.allCases.count)
         // A shape this build does not know costs its own row only.
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))
