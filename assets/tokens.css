@@ -304,13 +304,13 @@
   --colour-2-fill: oklch(0.520 0.2010 22.3);
   --colour-2-light: oklch(0.710 0.1976 24.3);
   /* orange */
-  --colour-3-deep: oklch(0.256 0.0488 49.0);
+  --colour-3-deep: oklch(0.256 0.0696 49.0);
   --colour-3-rest: oklch(0.330 0.0718 47.7);
   --colour-3-lit: oklch(0.410 0.1008 46.3);
   --colour-3-fill: oklch(0.520 0.1435 45.0);
   --colour-3-light: oklch(0.710 0.1897 47.0);
   /* viridian */
-  --colour-4-deep: oklch(0.220 0.0435 172.0);
+  --colour-4-deep: oklch(0.240 0.0620 170.0);
   --colour-4-rest: oklch(0.330 0.0679 172.0);
   --colour-4-lit: oklch(0.410 0.0883 172.0);
   --colour-4-fill: oklch(0.520 0.1169 172.0);
@@ -334,7 +334,7 @@
   --colour-7-fill: oklch(0.520 0.2564 285.0);
   --colour-7-light: oklch(0.710 0.1477 287.0);
   /* leaf */
-  --colour-8-deep: oklch(0.250 0.0602 128.0);
+  --colour-8-deep: oklch(0.250 0.0858 128.0);
   --colour-8-rest: oklch(0.330 0.0875 132.6);
   --colour-8-lit: oklch(0.410 0.1215 137.3);
   --colour-8-fill: oklch(0.520 0.1749 141.9);
@@ -352,13 +352,13 @@
   --colour-10-fill: oklch(0.520 0.2092 346.0);
   --colour-10-light: oklch(0.710 0.2486 348.0);
   /* azure */
-  --colour-11-deep: oklch(0.228 0.0497 247.9);
+  --colour-11-deep: oklch(0.248 0.0708 247.9);
   --colour-11-rest: oklch(0.330 0.0807 248.2);
   --colour-11-lit: oklch(0.410 0.1118 248.4);
   --colour-11-fill: oklch(0.520 0.1567 248.7);
   --colour-11-light: oklch(0.710 0.1443 250.7);
   /* chocolate */
-  --colour-12-deep: oklch(0.210 0.0241 55.0);
+  --colour-12-deep: oklch(0.230 0.0343 55.0);
   --colour-12-rest: oklch(0.330 0.0390 55.0);
   --colour-12-lit: oklch(0.410 0.0503 55.0);
   --colour-12-fill: oklch(0.520 0.0661 55.0);
