@@ -21,7 +21,7 @@
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
+  import { colourStep, reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -392,6 +392,8 @@
   // cut-out square land with the page after a move within Review.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const avatars = createQuery(() => queries.avatars());
+  const reviewColour = $derived(seamColourOf(null, avatars.data));
+  const light = $derived(reviewColour && colourStep(reviewColour, "light"));
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
@@ -581,8 +583,10 @@
 
 <div class="review-root" data-review-root bind:this={rootElement}>
   <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
-  {#if opened && showFinal}<ReviewFinalDots animate={moved} />{/if}
-  <div class="review-character" aria-hidden="true">
+  {#if opened && showFinal}<ReviewFinalDots animate={moved} ink={light} />{/if}
+  <div class="review-character" aria-hidden="true"
+    style:--review-count-flash={light}
+    style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
     {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}
   </div>

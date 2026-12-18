@@ -1,6 +1,6 @@
 /* The seams: the dark ground of the Stage, seen in the gaps between the sidebar's cards and round
  * the page. The Manager or Chief gives its deep avatar colour to its page, Tickets and
- * Review cards. Review's base and final pages keep their blue. The final page takes its lit
+ * Review cards. Review's base and final pages use the Chief’s colour. The final page takes its lit
  * step while new cards wait. Every other page leaves the ground as it is.
  * One owner moves them: StageSeams.svelte. Callers give intents only, never a timing or a flag:
  * the place's colour (BoardRoute), and what Review shows (reviewSeams.show). The rule: every change
@@ -11,10 +11,6 @@
 
 /** A colour's steps, darkest first (DESIGN.md, "Colour steps"). Each is a token: --<colour>-<step>. */
 export type ColourStep = "deep" | "rest" | "lit" | "fill" | "light";
-
-/** A colour is named by the start of its step tokens in assets/tokens.css. A colour belongs to
- *  no one kind of thing. */
-export const REVIEW_COLOUR = "colour-steel";
 
 /** One step of a colour, as CSS. */
 export function colourStep(colour: string, step: ColourStep): string {
@@ -78,7 +74,7 @@ export type SeamTarget = { colour: string | null; step: ColourStep };
  *  yet. */
 export function seamTarget(place: string | null, review: ReviewSeamView): SeamTarget | null {
   if (!review) return { colour: place, step: "deep" };
-  if ("final" in review) return { colour: REVIEW_COLOUR, step: review.final === "new" ? "lit" : "deep" };
+  if ("final" in review) return { colour: place, step: review.final === "new" ? "lit" : "deep" };
   return review.colour ? { colour: review.colour, step: "deep" } : null;
 }
 

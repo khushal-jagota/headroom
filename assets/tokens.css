@@ -41,7 +41,7 @@
 }
 
 /* Review's count of cards left: its ink is a registered colour, so its flash can ease from the
- * needs-you accent to grey (ReviewCount.svelte). */
+ * Chief’s Light step to Deep (ReviewCount.svelte). */
 @property --review-count-ink {
   syntax: "<color>";
   inherits: true;
@@ -274,7 +274,7 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams take the deep colour of the Manager or Chief. Review's final page uses lit blue while new
+  /* The seams take the deep colour of the Manager or Chief. Review's final page uses the Chief’s Lit step while new
    * cards wait and its deep step when nothing is new. StageSeams.svelte is their one owner: every
    * change crossfades over --seam-crossfade, and only a Review card that lands after another
    * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
@@ -371,7 +371,7 @@
   --colour-gold-lit: oklch(0.410 0.0775 87.3);
   --colour-gold-fill: oklch(0.520 0.1044 88.0);
   --colour-gold-light: oklch(0.710 0.1425 90.0);
-  /* Review also uses steel blue for its base and final pages. */
+  /* Steel is the Chief’s default and the update screen’s fixed colour. */
   --colour-steel-deep: oklch(0.264 0.0523 259.0);
   --colour-steel-rest: oklch(0.330 0.0614 257.7);
   --colour-steel-lit: oklch(0.410 0.0724 256.3);
@@ -409,9 +409,6 @@
   --control-decision-fill-hover: #1f46e0; /* cobalt: Approve and Send it back */
   --control-approver-fill-hover: #1f46e0; /* cobalt: the approver key on a Ticket page's proposal stage */
   --control-lit-ink: #fff;
-  /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
-  --review-count-rest: #2a2a2a;
-  --review-count-flash: var(--accent-bright);
   /* The cut-out square on Review's final page: five designed spots, one colour each. */
   --final-square-1: #e3186a; /* pink, halfway up the left */
   --final-square-2: #1f3fd0; /* cobalt, high on the right */
@@ -423,6 +420,7 @@
    * --final-dots-radius px × f, and a dot under --final-dots-least px is not drawn.
    * f = max(0, 1 − d / R): d is the distance from the page's bottom-right corner, and
    * R = --final-dots-reach × min(width, --final-dots-reach-height × height). */
+  /* The update screen keeps the accent. Review supplies the Chief’s Light step. */
   --final-dots-colour: var(--accent-bright);
   --final-dots-alpha: .16;
   --final-dots-pitch: 7;
