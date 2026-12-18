@@ -274,15 +274,17 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. The tint that stays on the page you are on, and the glow round a hovered sidebar
-   * card, are each one solid colour: the place's colour mixed this much into --stage-ground. A
-   * glow replaces the colour under it, so it never mixes a third colour. A move crossfades from
-   * one tint to the next over --seam-crossfade and never pulses. Only Review pulses, up to
-   * --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
+  /* The seams. The tint that stays on the page you are on is one solid colour: the colour of
+   * what you look at (its project's, or the Chief's yellow with none) mixed --seam-tint into
+   * --stage-ground. A move crossfades from one tint to the next
+   * over --seam-crossfade and never pulses. A sidebar name's mark is mixed the same way: at
+   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. Only Review pulses, in the
+   * colour of a card that lands after another card, up to --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
    * wait and --seam-final-idle when nothing is new. Its blue comes in over --seam-final-enter and
    * eases between those strengths over --seam-final-ease. */
   --seam-tint: 24%;
   --seam-hover-mix: 39%;
+  --rail-mark-rest-mix: 34%;
   --seam-crossfade: 480ms;
   --seam-pulse-peak: .45;
   --seam-final-new: .75;
@@ -291,7 +293,7 @@
   --seam-final-ease: 740ms;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
-   * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
+   * Review's base page uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
    * and so does teal (it read as green). */
   --seam-project-1: #e0266f; /* pink */
   --seam-project-2: #c8102e; /* red */
@@ -523,7 +525,6 @@
    * split 5/3 for the same reason, its dot moving with its words. */
   --rail-row-pad-top: 2px;
   --rail-row-pad-bottom: 2px;
-  --rail-title-nudge: 2px;
   --rail-heading-nudge: 0px;
   --rail-heading-line: 16px;
   --rail-head-pad: 4px;
@@ -547,7 +548,10 @@
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
    * title ends at one edge and every dot stands in one column. */
   --rail-mark-column: 16px;
-  /* The rail's label voice for the project eyebrow (and Settled's count): 12/500, quiet. */
+  /* A Manager's or the Chief's project mark, in line before its name: the name's capital height
+   * plus this much above and below, so it stays inside the 24px line. */
+  --rail-mark-over: 2px;
+  /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
   /* A group heading is a label to read, not a whisper: in capitals as staging (owner), 11/500

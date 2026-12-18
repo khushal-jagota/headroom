@@ -9,7 +9,7 @@ import { queryClient } from "./lib/queryClient";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
-import { readUpdateSession } from "./lib/updates/cover";
+import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
 ensureDebug();
 // Backend names and marks come from this list. Asking before mount keeps first paint steady.
@@ -17,7 +17,8 @@ void queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();
 
-const handoff = readUpdateSession().progress;
+takeDesktopUpdateDone(Date.now());
+const handoff = startingUpdateProgress(readUpdateSession(), Date.now());
 const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
 // In the desktop app, the last session goes back into the cache before the first paint.
 void Promise.all([restoreSavedSession(queryClient), restoreUpdateHandoff(), readPreviewOrigin()]).finally(async () => {

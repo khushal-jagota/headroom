@@ -97,20 +97,25 @@ character lives in the frame (the seams, the dark ground between the panels) and
 
 - **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
   intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
-- **Seam colour is the place's project.** A Manager's page takes its project's colour, a Ticket its
-  Manager's project, the Chief of Staff its own yellow, and Review the needs-you accent. Projects
+- **Seam colour is the project of what you look at.** A Manager's page and a Ticket take their
+  project's colour, and so does each Review card. The Chief of Staff is All projects, its yellow,
+  and so is a Ticket or card with no project. Review's base page keeps the needs-you blue. Projects
   take the seven `--seam-project-*` colours in the order they were made; the eighth starts again.
-- **One solid colour.** The tint that stays (`--seam-tint`) and the glow round a hovered sidebar
-  card (`--seam-hover-mix`) are each the colour mixed into the ground. A layer on top replaces the
-  colour beneath it, so the frame never shows a muddy third colour.
+- **One solid colour.** The tint that stays (`--seam-tint`) is the colour mixed into the ground. A
+  layer on top replaces the colour beneath it, so the frame never shows a muddy third colour.
+  Hovering a sidebar card leaves the seams as they are.
+- **The mark carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
+  with a small rounded square in its project's colour, mixed into the ground the same way: at
+  `--rail-mark-rest-mix` at rest, and at `--seam-hover-mix` while its name is lit.
 - **A move crossfades; it never pulses.** The new tint is drawn underneath and the old one fades
-  off the top over `--seam-crossfade`, never darker or brighter on the way. The glow fades in on
-  `--motion-slow` and out on `--motion-enter`, and shows on the card you are on too.
+  off the top over `--seam-crossfade`, never darker or brighter on the way.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
-- **Reward on action.** In Review each move pulses the seams blue up to `--seam-pulse-peak`, and
-  the count of cards left flashes, then rests grey. The final page holds blue seams,
+- **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
+  pulses the seams in its project's colour up to `--seam-pulse-peak`. The first card after the base
+  page, or one reached from another page, only crossfades. The count of cards left flashes, then
+  rests grey. The final page holds blue seams,
   `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, a field of
   faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
   the phone too), and a cut-out square in one of five designed spots, the next each visit.

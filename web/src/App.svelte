@@ -22,10 +22,10 @@
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
-  import { UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
+  import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
-  import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting } from "./lib/updates/api";
-  import { readUpdateSession, saveUpdateSession, updateCoverView } from "./lib/updates/cover";
+  import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
+  import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
@@ -68,7 +68,12 @@
     .then(value => { desktopResult = value; }).catch(() => {});
   const initialUpdateSession = readUpdateSession();
   let updateSession = $state.raw(initialUpdateSession);
-  let coverOnScreen = $state(!!initialUpdateSession.progress);
+  // One instant for the start, so a done hold that this check keeps is still kept by the cover.
+  const mountedAt = Date.now();
+  const startedCovered = !!startingUpdateProgress(initialUpdateSession, mountedAt);
+  let coverOnScreen = $state(startedCovered);
+  // A cover that the page starts with is already on screen: its frame does not fade in again.
+  let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
@@ -80,7 +85,7 @@
         updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
       refetchIntervalInBackground: true, retry: false };
   });
-  let updateClock = $state(Date.now());
+  let updateClock = $state(mountedAt);
   $effect(() => {
     const status = updates.data;
     updates.dataUpdatedAt;
@@ -94,25 +99,34 @@
   $effect(() => {
     const deadline = Date.parse(updates.data?.deadline_at ?? $updateAccepted?.deadline_at ?? updateSession.progress?.deadlineAt ?? "");
     const expires = updateConfirmationUntil(updateSession.success);
+    const doneAt = updateSession.progress?.doneAt;
+    const handBack = doneAt != null ? doneAt + UPDATE_DONE_HOLD_MS : null;
+    // A hold that ended before this ran hands back at once.
+    const cancelHandBack = handBack !== null ? atUpdateDeadline(handBack, () => { updateClock = Date.now(); }) : undefined;
     const cancelDeadline = Number.isFinite(deadline) && deadline > Date.now()
       ? atUpdateDeadline(deadline, () => { updateClock = Date.now(); }) : undefined;
     const cancelExpiry = expires !== null && expires > Date.now()
       ? atUpdateDeadline(expires, () => { updateClock = Date.now(); }) : undefined;
-    return () => { cancelDeadline?.(); cancelExpiry?.(); };
+    return () => { cancelDeadline?.(); cancelExpiry?.(); cancelHandBack?.(); };
   });
   const cover = $derived(updateCoverView({
     status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
     accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
-    session: updateSession, now: updateClock,
+    session: updateSession, now: updateClock, pressedAt: $updatePressedAt,
   }));
   const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
   $effect(() => {
     const view = cover;
     const status = updates.data;
     const previous = untrack(() => updateSession);
+    const running = status?.attempt?.state === "preparing" || status?.attempt?.state === "installing";
     const progress = view && view.phase !== "failed" ? {
       deadlineAt: status?.deadline_at ?? $updateAccepted?.deadline_at ?? previous.progress?.deadlineAt ?? null,
       view,
+      startedAt: view.startedAt ?? previous.progress?.startedAt ?? null,
+      step: (running ? status.attempt!.step : null) ?? previous.progress?.step ?? null,
+      // Keep the original deadline while a reload checks a saved browser success.
+      doneAt: !status ? previous.progress?.doneAt : view.phase === "done" ? previous.progress?.doneAt ?? Date.now() : null,
     } : null;
     const observedAttempt = $updateAccepted?.attempt_id ??
       (status?.attempt?.state === "preparing" || status?.attempt?.state === "installing"
@@ -130,17 +144,43 @@
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
-  async function openUpdate(): Promise<void> {
+  /** A shell from this version on keeps a picture of the screen for the confirm, and its update
+   *  page can retry a failed update. Older shells lack the call. */
+  const shellKeepsPicture = () =>
+    typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
+  /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
+  async function openUpdatePage(): Promise<boolean> {
     const bridge = desktopBridge();
     const nativeUpdate = await (bridge?.supportsDesktopUpdate?.() ?? bridge?.macUpdateAvailable?.())?.catch(() => false);
-    if (nativeUpdate) {
-      if (await window.__panelsPrepareScreenReplacement?.() === false) {
-        updateError = "Panels could not save the current screen for the update. Try again.";
-        return;
-      }
-      location.assign("panels://update/");
-    } else if (updates.data) void confirmDialog.open(updates.data);
+    if (!nativeUpdate) return false;
+    // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
+    // the picture. An older shell expects them saved before the page leaves.
+    if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
+      updateError = "Panels could not save the current screen for the update. Try again.";
+      return true;
+    }
+    location.assign("panels://update/");
+    return true;
   }
+  async function openUpdate(): Promise<void> {
+    if (await openUpdatePage() || !updates.data) return;
+    confirmAction = "install";
+    void confirmDialog.open(updates.data);
+  }
+  /** Install opens the confirm. So does Try again on the card, and it then retries. In the Mac
+   *  app the update page confirms it, when the shell's update page can retry a failed update. */
+  let confirmAction: "install" | "retry" = "install";
+  async function retryFromCard(action: "retry" | "retry_machines"): Promise<void> {
+    if (action !== "retry") return void runUpdate(action);
+    if (shellKeepsPicture() && await openUpdatePage()) return;
+    if (!updates.data) return;
+    confirmAction = "retry";
+    void confirmDialog.open(updates.data);
+  }
+  // The Mac app's own version, for the Updated card. A browser has none to name.
+  let desktopVersion = $state<string | null>(null);
+  void Promise.resolve(desktopBridge()?.liveConnection?.() ?? null)
+    .then(connection => { desktopVersion = connection?.identity.version ?? null; }).catch(() => {});
   let updateError = $state<string | null>(null);
   async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
     if (!status) return;
@@ -308,6 +348,8 @@
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
+  <!-- Phone: the card stands on the page, the stage gap above the bar. -->
+  <div class="compact-status">{@render updateCard()}</div>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
     {#if moreOpen}
@@ -321,7 +363,6 @@
         {/each}
       </div>
     {/if}
-    {@render updateCard()}
     <div class="compact-bar-row">
       <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
       <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
@@ -331,9 +372,9 @@
 </div>
 
 <UpdatePause covered={!!cover || coverOnScreen} />
-<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate("install", status); }} />
-<UpdateCover view={cover} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
-  onhidden={() => { if (!cover) coverOnScreen = false; }} />
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
+<UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
+  onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 <LinkHover />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
@@ -347,9 +388,9 @@
 {#snippet updateCard()}
   <ShellStatus connectionState={$shownConnection} navigationHealth={navigation.state.health}
     showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
-    actionError={updateError}
+    actionError={updateError} version={desktopVersion}
     oninstall={openUpdate}
-    onretry={(action) => void runUpdate(action)} />
+    onretry={retryFromCard} />
 {/snippet}
 
 {#snippet destinationPane()}

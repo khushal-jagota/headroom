@@ -89,7 +89,7 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} place="All projects" signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
+  <HolderPageHeader owner={{kind:"chief"}} place="All projects"
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}Chief of Staff{/snippet}

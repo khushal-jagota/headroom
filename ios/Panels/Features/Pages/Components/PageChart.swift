@@ -40,8 +40,8 @@ struct PageChart: View {
         return readings.isEmpty ? "No data yet" : "0 in this range"
     }
     private var hasRange: Bool { choices.count > 1 }
-    /// The switch has one place on every chart: under the title. A folded supporting chart's
-    /// title row is its disclosure button, so its switch heads the chart's open body.
+    /// The switch has one place on every chart: under the chart, in reach of the thumb while the
+    /// chart stays in view. A folded supporting chart keeps it inside its open body.
     @ViewBuilder private var rangeSwitch: some View {
         if hasRange {
             PageRangeSwitch(choices: choices, selection: Binding(get: { projection.kind == "category" ? PageChartPresentation.categoryRange(projection, range)["id"].string ?? range : range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
@@ -86,7 +86,6 @@ struct PageChart: View {
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else {
                 title
-                rangeSwitch
                 if let quiet {
                     if block["binding"]["kind"].text == "dataset" {
                         PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading, instant: holding)
@@ -114,9 +113,9 @@ struct PageChart: View {
     }
     private var chartBody: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if supporting { rangeSwitch }
             if quiet == nil { plot }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
+            rangeSwitch
             if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
         }
     }

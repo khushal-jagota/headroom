@@ -70,6 +70,29 @@ Content-size and viewport-size changes keep the reader at the edge only while
 following. A user gesture interrupts a return. Growth during an animated return
 is aligned when it finishes, without losing the intent to follow.
 
+## Rows that open at the bottom
+
+On 18 December a step opened at the very bottom moved 192 points up in the
+Simulator. Following pinned the bottom edge for every change in height, and a tap
+on a row does not start a scroll phase, so nothing stopped following. Mid-scroll,
+the same step already opened below.
+
+Every row that opens is a button in the thread. Each button in the thread now
+tells the thread before it acts, through the shared row press style, the
+thread's plain button style, or, for the key help in a credential card, its own
+action. Following stops, so the growth goes below the tapped
+row. This does not depend on timing, so it also covers a run whose steps arrive
+from the server later. Output follows again once the newest line is within 1 point
+of the bottom, for example after the row closes. Until then, output gives Latest
+its dot.
+
+A deferred body that the reader opens in place, such as Read message on the
+newest message, is not new output, so it cannot turn following back on before
+it grows.
+
+One host case covers the tap rule. The Latest screen check starts with a step
+opened at the bottom and checks that it stays within 2 points.
+
 ## Verification and test admission
 
 Three Foundation host cases add coverage absent from the delivery/model tests:

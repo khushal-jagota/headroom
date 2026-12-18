@@ -145,6 +145,8 @@ struct UsageAccounts: Decodable, Sendable {
         let usedPercent: Double
         let remainingPercent: Int?
         let resetsAt: String?
+        /// The model this limit covers, as "Fable"; nil for the account's own limits.
+        let modelScope: String?
 
         /// Older homes and saved responses carry only the percentage used.
         var displayedPercentLeft: Int {
@@ -244,6 +246,24 @@ enum UsagePresentation {
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
         return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
+    }
+    /// One model's limits in the Sidebar's Usage card, as on the desktop: the account's own
+    /// limits first, then each model under its heading. A row drops its " · Model" ending.
+    struct WindowGroup {
+        let modelScope: String?
+        let rows: [(window: UsageAccounts.Window, label: String)]
+    }
+    /// Groups in the server's order, the unscoped group first; rows keep the server's order.
+    static func windowGroups(_ windows: [UsageAccounts.Window]) -> [WindowGroup] {
+        var scopes: [String?] = [nil]
+        var rows: [String?: [(window: UsageAccounts.Window, label: String)]] = [:]
+        for window in windows {
+            if !scopes.contains(window.modelScope) { scopes.append(window.modelScope) }
+            let ending = window.modelScope.map { " · \($0)" }
+            let label = ending.flatMap { window.label.hasSuffix($0) && window.label.count > $0.count ? String(window.label.dropLast($0.count)) : nil } ?? window.label
+            rows[window.modelScope, default: []].append((window, label))
+        }
+        return scopes.compactMap { scope in rows[scope].map { WindowGroup(modelScope: scope, rows: $0) } }
     }
     /// "#d97757" as a number. Nil for anything else.
     static func hexColor(_ hex: String?) -> UInt32? {

@@ -127,3 +127,9 @@ Keep the copy isolated from the live home.
 7. Compare the original event counts, sequences and pages on the restored home.
 
 Attach both outcomes and the pause to the release review. A failed or absent rehearsal blocks publication.
+
+## Release copies with recipient recovery
+
+Run the sanitizer before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys. Keep the copy offline. Reject links that leave the private root before the installer or browser reads copied files.
+
+The browser fixture shows a fictional predecessor until the simulated install completes. Its new screens and target then match the private home. The fixture intercepts the install and machine retry requests. It checks one press, a reload, a machine failure and one targeted retry.

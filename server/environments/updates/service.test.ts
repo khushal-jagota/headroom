@@ -152,6 +152,17 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       agents: ['Agent that started after the offer'],
       machine_ids: [HOME_MACHINE_ID, machine.machine_id],
     });
+    // Risk: the take-over names the wrong step or counts from the wrong time. The step comes
+    // from the record each part of the update already writes.
+    expect(attempt_body(pressed)).toMatchObject({ started_at: pressed.created_at, step: 'backup' });
+    const installing = { ...pressed, state: 'installing' as const };
+    expect(attempt_body(installing).step).toBe('pausing');
+    const stopped = {
+      ...installing,
+      steps: { ...pressed.steps, service_stopped: pressed.created_at },
+    };
+    expect(attempt_body(stopped).step).toBe('restarting');
+    expect(attempt_body({ ...stopped, state: 'done' }).step).toBeNull();
     // Risk: a rollback runs an earlier release, whose record reader requires these fields.
     expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
       mode: 'now',

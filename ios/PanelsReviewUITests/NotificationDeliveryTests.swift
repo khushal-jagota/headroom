@@ -35,9 +35,16 @@ final class NotificationDeliveryTests: XCTestCase {
         tapSwitch(preference)
         let failure = app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'Local preference save refused' OR value CONTAINS 'Local preference save refused'")).firstMatch
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
-        assertValue(preference, "0")
+        // The error section can push the switch below the visible rows.
+        // Spend part of the original value check on bringing it back.
+        let deadline = Date().addingTimeInterval(5)
+        if !preference.exists || !preference.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(preference.isHittable)
+        assertValue(preference, "0", timeout: max(0, deadline.timeIntervalSinceNow))
+        let retry = app.buttons["screen-refresh-error.retry"]
+        XCTAssertTrue(retry.isHittable)
         capture("preference-failed-confirmed-value")
-        app.buttons["screen-refresh-error.retry"].tap()
+        retry.tap()
         _ = try await waitState(base) { $0["enabled"] as? Bool == true }
         assertValue(preference, "1")
 
@@ -60,34 +67,41 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { ($0["accepted"] as? [[String: Any]])?.count == 2 }
         XCTAssertNotEqual(app.state, .runningForeground, "A terminated launch must handle the reply in the background")
 
-        // Accept a third reply but drop its response. After relaunch the outbox sends it
-        // again with the same sender message ID, which the server drops as a repeat.
-        app.terminate()
+        // The stub can accept the second reply before the app records its response.
+        // Keep that process alive until the stub drops the third reply's response.
         try await control(base, "/proof/drop-reply-response")
         try await reply(base, name: "reply-recovery", text: "Recover the notification receipt", springboard: springboard)
-        let beforeRelaunch = try await waitState(base) { ($0["accepted"] as? [[String: Any]])?.count == 3 }
-        let accepted = try XCTUnwrap(beforeRelaunch["accepted"] as? [[String: Any]])
-        let finalBody = try XCTUnwrap(accepted.last?["body"] as? [String: Any])
-        let recoveryID = try XCTUnwrap(finalBody["sender_message_id"] as? String)
+        let beforeRelaunch = try await waitState(base) { $0["dropped_reply_id"] is String }
+        let recoveryID = try XCTUnwrap(beforeRelaunch["dropped_reply_id"] as? String)
         app.terminate()
         try await control(base, "/proof/recover")
         app.launch()
-        let state = try await waitState(base) { ($0["attempts"] as? [[String: Any]])?.count == 4 }
+        let state = try await waitState(base) { state in
+            guard let attempts = state["attempts"] as? [[String: Any]],
+                  let prior = state["attempts_before_relaunch"] as? Int else { return false }
+            return attempts.dropFirst(prior).contains {
+                ($0["body"] as? [String: Any])?["sender_message_id"] as? String == recoveryID
+            }
+        }
         let attempts = try XCTUnwrap(state["attempts"] as? [[String: Any]])
-        let resent = try XCTUnwrap(attempts.last?["body"] as? [String: Any])
-        XCTAssertEqual(resent["sender_message_id"] as? String, recoveryID, "The lost reply is resent with its own identity")
-        var identities = Set<String>()
-        var texts = Set<String>()
+        XCTAssertEqual(attempts.count, 4)
+        let accepted = try XCTUnwrap(state["accepted"] as? [[String: Any]])
+        XCTAssertEqual(accepted.count, 3)
+        let identities = try accepted.map { entry in
+            try XCTUnwrap((entry["body"] as? [String: Any])?["sender_message_id"] as? String)
+        }
+        XCTAssertEqual(Set(identities).count, 3)
+        XCTAssertEqual(identities.last, recoveryID)
+        var texts = [String]()
         for entry in attempts {
             XCTAssertEqual(entry["path"] as? String, "/api/chief/conversation/send")
             let body = try XCTUnwrap(entry["body"] as? [String: Any])
             XCTAssertEqual(body["conversation_id"] as? String, "c_original", "A replacement conversation must not take the reply")
-            identities.insert(try XCTUnwrap(body["sender_message_id"] as? String))
             let content = try XCTUnwrap(body["content"] as? [[String: Any]])
-            texts.insert(content.compactMap { $0["text"] as? String }.joined())
+            texts.append(content.compactMap { $0["text"] as? String }.joined())
         }
-        XCTAssertEqual(identities.count, 3)
-        XCTAssertEqual(texts, ["Background notification reply", "Terminated notification reply", "Recover the notification receipt"])
+        XCTAssertEqual(texts, ["Background notification reply", "Terminated notification reply",
+                               "Recover the notification receipt", "Recover the notification receipt"])
         capture("recovered-replies")
         print("Notification reply attempts: \(attempts.count), unique operations: \(identities.count)")
     }
@@ -139,9 +153,9 @@ final class NotificationDeliveryTests: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
 
-    @MainActor private func assertValue(_ element: XCUIElement, _ value: String) {
+    @MainActor private func assertValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 5) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed)
     }
 
     @MainActor private func capture(_ name: String) {

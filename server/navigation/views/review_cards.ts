@@ -204,6 +204,7 @@ function buildEntry(
       id,
       title,
       stage: String(value.stage ?? ''),
+      project_id: typeof value.project_id === 'string' ? value.project_id : null,
       waiting_since: rank,
       skipped: partSkipped.every(Boolean),
       skip_mark: combinedMark(partMarks),
@@ -291,6 +292,8 @@ function buildEntry(
     address_id: id,
     owner_kind: ownerKind,
     owner_id: ownerId,
+    project_id:
+      ownerKind === 'manager' && typeof owner.project_id === 'string' ? owner.project_id : null,
     title,
     waiting_since: rank,
     skipped: partSkipped.every(Boolean),

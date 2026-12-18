@@ -299,20 +299,18 @@ describe('canonical navigation workspace presentation',()=>{
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Waiting for your answer at Implementation', approval:'Approved through Consequences, then Parent reviews'});
     } finally {adapter.destroy();}
   });
-  it('joins masthead Project through the assigned parent without a raw Ticket fallback',()=>{
+  it('names the masthead Manager through the assigned parent without a raw Ticket fallback',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
       const read=(records:NavigationRecord[])=>{
         adapter.publishSnapshot(currentSnapshot({...continuity,records}),'masthead');
         return navigationTicketMasthead(knowledge.accept(adapter.getPublication()!),sourceTicket.id);
       };
-      expect(read(sourceRecords)).toMatchObject({id:sourceTicket.id,title:'Source Ticket',project:'Project',conversation_id:'conversation',
+      expect(read(sourceRecords)).toMatchObject({id:sourceTicket.id,title:'Source Ticket',manager:'Parent',conversation_id:'conversation',
         conversation_signal:{working:true,message_for_owner:true}});
-      const distinctParent:NavigationRecord[]=sourceRecords.map(record=>record.kind==='manager' ? {...record,value:{...record.value,project_id:'parent-project'}} : record);
-      distinctParent.push({kind:'project',id:'parent-project',value:{name:'Parent Project'}});
-      expect(read(distinctParent)?.project).toBe('Parent Project');
       expect(read(sourceRecords.filter(record=>record.kind!=='manager'))).toBeUndefined();
-      expect(read(sourceRecords.map(record=>record.kind==='ticket' ? {...record,value:{...record.value,manager_id:null,manager_kind:'chief'}} : record))?.project).toBe('Project');
+      // A Chief Ticket names the Chief, by the Chief's own label.
+      expect(read(sourceRecords.map(record=>record.kind==='ticket' ? {...record,value:{...record.value,manager_id:null,manager_kind:'chief'}} : record))?.manager).toBe('Chief');
       expect(read(sourceRecords.filter(record=>record.kind!=='ticket'))).toBeUndefined();
     } finally {adapter.destroy();}
   });

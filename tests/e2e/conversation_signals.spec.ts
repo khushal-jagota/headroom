@@ -116,15 +116,10 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     }
   }
 
-  async function paneMarks(pane: Locator, signal: Locator, working: boolean, message: boolean) {
-    // A page title shows the unread dot but never the working spinner (redesign, owner):
-    // the status line over the composer says Working while the dock is at rest.
-    await expect(signal.locator('[data-conversation-signal="working"]')).toHaveCount(0, {
-      timeout: WAIT_MS,
-    });
-    await expect(signal.locator('[data-conversation-signal="message"]')).toHaveCount(Number(message), {
-      timeout: WAIT_MS,
-    });
+  async function paneMarks(pane: Locator, working: boolean, message: boolean) {
+    // A page title carries no status mark (owner): the dock says Working and shows the
+    // unread message.
+    await expect(pane.locator('header [data-conversation-signal]')).toHaveCount(0, { timeout: WAIT_MS });
     // At rest the status line says Working, with an optional elapsed time.
     // An open conversation shows its Stop control instead.
     const state = await pane.locator('[data-conversation-pane]').getAttribute('data-conversation-state');
@@ -132,6 +127,9 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       const line = pane.locator('[data-conversation-rest-line]');
       if (working) await expect(line).toHaveText(WORKING_LINE, { timeout: WAIT_MS });
       else await expect(line).not.toHaveText(WORKING_LINE, { timeout: WAIT_MS });
+      await expect(pane.locator('[data-conversation-unread-preview]')).toHaveCount(Number(message), {
+        timeout: WAIT_MS,
+      });
     } else {
       await expect(pane.locator('[data-conversation-stop]')).toHaveCount(Number(working), {
         timeout: WAIT_MS,
@@ -186,8 +184,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     await page.route(readPattern, deferRead);
     await row.click();
     const pane = page.locator('.board-workspace-right');
-    const paneSignal = pane.locator(`[data-conversation-id="${conversation}"]`);
-    await paneMarks(pane, paneSignal, true, true);
+    await paneMarks(pane, true, true);
     await page.mouse.move(1400, 350);
     await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
     if (conversation === 'proof-worker') {
@@ -200,9 +197,9 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       expect(delivered).toEqual({ conversation_id: conversation, fate: 'injected' });
       // An addressed owner send acknowledges its captured record. A new explicit
       // message stays unread until the held browser acknowledgement reaches it.
-      await paneMarks(pane, paneSignal, true, false);
+      await paneMarks(pane, true, false);
       await post(server, `/api/test/signals/${conversation}/message`, identities[conversation]);
-      await paneMarks(pane, paneSignal, true, true);
+      await paneMarks(pane, true, true);
     }
     await captureSuccess(page, join(evidence, `${conversation}-page-message.png`));
     // The dock's row stays while the conversation is open in the wide layout; its Open says it is at rest.
@@ -219,10 +216,10 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       await readRoute.continue();
     }
     await page.unroute(readPattern, deferRead);
-    await paneMarks(pane, paneSignal, true, false);
+    await paneMarks(pane, true, false);
     await rowMarks(conversation, row, true, false);
     await post(server, `/api/test/signals/${conversation}/finish`);
-    await paneMarks(pane, paneSignal, false, false);
+    await paneMarks(pane, false, false);
     await rowMarks(conversation, row, false, false);
     await page.evaluate("location.hash = '#/workspace?view=items'");
     await expect(row).toBeVisible({ timeout: WAIT_MS });
