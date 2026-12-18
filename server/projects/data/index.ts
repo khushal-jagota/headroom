@@ -126,7 +126,8 @@ export function updateProject(
   body: UpdateProjectBody,
   now: number,
 ): Project {
-  const updates: Record<string, string | null> = {};
+  const updates: Record<string, string | number | null> = {};
+  if (body.colour !== undefined) updates.colour_override = body.colour;
   if (body.name !== undefined) {
     const name = body.name.trim();
     if (!name) throw new PlannerError('validation', 'project name is required');

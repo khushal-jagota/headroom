@@ -12,6 +12,7 @@ import {
   readable_file,
   type Audience,
 } from './declarations.ts';
+import { PROJECT_COLOURS } from '../projects/logic/index.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
@@ -782,8 +783,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument(
       'field',
       '<FIELD>',
-      choice(['default-branch', 'folder-path', 'name', 'repository-url', 'summary']),
-      {},
+      choice(['colour', 'default-branch', 'folder-path', 'name', 'repository-url', 'summary']),
+      {
+        description: `For colour, use --value 1 to ${PROJECT_COLOURS} or --clear for the automatic colour.`,
+      },
     ),
     ...text_input('value'),
     option('clear', '--clear', boolean, { default: false, description: 'Clear the field.' }),

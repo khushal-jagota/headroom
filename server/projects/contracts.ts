@@ -18,6 +18,8 @@ export interface CreateProjectBody {
   default_branch?: string | null;
 }
 export interface UpdateProjectBody {
+  /** Null restores the colour from creation order. */
+  colour?: number | null;
   name?: string;
   summary?: string;
   folder_path?: string | null;

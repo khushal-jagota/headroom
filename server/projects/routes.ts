@@ -17,7 +17,7 @@ import {
   scalarQueries,
 } from '../list_reads/http.ts';
 import { createProject, listProjects, readProject, updateProject } from './data/index.ts';
-import { bodyString, nullableString, PROJECTS_WITH_COLOURS } from './logic/index.ts';
+import { bodyString, nullableString, projectColour, PROJECTS_WITH_COLOURS } from './logic/index.ts';
 import type { CreateProjectBody, UpdateProjectBody } from './contracts.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -84,6 +84,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const raw = request.body;
     if (!dictionaryBody(raw, reply)) return;
     const body: UpdateProjectBody = {};
+    if ('colour' in raw) body.colour = projectColour(raw.colour);
     if ('name' in raw) body.name = bodyString(raw, 'name');
     if ('summary' in raw) body.summary = bodyString(raw, 'summary');
     if ('folder_path' in raw) body.folder_path = nullableString(raw.folder_path, 'folder_path');

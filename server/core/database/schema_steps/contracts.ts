@@ -56,6 +56,7 @@ import { work_turn_dates_step } from './ts_20261222_work_turn_dates.ts';
 import { simulator_keys_step } from './ts_20261224_simulator_keys.ts';
 import { conversation_events_step } from './ts_20261225_conversation_events.ts';
 import { conversation_facts_step } from './ts_20261226_conversation_facts.ts';
+import { project_colour_step } from './ts_20261227_project_colour.ts';
 import { dangerous_mode_step } from './ts_20261223_dangerous_mode.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
@@ -167,6 +168,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   simulator_keys_step,
   conversation_events_step,
   conversation_facts_step,
+  project_colour_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
