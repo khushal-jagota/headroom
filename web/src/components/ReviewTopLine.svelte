@@ -1,6 +1,6 @@
 <script lang="ts">
-  /** Review's top line: "Review" and the card's place in the pass on the left, the shown
-   *  card's actions on the right. */
+  /** Review's top line: the shown card's owner on the left (reviewPlaceFacts), the card's
+   *  actions on the right. */
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";

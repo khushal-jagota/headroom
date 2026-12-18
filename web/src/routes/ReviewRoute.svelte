@@ -29,7 +29,7 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
-  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
+  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -176,12 +176,9 @@
     return { queries: (ask ? [ask] : []).map(reviewQuestion) };
   });
 
-  // The top line's place: "Review", then where the shown card stands among those in this pass.
-  const placeFacts = $derived.by(() => {
-    const waiting = waitingCards;
-    const at = currentCard ? waiting.findIndex((card) => card.key === currentCard.key) : -1;
-    return at < 0 || showFinal ? ["Review"] : ["Review", `${at + 1} of ${waiting.length}`];
-  });
+  // The top line's place: the shown card's owner, and "Review" on the final page.
+  const placeFacts = $derived(reviewPlaceFacts(showFinal ? null : currentItem,
+    navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).ticketMastheadsById : undefined));
   setContext(REVIEW_PLACE_CONTEXT, { facts: () => placeFacts });
 
   function choiceQueue() {

@@ -104,7 +104,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const projectId=raw.manager_id===null ? raw.project_id : parent!.value.project_id;
     if(projectId!==null && !rawProjectsById.has(projectId)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
-      project:projectId===null ? null : rawProjectsById.get(projectId)!.value.name,
+      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'Chief of Staff',
       conversation_id:raw.conversation_id,conversation_signal:signal(raw.conversation_id===null ? undefined : view.conversations.get(raw.conversation_id)),
       worker_setup:ticket.worker_setup ?? null});
   }
@@ -216,7 +216,8 @@ export type NavigationTicketMasthead = {
   readonly title:string;
   readonly worker_type:string | null;
   readonly workflow_label?:string;
-  readonly project:string | null;
+  /** The name of the Ticket's Manager, or the Chief's name for a Chief Ticket. */
+  readonly manager:string;
   readonly conversation_id:string | null;
   readonly conversation_signal:Partial<ConversationSignal>;
   /** Ticket-level: the Worker can be setting up before any conversation exists. */
