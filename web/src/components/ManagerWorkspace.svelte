@@ -128,8 +128,7 @@
           <div bind:this={headerElement}>
           <HolderPageHeader owner={{kind:"manager",id:item.id}} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
             machineId={item.machine_id} settled={item.settled ?? false}
-            recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}
-            signal={item.conversation_signal} conversationId={item.conversation_id}>
+            recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}>
             {#snippet title()}{item.title}{/snippet}
           </HolderPageHeader>
           </div>

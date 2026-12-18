@@ -1,16 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ConversationSignal } from "../lib/conversationSignal";
-  import ConversationSignalMark from "./ConversationSignalMark.svelte";
 
-  let { title, line, children, signal, conversationId = null }: {
+  // The title carries no status mark: the conversation dock shows working and unread.
+  let { title, line, children }: {
     title: Snippet;
     /** The page's top line (PageLine). */
     line: Snippet;
     /** What stands under the title. */
     children?: Snippet;
-    signal?: Partial<ConversationSignal>;
-    conversationId?: string | null;
   } = $props();
 </script>
 
@@ -18,9 +15,6 @@
   {@render line()}
   <h1 class="manager-workspace-title" data-page-title>
     {@render title()}
-    {#if signal?.message_for_owner}
-      <ConversationSignalMark {signal} {conversationId} class="manager-workspace-title-mark" />
-    {/if}
   </h1>
   {@render children?.()}
 </header>

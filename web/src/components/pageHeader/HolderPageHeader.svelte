@@ -7,10 +7,9 @@
   import HolderActions from "./HolderActions.svelte";
   import PageLine from "./PageLine.svelte";
   import PageRecap from "./PageRecap.svelte";
-  import type { ConversationSignal } from "../../lib/conversationSignal";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
 
-  let { owner, machineId, place, stateFact = null, settled = false, recap, title, signal, conversationId = null }: {
+  let { owner, machineId, place, stateFact = null, settled = false, recap, title }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
     machineId?: string;
     place: string;
@@ -20,14 +19,12 @@
     /** Absent until the recap has been read. */
     recap?: { text: string } & RecapTimes;
     title: Snippet;
-    signal?: Partial<ConversationSignal>;
-    conversationId?: string | null;
   } = $props();
 
   let error = $state<unknown>(null);
 </script>
 
-<ManagerHeader {title} {signal} {conversationId}>
+<ManagerHeader {title}>
   {#snippet line()}
     <PageLine facts={[place]} {stateFact}>
       {#snippet controls()}

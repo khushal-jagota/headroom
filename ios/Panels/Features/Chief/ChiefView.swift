@@ -11,7 +11,7 @@ struct ChiefView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal ?? chief?.conversationSignal)
+                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "Chief of Staff")
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "")
                 }
                 if chief != nil { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }

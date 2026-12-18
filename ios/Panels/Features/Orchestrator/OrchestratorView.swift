@@ -13,13 +13,12 @@ struct OrchestratorView: View {
     private var error: String? { resource.error ?? contentResource.error }
 
     private var summary: ManagerSummary? { store.managers.first { $0.id == currentManagerID } }
-    private var liveSignal: ConversationSignal? { store.presentation?.managersById[currentManagerID]?.signal.conversationSignal }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", signal: liveSignal ?? detail?.conversationSignal ?? summary?.conversationSignal)
+                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager")
                     if let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
                     }
@@ -63,17 +62,15 @@ struct OrchestratorView: View {
 
 }
 
+/// A Chief or Manager page title. It carries no status mark: the conversation dock shows
+/// working and unread.
 struct AgentPageTitle: View {
     let title: String
-    var signal: ConversationSignal? = nil
     var body: some View {
-        let unread = signal?.messageForOwner == true ? signal : nil
-        HStack(alignment: .center) {
-            PanelsSelectableText(title, font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold), color: UIColor(PanelsTheme.strong))
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: PanelsTheme.Space.sm)
-            ConversationSignalMark(signal: unread)
-        }.conversationAccessibility(label: title, signal: unread)
+        PanelsSelectableText(title, font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold), color: UIColor(PanelsTheme.strong))
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .conversationAccessibility(label: title, signal: nil)
     }
 }
 
