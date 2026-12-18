@@ -1,12 +1,18 @@
 <script lang="ts">
   /** The 40 px avatar that leads a Manager's or the Chief's title. It opens the avatar editor. */
-  import type { AvatarOwner } from "../../lib/avatars/avatars.svelte";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../../lib/queryCatalogue";
+  import { shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { react, type AvatarMotion } from "../../lib/avatars/motion";
   import AvatarEditor from "./AvatarEditor.svelte";
   import FeltAvatar from "./FeltAvatar.svelte";
 
   let { owner, name }: { owner: AvatarOwner; name: string } = $props();
+  // Until the avatars are read there is nothing to edit, so the title stands alone.
+  const avatars = createQuery(() => queries.avatars());
+  const ready = $derived(Boolean(shownAvatar(avatars.data, owner)));
   let open = $state(false);
+  let editor = $state<ReturnType<typeof AvatarEditor>>();
   let button = $state<HTMLButtonElement>();
   let head: AvatarMotion | null = null;
 
@@ -17,14 +23,16 @@
   }
 </script>
 
+{#if ready}
 <button bind:this={button} type="button" class="avatar-trigger" aria-label={`Edit ${name} avatar`} title="Edit avatar"
-  aria-haspopup="dialog" aria-expanded={open} onclick={() => { open = !open; }} data-avatar-gaze>
+  aria-haspopup="dialog" aria-expanded={open} onclick={() => { if (open) editor?.cancel(); else open = true; }} data-avatar-gaze>
   <FeltAvatar {owner} size={40} role="head" onMotion={(motion) => { head = motion; }} />
   <span class="avatar-trigger-pencil" aria-hidden="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16-1 6 6-1L22 7l-5-5L3 16Zm11-11 5 5"/></svg>
   </span>
 </button>
-{#if open && button}<AvatarEditor {owner} {name} trigger={button} onClose={close} />{/if}
+{/if}
+{#if open && button}<AvatarEditor bind:this={editor} {owner} {name} trigger={button} onClose={close} />{/if}
 
 <style>
   /* A 32 px box on the title's first line; the 40 px avatar overflows it evenly. */

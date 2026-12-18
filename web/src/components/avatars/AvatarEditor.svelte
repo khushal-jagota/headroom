@@ -72,7 +72,8 @@
   }
   function reset() { if (entry && !atDefault) adjust(entry.avatar_default); }
 
-  function cancel(refocus = true) {
+  /** Restores the saved avatar and closes, unless a save is under way. The trigger calls it too. */
+  export function cancel(refocus = true) {
     if (saving) return;
     clearDraft(owner);
     onClose(false, refocus);
@@ -165,6 +166,8 @@
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("keydown", onDocumentKey, true);
     window.addEventListener("resize", place);
+    // The title scrolls with its page; the popover follows it.
+    document.addEventListener("scroll", place, { capture: true, passive: true });
     narrowQuery.addEventListener("change", onNarrow);
     motionQuery.addEventListener("change", onMotionPreference);
   });
@@ -173,6 +176,7 @@
     document.removeEventListener("click", onDocumentClick, true);
     document.removeEventListener("keydown", onDocumentKey, true);
     window.removeEventListener("resize", place);
+    document.removeEventListener("scroll", place, { capture: true });
     narrowQuery.removeEventListener("change", onNarrow);
     motionQuery.removeEventListener("change", onMotionPreference);
     closeEditorMotion();

@@ -130,7 +130,9 @@ function glance() {
   const { drift, lookBack: back } = TIMING();
   wait = setTimeout(() => {
     const o = editor?.hero;
-    if (!o || !o.visible || drag || reduced()) return;
+    if (!o || reduced()) return;
+    // Offscreen or held: try again later rather than stop glancing.
+    if (!o.visible || drag) { wait = setTimeout(glance, drift * 2); return; }
     if (!o.turn && !moving.has(o)) {
       if (o.look.eyes === SPIRAL) wind(o);
       else {

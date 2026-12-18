@@ -27,8 +27,8 @@
   let error = $state<unknown>(null);
 </script>
 
-{#snippet titleWithAvatar()}<AvatarTrigger {owner} {name} /><span class="holder-title-words">{@render title()}</span>{/snippet}
-<ManagerHeader title={titleWithAvatar}>
+<ManagerHeader {title}>
+  {#snippet avatar()}<AvatarTrigger {owner} {name} />{/snippet}
   {#snippet line()}
     <PageLine facts={[place]} {stateFact} nameOwner={owner}>
       {#snippet controls()}
@@ -42,7 +42,3 @@
     </PageRecap>
   {:else if error}<ErrorLine {error} />{/if}
 </ManagerHeader>
-
-<style>
-  .holder-title-words { display:block; min-width:0; overflow-wrap:anywhere; }
-</style>
