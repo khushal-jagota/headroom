@@ -12,6 +12,7 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import { wideLayout } from "../lib/stage/frame.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -224,7 +225,7 @@
   {#if !embedded}
     <ReviewTopLine card>
       {#snippet controls()}
-        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)}>Open conversation</Button>
+        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)} aria-label="Open conversation">{wideLayout.current ? "Open conversation" : "Open"}</Button>
         <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
       {/snippet}
     </ReviewTopLine>

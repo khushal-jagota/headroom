@@ -3,7 +3,8 @@ import type { NavigationReviewItem } from '../types';
 
 /** The other pass, as a button for the top band of each card: from the new items to the skipped ones, and back. */
 export const REVIEW_PASS_CONTEXT = Symbol('review-pass');
-export type ReviewPassAction = { label: string; shortcut: ShortcutId; run: () => void; disabled: boolean };
+/** `phoneLabel` is the shorter label a phone's top line shows, so the card's owner keeps its room. */
+export type ReviewPassAction = { label: string; phoneLabel?: string; shortcut: ShortcutId; run: () => void; disabled: boolean };
 export type ReviewPassContext = { action: () => ReviewPassAction | null };
 
 /** Review's top line place: whose work the shown card is. */

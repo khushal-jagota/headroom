@@ -149,14 +149,14 @@
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
-    ? { label: NEW_RETURN_LABEL, shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
+    ? { label: NEW_RETURN_LABEL, phoneLabel: 'New', shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
     : null);
   const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass === 'new')
     ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
     : null);
   setContext(REVIEW_PASS_CONTEXT, {
     action: () => pass === 'skipped' ? reviewNew : reviewSkipped && finalSummary && {
-      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`,
+      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`, phoneLabel: `Skipped ${finalSummary.skipped}`,
     },
   });
 
