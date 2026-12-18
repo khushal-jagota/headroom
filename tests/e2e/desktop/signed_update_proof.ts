@@ -248,7 +248,9 @@ try {
       (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
     assert.equal(cachedOffer, false);
   }
-  const update = page.getByRole('button', { name: 'Update Panels', exact: true });
+  // The sidebar card offers a server update. With no server offer, the shell's own page for an
+  // older server offers the Mac update.
+  const update = page.getByRole('button', { name: combined ? 'Update Panels' : 'Update', exact: true });
   await update.waitFor({ timeout: 30_000 }).catch(async error => {
     await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
     log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
@@ -258,8 +260,8 @@ try {
   await update.click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
-  // The confirm stands over a picture of the screen that was pressed, so nothing else changed.
-  assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
+  // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
+  if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
   const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
   if (late) assert.equal(await restart.count(), 0);
   else await restart.waitFor();
