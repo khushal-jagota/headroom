@@ -117,7 +117,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   the bottom card's tiles, the Focus switch, links, Review's final squares and the controls
   below.
 - **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
-  The same rule applies to the Chief, even on a Ticket with a Project. Review keeps steel blue on its base and final pages.
+  The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
   The gutter uses the deep step. StageSeams handles each change, including the preview in the avatar editor.
 - **The editor starts with Colour.** The 13 numbered colours appear in seven columns above Character and Eyes.
   The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
@@ -144,10 +144,10 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
   pulses the seams in its Manager’s or the Chief’s colour, from its deep step up to its rest step. The first card
   after the base page, or one reached from another page, only crossfades. The count of cards left
-  flashes, then rests grey. The final page holds its blue at its lit step while new cards wait and
-  its deep step when nothing is new, and reaches it with the same crossfade, from a card or from another page. It also holds a field of
-  faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
-  the phone too), and a cut-out square in one of five designed spots, the next each visit.
+  flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
+  The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
+  Faint halftone dots in the Chief’s Light step grow into the page's bottom-right corner (`--final-dots-*`, on
+  the phone too). A cut-out square moves to the next of five designed spots on each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
   white words on hover.

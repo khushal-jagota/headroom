@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seamColourOf, setDraft, clearDraft } from "../src/lib/avatars/avatars.svelte";
-import { REVIEW_COLOUR, reviewCardLanded, seamTarget } from "../src/lib/stage/seams";
+import { reviewCardLanded, seamTarget } from "../src/lib/stage/seams";
 
 describe("the seams of a Ticket or a Review card", () => {
   it("follow the assigned avatar through preview and cancellation, and wait for its read", () => {
@@ -31,17 +31,17 @@ describe("the seams of a Ticket or a Review card", () => {
 });
 
 describe("the one colour the seams settle on", () => {
-  // Distinct risk: the final page's blue once came in through its own layer and its own timing,
+  // Distinct risk: the final page's colour once came in through its own layer and its own timing,
   // and jumped on arrival from another page. Every intent now resolves to one step of one colour
   // that the one crossfade moves to: a place and a card at their deep step, and Review's final
   // page at Review's lit step while new cards wait and its deep step when nothing is new.
   it("is Review's view while there is one, else the place's", () => {
     expect(seamTarget("colour-3", null)).toEqual({ colour: "colour-3", step: "deep" });
     expect(seamTarget(null, null)).toEqual({ colour: null, step: "deep" });
-    expect(seamTarget(REVIEW_COLOUR, { final: "quiet" })).toEqual({ colour: REVIEW_COLOUR, step: "deep" });
-    expect(seamTarget(REVIEW_COLOUR, { final: "new" })).toEqual({ colour: REVIEW_COLOUR, step: "lit" });
-    expect(seamTarget(REVIEW_COLOUR, { card: "ticket:t1", colour: "colour-4" })).toEqual({ colour: "colour-4", step: "deep" });
+    expect(seamTarget("colour-gold", { final: "quiet" })).toEqual({ colour: "colour-gold", step: "deep" });
+    expect(seamTarget("colour-gold", { final: "new" })).toEqual({ colour: "colour-gold", step: "lit" });
+    expect(seamTarget("colour-gold", { card: "ticket:t1", colour: "colour-4" })).toEqual({ colour: "colour-4", step: "deep" });
     // A card whose colour is not known yet keeps the colour on screen.
-    expect(seamTarget(REVIEW_COLOUR, { card: "ticket:t1", colour: null })).toBeNull();
+    expect(seamTarget("colour-gold", { card: "ticket:t1", colour: null })).toBeNull();
   });
 });

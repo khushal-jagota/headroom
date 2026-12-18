@@ -36,7 +36,6 @@
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { REVIEW_COLOUR } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
@@ -110,7 +109,7 @@
   });
   const seamColour = $derived.by<string | null>(() => {
     // Review's base page; a Review card's own colour stands in for it (ReviewRoute).
-    if (onReview) return REVIEW_COLOUR;
+    if (onReview) return seamColourOf(null, avatars.data);
     if (externalPane) return null;
     if (opening.markedTicketId) return seamTicketColour;
     if (managerId) return seamColourOf(managerId, avatars.data);
