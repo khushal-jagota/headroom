@@ -38,6 +38,7 @@ import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import { decision_routes } from './decision_routes.ts';
 import { add_work_attention } from '../work_attention.ts';
 
@@ -284,13 +285,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const { principal, conversationId } = services.identity(request);
     const create = (tx: TransactionSql) =>
       write_create_ticket(tx, raw, principal, services.clock.nowUnix());
-    const conversations = services.conversationSystem;
-    if (conversationId === null || !conversations?.record_events_transaction)
-      return services.database.write(create);
-    return conversations.record_events_transaction(conversationId, (tx) => {
-      const ticket = create(tx);
-      return { value: ticket, payloads: [ticket_created_event(ticket)] };
-    });
+    return write_with_chat_rows(
+      services.conversationSystem,
+      conversationId,
+      (tx) => {
+        const ticket = create(tx);
+        return { value: ticket, payloads: [ticket_created_event(ticket)] };
+      },
+      () => services.database.write(create),
+    );
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),
@@ -574,16 +577,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
       // The chat of the agent that filed it keeps a "Proposal filed" row.
       const { conversationId } = services.identity(request);
-      const conversations = services.conversationSystem;
-      if (conversationId === null || !conversations?.record_events_transaction)
-        return services.database.write((tx) => answer(propose(tx)));
-      return conversations.record_events_transaction(conversationId, (tx) => {
-        const filed = propose(tx);
-        return {
-          value: answer(filed),
-          payloads: [proposal_filed_event(filed.ticket, filed.filed_stage)],
-        };
-      });
+      return write_with_chat_rows(
+        services.conversationSystem,
+        conversationId,
+        (tx) => {
+          const filed = propose(tx);
+          return {
+            value: answer(filed),
+            payloads: [proposal_filed_event(filed.ticket, filed.filed_stage)],
+          };
+        },
+        () => services.database.write((tx) => answer(propose(tx))),
+      );
     },
   );
   for (const [action, is_backlogged] of [

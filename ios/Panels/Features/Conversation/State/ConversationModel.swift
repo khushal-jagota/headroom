@@ -553,9 +553,11 @@ import UniformTypeIdentifiers
 
     private func admitServedLenses(_ names: [String]?) {
         let served = names.map { $0.compactMap(ConversationLens.init(rawValue:)) } ?? [.focus, .full]
-        guard served != lenses else { return }
-        lenses = served
-        if let key = servedLensesKey { UserDefaults.standard.set(served.map(\.rawValue), forKey: key) }
+        if served != lenses {
+            lenses = served
+            if let key = servedLensesKey { UserDefaults.standard.set(served.map(\.rawValue), forKey: key) }
+        }
+        if !served.contains(lens) { lens = .focus }
     }
 
     func selectLens(_ choice: ConversationLens) {
@@ -1140,6 +1142,14 @@ import UniformTypeIdentifiers
     /// connection error shows. Other failures still show.
     /// `transcript` is false for a read that does not bring rows, such as the chat settings.
     func reportReadFailure(_ error: Error, transcript: Bool = true) {
+        // A home rolled back to before Team refuses the lens (422). Forget that it served Team
+        // and read Focus. The saved choice stays, for when the home serves Team again.
+        if lens == .team, (error as? APIError)?.status == 422 {
+            lenses = [.focus, .full]
+            if let key = servedLensesKey { UserDefaults.standard.removeObject(forKey: key) }
+            lens = .focus
+            return
+        }
         if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
         guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
         self.error = note
@@ -1322,6 +1332,7 @@ import UniformTypeIdentifiers
         // is older. It must not replace the tail's rows, which later frames build on.
         if tailHadSnapshot == false, tailCoverage != nil { return }
         admitServedLenses(snapshot.supportedLenses)
+        guard lens == requestedLens else { return }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)

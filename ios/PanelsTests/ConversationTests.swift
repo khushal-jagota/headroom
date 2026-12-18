@@ -227,6 +227,18 @@ import UniformTypeIdentifiers
         older.selectConversation("first")
         older.restore(owner: .chief, api: api, recoverConversationID: false)
         XCTAssertEqual(older.lens, .focus)
+
+        // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
+        let served = "panels.conversation.lenses.\(LocalStore.server(api.baseURL))"
+        UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
+        let rolledBack = ConversationModel()
+        rolledBack.selectConversation("first")
+        rolledBack.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(rolledBack.lens, .team)
+        rolledBack.reportReadFailure(APIError(status: 422, message: "invalid lens"))
+        XCTAssertEqual(rolledBack.lens, .focus)
+        XCTAssertEqual(rolledBack.lenses, [.focus, .full])
+        XCTAssertNil(UserDefaults.standard.object(forKey: served))
     }
 
     func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {

@@ -9,6 +9,7 @@ import { apply } from './core/apply.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { read_ticket } from './data/index.ts';
 import { proposal_decided_event } from './logic/proposal_events.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 
 export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   install_numeric_json_parser(app);
@@ -38,20 +39,28 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
         );
       // The chat of the agent that decided keeps an "Approved" or "Sent back" row. A replayed
       // or refused decision made nothing new, so it adds no row.
-      const conversations = services.conversationSystem;
-      if (conversationId === null || !conversations?.record_events_transaction)
-        return services.database.write(decide);
-      return conversations.record_events_transaction(conversationId, (tx) => {
-        const result = decide(tx);
-        const decided =
-          result.receipt?.outcome === 'applied' && operations.decided_in_this_call(result);
-        return {
-          value: result,
-          payloads: decided
-            ? [proposal_decided_event(read_ticket(tx, ticket_id), decided.field, decided.decision)]
-            : [],
-        };
-      });
+      return write_with_chat_rows(
+        services.conversationSystem,
+        conversationId,
+        (tx) => {
+          const result = decide(tx);
+          const decided =
+            result.receipt?.outcome === 'applied' && operations.decided_in_this_call(result);
+          return {
+            value: result,
+            payloads: decided
+              ? [
+                  proposal_decided_event(
+                    read_ticket(tx, ticket_id),
+                    decided.field,
+                    decided.decision,
+                  ),
+                ]
+              : [],
+          };
+        },
+        () => services.database.write(decide),
+      );
     },
   );
 };

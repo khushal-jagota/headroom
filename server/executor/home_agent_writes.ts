@@ -38,6 +38,7 @@ import {
 } from '../message_delivery/routes.ts';
 import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import {
   write_create_ticket,
   write_patch_ticket,
@@ -344,26 +345,25 @@ export class AgentWrites {
         result.filed_stage as string,
       );
     };
-    const receipt =
-      (write.operation === 'ticket.create' || write.operation === 'ticket.propose') &&
-      chat !== null &&
-      this.conversations.record_events_transaction
-        ? await this.conversations.record_events_transaction(chat, (tx) => {
-            // A replayed submission is not fresh, so the chat records it once.
-            const [receipt, fresh] = this.store.accept_in_transaction(
-              tx,
-              envelope,
-              mutate,
-              now_ms(),
-              options,
-            );
-            return {
-              value: receipt,
-              payloads: fresh ? [kept(tx, receipt.result as Json)] : [],
-            };
-          })
-        : this.store.accept(envelope, mutate, now_ms(), options);
-    return receipt;
+    const accept = () => this.store.accept(envelope, mutate, now_ms(), options);
+    if (write.operation !== 'ticket.create' && write.operation !== 'ticket.propose')
+      return accept();
+    return write_with_chat_rows(
+      this.conversations,
+      chat,
+      (tx) => {
+        // A replayed submission is not fresh, so the chat records it once.
+        const [receipt, fresh] = this.store.accept_in_transaction(
+          tx,
+          envelope,
+          mutate,
+          now_ms(),
+          options,
+        );
+        return { value: receipt, payloads: fresh ? [kept(tx, receipt.result as Json)] : [] };
+      },
+      accept,
+    );
   }
   private async deliver_message(
     envelope: WireValue<'QueuedEnvelope'>,
