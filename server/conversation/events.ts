@@ -39,6 +39,8 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  proposal_filed: 'proposal_filed',
+  proposal_decided: 'proposal_decided',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -147,8 +149,17 @@ export class BackgroundTaskStartedEventPayload {
   readonly kind = ConversationEventKind.background_task_started;
   readonly task_id: string;
   readonly task_description: string;
-  constructor(values: { task_id: string; task_description: string }) {
+  declare readonly run_id?: string;
+  declare readonly tool_call_id?: string;
+  constructor(values: {
+    run_id?: string;
+    tool_call_id?: string;
+    task_id: string;
+    task_description: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
 }
@@ -157,11 +168,41 @@ export class BackgroundTaskEndedEventPayload {
   readonly task_id: string;
   readonly task_description: string;
   readonly task_status: string;
-  constructor(values: { task_id: string; task_description: string; task_status: string }) {
+  declare readonly run_id?: string;
+  constructor(values: {
+    run_id?: string;
+    task_id: string;
+    task_description: string;
+    task_status: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
     this.task_description = values.task_description;
     this.task_status = values.task_status;
   }
+}
+
+/** The sender label of the prompt that opens or resumes a Ticket's Worker step. */
+export const WORKER_STEP_SENDER_LABEL = 'loop';
+
+/**
+ * A decision on a Ticket proposal, as the Worker step opener that carries it records it: what
+ * was decided, on which field, by whom, and the note. The opener's words for the Worker start
+ * with each decision's `worker_text`, in order, each followed by a blank line.
+ */
+export interface StepDecision {
+  readonly decision: 'approve' | 'send_back';
+  /** The field's label when the decision was made, such as "Wireframe". */
+  readonly field_label: string;
+  readonly proposal_id: number | null;
+  readonly decided_by: Principal;
+  /** The decider's name when the decision was made. */
+  readonly decided_by_label: string;
+  readonly note: string | null;
+  /** Pictures and files sent with the note. They follow the opener's words. */
+  readonly attachment_count: number;
+  /** This decision's words in the opener, exactly as the Worker received them. */
+  readonly worker_text: string;
 }
 
 export class PromptEventPayload {
@@ -176,6 +217,8 @@ export class PromptEventPayload {
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
+  /** The decisions a Worker step opener carries, in the order its words give them. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -187,6 +230,7 @@ export class PromptEventPayload {
     recovery_references?: readonly DeploymentRecoveryReference[];
     reconciles_sequence?: number | null;
     system_generated?: boolean;
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -202,6 +246,7 @@ export class PromptEventPayload {
     this.reconciles_sequence =
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 
@@ -257,6 +302,8 @@ export class PromptDeliveryUncertainEventPayload {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
+  /** A Worker step opener's decisions, kept so that a late steer sends them again. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -267,6 +314,7 @@ export class PromptDeliveryUncertainEventPayload {
     sender?: Principal | null;
     recipient?: Principal | null;
     recovery_references?: readonly DeploymentRecoveryReference[];
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -280,6 +328,7 @@ export class PromptDeliveryUncertainEventPayload {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.recovery_references =
       values.recovery_references === undefined ? [] : values.recovery_references;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 
@@ -655,6 +704,39 @@ export class TicketCreatedEventPayload {
   }
 }
 
+/** The agent in this chat filed a proposal on a Ticket. Names are the ones at filing. */
+export class ProposalFiledEventPayload {
+  readonly kind = ConversationEventKind.proposal_filed;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+  }
+}
+
+/** The agent in this chat approved or sent back a proposal on a Ticket. */
+export class ProposalDecidedEventPayload {
+  readonly kind = ConversationEventKind.proposal_decided;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  readonly decision: 'approve' | 'send_back';
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    decision: 'approve' | 'send_back';
+  }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+    this.decision = values.decision;
+  }
+}
+
 export class CredentialRequestEventPayload {
   readonly kind = ConversationEventKind.credential_request;
   readonly request: CredentialRequestRowBody;
@@ -713,6 +795,8 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | ProposalFiledEventPayload
+  | ProposalDecidedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =

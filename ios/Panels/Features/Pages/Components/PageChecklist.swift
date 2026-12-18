@@ -6,11 +6,17 @@ struct PageChecklist: View {
     var supplementary = false
     var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var opened = true
+    @State private var opened: Bool
     @State private var expanded: String?
     @State private var completedOpen = false
     @State private var held: Set<String> = []
     @State private var optimistic: [String: Bool] = [:]
+    /// The checklist starts in the state it shows, so nothing turns or folds as it appears.
+    init(block: PageJSON, session: PageSession, supplementary: Bool = false, preview: Bool = false) {
+        self.block = block; self.session = session; self.supplementary = supplementary; self.preview = preview
+        _opened = State(initialValue: !supplementary)
+        _expanded = State(initialValue: block["items"].array.first { $0["state"].text != "done" }?.id)
+    }
     private var items: [PageJSON] { block["items"].array }
     private var doneCount: Int { items.filter { $0["state"].text == "done" }.count }
     private var allDone: Bool { !items.isEmpty && doneCount == items.count }

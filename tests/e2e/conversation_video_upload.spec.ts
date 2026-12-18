@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Response, Route } from '@playwright/test';
 import { expectResponse, WAIT_MS, expect, test, type JsonObject } from './support/fixtures.ts';
-import { createTicketConversation, getJson, openTicketConversation } from './support/conversation.ts';
+import { chooseLens, createTicketConversation, getJson, openTicketConversation } from './support/conversation.ts';
 import { createVideoFixture } from './support/video.ts';
 
 test('test_video_upload_early_send_and_native_range_playback', async ({
@@ -32,7 +32,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   await expectResponse(response.ok, true, response);
   const context = await newContext();
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   const browserRanges: Response[] = [];
 
   page.on('response', (response) => {

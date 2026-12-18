@@ -9,6 +9,7 @@ import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor, lineColor } 
 import { SeriesLegend } from './components/series-legend';
 import { Bars, comparisonColor } from './components/bar-chart';
 import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
 
 const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--text-muted)' };
@@ -72,6 +73,8 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const barBlock = useMemo(() => ({ ...block, domain: selectedDomain(block, drawn) }), [block, drawn]);
   const title = block.title ?? 'Reading';
   const hasRange = !chatSnapshot && choices.length > 1;
+  // On a phone the switch sits under the chart, where the thumb can use it while the eye stays on the chart.
+  const rangeBelow = usePhoneLayout();
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
   // A line or bar chart keeps its whole card whatever its readings: no readings draws the empty
   // plot with "No data yet" inside it, and all zeros draws a real line along zero.
@@ -132,8 +135,8 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
   else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
-  // The switch has one place on every chart: the title row. A folded supporting chart's
-  // title row is its disclosure button, so its switch opens the chart's body.
+  // The switch stands in the title row, or under the chart on a phone. A folded supporting
+  // chart's title row is its disclosure button, so its switch opens the chart's body there.
   const toggleLine = (key: string) => preference({ hidden: preferences.hidden.includes(key) ? preferences.hidden.filter(item => item !== key) : [...preferences.hidden, key] });
   const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}
     {toggles && <SeriesLegend series={legendSeries} hidden={preferences.hidden} onToggle={toggleLine} />}</>;
@@ -144,10 +147,10 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
       status={<>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: 'var(--accent-bright)' }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
-      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && <div className="metric-top support-ranges">{range}</div>}{plot}</SupportingMetric></section>;
+      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && !rangeBelow && <div className="metric-top support-ranges">{range}</div>}{plot}{hasRange && rangeBelow && <div className="range-below">{range}</div>}</SupportingMetric></section>;
   }
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
-    <div className="metric-top"><h2>{title}</h2>{hasRange && range}</div>
+    <div className="metric-top"><h2>{title}</h2>{hasRange && !rangeBelow && range}</div>
     {!chatSnapshot && block.kind !== 'gauge' && !indicator && <div className="headline">
       {block.kind === 'progress' && <div className="caption">Completed</div>}
       <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={loading ? 'loading' : value ?? 'missing'}>{loading ? null : counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
@@ -155,6 +158,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     </div>}
     {plot}
     {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}</>}
+    {hasRange && rangeBelow && <div className="range-below">{range}</div>}
     {block.caption && <div className="caption">{block.caption}</div>}
   </article>;
 }

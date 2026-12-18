@@ -12,7 +12,7 @@
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ViewerTarget } from "../lib/filePreview";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {
@@ -28,15 +28,15 @@
     children: Snippet;
     conversation: Snippet;
     /** The artifact a host that keeps one in the address wants shown. */
-    openedFile?: ManagedFileTarget | null;
+    openedFile?: ViewerTarget | null;
     /** How that host stores it. Without this the pane keeps its own. */
-    onOpenFile?: (file: ManagedFileTarget | null) => void;
+    onOpenFile?: (file: ViewerTarget | null) => void;
   } = $props();
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
   const dismissOutsideConversation = dismissal.surface;
 
-  let heldFile = $state<ManagedFileTarget | null>(null);
+  let heldFile = $state<ViewerTarget | null>(null);
   let paneRoot = $state<HTMLElement | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => (onOpenFile ? openedFile : heldFile),

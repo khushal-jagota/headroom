@@ -1,7 +1,8 @@
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
-import { resolvePreview, targetFromPreviewHref, type ManagedFileTarget } from "./filePreview";
+import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "./filePreview";
 import { isPlainLinkClick, type ClickedLink, type LinkClick } from "./linkClick";
-import { isDesktopWindow } from "./stage/frame.svelte";
+import { appPreview, panelsOrigin } from "./appPreview";
+import { wideLayout, isDesktopWindow } from "./stage/frame.svelte";
 
 export type RegisterManagedArtifactFrame = (frame: HTMLIFrameElement) => () => void;
 
@@ -23,10 +24,16 @@ export function artifactForPressedLink(
   press: LinkClick,
   /** The desktop app has no tabs, so a press that asks for a new window is a press for
    *  the viewer there, not for Chrome. */
-  desktop = false
-): ManagedFileTarget | null {
+  desktop = false,
+  previewOrigin = ""
+): ViewerTarget | null {
   if (link.isDownload) return null;
-  if (desktop ? press.button !== undefined && press.button !== 0 : !isPlainLinkClick(link, press)) return null;
+  if (desktop ? press.button !== undefined && press.button !== 0 : !isPlainLinkClick({ href: link.href }, press)) return null;
+  // Markdown gives every absolute web address target="_blank". A normal press on
+  // a published preview stays in Panels. An explicit new-tab gesture still wins.
+  const preview = appPreview(link.href, previewOrigin);
+  if (preview) return preview;
+  if (!desktop && link.target) return null;
   const explicit = targetFromPreviewHref(link.href);
   if (explicit) return explicit;
   const managed = managedFileTargetFromLinkHref(link.href);
@@ -39,7 +46,7 @@ export function artifactForPressedLink(
  * The one place the rule meets the DOM: it finds the link under the press and hands the
  * three facts about it to the rule above.
  */
-export function artifactForPressOnThePage(event: MouseEvent): ManagedFileTarget | null {
+export function artifactForPressOnThePage(event: MouseEvent): ViewerTarget | null {
   if (event.defaultPrevented) return null;
   const anchor = (event.target as Element | null)?.closest?.("a[href]");
   if (!anchor) return null;
@@ -50,7 +57,8 @@ export function artifactForPressOnThePage(event: MouseEvent): ManagedFileTarget 
       isDownload: anchor.hasAttribute("download")
     },
     event,
-    isDesktopWindow()
+    isDesktopWindow(),
+    wideLayout.current ? panelsOrigin() : ""
   );
 }
 

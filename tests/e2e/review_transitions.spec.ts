@@ -18,15 +18,18 @@ const FRONT = '[data-deck-item]:not([data-deck-leaving])';
 // on a phone it stays in the card.
 const FRONT_SKIP = `${FRONT} button, [data-stage-top-line] button`;
 
-async function waitingMessages(server: ServerHandle, count: number): Promise<void> {
+async function waitingMessages(server: ServerHandle, count: number, managerTitle?: string): Promise<void> {
   const project = await api.post(server, '/api/projects', { name: 'Transitions' });
+  const manager = managerTitle
+    ? { kind: 'manager', id: String((await api.post(server, '/api/managers', { title: managerTitle, project_id: project.id })).id) }
+    : { kind: 'chief', id: 'chief' };
   for (let index = 1; index <= count; index += 1) {
     const ticket = await api.post(server, '/api/tickets', {
       title: `Ticket ${index}`,
       worker_type: 'coding',
       brief: 'Approved task.',
       project_id: project.id,
-      manager: { kind: 'chief', id: 'chief' },
+      manager,
     });
     const conversation = `transition-${index}`;
     await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, {
@@ -44,9 +47,10 @@ async function waitingMessages(server: ServerHandle, count: number): Promise<voi
 test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signalServer, newContext }) => {
   // A prepared message card must keep its height and controls through the phone
   // transition even when a fresh conversation read would take longer than the slide.
+  // Its top line must then still show the card's Manager in full beside the card's actions.
   test.setTimeout(120_000);
   const server = signalServer;
-  await waitingMessages(server, 2);
+  await waitingMessages(server, 2, 'Harbour Planning');
   const context = await newContext();
   await context.route(/\/api\/conversation\//, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -95,6 +99,11 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
     expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
   }
+  // A 16-character Manager keeps its full name at 390 px, beside "Skipped 1", "Open" and "Skip".
+  const place = page.locator(`${FRONT} [data-page-facts]`);
+  await expect(page.locator(`${FRONT} [data-review-pass]`)).toHaveText('Skipped 1');
+  await expect(place).toHaveText('Harbour Planning');
+  expect(await place.evaluate((node) => node.scrollWidth <= node.clientWidth), 'the Manager is not cut short').toBe(true);
 });
 
 test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load', async ({ signalServer, newContext }) => {

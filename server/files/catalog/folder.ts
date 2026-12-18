@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, opendir, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { absent } from '../logic/listing.ts';
 import { symlink, is_private_ticket_name } from '../logic/paths.ts';
@@ -143,4 +143,30 @@ export async function listed_targets(
     }
   }
   return result;
+}
+
+/** Bound both wide directories and deep trees. Stop reading as soon as the heading
+ * has a lower bound. The separate paged listing remains complete. */
+export async function count_documents(root: string, ticket: boolean) {
+  const pending = unsafe_root(root) ? [] : [root];
+  let files = 0,
+    entries = 0,
+    folders = 0;
+  while (pending.length) {
+    if (++folders > 2048) return { files, truncated: true };
+    const folder = pending.pop()!;
+    if (folder !== root && (await page(folder))) {
+      files++;
+      continue;
+    }
+    const dir = await opendir(folder, { bufferSize: 256 }).catch(absent(folder, null));
+    if (!dir) continue;
+    for await (const child of dir) {
+      if (++entries > 32768) return { files, truncated: true };
+      if (folder === root && private_name(ticket, child.name)) continue;
+      if (child.isFile()) files++;
+      else if (child.isDirectory()) pending.push(join(folder, child.name));
+    }
+  }
+  return { files };
 }

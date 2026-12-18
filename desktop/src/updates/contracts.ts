@@ -13,14 +13,57 @@ export interface VerifiedDesktopUpdate {
 export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
 
 export type DesktopUpdateView =
-  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null }
+  | {
+    phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null;
+    /** The server part tries the failed server update again instead of installing an offer. */
+    serverRetry: boolean;
+  }
   | { phase: 'check_issue'; status: DesktopServerStatus | null; detail: string; retry: boolean }
-  | { phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines' }
+  | {
+    phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines';
+    /** When the owner pressed Update or Try again. The take-over counts from here. */
+    startedAt: number;
+    /** False while the server does not answer, and after a relaunch until it first answers. */
+    serverAnswers: boolean;
+  }
   | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; mac: boolean }
   | { phase: 'done'; status: DesktopServerStatus | null }
   | { phase: 'unavailable'; status: null };
 
+export type UpdateStep = Extract<DesktopUpdateView, { phase: 'running' | 'late' }>['step'];
+
+export interface ConfirmedUpdate {
+  version: 1;
+  savedAt: number;
+  address: string | null;
+  server: {
+    from: string;
+    to: string;
+    priorAttempt: string | null;
+    receipt: string | null;
+    deadline: string | null;
+    machines: Pick<MachineUpdateState, 'machine_id' | 'target_build_id'>[];
+    minimumBridge?: number;
+  } | null;
+  step: UpdateStep;
+  macTarget: string | null;
+  failure: Omit<Extract<DesktopUpdateView, { phase: 'failed' }>, 'status'> | null;
+  retryStep: UpdateStep | 'status' | null;
+}
+
+export interface UpdateStore {
+  load(address: string | null): ConfirmedUpdate | null;
+  save(record: ConfirmedUpdate): void;
+  clear(address: string | null): void;
+}
+
+/** A discarded run must not turn its server receipt into a success notice. */
+export type DesktopUpdateResult = { attemptId: string; completedAt: number | null };
+
 export interface DesktopUpdateRun {
+  result(): DesktopUpdateResult | null;
+  restore(installedVersion: string): void;
+  resume(): void;
   view(): DesktopUpdateView;
   loadOffer(): Promise<void>;
   confirm(): void;
@@ -46,7 +89,7 @@ export interface ShellUpdates {
   requireBridgeVersion(required: number): Promise<boolean>;
   available(): boolean;
   checkForOffer(): Promise<boolean>;
-  installForUpdate(requiredBridge?: number): Promise<boolean>;
+  installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void): Promise<boolean>;
   interceptQuit(): boolean;
   stop(): void;
 }

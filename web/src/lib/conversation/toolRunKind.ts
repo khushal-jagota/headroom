@@ -121,11 +121,11 @@ export const TOOL_NAME_TITLE = /^[A-Za-z][\w-]*$/;
 
 /** The word that names the tool: its own name when the call's arguments came as detail,
  *  otherwise the kind. Claude sends a normalized kind with the raw name as the title. */
-export function namedTool(row: ToolRunCall): string {
+export function namedTool(row: ToolRunCall, inputObject?: boolean): string {
   const title = row.title.trim();
   if (title.toLowerCase() === row.toolKind.trim().toLowerCase()) return row.toolKind;
   const started = row.startedDetail?.trim() ?? "";
-  return TOOL_NAME_TITLE.test(title) && callArguments(started) !== null
+  return TOOL_NAME_TITLE.test(title) && (inputObject ?? (callArguments(started) !== null))
     ? title
     : row.toolKind;
 }
@@ -186,12 +186,14 @@ export type ToolRunCounts = {
   failedCount: number;
 };
 
-export function countToolRun(calls: readonly ToolRunCall[]): ToolRunCounts {
-  const counted = new Map<ToolGlyphKind, number>();
-  let failedCount = 0;
+export type ToolRunSample = ToolRunCall & { count?: number; inputObject?: boolean };
+
+export function countToolRun(calls: readonly ToolRunSample[], prefix?: ToolRunCounts): ToolRunCounts {
+  const counted = new Map<ToolGlyphKind, number>(prefix?.kinds.map(({ kind, count }) => [kind, count]));
+  let failedCount = prefix?.failedCount ?? 0;
   for (const call of calls) {
-    const kind = toolGlyphKind(namedTool(call));
-    counted.set(kind, (counted.get(kind) ?? 0) + 1);
+    const kind = toolGlyphKind(namedTool(call, call.inputObject));
+    counted.set(kind, (counted.get(kind) ?? 0) + (call.count ?? 1));
     if (call.status === "failed" && !searchFoundNothing(call)) failedCount += 1;
   }
   return { kinds: [...counted].map(([kind, count]) => ({ kind, count })), failedCount };

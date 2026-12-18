@@ -17,9 +17,17 @@ struct ConversationThreadLayout {
         return (gapAbove[row.id] ?? 0) + divider
     }
 
-    private enum Beat { case prompt, head, work, prose, other }
+    private enum Beat { case own, head, work, prose, live, other }
 
-    init(rows: [ConversationRow], lens: ConversationLens) {
+    /// The server's turn is the one boundary of a piece of work: "Worked for" heads it, and the
+    /// turn's gap marks where it starts and where it ends. Inside one turn, rows stay together.
+    /// Apart from that, only the person's own message stands a turn's gap from what is around
+    /// it, and a message keeps its time-and-Copy room under it.
+    ///
+    /// `openedTurns` maps each turn's opening sequence to the turn, from every item held,
+    /// including a turn whose head is not drawn: the server places a turn at the row that opens
+    /// it, and that row belongs to it.
+    init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:]) {
         var groups: [String: String] = [:]
         for row in rows where row.presentation == .workGroup { if let key = row.item?.key { groups[key] = row.id } }
         for row in rows {
@@ -28,33 +36,51 @@ struct ConversationThreadLayout {
             } else { shown.append(row) }
         }
         var previous: Beat?
+        var previousTurn: String?
         for row in shown {
             let beat = Self.beat(row)
+            let turn = Self.turn(of: row, openedTurns: openedTurns, previous: previousTurn)
             let gap: CGFloat
             if previous == nil { gap = 0 }
-            // Prose straight after prose is set off by a short break, which the row draws.
-            else if previous == .prose, beat == .prose || row.body?.kind == "agent_turn_started" { gap = 16 }
-            else if beat == .prompt || beat == .head || previous == .prompt || previous == .prose { gap = 32 }
+            // The agent's text still arriving stands as the web's live output does.
+            else if beat == .live { gap = previous == .own || previous == .prose ? 32 : 16 }
+            // Prose straight after prose in one turn is set off by a short break, which the row draws.
+            else if previous == .prose, beat == .prose, turn == previousTurn { gap = 16 }
+            else if beat == .own || previous == .own || previous == .prose || turn != previousTurn { gap = 32 }
             else if previous == .head { gap = 8 }
             else if previous == .work, beat == .work { gap = 0 }
             else { gap = 16 }
             gapAbove[row.id] = gap
             previous = beat
+            previousTurn = turn
         }
     }
 
+    /// The server's turn a row belongs to. A row the server keeps outside every turn (a line
+    /// between turns, a message not recorded yet, the agent's text still arriving) stands with the
+    /// rows around it: only a turn that changes sets work apart.
+    private static func turn(of row: ConversationRow, openedTurns: [Int: String], previous: String?) -> String? {
+        guard let item = row.item else { return previous }
+        if row.presentation == .turn { return item.key }
+        if item.kind == "row", let sequence = item.order?.sequence ?? item.sourceSequence, let opened = openedTurns[sequence] { return opened }
+        return item.turnKey ?? previous
+    }
+
     private static func beat(_ row: ConversationRow) -> Beat {
-        if row.item == nil || row.own { return .prompt }
+        if row.own { return .own }
+        if row.item == nil { return .live }
         let kind = row.body?.kind ?? row.item?.rowKind ?? ""
-        if kind.hasPrefix("prompt") || kind == "agent_turn_started" { return .prompt }
+        // A message whose body has not been read yet is taken to be the person's, as on the web.
+        if row.body == nil, kind.hasPrefix("prompt") { return .own }
         switch row.presentation {
         case .turn: return .head
         case .workGroup, .tool, .credential, .ticket: return .work
         case .narration: return .prose
+        // A message from another agent or from Panels is one item row, like a step.
         case .message: return kind == "agent_message" ? .prose : .work
         case .system:
             return ["background_task_started", "background_task_ended", "safety_check_refused", "system_notice", "command_reply",
-                    "permission_ask", "user_input"].contains(kind) ? .work : .other
+                    "permission_ask", "user_input", "agent_turn_started", "proposal_filed", "proposal_decided"].contains(kind) ? .work : .other
         }
     }
 }

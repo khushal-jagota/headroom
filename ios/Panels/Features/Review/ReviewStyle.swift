@@ -214,12 +214,12 @@ struct DecisionNoteActions: View {
                     Button {
                         if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { textEntry?.requestFocus(inputID) }
                         else { textEntry?.endEditing(); onSendBack() }
-                    } label: { actionLabel("Return", active: busyAction == "back") }
+                    } label: { actionLabel("Return", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
                         .buttonStyle(ReviewButtonStyle())
                         .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel("Approve", active: busyAction == "approve") }
+                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel("Approve", systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle(primary: true))
                     .disabled(!ready || !noteEnabled || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? "Saving approval" : "Approve")
@@ -249,8 +249,9 @@ struct DecisionNoteActions: View {
             .modifier(NotePaste(model: attachments))
             .screenTextInput(inputID)
     }
-    private func actionLabel(_ title: String, active: Bool) -> some View {
-        Text(title).opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: PanelsTheme.Web.text) } }
+    /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.
+    private func actionLabel(_ title: String, systemImage: String, active: Bool) -> some View {
+        HStack(spacing: 6) { Image(systemName: systemImage).accessibilityHidden(true); Text(title) }.opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: PanelsTheme.Web.text) } }
     }
 }
 

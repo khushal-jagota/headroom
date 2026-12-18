@@ -262,6 +262,7 @@ strong {
 }
 @keyframes shell-panel-in { from { opacity:0; transform:translateY(var(--space-2)); } to { opacity:1; transform:none; } }
 .compact-bar { display:none; }
+.compact-status { display:none; }
 .destination-pane { display:flex; flex-direction:column; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; }
 .destination-pane--document { padding:var(--page-gutter); }
 .board-workspace-right.board-workspace-right--destination { padding:0; background:var(--surface-1); }
@@ -271,6 +272,8 @@ strong {
   .rail-foot { display:none; }
   .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
   .compact-bar-row { display:flex; align-items:stretch; }
+  /* It stands on the page: it hides the page's own bottom hairline, which the bar's top edge repeats. */
+  .compact-status { position:relative; z-index:1; display:block; flex:none; margin-top:-1px; padding:0 var(--stage-gap); background:var(--surface-1); }
   .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
   .bar-item[aria-current="page"] { color:var(--text-strong); font-weight:var(--weight-title); }
   .bar-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
@@ -286,7 +289,7 @@ strong {
   .compact-scrim { position:absolute; z-index:11; inset:0; width:100%; padding:0; border:0; background:var(--scrim); }
   /* While the owner writes in the open conversation it fills the screen, so its composer
      stands directly above the keyboard, never with the bar between them. */
-  .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) .compact-bar { display:none; }
+  .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) :is(.compact-bar, .compact-status) { display:none; }
 }
 @media(prefers-reduced-motion:reduce) { .fb-pop,.destination-sheet { animation:none; } }
 
@@ -4254,7 +4257,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* --- The composer -------------------------------------------------------------------------
  * One Surface, the same box wherever a person writes (Composer.svelte, which also styles its
  * shapes: one line, two rows, an ask): the draft (and, over it, waiting messages and pending
- * attachments) on top, the controls on a 32px row under it. Meaning is carried by placement, weight and tone; the
+ * attachments) on top, the controls on a 32px row under it, 4px from the frame. Meaning is carried by placement, weight and tone; the
  * shell's own edge is the only line it draws. */
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
@@ -4263,7 +4266,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--cv-s3) var(--cv-s2);
+  padding: var(--cv-s2) var(--cv-s1) var(--cv-s1);
   border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-surface-radius);
   background: var(--cv-surface);
@@ -4400,13 +4403,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-box.drag .chat-drop-label { display: flex; }
 
-/* Row 1: the draft, in the strongest tone, 8px in from the shell's own inset. */
+/* Row 1: the draft, in the strongest tone, 12px in from the shell's own inset. */
 .chat-ta {
   display: block;
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: 0 var(--cv-s2);
+  padding: 0 var(--cv-s3);
   background: none;
   border: none;
   outline: none;
@@ -4421,7 +4424,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * while a voice take owns the draft's row. */
 .chat-ta[hidden] { display: none; }
 .chat-ta::placeholder { color: var(--cv-placeholder); opacity: 1; }
-/* Row 2: the controls, 32px tall, 8px under the draft. Add at the left; the run choice,
+/* Row 2: the controls, 32px tall, 4px under the draft (8px under an ask's well). Add at the left; the run choice,
  * delivery, voice and send at the right. Nothing here moves between states. */
 .chat-foot {
   display: flex;
@@ -4431,7 +4434,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: 100%;
   min-width: 0;
   height: 32px;
-  margin-top: var(--cv-s2);
+  margin-top: var(--cv-s1);
   color: var(--cv-t3);
   font-family: var(--cv-font);
   font-size: var(--cv-type-meta);
@@ -4743,7 +4746,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-artifact])) { padding-top: var(--stage-card-height); }
   .destination-pane--document { padding-top: 0; }
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
@@ -4751,11 +4754,25 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  /* An artifact's or a file's own bar stands directly under the top line, so nothing fades over it. */
-  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .stage-top-line::after { display: none; }
-  /* An open Review artifact makes the card inert. The card's lifted line goes with it, so its
-   * actions cannot act behind the artifact. */
-  .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .stage-top-line .stage-top-line-content { visibility: hidden; }
+  /* Put the viewer's own toolbar in the top row. The document underneath keeps
+     its scroll area and the sidebar button keeps its place beside the toolbar. */
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
+  [data-review-root]:has([data-review-artifact]) > [data-deck-scroll] { margin-top: var(--stage-card-height); }
+  :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
+  .ticket-artifact-bar {
+    flex: none;
+    height: var(--stage-card-height);
+    padding: 0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start);
+    background: var(--surface-1);
+    border: 0;
+  }
+  .ticket-artifact-bar button { -webkit-app-region: no-drag; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-bar { padding-left: calc(var(--stage-chip-width) + var(--space-3)); }
+  /* Only the full-width viewer covers the resting controls. Leave the dock mounted
+     and measured so the draft and the page beneath it keep their positions. */
+  .board-workspace-shell--rail-hidden .ticket-artifact { bottom: 0; }
+  .board-workspace-shell--rail-hidden :is(.ticket-page, .manager-page):has(.ticket-artifact:not([data-artifact-waiting]))[data-conversation-dock-state="rest"] > .conversation-layer { visibility: hidden; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
 /* In the desktop app, full-window layers keep their own controls out of the drag region: the

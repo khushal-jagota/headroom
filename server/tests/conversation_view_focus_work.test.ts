@@ -1,3 +1,7 @@
+import { build_facts_batch } from '../conversation/record/data/rebuild_facts.ts';
+import { belongs } from '../conversation/views/logic/layout.ts';
+import { TIMELINE_TURN_BATCH } from '../conversation/views/configuration.ts';
+import { Selection } from '../conversation/views/data/selection.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test } from 'vitest';
 import type { ConversationEventKind } from '../conversation/events.ts';
@@ -6,10 +10,12 @@ import {
   conversation_event_payload_from_canonical_json,
   conversation_event_payload_to_canonical_json,
 } from '../conversation/record/codec.ts';
-import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
-import { append_projection } from '../conversation/views/data/writer.ts';
+import {
+  ConversationStore,
+  ConversationStorePrimitives,
+} from '../conversation/record/data/store.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
-import { read_page } from '../conversation/views/data/storage.ts';
+import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
@@ -48,6 +54,38 @@ const events: [ConversationEventKind, unknown][] = [
   ['turn_ended', { ending: 'completed', error_summary: null }],
 ];
 
+const BRIEF = 'Work ticket t_demo — Shorter header.';
+function decision(decided_by: object, note: string | null, attachment_count = 0) {
+  const who = (decided_by as { kind: string }).kind === 'owner' ? 'Khushal' : 'Chief';
+  return {
+    decision: 'send_back',
+    field_label: 'Wireframe',
+    proposal_id: 2,
+    decided_by,
+    decided_by_label: who,
+    note,
+    attachment_count,
+    worker_text:
+      `${who} sent back the Wireframe proposal #2` + (note ? ` with this note:\n${note}` : '.'),
+  };
+}
+/** A Worker step opener whose words are its decisions' words, then the brief. */
+function opener(decisions: ReturnType<typeof decision>[], files: object[] = []) {
+  return {
+    sender_label: 'loop',
+    content: [
+      {
+        piece: 'text',
+        text: [...decisions.map((each) => each.worker_text), BRIEF].join('\n\n'),
+      },
+      ...files,
+    ],
+    mode: 'queue',
+    system_generated: true,
+    ...(decisions.length ? { step_decisions: decisions } : {}),
+  };
+}
+
 function projected(recorded: [ConversationEventKind, unknown][] = events, backend = 'codex') {
   const database = database_fixture();
   const store = new ConversationStorePrimitives(database, { integer_now: () => 100 });
@@ -70,15 +108,6 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
         ['c', sequence, kind, encoded, 100 + sequence],
       );
-      append_projection(tx, [
-        {
-          conversation_id: 'c',
-          sequence,
-          kind,
-          payload: conversation_event_payload_from_canonical_json(kind, encoded),
-          created_at: 100 + sequence,
-        },
-      ]);
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [
       recorded.length,
@@ -91,6 +120,12 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
 // Focus keeps tool activity visible: its turn head counts the calls and opening that turn
 // reaches them, while the Focus timeline itself stays free of tool rows.
 test('Focus reaches a settled turn’s tool calls through its head', () => {
+  // A final tool without a reply remains available to the Focus preview through Full.
+  projected([...events.slice(0, 5), events[6]]).read((sql) => {
+    expect(
+      read_status(sql, 'c', 'focus', live, { running: false }).rest.latest_tool?.tool_call_id,
+    ).toBe('t2');
+  });
   projected().read((sql) => {
     const timeline = read_page(sql, 'c', 'focus');
     const turn = timeline.items.find((item) => item.kind === 'turn');
@@ -146,7 +181,7 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     'agent_message',
     { content: [{ piece: 'text', text }] },
   ];
-  const database = projected([
+  const history: typeof events = [
     events[0],
     narration('Looking'),
     events[1],
@@ -160,7 +195,8 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     ],
     ['tool_call_finished', { tool_call_id: 't3', tool_call_status: 'completed', detail: 'x' }],
     ...events.slice(5),
-  ]);
+  ];
+  const database = projected(history);
   database.read((sql) => {
     const timeline = read_page(sql, 'c', 'full');
     expect(timeline.items.map((item) => item.key)).toEqual([
@@ -208,13 +244,49 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
       new Set(timeline.items.map((item) => item.key)),
     );
   });
+
+  // Reuse the same history one event at a time. Compare an uninterrupted
+  // subscriber with a new reader, including the failed call and turn end.
+  const growing = projected([]);
+  const tails = new Map<string, ReturnType<typeof open_turn>>();
+  let now = 100;
+  const store = new ConversationStore(growing, { integer_now: () => ++now });
+  const live_history = history.slice();
+  live_history.splice(4, 0, [
+    'prompt',
+    {
+      mode: 'steer',
+      sender_label: 'owner',
+      sender_message_id: 'steer',
+      sender: owner,
+      content: [{ piece: 'text', text: 'Keep the originals' }],
+    },
+  ]);
+  live_history.forEach(([kind, payload], after) => {
+    store.append_events('c', [
+      conversation_event_payload_from_canonical_json(kind, JSON.stringify(payload)),
+    ]);
+    growing.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const view = new Selection(sql, 'c', tails.get(lens));
+        const current = read_status(sql, 'c', lens, live, { running: true }, view);
+        const fresh = read_status(sql, 'c', lens, live, { running: true });
+        expect(current).toEqual(fresh);
+        expect(conversation_view_changes(sql, 'c', lens, after, [], current, view)).toEqual(
+          conversation_view_changes(sql, 'c', lens, after, [], fresh),
+        );
+        tails.set(lens, open_turn(view, lens));
+      }
+    });
+  });
 });
 
 // The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
 // pinned here, at the rule, rather than through each lens.
-test('Focus holds what was said and the work beside the turn, by the one shared rule', () => {
+// Each case is [kind, payload, subagent, Focus shows it, Team shows it].
+test('Focus and Team seeks in both directions match a full walk of the visibility fixtures', () => {
   const chief = { kind: 'chief', id: 'chief' };
-  const cases: [ConversationEventKind, object, boolean, boolean][] = [
+  const cases: [ConversationEventKind, object, boolean, boolean, boolean?][] = [
     ['command_reply', { reply_text: 'Compacted.' }, false, true],
     [
       'prompt',
@@ -225,8 +297,14 @@ test('Focus holds what was said and the work beside the turn, by the one shared 
         sender: chief,
       },
       false,
+      false,
       true,
     ],
+    // Worker step openers: Focus shows the owner's decisions with a note, and no brief.
+    ['prompt', opener([decision(owner, 'Make it one line.')]), false, true],
+    ['prompt', opener([decision(chief, 'Make it one line.')]), false, false],
+    ['prompt', opener([decision(owner, null)]), false, false],
+    ['prompt', opener([]), false, false],
     [
       'prompt',
       { sender_label: 'Panels', content: [{ piece: 'text', text: 'x' }], mode: 'queue' },
@@ -241,6 +319,26 @@ test('Focus holds what was said and the work beside the turn, by the one shared 
         sender: { kind: 'ticket', id: 'w' },
         recipient: chief,
       },
+      false,
+      false,
+      true,
+    ],
+    [
+      'proposal_filed',
+      { ticket_id: 't_demo', ticket_title: 'Shorter header', field_label: 'Brief' },
+      false,
+      false,
+      true,
+    ],
+    [
+      'proposal_decided',
+      {
+        ticket_id: 't_demo',
+        ticket_title: 'Shorter header',
+        field_label: 'Wireframe',
+        decision: 'approve',
+      },
+      false,
       false,
       true,
     ],
@@ -265,15 +363,61 @@ test('Focus holds what was said and the work beside the turn, by the one shared 
       false,
     ],
     ['model_changed', { model: 'm', reasoning_effort: null }, false, false],
+    ['agent_message', { content: [{ piece: 'text', text: 'Commentary' }] }, false, false],
+    [
+      'token_usage',
+      { input_tokens: 10, output_tokens: 5, cached_input_tokens: 2, cost_usd: 0.01 },
+      false,
+      false,
+    ],
+    ['context_compacted', {}, false, false],
+    [
+      'prompt',
+      { sender_label: 'owner', content: [{ piece: 'text', text: 'Legacy' }], mode: 'queue' },
+      false,
+      true,
+    ],
   ];
-  for (const [kind, values, subagent, shown] of cases) {
+  // Team is Focus plus what agents said to each other and what this agent decided. A decision
+  // it received, in a Worker step opener, keeps Focus's rule.
+  for (const [kind, values, subagent, shown, team = shown] of cases) {
     const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
     expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
-    expect([kind, event_effect(payload, subagent).focus_visible]).toEqual([kind, shown]);
+    const effect = event_effect(payload, subagent);
+    expect([kind, effect.focus_visible, effect.team_visible]).toEqual([kind, shown, team]);
   }
+  // Put each kind beyond two silent batches. A shortcut that drops a newly
+  // visible kind must disagree with the unfiltered walk in both directions.
+  const gap = Array.from({ length: TIMELINE_TURN_BATCH * 2 + 1 }, () => events[6]);
+  const isolated: typeof events = [...gap];
+  for (const [kind, value] of cases) isolated.push([kind, value], ...gap);
+  for (const event of [
+    ...events,
+    ['turn_ended', { ending: 'failed', error_summary: 'Stopped' }] as (typeof events)[number],
+  ])
+    isolated.push(event, ...gap);
+  projected(isolated, 'claude').read((sql) => {
+    const view = new Selection(sql, 'c');
+    for (const lens of ['focus', 'team'] as const)
+      for (const older of [true, false]) {
+        const walk = (seek: boolean) => {
+          const keys: string[] = [];
+          for (const segment of view.segments(
+            older ? view.latest : 1,
+            older,
+            seek ? lens : undefined,
+          ))
+            for (const item of segment.candidates)
+              if (belongs(segment, item, lens, { kind: 'timeline', key: null }, false))
+                keys.push(item.key);
+          return keys;
+        };
+        expect(walk(true)).toEqual(walk(false));
+      }
+  });
 });
 
-// The pairing is order-dependent writer state: the record can land before the machine
+// The order matters. The record can land before the machine
 // reports its call. A subagent leaving its run is layout state no other test reaches.
 test('a send-message call stands behind its record, and a subagent stands alone', () => {
   const bash = (id: string, command: string) =>
@@ -330,8 +474,10 @@ test('a send-message call stands behind its record, and a subagent stands alone'
     // Shown calls and their runs: s1 hid after its record, s2 before it; s3 reached no
     // record, and a search for the words is no send. The subagent a1 is in no run.
     expect(
-      sql.all(
-        "SELECT sequence,work_group_key FROM conversation_view_rows WHERE row_kind='tool_call' AND removed=0 ORDER BY sequence",
+      [...new Selection(sql, 'c').segments(1, false)].flatMap((s) =>
+        [...s.rows.values()]
+          .filter((r) => r.row_kind === 'tool_call')
+          .map(({ sequence, work_group_key }) => ({ sequence, work_group_key })),
       ),
     ).toEqual([
       { sequence: 2, work_group_key: 'work:e2' },
@@ -344,14 +490,10 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'row' && item.row_kind !== 'tool_call' ? [item.row_kind] : [item.key],
       );
-    // Focus: the messages both ways and the subagent; the steps stay in Full.
-    expect(rows('focus')).toEqual([
-      'prompt',
-      'turn:e1',
-      'message_to_agent',
-      'message_to_agent',
-      'e12',
-    ]);
+    // Focus: the owner's message and the subagent. Messages between agents and the steps
+    // stay in Full.
+    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e12']);
+    expect(rows('full')).toContain('message_to_agent');
   });
 });
 
@@ -449,6 +591,21 @@ test('Focus times overlapping background tasks through cancellation on their own
     projected(rows).read(
       (sql) => read_status(sql, 'c', 'focus', live, { running: false }).rest.background_work,
     );
+  // A reused ID belongs to the nearest start, not both rows.
+  projected([...first, ['background_task_started', build], cancelled]).read((sql) => {
+    const tasks = read_page(sql, 'c', 'full').items.filter(
+      (i) => i.kind === 'row' && i.row_kind === 'background_task_started',
+    );
+    expect(tasks).toMatchObject([
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: null } } },
+      { body: { value: { task_status: 'cancelled' } } },
+    ]);
+  });
+  // A task that preceded the prompt belongs to no turn.
+  expect(
+    timing([['background_task_started', build], first[0], first[3], cancelled]),
+  ).toBeUndefined();
   // Losing the task without an end row must not invent a finish time.
   expect(timing(first)).toBeUndefined();
   first.push(['background_task_ended', { ...check, task_status: 'completed' }]);
@@ -490,6 +647,100 @@ test('Focus times overlapping background tasks through cancellation on their own
 // A prompted turn no longer supplies every turn boundary. Prove the new start opens
 // its own projected turn so status can name it and tools cannot attach to the old turn.
 test('an agent-started turn owns its work and keeps background task history', () => {
+  // The launch settles before its link arrives. A later outcome must replace
+  // that launch on the live tail and on a fresh page, across the turn boundary.
+  const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
+  const linked = projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        { title: 'Agent', tool_kind: 'other', tool_call_id: 'call', detail: null },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', link],
+      ['turn_ended', { ending: 'completed' }],
+      ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['background_task_started', { ...link, tool_call_id: 'call' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+    ],
+    'claude',
+  );
+  const check_link = () =>
+    linked.read((sql) => {
+      for (const lens of ['focus', 'full'] as const) {
+        const status = read_status(sql, 'c', lens, live, { running: true });
+        const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
+        expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
+        expect(changes.status.background_tasks).toEqual([]);
+        for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+          expect(
+            items.filter(
+              (item) =>
+                item.kind === 'row' &&
+                (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+            ),
+          ).toMatchObject([
+            { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+          ]);
+        }
+      }
+    });
+  check_link();
+  linked.write((tx) => build_facts_batch(tx, 'c'));
+  check_link();
+  // Legacy launches and tasks can have identical descriptions. An absent
+  // link must preserve both rows, even alongside a later run of the same task.
+  const legacy = { task_id: link.task_id, task_description: link.task_description };
+  const resumed = { ...link, run_id: 'second' };
+  projected(
+    [
+      events[0],
+      [
+        'tool_call_started',
+        {
+          title: 'Agent',
+          tool_kind: 'other',
+          tool_call_id: 'old',
+          detail: '{"description":"Check tests"}',
+        },
+      ],
+      [
+        'tool_call_finished',
+        { tool_call_id: 'old', tool_call_status: 'completed', detail: 'Launched' },
+      ],
+      ['background_task_started', legacy],
+      ['turn_ended', { ending: 'completed' }],
+      ['background_task_ended', { ...legacy, task_status: 'completed' }],
+      ['background_task_started', { ...link, tool_call_id: 'next' }],
+      // Both orders in the same turn must keep the linked row. The next
+      // turn settles each run separately, even with identical descriptions.
+      ['background_task_started', link],
+      ['background_task_started', resumed],
+      ['background_task_started', { ...resumed, tool_call_id: 'resumed' }],
+      ['turn_ended', { ending: 'completed' }],
+      ['background_task_ended', { ...link, task_status: 'failed' }],
+      ['background_task_ended', { ...resumed, task_status: 'completed' }],
+    ],
+    'claude',
+  ).read((sql) => {
+    for (const lens of ['focus', 'full'] as const) {
+      const rows = read_page(sql, 'c', lens).items.filter(
+        (item) =>
+          item.kind === 'row' &&
+          (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+      );
+      expect(rows).toMatchObject([
+        { key: 'e2', body: { value: { kind: 'tool_call', launches_subagent: true } } },
+        { key: 'e4', body: { value: { launches_subagent: false, task_status: 'completed' } } },
+        { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+        { key: 'e10', body: { value: { launches_subagent: true, task_status: 'completed' } } },
+      ]);
+    }
+  });
   const database = projected([
     ['prompt', { sender_label: 'owner', text: 'Delegate the check', mode: 'queue', sender: owner }],
     ['background_task_started', { task_id: 'task-1', task_description: 'Check tests' }],
@@ -535,11 +786,147 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ).toMatchObject([
         ['e2', { value: { kind: 'background_task_started', task_status: 'completed' } }],
       ]);
-    expect(
-      sql.get<{ current_turn_key: string }>(
-        'SELECT current_turn_key FROM conversation_view_state WHERE conversation_id=?',
-        ['c'],
-      )?.current_turn_key,
-    ).toBe('turn:e5');
+    expect(new Selection(sql, 'c').latestTurn('full')?.key).toBe('turn:e5');
   });
+});
+
+// Messages between agents and decisions follow their own Focus rules. No turn line moves:
+// a turn that only agents spoke in keeps its line, and a decision adds none.
+test('decisions split from their Worker brief, keep through storage, and every turn keeps its Focus line', () => {
+  const chief = { kind: 'chief', id: 'chief' };
+  const worker = { kind: 'ticket', id: 'w' };
+  const image = {
+    piece: 'image',
+    stored_file_id: 'f1',
+    media_type: 'image/png',
+    file_name: 'a.png',
+  };
+  const file = {
+    piece: 'file',
+    stored_file_id: 'f2',
+    media_type: 'text/plain',
+    file_name: 'b.txt',
+    byte_count: 3,
+  };
+  const ended: [ConversationEventKind, unknown] = [
+    'turn_ended',
+    { ending: 'completed', error_summary: null },
+  ];
+  const sent = (recipient: object): [ConversationEventKind, unknown] => [
+    'message_to_agent',
+    {
+      content: [{ piece: 'text', text: 'Is 44 px enough?' }],
+      sender_label: 'w',
+      sender: worker,
+      recipient,
+    },
+  ];
+  const database = projected([
+    // 1-3: the Chief's question opens a turn in which only agents speak.
+    [
+      'prompt',
+      {
+        sender_label: 'Chief',
+        content: [{ piece: 'text', text: 'Yes.' }],
+        mode: 'queue',
+        sender: chief,
+        recipient: worker,
+      },
+    ],
+    sent(chief),
+    ended,
+    // 4-5: a send-back from the owner and an approval from the Chief, with a file each.
+    [
+      'prompt',
+      opener([decision(owner, 'Make it one line.', 1), decision(chief, null, 1)], [image, file]),
+    ],
+    ended,
+    // 6-7: an opener recorded before decisions were recorded, with a picture.
+    ['prompt', opener([], [image])],
+    ended,
+  ]);
+  database.read((sql) => {
+    const keys = (lens: 'focus' | 'team' | 'full') =>
+      read_page(sql, 'c', lens).items.flatMap((item) =>
+        item.kind === 'work_group' ? [] : [item.key],
+      );
+    // The first turn keeps its line in Focus, though its rows leave. The decision row shows
+    // without a line, as its turn showed none before.
+    expect(keys('focus')).toEqual(['turn:e1', 'e4']);
+    // Team brings the agents' messages back, keeps every turn line where Focus has it, and
+    // shows a received decision as Focus does. Its live changes admit the same rows.
+    expect(keys('team')).toEqual(['e1', 'turn:e1', 'e2', 'e4']);
+    const changed = conversation_view_changes(
+      sql,
+      'c',
+      'team',
+      0,
+      [
+        {
+          scope: { kind: 'timeline', key: null },
+          first: { sequence: 0, slot: 0 },
+          last: { sequence: 7, slot: 1 },
+        },
+      ],
+      { stopped_without_ending: false } as Parameters<typeof conversation_view_changes>[5],
+    )!;
+    expect(changed.scope_changes[0].item_keys.sort()).toEqual(keys('team').sort());
+    expect(keys('full')).toEqual([
+      'e1',
+      'turn:e1',
+      'e2',
+      'e3',
+      'e4',
+      'turn:e4',
+      'e5',
+      'e6',
+      'turn:e6',
+      'e7',
+    ]);
+    const body = (sequence: number) => {
+      const item = read_page(sql, 'c', 'full').items.find((each) => each.key === `e${sequence}`);
+      return item?.kind === 'row' && item.body.kind === 'inline' ? item.body.value : null;
+    };
+    expect(body(4)).toMatchObject({
+      kind: 'prompt',
+      worker_step: {
+        decisions: [
+          {
+            decision: 'send_back',
+            field_label: 'Wireframe',
+            decided_by: owner,
+            decided_by_label: 'Khushal',
+            note: 'Make it one line.',
+            attachments: [{ piece: 'image', stored_file_id: 'f1' }],
+            in_focus: true,
+          },
+          {
+            decided_by: chief,
+            note: null,
+            attachments: [{ piece: 'file', stored_file_id: 'f2' }],
+            in_focus: false,
+          },
+        ],
+        brief: BRIEF,
+        brief_attachments: [],
+      },
+    });
+    // An old opener is all brief, its note and picture included.
+    expect(body(6)).toMatchObject({
+      worker_step: {
+        decisions: [],
+        brief: BRIEF,
+        brief_attachments: [{ piece: 'image', stored_file_id: 'f1' }],
+      },
+    });
+  });
+  // A steer whose delivery is uncertain is sent again later from its stored record. The
+  // record must keep the opener's decisions, or the resent opener shows as a plain brief.
+  const values = { ...opener([decision(owner, 'Make it one line.')]), mode: 'steer' };
+  for (const kind of ['prompt', 'prompt_delivery_uncertain'] as const) {
+    const stored = conversation_event_payload_to_canonical_json(
+      conversation_event_payload_from_canonical_json(kind, JSON.stringify(values)),
+    );
+    expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
+  }
 });

@@ -64,6 +64,7 @@ extension ConversationItemIconName {
         case .model: [.stroke(rect(4, 4, 8, 8, 2), width: 1.5), .stroke("M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2", width: 1.3)]
         case .compact: [.stroke("M8 2v4M6 4.5 8 6.5l2-2M8 14v-4M6 11.5 8 9.5l2 2M3 8h10", width: 1.5)]
         case .check: [.stroke("m3.5 8.5 3 3 6-7", width: 1.6)]
+        case .sendBack: [.stroke("M6 4 3 7l3 3", width: 1.5), .stroke("M3.5 7H10a3 3 0 0 1 0 6H8", width: 1.5)]
         case .clock: [.stroke(circle(8, 8, 5.5), width: 1.5), .stroke("M8 5v3.2l2 1.3", width: 1.5)]
         case .stop: [.stroke(circle(8, 8, 5.5), width: 1.5), .fill(rect(6, 6, 4, 4, 0.8))]
         case .copy: [.stroke(rect(5.5, 5.5, 8, 8, 1.5), width: 1.4), .stroke("M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5", width: 1.4)]

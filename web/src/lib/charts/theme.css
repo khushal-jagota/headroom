@@ -22,10 +22,16 @@
   .metric-top { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; min-height:40px; }
   .metric-top h2 { flex:1 1 170px; }
   /* One period switch everywhere: the shared segmented control (app.css, .segmented), at the
-     right of the title row. Where the title leaves no room, it wraps under the title. */
+     right of the title row. Where the title leaves no room, it wraps under the title. In the
+     phone layout it sits under the chart instead (.range-below). */
   .ranges { display:flex; }
   /* A folded supporting chart's title row is its button: the switch heads its open body. */
   .support-ranges { justify-content:flex-end; min-height:0; margin-bottom:var(--space-4); }
+  /* On a phone the switch sits under the chart, across its full width, in reach of the thumb. */
+  .range-below { margin-top:var(--space-4); }
+  .range-below .ranges { width:100%; }
+  .range-below .ranges button { flex:1; }
+  .range-below + .caption { margin-top:var(--space-3); }
   /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend, .support-disclosure .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li, .support-disclosure .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }

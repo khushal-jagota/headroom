@@ -100,3 +100,36 @@ A Mac Ticket can rehearse the executor against a synthetic Linux home when the D
 - Run `node scripts/release-prep/mac_linux_fixture.mjs <fixture-root> <VPS-port> <managed-file-root>`. Record the PID from `pid`. The process writes `ready` after the listener opens.
 - Send only the fixture certificate and the mode-0600 `inputs/machine-credential.json` to the Mac Ticket. The fixture's HTTPS `GET /__fixture/status` returns the lease and completed upload responses.
 - After the Mac check, stop the fixture and SSH forward by their recorded PIDs. Check both listeners and remove the private fixture and its credential.
+
+## 17 Dec rehearsal
+
+On releases that check machine driver support, `seed_ios_probe.mjs` uses that checkout's machine fixture to supply the synthetic Mac's last report. Set `PROBE_REMOTE_MACHINE` to the original Mac fixture ID. A remote machine with no report cannot accept the setup Ticket.
+
+For the first Install press on a private copy, start the update and browser observers first. Run `python3 -I scripts/release-prep/owner_send_outage.py PORT TARGET_SHA CHIEF_CONVERSATION install OUT_JSON` once. The probe makes the press itself. Do not also run `press_probe.py` for that attempt. For Retry, replace `install` with the failed attempt ID. Both paths measure to the first accepted owner send after the target reports ready. The one-second sampling interval and request times limit precision.
+
+For a packaged upgrade, start the private supervisor on the prior installed executor package. Check both the revision and the build ID in its lease against the old publication before pressing Install. A source-only child without a build ID can make retained update reports stale. Set the private machine bind path in the shim as `executor_bind_path` for restarts. Confirm that the home and the sandboxed machine see the same socket inode.
+
+For the bounded Linux cleanup check, copy the workspace machine marker into the private files root after copying Ticket logs and artifacts. Run `python3 -I scripts/release-prep/cache_sample.py prepare COPY_ROOT REPORT` before starting the private machine. Keep REPORT private inside the worktree. Run the same command with `inspect` immediately before Install and again after the first candidate pass. Check counts as well as equality. The sample takes up to four ended checkout-free caches and one control each for active and backlogged work. Inspect reports alongside the lease timestamps from `watch_update.py`. The time between pending and removed reports covers the deletion phase. The first lease to the removed report bounds the full pass when cleanup follows that lease.
+
+The old page observer distinguishes a mounted collapsed pane, a connected socket and an expanded transcript. Report the first connected Chief pane separately from a full open. The next-offer test in `post_update_browser.mjs` substitutes Update status for HTTP and WebSocket reads, preserving the socket sequence. It uses a real Skip on the private Review queue before simulating a later Update.
+
+## First release with saved conversation facts
+
+Before publication, rehearse the upgrade and rollback on an authorized sanitized copy of the previous release.
+Keep the copy isolated from the live home.
+
+1. Record event counts, the last sequence and sample pages in Focus and Full.
+2. Run the real installer and measure the pause until the home accepts sends.
+3. Check the same pages before and after the background build catches up.
+4. Check a new send and a late tool result during the build.
+5. On a fresh copy, force a failed health trial before acceptance.
+6. Check that the installer restores the previous home and its snapshot.
+7. Compare the original event counts, sequences and pages on the restored home.
+
+Attach both outcomes and the pause to the release review. A failed or absent rehearsal blocks publication.
+
+## Release copies with recipient recovery
+
+Run the sanitizer before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys. Keep the copy offline. Reject links that leave the private root before the installer or browser reads copied files.
+
+The browser fixture shows a fictional predecessor until the simulated install completes. Its new screens and target then match the private home. The fixture intercepts the install and machine retry requests. It checks one press, a reload, a machine failure and one targeted retry.

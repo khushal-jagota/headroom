@@ -28,6 +28,8 @@ export interface UpdateInterruption {
   agents: readonly string[];
   machine_ids: readonly string[];
 }
+/** The steps of a server update that its status can name, in the order they run. */
+export type ServerUpdateStep = 'backup' | 'pausing' | 'restarting';
 export interface UpdateAttemptView {
   attempt_id: string;
   from_sha: string;
@@ -36,6 +38,10 @@ export interface UpdateAttemptView {
   completed_at?: string | null;
   detail: string | null;
   deadline_at: string | null;
+  /** When the owner pressed Update. The take-over counts its time from here. */
+  started_at?: string;
+  /** What the server update is doing now, while it runs, or null. Older servers omit it. */
+  step?: ServerUpdateStep | null;
   interruption: UpdateInterruption | null;
   /** The installer tried to restore the previous release and could not verify it. */
   rollback_failed?: boolean;
@@ -67,9 +73,13 @@ export interface UpdateCardExperience {
     confirm: { title: string; lead: string; interruption: string; cancel: string; action: string };
     updating: { title: string; lead: string };
     late: { title: string; lead: string };
+    /** Older servers omit it. */
+    done?: { title: string; lead: string };
     failed: {
       title: string;
       restored: string;
+      /** Older servers omit it. */
+      not_restored?: string;
       retry: string;
       continue: string;
       card: string;

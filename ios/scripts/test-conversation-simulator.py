@@ -118,6 +118,27 @@ def row(
     }
 
 
+def tool_row(key: str, title: str, lines: int) -> dict[str, Any]:
+    """A finished command step whose output opens below it."""
+    return {
+        "kind": "row",
+        "key": key,
+        "row_kind": "tool_call",
+        "sender_message_id": None,
+        "turn_key": "turn-" + key,
+        "body": {
+            "kind": "inline",
+            "value": {
+                "kind": "tool_call",
+                "title": title,
+                "tool_kind": "execute",
+                "status": "completed",
+                "detail": "\n".join(f"{title}: output line {i}" for i in range(1, lines + 1)),
+            },
+        },
+    }
+
+
 def credential_request(
     request_id: str,
     name: str,
@@ -502,8 +523,10 @@ def main() -> int:
                     },
                 }
             )
+            # Only Full shows a row marked full_only, so a lens change grows the thread above the end.
+            items = stub.items if full else [item for item in stub.items if not item.get("full_only")]
             return {
-                "page": {"items": stub.items, "older": None},
+                "page": {"items": items, "older": None},
                 "coverage": {"through_sequence": len(stub.items)},
                 "status": {
                     "authority": "current",
@@ -717,6 +740,35 @@ def main() -> int:
                     ))
                     stub.items[-1]["body"]["value"]["header_name"] = "Authorization"
                     stub.items.append(row("after-credentials", "I asked for the three keys above."))
+                self.respond({})
+                return
+            if path == "/proof/expanding":
+                with stub.lock:
+                    stub.reset()
+                    stub.items.append(tool_row("tool-last", "Checked the newest step", 12))
+                self.respond({})
+                return
+            if path == "/proof/link":
+                with stub.lock:
+                    stub.reset()
+                    detail = row(
+                        "full-detail",
+                        "\n\n".join(f"Full detail {i}: a row that only the Full view shows." for i in range(1, 7)),
+                    )
+                    detail["full_only"] = True
+                    stub.items.insert(10, detail)
+                    stub.items.append({
+                        "kind": "row",
+                        "key": "proposal",
+                        "row_kind": "proposal_filed",
+                        "sender_message_id": None,
+                        "turn_key": "turn-proposal",
+                        "body": {"kind": "inline", "value": {
+                            "kind": "proposal_filed", "ticket_id": ticket["id"],
+                            "ticket_title": ticket["title"], "field_label": "What Changes",
+                        }},
+                    })
+                    stub.items.append(row("after-proposal", "Link check closing line."))
                 self.respond({})
                 return
             if path == "/proof/credential-writes":

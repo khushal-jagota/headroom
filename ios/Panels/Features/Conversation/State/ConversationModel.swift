@@ -515,8 +515,8 @@ import UniformTypeIdentifiers
             guard oldValue != lens else { return }
             projectionRevision += 1
             invalidateReader()
-            // Only the server knows which Full rows belong in Focus. Wait for its page.
-            if lens == .focus, loadedLens == .full {
+            // Only the server knows which rows a narrower stop keeps. Wait for its page.
+            if loadedLens.map({ Self.narrower(lens, than: $0) }) == true {
                 items = []; expandedBodies = [:]; older = nil
                 loadedConversationID = nil; loadedLens = nil; hasNewerHistory = false
             }
@@ -528,10 +528,36 @@ import UniformTypeIdentifiers
         return "panels.conversation.lens.\(LocalStore.server(api.baseURL))|\(id)"
     }
 
+    private static func narrower(_ lens: ConversationLens, than other: ConversationLens) -> Bool {
+        let order = ConversationLens.allCases
+        return order.firstIndex(of: lens)! < order.firstIndex(of: other)!
+    }
+
+    /// The stops this home serves, as its last snapshot said. They are kept per home, so the
+    /// switch has its stops before the first read. A home older than Team serves Focus and Full,
+    /// and the app never asks it for Team.
+    private(set) var lenses: [ConversationLens] = [.focus, .full]
+
+    private var servedLensesKey: String? {
+        persistenceAPI.map { "panels.conversation.lenses.\(LocalStore.server($0.baseURL))" }
+    }
+
     private func restoreLens() {
-        lens = lensPreferenceKey
+        lenses = servedLensesKey.flatMap { UserDefaults.standard.stringArray(forKey: $0) }
+            .map { $0.compactMap(ConversationLens.init(rawValue:)) } ?? [.focus, .full]
+        let saved = lensPreferenceKey
             .flatMap { UserDefaults.standard.string(forKey: $0) }
             .flatMap(ConversationLens.init(rawValue:)) ?? .focus
+        lens = lenses.contains(saved) ? saved : .focus
+    }
+
+    private func admitServedLenses(_ names: [String]?) {
+        let served = names.map { $0.compactMap(ConversationLens.init(rawValue:)) } ?? [.focus, .full]
+        if served != lenses {
+            lenses = served
+            if let key = servedLensesKey { UserDefaults.standard.set(served.map(\.rawValue), forKey: key) }
+        }
+        if !served.contains(lens) { lens = .focus }
     }
 
     func selectLens(_ choice: ConversationLens) {
@@ -817,7 +843,11 @@ import UniformTypeIdentifiers
         let revision = projectionRevision
         guard projectedRevision != revision else { return }
         projectedRows = projectRows()
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens)
+        var openedTurns: [Int: String] = [:]
+        for item in items where item.kind == "turn" {
+            if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
+        }
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns)
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -856,7 +886,7 @@ import UniformTypeIdentifiers
             guard !supersededIDs.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
-                if lens == .focus && item.settled == true && item.ending == "interrupted" { return nil }
+                if lens != .full && item.settled == true && item.ending == "interrupted" { return nil }
                 if item.settled == true && item.stopped == true && (item.toolCallCount ?? 0) == 0 && (item.foldedMessageCount ?? 0) == 0 { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .turn, scopeExpanded: lens == .full || scope.map { expandedScopes.contains($0) } == true,
@@ -872,7 +902,7 @@ import UniformTypeIdentifiers
             let body = expandedBodies[item.key] ?? item.body?.value
             let kind = item.rowKind ?? body?.kind
             if kind == "token_usage" { return nil }
-            if lens == .focus {
+            if lens != .full {
                 // An opened turn can include steps. A subagent stands outside every run,
                 // even before its deferred body arrives.
                 if kind == "tool_call", item.workGroupKey != nil || (body != nil && body?.launchesSubagent != true) { return nil }
@@ -931,12 +961,18 @@ import UniformTypeIdentifiers
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
+        // An agent message straight after an agent message in the same turn draws a short break
+        // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
+        // draws none, as the web's live output does.
         var previousAgentMessage = false
+        var previousTurn: String?
         for index in combined.indices {
             let row = combined[index]
-            let agentMessage = !row.own && (row.body?.kind == "agent_message" || row.id == liveRow?.id)
-            combined[index].breakBefore = previousAgentMessage && (agentMessage || row.body?.kind == "agent_turn_started")
+            let agentMessage = !row.own && row.body?.kind == "agent_message"
+            let turn = row.item?.turnKey ?? previousTurn
+            combined[index].breakBefore = previousAgentMessage && agentMessage && turn == previousTurn
             previousAgentMessage = agentMessage
+            previousTurn = turn
         }
         return combined
     }
@@ -958,20 +994,6 @@ import UniformTypeIdentifiers
         guard let row = latestMessage else { return "Conversation" }
         return row.previewText
     }
-    /// The closed dock follows compact status facts without admitting transcript rows.
-    var compactPreview: String {
-        if let latest = latestMessage, latest.item == nil, latest.own { return latest.previewText }
-        guard let status, status.authority == "current" else { return latestMessage?.previewText ?? "Conversation" }
-        if let happened = status.rest.latestHappened,
-           ["prompt", "agent_message", "streaming_agent_message"].contains(happened.kind),
-           let excerpt = happened.excerpt {
-            let sender = happened.kind == "prompt" ? happened.senderLabel ?? "You" : nil
-            let label = sender.map { ["owner", "You"].contains($0) ? "You" : $0 }
-            return label.map { $0 + ": " + excerpt } ?? excerpt
-        }
-        return status.rest.latestOwnerMessagePreview ?? latestMessage?.previewText ?? "Conversation"
-    }
-
     /// Held prompts whose rows have arrived: the server's queue has moved on.
     var deliveredHeldPromptCount: Int {
         let received = Set(items.compactMap(\.senderMessageId))
@@ -1106,6 +1128,14 @@ import UniformTypeIdentifiers
     /// connection error shows. Other failures still show.
     /// `transcript` is false for a read that does not bring rows, such as the chat settings.
     func reportReadFailure(_ error: Error, transcript: Bool = true) {
+        // A home rolled back to before Team refuses the lens (422). Forget that it served Team
+        // and read Focus. The saved choice stays, for when the home serves Team again.
+        if lens == .team, (error as? APIError)?.status == 422 {
+            lenses = [.focus, .full]
+            if let key = servedLensesKey { UserDefaults.standard.removeObject(forKey: key) }
+            lens = .focus
+            return
+        }
         if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
         guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
         self.error = note
@@ -1287,6 +1317,8 @@ import UniformTypeIdentifiers
         // The open tail admitted its first snapshot while this explicit read ran, so this read
         // is older. It must not replace the tail's rows, which later frames build on.
         if tailHadSnapshot == false, tailCoverage != nil { return }
+        admitServedLenses(snapshot.supportedLenses)
+        guard lens == requestedLens else { return }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
@@ -1354,7 +1386,7 @@ import UniformTypeIdentifiers
     #endif
 
     var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
-        guard lens == .focus, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        guard lens != .full, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
         return work
     }
 

@@ -37,7 +37,7 @@ struct AppShell: View {
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
                 if sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
-                                   settingsPlace: settingsPlace, select: select, openSettings: openSettings, close: closeSidebar,
+                                   select: select, openSettings: openSettings, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
                                    drag: { sidebar.drag($0, width: width) },
                                    endDrag: { sidebar.endDrag(velocity: $0, width: width, reduceMotion: reduceMotion) })
@@ -169,21 +169,21 @@ struct AppShell: View {
         withTransaction(transaction) { destination = next }
     }
 
-    /// The Settings place on screen, for the Sidebar's Settings card; nil away from Settings.
-    private var settingsPlace: SettingsPlace? {
-        destination == .settings ? SettingsPlace.shown(tab: store.settingsTab, path: paths[.settings] ?? []) : nil
-    }
-
-    /// A place in the Sidebar's Settings card: Settings at that tab, or the page under it.
-    /// The tab and page are set when the page switches, under the same server check.
-    private func openSettings(_ place: SettingsPlace) {
-        select(.settings, arrive: {
-            if let tab = place.tab { store.settingsTab = tab }
-            paths[.settings] = place.route.map { [$0] } ?? []
-        })
+    /// The Sidebar's Settings icon: the Settings page itself, as the Review card opens Review.
+    private func openSettings() {
+        select(.settings, arrive: { paths[.settings] = [] })
     }
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }
+
+    /// Starts the reads that a chosen page waits for.
+    private func openReads(_ next: AppDestination) -> [OpenedRead] {
+        switch next {
+        case .manager(let id): OrchestratorView.open(id, resources: store.resources)
+        case .chief: ChiefView.open(resources: store.resources)
+        case .review, .settings: []
+        }
+    }
 
     /// Switches to `next`. `arrive` sets up the page as it switches; a server switch during the
     /// Sidebar's close cancels both.
@@ -194,14 +194,20 @@ struct AppShell: View {
         }
         cardClose?.dropSwitch()
         let server = store.baseURL
-        if next != destination, !reduceMotion, sidebar.shown,
-           let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
-                                              switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
-                                              end: { arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
-            cardClose = close
-            arrivals += 1
-            sidebar.reset()
-            return
+        if next != destination, !reduceMotion, sidebar.shown {
+            // Building the page holds the main thread, so its reads start here, at the choice,
+            // and the page switch waits until they are on their way.
+            let opened = openReads(next)
+            if let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+                                                  ready: { opened.allSatisfy(\.started) },
+                                                  switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
+                                                  end: { opened.forEach { $0.release() }; arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
+                cardClose = close
+                arrivals += 1
+                sidebar.reset()
+                return
+            }
+            NextFrame.run { opened.forEach { $0.release() } }
         }
         arrive()
         showDestination(next)

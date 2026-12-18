@@ -3,6 +3,7 @@ import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
+import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
 import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
@@ -72,16 +73,16 @@ describe("a turn's status line", () => {
   afterEach(() => vi.useRealTimers());
   it("a running turn with no update for 30 s still turns; a turn that is no longer running draws no spinner", () => {
     vi.useFakeTimers();
-    const props = { settled: false, startedAtUnixMilliseconds: Date.now() };
-    const first = render(TurnAnchor, { props }).body;
+    const props = { onToggle: () => {}, opened: true, status: { kind: "working", clock: "2m 14s" } as const };
+    const first = render(ConversationDockRow, { props }).body;
     vi.advanceTimersByTime(30_000);
-    const quiet = render(TurnAnchor, { props }).body;
+    const quiet = render(ConversationDockRow, { props }).body;
     for (const html of [first, quiet]) {
       expect(html).toContain("is-turning");
       expect(html).not.toContain("data-conversation-alive-fresh");
     }
-    expect(render(TurnAnchor, { props: { ...props, activityUncertain: true } }).body).not.toContain("is-turning");
-    expect(render(TurnAnchor, { props: { settled: true, durationSeconds: 30 } }).body).not.toContain("is-turning");
+    expect(render(ConversationDockRow, { props: { ...props, status: { kind: "offline", clock: null } } }).body).not.toContain("is-turning");
+    expect(render(TurnAnchor, { props: { durationSeconds: 30 } }).body).not.toContain("is-turning");
   });
 });
 
@@ -151,17 +152,10 @@ describe("a message's system lines", () => {
   });
 });
 
-// The hover row (time and Copy) always stands 4 px under its message and is 24 px tall, so
-// whatever follows a message stands at least a turn's gap (32) below it: the row never
-// covers the next item, whatever that item is.
-describe("the room under a message for its hover row", () => {
-  const message = (key: string, sequence: number, sender: string | null): ConversationViewItem => ({
-    kind: "row", key, row_kind: sender ? "prompt" : "agent_message", sender_message_id: sender, source_sequence: sequence,
-    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: null, work_group_key: null,
-    fold_rule: "never", body: sender
-      ? { kind: "inline", value: { kind: "prompt", content: [{ piece: "text", text: key }], sender_label: "owner", mode: "steer" } }
-      : { kind: "inline", value: { kind: "agent_message", content: [{ piece: "text", text: key }], to_owner: true } }
-  } as ConversationViewItem);
+// The gaps between rows follow the server's turns. The hover row (time and Copy) always stands
+// 4 px under its message and is 24 px tall, so whatever follows a message stands at least a
+// turn's gap (32) below it: the row never covers the next item, whatever that item is.
+describe("the gaps between rows", () => {
   function rhythms(items: ConversationViewItem[], status: Partial<ConversationViewStatus> = {}) {
     const reader = {
       id: "c", lens: "full", coverage: 9, entryPhase: "ready", restorationAnchor: null, restorationAttempt: 0,
@@ -172,14 +166,51 @@ describe("the room under a message for its hover row", () => {
     const html = render(ProjectedTranscript, { props: { reader, models: [], ownSenderLabel: "owner" } }).body;
     return { html, gaps: [...html.matchAll(/data-conversation-view-key="([^"]+)"[^>]*data-rhythm="([^"]+)"/g)].map(([, key, rhythm]) => `${key}:${rhythm}`) };
   }
-  const agentStarted = (key: string, sequence: number): ConversationViewItem => ({
-    kind: "row", key, row_kind: "agent_turn_started", sender_message_id: null, source_sequence: sequence,
-    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: null, work_group_key: null,
-    fold_rule: "never", body: { kind: "inline", value: { kind: "agent_turn_started", reason: "Sub-agent 'Check tests' finished" } }
+  const row = (key: string, sequence: number, turn: string | null, value: { kind: string; [field: string]: unknown }): ConversationViewItem => ({
+    kind: "row", key, row_kind: value.kind, sender_message_id: null, source_sequence: sequence,
+    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: turn, work_group_key: null,
+    fold_rule: "never", body: { kind: "inline", value }
+  } as unknown as ConversationViewItem);
+  const turn = (sequence: number, latest: string, settled = true): ConversationViewItem => ({
+    kind: "turn", key: `turn:e${sequence}`, order: { sequence, slot: 1 }, changed_through_sequence: sequence, settled, stopped: false,
+    started_at_unix_milliseconds: 1000, ending: "completed", duration_seconds: 16, tool_call_count: 0, folded_message_count: 0,
+    latest_message_key: latest, is_latest: false
   } as ConversationViewItem);
-  it("puts a turn's gap after a message, and a short break between agent messages and before an agent-started turn", () => {
-    const { gaps } = rhythms([message("e1", 1, "m1"), message("e2", 2, null), message("e3", 3, null), message("e4", 4, "m4"), agentStarted("e5", 5), message("e6", 6, null), agentStarted("e7", 7)]);
-    // A prompt or an agent-started turn after a person's message keeps the plain gap.
-    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:break", "e4:turn", "e5:turn", "e6:turn", "e7:break"]);
+  const text = (words: string) => [{ piece: "text", text: words }];
+  const fromAgent = (words: string) => ({ kind: "prompt", content: text(words), sender_label: "Release notes draft",
+    sender: { kind: "ticket", id: "t_release" }, mode: "steer", sent_at_unix_milliseconds: 1000 });
+  const sent = (words: string) => ({ kind: "message_to_agent", content: text(words), recipient: { kind: "ticket", id: "t_settings" }, delivery_failure: null });
+  const said = (words: string) => ({ kind: "agent_message", content: text(words), to_owner: true });
+  // The server's turn is the one boundary of a piece of work. A message between agents inside
+  // a turn is one item row among its others; a new turn, or the person's own message, is set apart.
+  it("keeps one turn's rows together and sets apart only the person's messages, the room under a message, and a new turn", () => {
+    const { gaps } = rhythms([
+      row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
+      turn(1, "e7"), row("e2", 2, "turn:e1", sent("Where are you?")), row("e3", 3, "turn:e1", sent("Where are you?")),
+      row("e4", 4, "turn:e1", fromAgent("In review.")), row("e5", 5, "turn:e1", sent("And you?")),
+      row("e6", 6, "turn:e1", said("Both are moving.")), row("e7", 7, "turn:e1", said("One waits on a test.")),
+      // Another agent's message opens the next turn: the gap stands above it, and it stays with its turn.
+      row("e8", 8, null, fromAgent("Is the build green?")), turn(8, "e9"), row("e9", 9, "turn:e8", said("It is green.")),
+    ], { rest: {} } as Partial<ConversationViewStatus>);
+    // Each turn's "Worked for" line stands after the turn's last row.
+    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "e6:block", "e7:break", "turn:e1:turn", "e8:turn", "e9:block", "turn:e8:turn"]);
+  });
+  it("keeps a sender-less refused message from another agent, and a line outside every turn, with the turn's rows", () => {
+    const { gaps } = rhythms([
+      row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
+      turn(1, "e5"), row("e2", 2, "turn:e1", sent("Where are you?")),
+      // A refused message can arrive with no sender: its label says it is another agent's.
+      row("e3", 3, "turn:e1", { kind: "prompt_refused", content: text("In review."), sender_label: "Release notes draft", reason: "backend_rejected_prompt", refusal_detail: null }),
+      row("e4", 4, null, { kind: "system_notice", notice_text: "Claude could not save conversation history." }),
+      row("e5", 5, "turn:e1", sent("And you?")),
+    ], { rest: {} } as Partial<ConversationViewStatus>);
+    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "turn:e1:block"]);
+  });
+  it("stands the agent's text still arriving a turn's gap under a message and a block's gap under a row", () => {
+    const own = row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 });
+    const live = { rest: {}, live_output: { runtime_epoch: "r", turn_key: "turn:e1", version: 1, byte_count: 5, reference: { body_id: "live", version: "v1" } } } as unknown as Partial<ConversationViewStatus>;
+    const gapOf = (items: ConversationViewItem[]) => rhythms(items, live).gaps.find(gap => gap.startsWith("live-output:"));
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", sent("Where are you?"))])).toBe("live-output:block");
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", said("Both are moving."))])).toBe("live-output:turn");
   });
 });

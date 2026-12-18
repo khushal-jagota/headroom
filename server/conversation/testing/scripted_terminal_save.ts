@@ -17,7 +17,7 @@ export class TerminalSaveProbe {
     original: ConversationRecordStore['commit_backend_event'];
     error: typeof console.error;
     failures: number;
-    candidates: { attempt: number; events: number; views: number; lifecycle: number }[];
+    candidates: { attempt: number; events: number; lifecycle: number }[];
     retries: { failure: number; delay: number; error: string }[];
     first_failure: Promise<void>;
     failed(): void;
@@ -46,7 +46,7 @@ export class TerminalSaveProbe {
       original: store.commit_backend_event,
       error: console.error,
       failures: 0,
-      candidates: [] as { attempt: number; events: number; views: number; lifecycle: number }[],
+      candidates: [] as { attempt: number; events: number; lifecycle: number }[],
       retries: [] as { failure: number; delay: number; error: string }[],
       first_failure,
       failed,
@@ -73,7 +73,6 @@ export class TerminalSaveProbe {
             slot.candidates.push({
               attempt: slot.failures + 1,
               events: count('conversation_events'),
-              views: count('conversation_view_rows'),
               lifecycle: count('conversation_lifecycle_facts'),
             });
             if (slot.failures < 8) {

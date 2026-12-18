@@ -115,7 +115,14 @@ test('every command has a one-line description and every leaf has an audience', 
 // so a renamed command would also throw here.
 test('root help is the role card for an agent and the full tree without one', () => {
   const worker = parse(['--help'], create_commands, { PLAN_ACTOR: 'worker' }).help;
-  for (const path of ['ticket show', 'ticket propose', 'recap', 'send-message'])
+  for (const path of [
+    'ticket show',
+    'ticket propose',
+    'ticket create',
+    'ticket schema',
+    'recap',
+    'send-message',
+  ])
     expect(worker).toContain(`panels ${path} `);
   expect(worker).toContain('Your Ticket:');
   expect(worker).not.toMatch(/\b(environment|executor|stalls|serve|restart)\b/);

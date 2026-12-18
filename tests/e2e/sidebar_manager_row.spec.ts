@@ -1,0 +1,177 @@
+/**
+ * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
+ * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
+ * the Manager row's project mark: it shows only with a known project colour and takes no
+ * room without one, and it is lit with its page open but not with one of its Tickets open. The
+ * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
+ * and the status opens the Manager's page.
+ *
+ * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
+ * mark's computed colour, room and hover card are the browser's own, so jsdom tests cannot
+ * see them. Set PANELS_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
+
+const INPUTS = [
+  { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
+  // Keep the rail in view while Chromium also exposes a coarse touch pointer.
+  { name: 'touch', viewport: { width: 1280, height: 800 }, hasTouch: true },
+];
+
+for (const { name, viewport, hasTouch } of INPUTS) {
+  test(`sidebar_manager_row_${name}`, async ({ server, newContext }) => {
+    const project = await api.post(server, '/api/projects', { name: 'Row proof' });
+    const item = await api.post(server, '/api/managers', { title: 'Row links', project_id: project.id });
+    // A checklist headline past its deadline (the test clock is 2026-07-04) is Off track.
+    await api.patch(server, `/api/managers/${item.id}/page`, { page: {
+      kind: 'headroom.page', version: 1, title: '', summary: '',
+      blocks: [{ type: 'checklist', id: 'milestones', title: 'Milestones', items: [{ id: 'first', label: 'First', state: 'open' }] }],
+      headline: { block_id: 'milestones', deadline: '2026-07-01' },
+    } });
+    const context = await newContext({ viewport, hasTouch });
+    const page = await openPage(context, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
+    page.setDefaultTimeout(WAIT_MS);
+    const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
+    const pageActions = page.locator('[data-page-actions]').first();
+    const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
+    // Park the pointer off the page, as on a touch screen, so nothing hovers.
+    await page.mouse.move(-5, -5);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const shots = process.env.PANELS_UI_PROOF_DIR;
+    const shoot = async (state: string, shown: Page = page) => {
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      await shown.screenshot({ path: join(shots, `web-sidebar-row-${name}-${state}.png`) });
+    };
+    await expect(recap).toBeVisible();
+    await expect(pageActions).toBeVisible();
+    const rowMenu = page.locator('[data-row-menu]');
+    const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
+    const head = card.locator('a.item-head');
+    await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
+    const panel = page.locator('[data-rail-hover-panel]');
+    // The mark's colour: 'lit' at --seam-hover-mix, 'rest' at --rail-mark-rest-mix, read
+    // against probes mixed from the same project colour in the same card.
+    const markState = () => card.locator('[data-project-mark]').evaluate((mark) => {
+      const mixed = (token: string) => {
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = `color-mix(in srgb, ${getComputedStyle(mark).getPropertyValue('--project')} var(${token}), var(--stage-ground))`;
+        mark.parentElement!.append(probe);
+        const colour = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return colour;
+      };
+      const colour = getComputedStyle(mark).backgroundColor;
+      return colour === mixed('--seam-hover-mix') ? 'lit' : colour === mixed('--rail-mark-rest-mix') ? 'rest' : colour;
+    });
+    if (name === 'desktop') {
+      // A Manager with a project colour shows its mark before the name. A Manager always has
+      // a project, so its colour is unknown only while the projects are unread: with that read
+      // refused, it shows no mark and its name starts at the header's own edge.
+      await expect(card.locator('.item-title [data-project-mark]')).toBeVisible();
+      const unread = await newContext({ viewport });
+      await unread.route((url) => decodeURIComponent(url.href).includes('/api/projects'), (route) => route.abort());
+      const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
+      const bare = uncoloured.locator(`.manager-card[data-manager="${item.id}"]`);
+      await expect(bare.locator('.item-title')).toHaveText('Row links');
+      await expect(bare.locator('[data-project-mark]')).toHaveCount(0);
+      const room = await bare.locator('a.item-head').evaluate((link) => {
+        const text = document.createRange();
+        text.selectNodeContents(link.querySelector('.item-title')!);
+        return text.getClientRects()[0].left - link.getBoundingClientRect().left;
+      });
+      expect(room).toBe(0);
+      // The fixture closes this context with the others.
+      // Its own page is open, so the mark is lit with the name.
+      await expect(head).toHaveAttribute('aria-current', 'page');
+      await expect.poll(markState).toBe('lit');
+    }
+    if (name === 'touch') {
+      // A long press on a phone sends a touch contextmenu. It keeps the row's preview: the
+      // browser's own link menu is stopped and no row menu opens.
+      const stopped = await head.evaluate((node) => {
+        const press = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'touch' });
+        node.dispatchEvent(press);
+        return press.defaultPrevented;
+      });
+      expect(stopped).toBe(true);
+      await expect(rowMenu).toHaveCount(0);
+    }
+    if (name === 'desktop') {
+      // A right-click on the Manager row holds the link rows, then the page menu's own rows.
+      await pageActions.click();
+      await expect(page.locator('[data-page-actions-menu]:not([data-row-menu])')).toBeVisible();
+      const pageRows = await menuRows(page.locator('[data-page-actions-menu]:not([data-row-menu])'));
+      await page.keyboard.press('Escape');
+      await head.click({ button: 'right' });
+      await expect(rowMenu).toBeVisible();
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', ...pageRows]);
+      expect(pageRows).toEqual(['settle', 'move']);
+      await shoot('row-menu-manager');
+      await page.keyboard.press('Escape');
+      await expect(rowMenu).toHaveCount(0);
+      // A Ticket row is a link: a modifier click opens its page in a new tab, and this page stays.
+      const ticket = await api.post(server, '/api/tickets', {
+        title: 'Chart the north pier', worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
+      });
+      const address = `#/workspace/manager/${item.id}/${ticket.id}`;
+      const row = card.locator(`a.worker-row[data-ticket-id="${ticket.id}"]`);
+      await expect(row).toHaveAttribute('href', address);
+      const [tab] = await Promise.all([context.waitForEvent('page'), row.click({ modifiers: ['ControlOrMeta'] })]);
+      await tab.waitForSelector(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`, { timeout: WAIT_MS });
+      expect(new URL(tab.url()).hash).toBe(address);
+      await expect(tab.locator(`.board-workspace-left a.worker-row[data-ticket-id="${ticket.id}"]`)).toHaveAttribute('aria-current', 'page', { timeout: WAIT_MS });
+      await shoot('new-tab', tab);
+      await tab.close();
+      expect(new URL(page.url()).hash).not.toContain(String(ticket.id));
+      // A Ticket's menu waits for the Ticket's data. A press elsewhere meanwhile ends it, so a
+      // slow load never opens it late at the old place.
+      const detail = `**/api/tickets?detail=full&id=${ticket.id}`;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(detail, async (route) => { await held; await route.continue(); });
+      const loaded = page.waitForResponse(detail);
+      await row.click({ button: 'right' });
+      await page.mouse.click(700, 600);
+      release();
+      await loaded;
+      await page.unroute(detail);
+      await page.waitForTimeout(300);
+      await expect(rowMenu).toHaveCount(0);
+      // Its right-click menu runs the Ticket page menu's Backlog.
+      await row.click({ button: 'right' });
+      await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup']);
+      await shoot('row-menu-ticket');
+      await rowMenu.locator('[data-page-action="backlog"]').click();
+      await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
+      // A plain click still opens the page in place.
+      await row.click();
+      await expect(page.locator(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`)).toBeVisible();
+      expect(context.pages()).toHaveLength(1);
+      // One of its Tickets open: the Manager's mark rests, and the Ticket's hover card has no status.
+      await expect.poll(markState).toBe('rest');
+      await page.mouse.move(-5, -5);
+      await row.hover();
+      await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
+      await expect(panel).toHaveClass(/visible/);
+      await expect(panel.locator('.headline-tag')).toHaveCount(0);
+      // The Manager's hover card has its status at the end of the title line, and the status
+      // opens the Manager's page.
+      await card.locator('.identity').hover();
+      await expect(panel.locator('.title-text')).toHaveText('Row links');
+      const tag = panel.locator('.title > .headline-tag');
+      await expect(tag).toHaveText('Off track');
+      await expect(tag).toHaveAttribute('data-headline-status', 'bad');
+      await tag.click();
+      await expect.poll(() => new URL(page.url()).hash).toBe(`#/workspace/manager/${item.id}`);
+      await expect(panel).not.toHaveClass(/visible/);
+      await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
+      await page.mouse.move(-5, -5);
+      await expect.poll(markState).toBe('lit');
+    }
+  });
+}

@@ -1065,6 +1065,31 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(handle.value, "confirmed", "Accepted mutation publication is observable without a second response copy")
         owner.stop()
     }
+
+    /// A Sidebar choice starts the page's reads before the page builds. The page's own demand,
+    /// during the read or after it, takes that read instead of a second one.
+    func testOpenedReadAnswersThePageThatMountsAfterTheChoice() async throws {
+        let transport = OwnerTransport(); await transport.holdFirst()
+        let owner = owner(transport)
+        let handle = owner.handle(ResourceRegistration<String>(key: "/api/opened", versioned: false))
+        let opened = handle.open()
+        XCTAssertFalse(opened.started)
+        try await until { await transport.count == 1 }
+        XCTAssertTrue(opened.started, "The page switch may run once the read is on its way")
+        handle.acquire()
+        async let during: () = handle.revalidate()
+        await transport.finishFirst(); await during
+        await handle.revalidate()
+        opened.release()
+        var count = await transport.count
+        XCTAssertEqual(count, 1)
+        XCTAssertNotNil(handle.value, "Releasing the choice's demand keeps the page's read")
+        handle.release()
+        handle.acquire(); await handle.revalidate()
+        count = await transport.count
+        XCTAssertEqual(count, 2, "A later demand with no choice reads again")
+        handle.release(); owner.stop()
+    }
 }
 private actor OwnerTransport {
     var count = 0

@@ -12,6 +12,7 @@ export function launches_subagent(
   payload: ToolCallStartedEventPayload | BackgroundTaskStartedEventPayload,
   backend_key: BackendInstanceId | null,
 ): boolean {
+  if (payload.kind === 'background_task_started' && payload.tool_call_id) return true;
   const rule =
     backend_key === null ? undefined : built_in_driver_of(backend_key)?.recorded_subagent_launches;
   if (rule === undefined) return false;

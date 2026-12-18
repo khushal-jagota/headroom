@@ -5,51 +5,9 @@ import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import ToolCallRow from "../src/components/conversation/ToolCallRow.svelte";
 import type { ToolCallRow as ToolCallRowType } from "../src/lib/conversation/transcript";
 
-describe("a turn's head", () => {
-  it("opens onto the earlier messages a settled turn folded, and says how many", () => {
-    const html = render(TurnAnchor, {
-      props: { settled: true, durationSeconds: 420, toolCallCount: 11, foldedMessageCount: 2, onToggle: () => {} }
-    }).body;
-    expect(html).toContain("data-conversation-turn-fold");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("Worked for 7m");
-    expect(html).toContain("2 earlier messages");
-    expect(html).not.toContain("tool call");
-  });
-
-  it("stays a plain line where the reading already shows everything", () => {
-    const html = render(TurnAnchor, {
-      props: { settled: true, durationSeconds: 420, toolCallCount: 11, foldedMessageCount: 2 }
-    }).body;
-    expect(html).not.toContain("<button");
-    expect(html).toContain("Worked for 7m");
-  });
-
-  it("marks a running turn as live, and a finished one not", () => {
-    const running = render(TurnAnchor, {
-      props: { settled: false, startedAtUnixMilliseconds: Date.now(), toolCallCount: 3, onToggle: () => {} }
-    }).body;
-    expect(running).toContain("data-conversation-live-mark");
-    const settled = render(TurnAnchor, {
-      props: { settled: true, durationSeconds: 420, toolCallCount: 3, onToggle: () => {} }
-    }).body;
-    expect(settled).not.toContain("data-conversation-live-mark");
-    const unknown = render(TurnAnchor, {
-      props: { settled: false, activityUncertain: true, destinationName: "Mac 1", startedAtUnixMilliseconds: Date.now() }
-    }).body;
-    expect(unknown).not.toContain("data-conversation-live-mark");
-    expect(unknown).toContain("Current activity on Mac 1 is unknown.");
-  });
-
-  it("keeps its live mark before the words and removes it when settled", () => {
-    const running = render(TurnAnchor, {
-      props: { settled: false, startedAtUnixMilliseconds: Date.now() - 75_000 }
-    }).body.replace(/<!--[^]*?-->/g, "");
-    expect(running).toContain('data-conversation-system-mark="spinner"');
-    expect(running.indexOf('data-conversation-system-mark="spinner"')).toBeLessThan(running.indexOf("cv-system-line-words"));
-    expect(running).toContain('data-conversation-alive-word="">Working</span>');
-    const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 420 } }).body;
-    expect(settled).toContain('data-conversation-system-line="start"');
+describe("a finished turn's line", () => {
+  it("says how long the turn worked, with the check before the words", () => {
+    const settled = render(TurnAnchor, { props: { durationSeconds: 420 } }).body;
     expect(settled).toContain('data-conversation-system-mark="check"');
     expect(settled).toContain("Worked for 7m");
   });

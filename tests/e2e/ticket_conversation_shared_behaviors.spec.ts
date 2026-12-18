@@ -5,6 +5,7 @@
  * writers, or that a mounted Ticket pane reflects the canonical result.
  * Only the backend wire is scripted. No installed provider participates.
  */
+import { chooseLens } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 import { randomUUID } from 'node:crypto';
 import {
@@ -49,7 +50,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
   await openConversationLayer(page);
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await page.locator('[data-user-input-option="Composer"]').click();
   await page.locator('[data-user-input-option="Transcript"]').click();
   // The second question allows its own answer: written in the composer's reply line, sent with Send.
@@ -96,7 +97,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await page.reload();
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
   await openConversationLayer(page);
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
   // The answered row is "Question answered"; it opens onto the answers.
   await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
@@ -530,7 +531,7 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(opened).toHaveCount(1);
 
   // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
-  await row.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(row, 'full');
   await expect(page.locator('[data-conversation-pane][data-conversation-lens="full"]')).toHaveCount(1);
   await expect(opened).toHaveCount(1);
   await row.click({ position: { x: 8, y: 16 } });

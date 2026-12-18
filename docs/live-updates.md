@@ -82,7 +82,7 @@ Why: macOS Chromium closes every HTTP/2 connection when a network interface addr
 
 ## What does not move by itself
 
-Inactive ordinary responses remain only within the cache budget. A screen reconciles its resource when it opens. On the phone, a screen that holds a versioned copy joins the batched revision check and reads the body only when the revision changed. A screen without a held version reads the body directly. A direct file write has no database revision. The closed Artifacts band reads the catalog total on selection and on each change check. Each artifact list request reads one folder, so its cost follows that folder and not the whole Ticket folder. A folder sorts by its own modified time. The folder's revision changes when an entry in that folder changes.
+Inactive ordinary responses remain only within the cache budget. A screen reconciles its resource when it opens. On the phone, a screen that holds a versioned copy joins the batched revision check and reads the body only when the revision changed. A screen without a held version reads the body directly. A direct file write has no database revision. Each change check reads the open folders or, when Artifacts is closed, the root summary. The page counts files separately on selection, when Artifacts reopens and when a visible folder changes. For a very large tree, the heading shows a lower bound with a plus sign after 32,768 entries or 2,048 folders. Each artifact list request reads one folder, so its cost follows that folder and not the whole Ticket folder. A folder sorts by its own modified time. The folder's revision changes when an entry in that folder changes.
 
 ## Decisions that shape it
 

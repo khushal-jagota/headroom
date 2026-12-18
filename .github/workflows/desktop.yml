@@ -216,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [combined, mac-only, failed-signature]
+        scenario: [combined, mac-only, failed-signature, quit, late, quit-late, disconnect]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

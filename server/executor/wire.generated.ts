@@ -128,8 +128,13 @@ export type BackendUpdateAdvisory = {
   update_command: string[] | null;
 };
 export type BackendUserInputRequest = { questions: UserInputQuestion[]; request_id: string };
-export type BackgroundTaskEnded = { task_id: string; task_status: string };
-export type BackgroundTaskStarted = { task_description: string; task_id: string };
+export type BackgroundTaskEnded = { run_id?: string; task_id: string; task_status: string };
+export type BackgroundTaskStarted = {
+  run_id?: string;
+  task_description: string;
+  task_id: string;
+  tool_call_id?: string;
+};
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
   required_skill_names: string[];

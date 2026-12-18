@@ -21,8 +21,6 @@ import { join } from 'node:path';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
-  DESKTOP_UPDATE_HOST,
-  DESKTOP_UPDATE_URL,
   SCREENS_HOST,
   SCREEN_RECOVERY_HOST,
   SCREEN_RECOVERY_URL,
@@ -37,8 +35,11 @@ import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindow
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
+import { DESKTOP_UPDATE_HOST, DESKTOP_UPDATE_URL } from './updates/configuration';
+import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
+import { updateStore } from './updates/store';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
@@ -48,11 +49,17 @@ import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
-import { SCREEN_CHECK_INTERVAL_MS, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS } from './screens/configuration';
+import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
+import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // Tests give each run its own data folder, so runs share no stored address or window place.
 if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
+
+// The lock and the confirmation belong to the same user data directory.
+// Direct launches can bypass macOS's normal single-instance behavior.
+const packagedMac = app.isPackaged && process.platform === 'darwin';
+if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
 
 registerAppScheme();
 
@@ -64,23 +71,32 @@ const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;
+let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
-let screenRecovery = false;
+let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
 const updateRun = desktopUpdateRun({
+  address: serverAddress,
+  store: updateStore,
   server: () => {
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
   checkMac: async () => shellUpdates?.checkForOffer() ?? false,
-  installMac: async requiredBridge => shellUpdates!.installForUpdate(requiredBridge),
-  changed: () => Menu.setApplicationMenu(applicationMenu()),
+  installMac: (...args) => shellUpdates!.installForUpdate(...args),
+  changed: () => {
+    Menu.setApplicationMenu(applicationMenu());
+    // A restored failure does not poll the bridge. A superseded build must
+    // release that window as soon as the server answers, too.
+    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL)
+      returnFromUpdate(updateRun.result()?.completedAt != null);
+  },
 });
 
-function createWindow(): BrowserWindow {
+function createWindow(resume?: () => void): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
   const window = new BrowserWindow({
     ...bounds,
@@ -101,15 +117,19 @@ function createWindow(): BrowserWindow {
     },
   });
   shellUpdates?.windowChanged();
-  if (maximized) window.maximize();
-  window.once('ready-to-show', () => window.show());
+  showRestoredWindow = showWhenReady(window, maximized, resume);
   rememberWindowPlace(window);
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
-  observeScreenStart(window);
+  observeScreenStart(window, screens, app.getPath('logs'));
   sendWindowState(window);
   window.on('closed', () => {
-    if (mainWindow === window) mainWindow = null;
+    if (mainWindow === window) {
+      mainWindow = null;
+      showRestoredWindow = undefined;
+      // The picture belongs to this window's screen.
+      updateBackdrop = null;
+    }
     shellUpdates?.windowChanged();
   });
   return window;
@@ -129,9 +149,10 @@ function sendWindowState(window: BrowserWindow): void {
   window.webContents.on('dom-ready', send);
 }
 
-function openWindow(url: string): BrowserWindow {
-  mainWindow ??= createWindow();
-  void mainWindow.loadURL(screenRecovery && new URL(url).host === SCREENS_HOST ? SCREEN_RECOVERY_URL : url);
+function openWindow(url: string, resume?: () => void): BrowserWindow {
+  mainWindow ??= createWindow(resume);
+  const target = recoveryUrl && new URL(url).host === SCREENS_HOST ? recoveryUrl : url;
+  void mainWindow.loadURL(target).catch(error => console.warn('Desktop window load:', error));
   return mainWindow;
 }
 
@@ -145,9 +166,42 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
     if (reconnect) await screens.connect();
     else await screens.prepare();
     if (window.isDestroyed()) return null;
-    void window.loadURL(screenRecovery ? SCREEN_RECOVERY_URL : url);
+    void window.loadURL(recoveryUrl ?? url);
     return window;
   } finally { preparingScreens--; }
+}
+
+/** The screen the person left, as a still picture. The update page shows its confirm over it, so
+ *  pressing Update changes nothing on screen until the person confirms. The picture comes first:
+ *  saving the screens for replacement puts a pause over them. */
+let updateBackdrop: string | null = null;
+
+async function openUpdatePage(): Promise<void> {
+  updateBackdrop = null;
+  const window = mainWindow;
+  if (window && !window.isDestroyed() && isScreensDocument(window.webContents.getURL())) {
+    try {
+      const picture = await window.webContents.capturePage();
+      updateBackdrop = picture.isEmpty() ? null : `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
+    } catch (error) { console.warn('Desktop update backdrop:', error); }
+  }
+  if (!await prepareScreenReplacement()) {
+    updateBackdrop = null;
+    void dialog.showMessageBox({
+      type: 'warning',
+      message: 'Panels could not save the current screen for the update. Try again.',
+    });
+    return;
+  }
+  openWindow(DESKTOP_UPDATE_URL);
+}
+
+/** A finished update hands back to the screens, with Updated on their first paint. Only the
+ *  load that hands back carries the mark, so no later load can show Updated. */
+function withUpdatedMark(url: string): string {
+  const next = new URL(url);
+  next.searchParams.set('updated', app.getVersion());
+  return next.href;
 }
 
 async function prepareScreenReplacement(): Promise<boolean> {
@@ -161,8 +215,9 @@ async function prepareScreenReplacement(): Promise<boolean> {
   }
 }
 
-function returnFromUpdate(): void {
-  if (serverAddress()) void openScreensWindow(lastScreenUrl());
+function returnFromUpdate(updated = false): void {
+  updateBackdrop = null;
+  if (serverAddress()) void openScreensWindow(updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl());
   else openWindow(ADDRESS_PAGE_URL);
 }
 
@@ -171,19 +226,16 @@ async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
   if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
   const window = await openScreensWindow(url.href);
-  if (!window) return;
-  if (window.isMinimized()) window.restore();
-  window.focus();
-  app.focus({ steal: true });
+  if (window) focusWindow(app, window);
 }
 
 /** The last screen if the app holds a server. Otherwise ask where the server lives. */
-async function firstPage(): Promise<string> {
-  const stored = loadStoredServerAddress();
+async function firstPage(updated: boolean): Promise<string> {
+  const stored = serverAddress();
   if (stored) {
     // A switch that stopped part way still leaves the old server's session to delete.
     await keepLastSessionFor(stored).catch(() => undefined);
-    return lastScreenUrl();
+    return updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl();
   }
   return ADDRESS_PAGE_URL;
 }
@@ -214,6 +266,12 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
   });
   window.webContents.on('will-navigate', (event, url) => {
     const target = new URL(url);
+    // Update from the screens: keep a picture of them for the confirm to stand over.
+    if (target.href === DESKTOP_UPDATE_URL && isScreensDocument(window.webContents.getURL())) {
+      event.preventDefault();
+      void openUpdatePage();
+      return;
+    }
     if (target.protocol === 'panels:' && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
     event.preventDefault();
     openLink(window, url);
@@ -298,6 +356,15 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
   return url.protocol === 'panels:' && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
 }
 
+function assertUpdatePage(event: IpcMainInvokeEvent): void {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
+    throw new Error('Only the bundled update page can control Mac updates.');
+  const url = new URL(frame.url);
+  if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
+    throw new Error('Only the bundled update page can control Mac updates.');
+}
+
 function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('macUpdateAvailable'), (event) => {
     if (!fromAppOrAddressPage(event)) return false;
@@ -305,15 +372,17 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
+  ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
+    fromAppOrAddressPage(event) ? updateRun.result() : null);
+  ipcMain.handle(bridgeChannel('desktopUpdatePage'), (event) => {
+    assertUpdatePage(event);
+    return { backdrop: updateBackdrop, version: app.getVersion() };
+  });
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
-    const frame = event.senderFrame;
-    if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
-      throw new Error('Only the bundled update page can control Mac updates.');
-    const url = new URL(frame.url);
-    if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
-      throw new Error('Only the bundled update page can control Mac updates.');
+    assertUpdatePage(event);
     switch (action) {
       case 'open': await updateRun.loadOffer(); break;
+      case 'ready': showRestoredWindow?.(); break;
       case 'status': break;
       case 'confirm': updateRun.confirm(); break;
       case 'retry': await updateRun.retry(); break;
@@ -322,9 +391,7 @@ function answerBridgeCalls(): void {
         break;
       default: throw new Error('Unknown Mac update action.');
     }
-    const view = updateRun.view();
-    if (view.phase === 'done' && updateRun.dismiss()) returnFromUpdate();
-    return view;
+    return updateRun.view();
   });
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
@@ -363,59 +430,6 @@ function answerBridgeCalls(): void {
   });
 }
 
-/** A passive marker proves that the main document mounted the screens, not just HTML. */
-function isScreensDocument(address: string): boolean {
-  if (!address) return false;
-  try {
-    const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
-  } catch { return false; }
-}
-
-function observeScreenStart(window: BrowserWindow): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  let navigation = 0;
-  const clear = () => {
-    if (timer) clearTimeout(timer);
-    if (watchdog) clearTimeout(watchdog);
-    timer = undefined;
-    watchdog = undefined;
-    navigation++;
-  };
-  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
-    if (!mainFrame || inPlace) return;
-    clear();
-    if (!screens?.store.pending || !isScreensDocument(url)) return;
-    const token = navigation;
-    watchdog = setTimeout(() => {
-      if (token === navigation && screens.store.pending && !window.isDestroyed()) {
-        clear();
-        screens.failed();
-      }
-    }, SCREEN_START_TIMEOUT_MS);
-  });
-  window.webContents.on('did-finish-load', () => {
-    if (!screens?.store.pending || !isScreensDocument(window.webContents.getURL())) return;
-    const token = navigation;
-    const poll = async (): Promise<void> => {
-      if (window.isDestroyed() || token !== navigation || !screens.store.pending) return;
-      try {
-        const ready = await window.webContents.executeJavaScript('document.documentElement.dataset.panelsReady === "true"');
-        if (token !== navigation) return;
-        if (ready) { clear(); screens.ready(); return; }
-      } catch { /* A navigation can replace this document during the read. */ }
-      if (token === navigation) timer = setTimeout(() => { void poll(); }, SCREEN_READY_POLL_MS);
-    };
-    void poll();
-  });
-  window.webContents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
-    if (mainFrame && code !== -3) { clear(); if (isScreensDocument(url)) screens?.failed(); }
-  });
-  window.webContents.on('render-process-gone', () => { clear(); if (isScreensDocument(window.webContents.getURL())) screens?.failed(); });
-  window.on('closed', clear);
-}
-
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change Server…',
@@ -426,13 +440,7 @@ function applicationMenu(): Menu {
     label: 'Check for Updates…',
     visible: shellUpdates !== undefined,
     enabled: !updateRun.current(),
-    click: async () => {
-      if (await prepareScreenReplacement()) openWindow(DESKTOP_UPDATE_URL);
-      else void dialog.showMessageBox({
-        type: 'warning',
-        message: 'Panels could not save the current screen for the update. Try again.',
-      });
-    },
+    click: () => { void openUpdatePage(); },
   };
   const retryScreens: MenuItemConstructorOptions = {
     label: 'Try Screens Again',
@@ -494,7 +502,14 @@ void app.whenReady().then(async () => {
   });
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
-  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current);
+  loadStoredServerAddress();
+  let reopenedUpdated = false;
+  if (packagedMac) {
+    updateRun.restore(app.getVersion());
+    // The Mac app reopened on the version it installed: it opens on Updated.
+    reopenedUpdated = updateRun.result()?.completedAt != null;
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current);
+  }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
@@ -511,18 +526,20 @@ void app.whenReady().then(async () => {
       return forward(new Request(url, { signal }), url);
     },
     requireBridgeVersion: (required) => shellUpdates?.requireBridgeVersion(required) ?? Promise.resolve(required <= DESKTOP_BRIDGE_VERSION),
-    present: (value, reload) => {
+    present: (value, action) => {
       selectScreenPresentation(value);
-      screenRecovery = value.screenRecovery;
-      if (!reload || !mainWindow) return;
+      recoveryUrl = value.screenRecovery === 'workspace' ? SCREEN_RECOVERY_URL + '?workspace'
+        : value.screenRecovery === 'update' ? SCREEN_RECOVERY_URL : null;
+      if (action === 'select' || !mainWindow) return;
       const window = mainWindow;
-      const host = new URL(window.webContents.getURL() || ADDRESS_PAGE_URL).host;
+      const url = window.webContents.getURL();
+      const host = new URL(url || ADDRESS_PAGE_URL).host;
       if (![SCREENS_HOST, SCREEN_RECOVERY_HOST].includes(host)) return;
-      if (screenRecovery) {
-        // Recovery belongs to the native shell and survives a failed renderer.
-        void window.loadURL(SCREEN_RECOVERY_URL);
-      } else if (host === SCREEN_RECOVERY_HOST) {
-        void window.loadURL(lastScreenUrl());
+      if (recoveryUrl) {
+        openWindow(recoveryUrl);
+      } else if (action === 'navigate' || host === SCREEN_RECOVERY_HOST || (screens.reopening && url !== lastScreenUrl())) {
+        // Navigate back to the saved route. After an exit Electron starts a new renderer.
+        openWindow(lastScreenUrl());
       } else {
         // The route lives in the hash. A same-URL load would not replace the document.
         window.webContents.reload();
@@ -531,19 +548,19 @@ void app.whenReady().then(async () => {
   });
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
-  const first = await firstPage();
-  await screens.connect();
-  openWindow(first);
+  await openFirstWindow(updateRun, openWindow, async () => {
+    const first = await firstPage(reopenedUpdated);
+    await screens.connect();
+    return first;
+  });
   startingFirstWindow = false;
   screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
   screenInterval.unref();
   holdNotificationStream(openRoute);
-  // A Mac app stays open with no window. A click on its Dock icon brings the window back.
-  app.on('activate', () => {
-    if (!mainWindow) {
-      if (serverAddress()) void openScreensWindow(lastScreenUrl());
-      else openWindow(ADDRESS_PAGE_URL);
-    }
+  // Dock activation and a direct second launch share the closed-window route.
+  handleWindowActivation(app, () => mainWindow, () => {
+    if (serverAddress()) void openScreensWindow(lastScreenUrl());
+    else openWindow(ADDRESS_PAGE_URL);
   });
 });
 

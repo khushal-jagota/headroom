@@ -1,4 +1,4 @@
-import type { DesktopUpdateView } from './updates/contracts';
+import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
  * The bridge: every call a page in the app can make to the native side.
@@ -37,8 +37,12 @@ export interface PanelsBridge {
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
   supportsDesktopUpdate(): Promise<boolean>;
+  /** Read-only outcome for the workspace after the native page closes. */
+  desktopUpdateResult(): Promise<DesktopUpdateResult | null>;
+  /** Bundled update page only: a picture of the screen it replaced, and the Mac app's version. */
+  desktopUpdatePage(): Promise<{ backdrop: string | null; version: string }>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
-  desktopUpdate(action: 'open' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
+  desktopUpdate(action: 'open' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */
   retryScreens(): Promise<boolean>;
   /** Setup only: the default local address. Does not connect. */

@@ -2,6 +2,7 @@ import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
+import type { StepDecision } from './events.ts';
 /** The Python conversation boundary, with caller-owned conversation identities. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -342,6 +343,8 @@ export interface SendOptions {
   recovery_references?: readonly DeploymentRecoveryReference[];
   record_refusal?: boolean;
   recording_receipt?: NativeMessageOperation | null;
+  /** The decisions a Worker step opener carries; its prompt row records them. */
+  step_decisions?: readonly StepDecision[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;

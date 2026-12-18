@@ -1,4 +1,6 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { capped_failure_text } from '../conversation/logic/backend_events.ts';
+import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
@@ -357,6 +359,7 @@ async function decide(inv: Invocation, tid: string, command: Body): Promise<Body
 }
 async function approve(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
+  if (v.note != null && !v.note.trim()) fail_validation(inv, '--note must not be blank');
   const tid: string = v.ticket_id;
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   const stage = detail.stage;
@@ -382,6 +385,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     decision: 'approve',
     field,
     proposal_id,
+    ...(v.note != null ? { message: v.note } : {}),
     ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
     ...(!final_approval ? drop_none({ next_ceiling: v.ceiling, next_holder }) : {}),
   });
@@ -748,6 +752,31 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'recap':
       return recap(inv);
+    case 'agent list': {
+      const result: WorkingAgents = await send(inv, 'GET', '/api/navigation/view/working-agents');
+      return emit(
+        result,
+        as_json,
+        [
+          `Agents working: ${scalar(result.running_conversations)}`,
+          ...result.agents.flatMap((agent) => [
+            [
+              agent.kind ?? 'unknown',
+              agent.title ?? agent.id ?? 'unknown',
+              agent.machine_name ?? agent.machine_id ?? 'unknown',
+              agent.activity ?? 'unknown',
+              `background tasks: ${scalar(agent.background_task_count)}`,
+              ...(agent.reason ? [`${agent.reason} (${agent.conversation_id})`] : []),
+            ].join(' · '),
+            ...agent.background_tasks.map((task) => {
+              const age =
+                task.started_at === null ? 'age unknown' : `age ${age_text(task.started_at)}`;
+              return `  ${capped_failure_text(task.task_description, 120)} · ${age} · time without progress unknown`;
+            }),
+          ]),
+        ].join('\n'),
+      );
+    }
     case 'review':
       return review(inv);
     case 'worker-type list':

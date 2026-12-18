@@ -7,7 +7,7 @@ import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
-import { heldPromptIsInLens } from '../conversation/lens';
+import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
 import { MAX_CONVERSATION_MESSAGE_FILE_BYTES, pendingConversationFileBytes, pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from '../conversation/pendingFiles';
@@ -231,7 +231,7 @@ export class ReviewReplyComposer {
           if (scope.signal.aborted) return;
           // The queue tells the ledger which replies the agent's queue holds.
           void this.#ledger.apply({ kind: 'view', conversationId: id, held: view.held_prompts, pending: view.pending_messages,
-            focusLens: prompt => heldPromptIsInLens(prompt, 'focus', 'owner') });
+            shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
           closeTail ??= openConversationTail(id, view.latest_sequence, {
             onLiveFrame: frame => { if (frame.frame === 'held_prompts_changed') void refresh(); },
             onCommittedEvent: event => {

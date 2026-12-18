@@ -108,8 +108,8 @@ describe("live socket", () => {
     subscribeLive({ kind: "conversation_view", conversationId: "c" }, refused);
     subscribeLive({ kind: "navigation" }, kept);
     const [first, second] = socket.subscribes() as Array<{ id: string }>;
-    socket.serve(first.id, "ended", { status: 409, detail: "Conversation view is upgrading" });
-    expect(refused.lost).toHaveBeenCalledWith({ status: 409, detail: "Conversation view is upgrading" });
+    socket.serve(first.id, "ended", { status: 409, detail: "Refresh required: conversation view version changed" });
+    expect(refused.lost).toHaveBeenCalledWith({ status: 409, detail: "Refresh required: conversation view version changed" });
     socket.serve(second.id, "snapshot", { n: 1 });
     expect(kept.frame).toHaveBeenCalledWith("snapshot", { n: 1 });
     expect(handler.ready).toHaveBeenCalledTimes(1);

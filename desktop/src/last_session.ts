@@ -27,7 +27,7 @@ export function rememberLastScreen(window: BrowserWindow): void {
     if (address.protocol === 'panels:' && address.host === SCREENS_HOST) lastSession().hash = address.hash;
   };
   window.webContents.on('did-navigate', (_event, url) => follow(url));
-  window.webContents.on('did-navigate-in-page', (_event, url) => follow(url));
+  window.webContents.on('did-navigate-in-page', (_event, url, mainFrame) => { if (mainFrame) follow(url); });
   window.on('close', () => {
     if (last) writeJson('last_session.json', last);
   });

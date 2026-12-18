@@ -5,7 +5,7 @@ import Foundation
 /// apps draw the same marks. Tool kinds without a design symbol keep their 24-point glyph.
 enum ConversationItemIconName: String, CaseIterable, Sendable {
     case read, search, exec, edit, agent, ticket, background, shield, shieldX, question, key, command
-    case info, panels, message, model, compact, check, clock, stop, copy, dots, eye, chevron
+    case info, panels, message, model, compact, check, sendBack, clock, stop, copy, dots, eye, chevron
 }
 
 /// One mark: a named 16-point icon or a tool's 24-point glyph.
@@ -81,7 +81,8 @@ enum ConversationItemPresentation {
 
     /// How a background task ended, when that is not the ordinary end.
     static func taskEnding(_ status: String?) -> String? {
-        status == "failed" ? "Failed" : status == "killed" || status == "stopped" ? "Stopped" : nil
+        if status == "timed_out" { return "Timed out" }
+        return status == "failed" ? "Failed" : status == "killed" || status == "stopped" ? "Stopped" : nil
     }
 
     /// A background task or a Codex subagent: one row from start to end. `gone` is a task with
@@ -126,6 +127,33 @@ enum ConversationItemPresentation {
         guard !plain.isEmpty else { return "Not delivered. The agent did not receive it." }
         let sentence = plain.prefix(1).uppercased() + plain.dropFirst()
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
+    }
+
+    /// A decision on a Ticket proposal: "Sent back Wireframe · by Khushal".
+    static func stepDecision(_ decision: ConversationBody.StepDecision, name: String) -> ConversationItemLine {
+        let approved = decision.decision == "approve"
+        return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
+            label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
+    }
+
+    /// A proposal this agent filed or decided: "Approved What Changes" and the Ticket's title.
+    static func proposal(_ body: ConversationBody) -> ConversationItemLine {
+        let mark: ConversationItemIconName = body.kind == "proposal_filed" ? .ticket : body.decision == "approve" ? .check : .sendBack
+        return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
+    }
+
+    /// What a lens shows of a Worker step opener: Focus and Team, the decisions the server marks
+    /// for Focus and no brief; Full, every decision and the brief.
+    static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens)
+        -> (decisions: [ConversationBody.StepDecision], brief: String?) {
+        let brief = opener.brief.trimmingCharacters(in: .whitespacesAndNewlines)
+        if lens != .full { return (opener.decisions.filter(\.inFocus), nil) }
+        return (opener.decisions, brief.isEmpty && opener.briefAttachments.isEmpty ? nil : brief)
+    }
+
+    /// The Worker brief after an opener's decisions, folded behind one line.
+    static func workerBrief(_ brief: String) -> ConversationItemLine {
+        ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
     }
 
     static func panelsMessage(_ text: String) -> ConversationItemLine {

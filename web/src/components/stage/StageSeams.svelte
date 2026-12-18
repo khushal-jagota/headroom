@@ -1,28 +1,22 @@
 <script lang="ts">
   /** The seams' colour (lib/stage/seams.ts): a layer inside the Stage's ground, under every card
-   *  and the page, so it shows only in the gaps. Four layers, bottom to top:
-   *    - the tint that stays on the place you are on;
+   *  and the page, so it shows only in the gaps. Three layers, bottom to top:
+   *    - the tint that stays on the place you are on, or on the Review card on screen;
    *    - Review's final page: its blue, stronger while new cards wait;
-   *    - the glow round a hovered sidebar card;
-   *    - Review's pulse as each card lands.
-   *  The tint and the glow are each one solid colour, mixed into the ground, so a layer on top
-   *  replaces the colour under it and never mixes a third. A move crossfades and never pulses. */
+   *    - Review's pulse as a card lands after another card.
+   *  The tint is one solid colour, mixed into the ground. A move crossfades and never pulses. */
   import { onMount, untrack } from "svelte";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
   import { pulseKeyframes, pulseTiming, receiveSeamMoments, reducedMotion, SEAM_REVIEW, tokenMilliseconds, type FinalSeams } from "../../lib/stage/seams";
 
-  let { colour, rail, cardColour }: {
+  let { colour }: {
     /** The colour of where you are; null for a page that leaves the ground as it is. */
     colour: string | null;
-    rail: HTMLElement | null;
-    /** A sidebar card's colour. */
-    cardColour: (card: HTMLElement) => string | null;
   } = $props();
 
   let host = $state<HTMLDivElement | null>(null);
   let baseLayer = $state<HTMLDivElement | null>(null);
   let finalLayer = $state<HTMLDivElement | null>(null);
-  let hoverLayer = $state<HTMLDivElement | null>(null);
   let pulseLayer = $state<HTMLDivElement | null>(null);
 
   function strength(name: string): number {
@@ -67,71 +61,18 @@
     settled = { colour: next, node };
     if (previous) fadeAway(previous, "--seam-crossfade", !reducedMotion());
   }
+  // Review's card on screen: its colour stands in for the place's while it shows.
+  let reviewCard = $state<string | null>(null);
   $effect(() => {
-    const next = colour;
+    const next = reviewCard ?? colour;
     if (!baseLayer) return;
     untrack(() => settle(next));
   });
 
-  // ---------------------------------------------------------------- the glow round a hovered card
-  let hovered: { card: HTMLElement; node: HTMLElement } | null = null;
-  let hoverRelease = 0;
-  let followFrame = 0;
-  function glowMask(card: HTMLElement): string {
-    const box = card.getBoundingClientRect(), ground = host!.getBoundingClientRect();
-    const at = `ellipse ${box.width / 2 + 16}px ${box.height / 2 + 16}px at ${box.left + box.width / 2 - ground.left}px ${box.top + box.height / 2 - ground.top}px`;
-    return `radial-gradient(${at}, #000 100%, transparent 240%)`;
-  }
-  function follow(): void {
-    followFrame = 0;
-    if (!hovered) return;
-    if (!hovered.card.isConnected) { unhover(true); return; }
-    const mask = glowMask(hovered.card);
-    hovered.node.style.maskImage = mask;
-    hovered.node.style.setProperty("-webkit-mask-image", mask);
-    followFrame = requestAnimationFrame(follow);
-  }
-  function hover(card: HTMLElement): void {
-    clearTimeout(hoverRelease);
-    if (hovered?.card === card) return;
-    const colour = cardColour(card);
-    unhover(true);
-    if (!colour || !hoverLayer) return;
-    const node = sheet(hoverLayer, mixed(colour, "--seam-hover-mix"), 1);
-    hovered = { card, node };
-    // A hover is no moment: it fades in on the ordinary entrance, and never pulses.
-    if (!reducedMotion()) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tokenMilliseconds("--motion-slow", host!), easing: "cubic-bezier(0.2, 0.7, 0.3, 1)", fill: "backwards" });
-    if (!followFrame) follow();
-  }
-  function unhover(now = false): void {
-    clearTimeout(hoverRelease);
-    if (!now) { hoverRelease = window.setTimeout(() => unhover(true), 90); return; }
-    if (!hovered) return;
-    fadeAway(hovered.node, "--motion-enter", !reducedMotion());
-    hovered = null;
-  }
-  $effect(() => {
-    const list = rail;
-    if (!list) return;
-    const over = (event: PointerEvent): void => {
-      if (event.pointerType === "touch") return;
-      const row = (event.target as Element | null)?.closest?.(".identity, .worker-row");
-      const card = row?.closest<HTMLElement>(".manager-card");
-      if (card && list.contains(card)) hover(card); else unhover();
-    };
-    const leave = (): void => unhover();
-    list.addEventListener("pointerover", over);
-    list.addEventListener("pointerleave", leave);
-    return () => {
-      list.removeEventListener("pointerover", over);
-      list.removeEventListener("pointerleave", leave);
-    };
-  });
-
   // ---------------------------------------------------------------- Review: its pulse and final page
   let pulseSheets: HTMLElement[] = [];
-  /** Review's pulse: every seam up to --seam-pulse-peak, in fast, a short hold, out slowly. An
-   *  earlier pulse goes at this one's peak, so two never stack. */
+  /** Review's pulse, in the colour of the card that landed: every seam up to --seam-pulse-peak, in
+   *  fast, a short hold, out slowly. An earlier pulse goes at this one's peak, so two never stack. */
   function pulse(colour: string, delayMs: number): void {
     if (!pulseLayer || reducedMotion()) return;
     const timing = pulseTiming(host!);
@@ -166,19 +107,14 @@
   }
 
   onMount(() => {
-    const stop = receiveSeamMoments({ pulse, finalPage });
-    return () => {
-      stop();
-      clearTimeout(hoverRelease);
-      cancelAnimationFrame(followFrame);
-    };
+    const stop = receiveSeamMoments({ card: (next) => { reviewCard = next; }, pulse, finalPage });
+    return stop;
   });
 </script>
 
 <div class="stage-seams" aria-hidden="true" bind:this={host} data-stage-seams>
   <div bind:this={baseLayer} data-seams-layer="tint"></div>
   <div bind:this={finalLayer} data-seams-layer="final"></div>
-  <div bind:this={hoverLayer} data-seams-layer="hover"></div>
   <div bind:this={pulseLayer} data-seams-layer="pulse"></div>
 </div>
 

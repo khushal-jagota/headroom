@@ -374,6 +374,9 @@ export type ConversationEvent =
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
+  /** The agent in this chat filed a proposal, or approved or sent one back. */
+  | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
+  | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
   /** The agent's plan as it stands now. Each row is the whole plan, not a change to it,
    *  so the newest one is the plan and the ones before it are history. */
   | Row<"plan_updated", { entries: PlanEntry[] }>

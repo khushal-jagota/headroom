@@ -10,6 +10,7 @@
   import { MessageExits } from "../../lib/conversation/messageExits";
   import ViewItem from "./view/ViewItem.svelte";
   import UserMessage from "./UserMessage.svelte";
+  import WorkerStepMessage from "./WorkerStepMessage.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { reconcileDisplaySlots, type MessageDisplaySlot } from "../../lib/conversation/displaySlots";
   import MessagePieces from "./MessagePieces.svelte";
@@ -19,6 +20,7 @@
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
   import SystemLine from "./SystemLine.svelte";
   import TicketCreatedRow from "./TicketCreatedRow.svelte";
+  import ProposalRow from "./ProposalRow.svelte";
   import ConversationItem from "./items/ConversationItem.svelte";
   import AskItem from "./items/AskItem.svelte";
   import MessageSentItem from "./items/MessageSentItem.svelte";
@@ -149,6 +151,7 @@
   }
   /** How a background task ended, when that is not the ordinary end. */
   function taskEnding(taskStatus: string | null): string | null {
+    if (taskStatus === "timed_out") return "Timed out";
     return taskStatus === "failed" ? "Failed" : taskStatus === "killed" || taskStatus === "stopped" ? "Stopped" : null;
   }
 
@@ -163,15 +166,8 @@
       </ViewItem>
     {:else if item !== null}
     {#if item.kind === "turn"}
-      <TurnAnchor {activityUncertain} {destinationName}
-        settled={item.settled}
-        stopped={item.stopped}
-        startedAtUnixMilliseconds={item.startedAtUnixMilliseconds}
-        durationSeconds={item.durationSeconds}
-        toolCallCount={item.toolCallCount}
-        foldedMessageCount={item.foldedMessageCount}
-        expanded={lens === "full" || expandedTurns[item.turnKey] === true}
-      />
+      <!-- Only a finished turn has a line in the thread; the dock's row says a running one. -->
+      {#if item.settled && !item.stopped}<TurnAnchor durationSeconds={item.durationSeconds} />{/if}
     {:else if item.kind === "work_group"}
       <!-- Focus shows no tool calls at all; Full keeps each run behind its own summary. -->
       <WorkGroup {activityUncertain}
@@ -181,6 +177,8 @@
         hidden={lens !== "full"}
         {conversationId}
       />
+    {:else if item.row.kind === "prompt" && item.row.workerStep}
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if isPromptRow(item.row)}
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
@@ -238,6 +236,9 @@
         data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
+    {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}
+      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel}
+        decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->

@@ -101,13 +101,13 @@ final class SidebarNavigationTests: XCTestCase {
         app.buttons["sidebar-settled"].tap()
         XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
         // The same icon opens and closes its card, and its value says which.
-        let settings = app.buttons["sidebar-settings"], config = app.buttons["sidebar-settings-config"]
-        settings.tap()
-        XCTAssertTrue(config.waitForExistence(timeout: 5))
-        XCTAssertEqual(settings.value as? String, "Expanded")
-        settings.tap()
-        XCTAssertTrue(config.waitForNonExistence(timeout: 5), "The Settings icon did not close its card")
-        XCTAssertEqual(settings.value as? String, "Collapsed")
+        let usage = app.buttons["sidebar-usage"], refresh = app.buttons["sidebar-usage-refresh"]
+        usage.tap()
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertEqual(usage.value as? String, "Expanded")
+        usage.tap()
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5), "The Usage icon did not close its card")
+        XCTAssertEqual(usage.value as? String, "Collapsed")
 
         // Chief: a docked draft, the composer above the keyboard, then the full conversation.
         app.buttons["sidebar-chief"].tap()
@@ -122,7 +122,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The docked composer stays above the keyboard")
         capture(app, "sidebar-04-chief-composer-keyboard")
         app.buttons["conversation-line"].tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1, "An open conversation has one composer, with none under it")
         XCTAssertEqual(input.value as? String, "Kept across destinations")
@@ -133,7 +133,7 @@ final class SidebarNavigationTests: XCTestCase {
         // The system edge swipe goes back from a page pushed on a root.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1)
         XCTAssertEqual(input.value as? String, "Kept across destinations")

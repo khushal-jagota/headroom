@@ -11,7 +11,7 @@ import type {
 } from '../contracts.ts';
 import type { BackendEventSink, BackendChild, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
-import type { ConversationLiveTailFrame } from '../events.ts';
+import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
@@ -42,6 +42,8 @@ export interface Message {
   readonly dispatch_memory_note?: boolean;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
+  /** The decisions a Worker step opener carries; carried onto its prompt row. */
+  readonly step_decisions?: readonly StepDecision[];
 }
 export interface SenderAdmission {
   readonly admitted?: Deferred<void>;

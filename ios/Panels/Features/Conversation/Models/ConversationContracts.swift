@@ -1,12 +1,14 @@
 import Foundation
 
 // Subset of conversation/views/contracts.py, shared with the web projection.
-enum ConversationLens: String, CaseIterable, Sendable { case focus, full }
+enum ConversationLens: String, CaseIterable, Sendable { case focus, team, full }
 struct ConversationSnapshot: Codable, Sendable {
     let page: ConversationPage
     let status: ConversationStatus
     /// The tail's cursor: a following changes frame continues from this sequence.
     var coverage: ConversationCoverage? = nil
+    /// The stops this home serves. A home older than Team sends none: it serves Focus and Full.
+    var supportedLenses: [String]? = nil
 }
 struct ConversationCoverage: Codable, Equatable, Sendable { let throughSequence: Int }
 struct ConversationPage: Codable, Sendable {
@@ -138,6 +140,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     /// Who sent a prompt (null for Panels' own) and who a sent agent message went to.
     var sender: Principal? = nil
     var recipient: Principal? = nil
+    /// A prompt that opens or resumes a Ticket's Worker step: its decisions, then the brief.
+    var workerStep: WorkerStep? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
@@ -151,6 +155,10 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replyText: String? = nil
     var noticeText: String? = nil
     var ticketId: String? = nil
+    /// A proposal this agent filed or decided: the Ticket's title, the field, approve or send_back.
+    var ticketTitle: String? = nil
+    var fieldLabel: String? = nil
+    var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
     var toolKind: String? = nil
@@ -178,6 +186,24 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
+    struct WorkerStep: Equatable, Codable, Sendable {
+        let decisions: [StepDecision]
+        /// The opener's words after its decisions. Full shows them folded.
+        let brief: String
+        /// Pictures and files that belong to no shown decision, such as an old opener's.
+        let briefAttachments: [Piece]
+    }
+    /// A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note.
+    struct StepDecision: Equatable, Codable, Sendable {
+        let decision: String
+        let fieldLabel: String
+        let decidedBy: Principal
+        let decidedByLabel: String
+        let note: String?
+        let attachments: [Piece]
+        /// Focus shows the owner's decisions that carry a note.
+        let inFocus: Bool
+    }
     /// The owner, the Chief, a Manager, a Ticket, or Panels itself ("system").
     struct Principal: Equatable, Codable, Sendable { let kind: String; let id: String }
     struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }
@@ -237,6 +263,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
         case "command_reply": return replyText ?? ""
         case "system_notice": return noticeText ?? ""
         case "ticket_created": return title ?? ""
+        case "proposal_filed": return "Proposed " + (fieldLabel ?? "")
+        case "proposal_decided": return (decision == "approve" ? "Approved " : "Sent back ") + (fieldLabel ?? "")
         case "turn_stopped": return "Stopped without a recorded ending"
         case "turn_ended":
             if ending == "failed" { return errorSummary ?? "The turn failed." }
@@ -474,25 +502,6 @@ extension ConversationServing {
         throw APIError(status: 501, message: "Conversation history is unavailable.")
     }
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt] { [] }
-}
-
-/// Recognition may return after Stop or Cancel. Only the current capture may
-/// produce draft text, and only finishing releases its buffered words.
-struct ConversationSpeechDraft {
-    private(set) var generation = 0
-    private var words = ""
-    mutating func begin() -> Int { cancel(); return generation }
-    mutating func receive(_ text: String, generation: Int) {
-        guard generation == self.generation else { return }
-        words = text
-    }
-    mutating func finish(generation: Int) -> String? {
-        guard generation == self.generation else { return nil }
-        let result = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancel()
-        return result
-    }
-    mutating func cancel() { generation += 1; words = "" }
 }
 
 /// The open tail's frames (conversation/views/api.py `_tail`): a snapshot of the newest

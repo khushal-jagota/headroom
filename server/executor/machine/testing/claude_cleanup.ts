@@ -62,6 +62,8 @@ export function create_claude_cleanup_fixture() {
       wait_for_user_message_settlement: async () => {},
       interrupt_and_cancel_queued: async () => [new Set<string>(), new Set<string>()],
       interrupt_running_command: async () => {},
+      stop_task: async () => {},
+      task_output_bytes: async () => 0,
       async apply_reasoning_effort(level) {
         client.effort = level;
       },

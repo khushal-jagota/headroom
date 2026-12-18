@@ -1,7 +1,7 @@
 # The conversation record
 
 `ConversationStore` owns event appends. Each append writes its sequence, events,
-lifecycle facts, projection, and synchronous participants through one write door.
+lifecycle facts and synchronous participants through one write door.
 The caller publishes the returned rows to the tail only after the method returns.
 Transient frames never enter the durable event record.
 
@@ -61,14 +61,13 @@ keeps its lifecycle facts and blocks a replacement child. Historical conversatio
 without custody keep their existing restart rule.
 
 The startup method reconciles lifecycle facts without a synthetic closing event.
-The record runtime reuses the server's existing ownership lock and starts background
-projection rebuild after reconciliation. Rebuild uses private, distinctly named
-TEMP tables on the one writer connection. The projector replays at most 500 events
-per write-door batch and yields between batches. A final transaction catches up
-and installs all five tables. TEMP names do not shadow canonical projection tables.
-
-Each batch briefly holds the write lock. The single-writer rule remains intact, and
-ordinary source writes keep the same projector.
+The same transaction saves turn boundaries, item positions, counts and tool results.
+An item points to its event for the body. Raw events remain authoritative.
+After the HTTP listener starts, the writer rebuilds incomplete or stale facts in small batches.
+SQLite BUSY and LOCKED errors retry after 50 ms. For other transient errors, the rebuild logs each failure and retries after one second.
+The delay doubles up to 60 seconds and resets after a successful batch. The writer releases its lease before each wait.
+The reader uses facts only when their version and sequence match the conversation.
+A page and its live changes share the same layout rules. A display change never changes `FACTS_VERSION`.
 
 `server/conversation/views/fixture_oracle.json` is a hand-kept fixture oracle.
 Update it in the same change as any intended change to view output.

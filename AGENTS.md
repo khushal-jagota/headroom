@@ -35,6 +35,9 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
 
 ## Verification
 - For iPhone work, follow [permanent screen tests and one-off reviews](ios/README.md#permanent-screen-tests-and-one-off-reviews). Keep the five admitted screen methods separate from the review scheme.
+- Prove each change to stored data in its own pull request. Use fictional records and files in the required server suite. Cite the assertions that show what changes and what survives.
+- Register each new schema step in [upgrade_assertions.ts](server/environments/updates/installer/testing/upgrade_assertions.ts). Supply the old state and the expected result after the upgrade. The guard checks only that an entry exists. Reviewers must read the assertion and check that it catches a wrong result.
+- Startup or update rewrites, file moves and deletions without a schema step need their own focused check. Extend [the release fixtures](server/environments/updates/installer/testing/release_homes.ts) when they exercise the affected path.
 - Apply the test-admission policy in **PRINCIPLES.md** during existing plan and implementation review. Record each added test's distinct risk, existing coverage gap, chosen layer, reused setup, and any new connected case or browser host cost.
 - Record each iPhone screen and Playwright case's reason in [the test inventory](scripts/test-inventory.json), including opt-in cases. Required pull request checks enforce the inventory and the server and web runtime case limits. Get separate Chief approval for a higher limit.
 - **A check follows a piece of work, not a file and not an edit.** Finish what you set out to do, then run the narrowest check that proves it. A broad suite re-run when nothing since could have changed it proves nothing, and at a hundred repetitions it is not a detail of the work, it is most of the wall clock.

@@ -1,10 +1,16 @@
 """Copy live read-only (SQLite online backup + conversation files), then make the copy harmless.
 Usage: python3 -I copy_and_sanitize.py REHEARSAL_ROOT EVIDENCE_JSON"""
-import hashlib, json, os, shutil, sqlite3, subprocess, sys, time
+import hashlib, json, os, shutil, sqlite3, sys, time
 
 LIVE = "/home/vps/Deployments/Panels/current/data"
 root, evidence = sys.argv[1], sys.argv[2]
 data = os.path.join(root, "data")
+# Never reopen an existing database or use a destination elsewhere in the live home.
+target = os.path.realpath(data)
+worktree = os.path.realpath(os.path.join(os.path.dirname(__file__), "../.."))
+live = os.path.realpath(LIVE)
+if os.path.commonpath([target, live]) == live and not target.startswith(worktree + os.sep):
+    raise ValueError("The rehearsal needs a private destination")
 os.makedirs(data, mode=0o700)
 copy = os.path.join(data, "planner.db")
 
@@ -29,7 +35,19 @@ sidecar_tables = [r[0] for r in side_dst.execute("SELECT name FROM sqlite_master
 side_dst.close()
 sidecar_seconds = time.perf_counter() - started
 
+# Recipient recovery starts even with agent dispatch off. No old command or
+# held prompt can be eligible for delivery when the private home first opens.
 SANITIZE = [
+    ("recipient_delivery_commands", "DELETE FROM recipient_delivery_commands"),
+    ("recipient_deliveries", "DELETE FROM recipient_deliveries"),
+    ("conversation_held_prompts", "DELETE FROM conversation_held_prompts"),
+    ("conversation_native_timer_slots", "DELETE FROM conversation_native_timer_slots"),
+    ("executor_commands", "DELETE FROM executor_commands"),
+    ("executor_child_assignments", "DELETE FROM executor_child_assignments"),
+    ("machine_runs", "DELETE FROM machine_runs"),
+    ("measure_sources", "UPDATE measure_sources SET enabled=0 WHERE enabled=1"),
+    ("dangerous_mode", "UPDATE dangerous_mode SET enabled=0 WHERE enabled=1"),
+    ("notification_live_activity_events", "DELETE FROM notification_live_activity_events"),
     ("conversation_child_custody", "DELETE FROM conversation_child_custody"),
     ("conversation_background_tasks", "DELETE FROM conversation_background_tasks"),
     ("notification_push_subscriptions", "DELETE FROM notification_push_subscriptions"),
@@ -61,6 +79,8 @@ credential_rows = dst.execute(
 credential_fingerprint = hashlib.sha256(json.dumps(credential_rows).encode()).hexdigest()
 fk = dst.execute("PRAGMA foreign_key_check").fetchall()
 schema = dst.execute("SELECT version_num FROM alembic_version").fetchall()
+if fk:
+    raise RuntimeError("The sanitized copy has foreign key violations")
 dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 dst.close()
 

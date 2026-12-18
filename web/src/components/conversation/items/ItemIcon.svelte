@@ -3,7 +3,7 @@
   export type ItemIconName =
     | "read" | "search" | "exec" | "edit" | "agent" | "ticket" | "background" | "shield"
     | "shield-x" | "question" | "key" | "command" | "info" | "panels" | "message" | "model"
-    | "compact" | "check" | "clock" | "stop" | "copy" | "dots" | "eye" | "chevron";
+    | "compact" | "check" | "send-back" | "clock" | "stop" | "copy" | "dots" | "eye" | "chevron";
   /** A tool's own glyph, drawn on the 24 px grid the tool presentation uses. */
   export interface ToolGlyph { paths: readonly string[] }
 </script>
@@ -36,6 +36,7 @@
     {:else if name === "model"}<rect x="4" y="4" width="8" height="8" rx="2" /><path d="M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2" stroke-width="1.3" stroke-linecap="round" />
     {:else if name === "compact"}<path d="M8 2v4M6 4.5 8 6.5l2-2M8 14v-4M6 11.5 8 9.5l2 2M3 8h10" stroke-linecap="round" stroke-linejoin="round" />
     {:else if name === "check"}<path d="m3.5 8.5 3 3 6-7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    {:else if name === "send-back"}<path d="M6 4 3 7l3 3" stroke-linecap="round" stroke-linejoin="round" /><path d="M3.5 7H10a3 3 0 0 1 0 6H8" stroke-linecap="round" />
     {:else if name === "clock"}<circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" stroke-linecap="round" stroke-linejoin="round" />
     {:else if name === "stop"}<circle cx="8" cy="8" r="5.5" /><rect x="6" y="6" width="4" height="4" rx=".8" fill="currentColor" stroke="none" />
     {:else if name === "copy"}<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke-width="1.4" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" stroke-width="1.4" />

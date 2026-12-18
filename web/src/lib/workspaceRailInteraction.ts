@@ -202,3 +202,20 @@ export function railPreview(node: HTMLElement, options: RailPreviewOptions | nul
     destroy() { input.dispose(); for (const [name, listener] of Object.entries(guarded)) node.removeEventListener(name, listener, capture(name)); }
   };
 }
+
+/**
+ * Sidebar rows are links to their pages. A plain left click opens the page in place, through
+ * the row's own handler. Any other click (a modifier key held, or another button) is the
+ * browser's own link behaviour, such as a new tab. Rows set draggable="false": a link drag
+ * would take a press that moves a few pixels, and the row would not open.
+ */
+export function opensInPlace(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/** Space opens a row as it did when rows were buttons. A link alone opens on Enter only. */
+export function spaceOpensRow(event: KeyboardEvent): void {
+  if (event.key !== " " || event.metaKey || event.ctrlKey || event.altKey) return;
+  event.preventDefault();
+  if (!event.repeat) (event.currentTarget as HTMLElement).click();
+}

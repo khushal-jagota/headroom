@@ -63,7 +63,7 @@ describe('one input moves one fate', () => {
 
 describe('the server\'s held and pending lists', () => {
   const view = (messages: SentMessage[], heldPrompts: Partial<HeldPrompt>[], pending: Partial<PendingMessage>[] = [], settledIds: string[] = []) =>
-    reduceSentMessages({ messages, settledIds }, { kind: 'view', conversationId: 'c', focusLens: () => true,
+    reduceSentMessages({ messages, settledIds }, { kind: 'view', conversationId: 'c', shownInLenses: () => ['focus', 'team', 'full'],
       held: heldPrompts.map((prompt, index) => ({ held_prompt_id: `h${index}`, sender_label: 'owner', sent_at_unix_milliseconds: 5,
         queue_reason: 'requested', requested_mode: 'queue', text: 'held words', ...prompt }) as HeldPrompt),
       pending: pending.map(prompt => ({ requested_mode: 'steer', sender_label: 'Chief', sender: null, recipient: null,
@@ -101,7 +101,7 @@ describe('the server\'s held and pending lists', () => {
 
   it('keeps an own message the queue let go as accepted, and drops another sender\'s', () => {
     const before = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm' }, { sender_message_id: 'agent' }]);
-    const after = reduceSentMessages({ messages: before, settledIds: [] }, { kind: 'view', conversationId: 'c', held: [], pending: [], focusLens: () => true }).messages;
+    const after = reduceSentMessages({ messages: before, settledIds: [] }, { kind: 'view', conversationId: 'c', held: [], pending: [], shownInLenses: () => ['focus', 'team', 'full'] }).messages;
     expect(after.map(entry => [entry.messageId, entry.fate.kind])).toEqual([['m', 'accepted']]);
   });
 });
@@ -117,7 +117,7 @@ describe('the wait for an answer', () => {
 
 describe('a server list read before this tab recalled its messages', () => {
   it('gives the place back to the own copy, at the further step', () => {
-    const early = reduceSentMessages({ messages: [], settledIds: [] }, { kind: 'view', conversationId: 'c', focusLens: () => true, pending: [],
+    const early = reduceSentMessages({ messages: [], settledIds: [] }, { kind: 'view', conversationId: 'c', shownInLenses: () => ['focus', 'team', 'full'], pending: [],
       held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'requested', text: 'words' } as HeldPrompt] });
     const own = message({ kind: 'checking' }, { sentFrom: 'review', restored: true });
     const [merged] = reduceSentMessages(early, { kind: 'recalled', messages: [own] }).messages;

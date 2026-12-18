@@ -31,7 +31,13 @@ def skills():
     return out
 
 def run(argv):
-    return subprocess.run(argv, capture_output=True, text=True).stdout
+    return subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+
+def user_units():
+    rows = json.loads(run(["busctl", "--user", "--json=short", "call",
+                           "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                           "org.freedesktop.systemd1.Manager", "ListUnits"]))["data"][0]
+    return [" ".join((row[0], *row[2:5])) for row in rows]
 
 def main():
     command = shutil.which("panels")
@@ -42,9 +48,9 @@ def main():
         "command": {"path": command, "realpath": os.path.realpath(command), "sha256": sha(command)},
         "routes": json.loads(run(["tailscale", "serve", "status", "--json"])),
         "health": health,
-        "user_units": run(["systemctl", "--user", "list-units", "--all", "--no-pager", "--plain", "--no-legend"]).splitlines(),
+        "user_units": user_units(),
     }
     json.dump(snap, open(sys.argv[1], "w"), indent=1, sort_keys=True)
-    print(len(snap["skills"]), "skill entries;", health)
+    print(len(snap["skills"]), "skill entries, ready", health.get("ready"), health.get("app_sha"))
 
 main()
