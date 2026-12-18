@@ -125,7 +125,8 @@
       view,
       startedAt: view.startedAt ?? previous.progress?.startedAt ?? null,
       step: (running ? status.attempt!.step : null) ?? previous.progress?.step ?? null,
-      doneAt: view.phase === "done" ? previous.progress?.doneAt ?? Date.now() : null,
+      // Keep the original deadline while a reload checks a saved browser success.
+      doneAt: !status ? previous.progress?.doneAt : view.phase === "done" ? previous.progress?.doneAt ?? Date.now() : null,
     } : null;
     const observedAttempt = $updateAccepted?.attempt_id ??
       (status?.attempt?.state === "preparing" || status?.attempt?.state === "installing"

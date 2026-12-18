@@ -489,16 +489,20 @@ ticket rows or machine marks. Tickets stay reachable from the Chief and Manager 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
-other card holds Settled, Usage and Settings as icons with 44 pt targets. Each icon opens one
-card above the row. Only one is open at a time, the same icon closes it, and it closes with the
-Sidebar. A tall card stops at about half the Sidebar and scrolls. Settled lists the settled
-Managers; each row has Reopen, which uses the existing Manager endpoint, and stays visible
-because a phone has no hover. Usage shows each account's limits with one refresh, read only
-while the card is open. Settings lists the iPhone's Settings places in the desktop's groups:
-Panels (Notifications), Agents (Config, Scheduled) and System (Usage, Updates, Diagnostics).
-A place opens its page. The Usage icon draws the desktop's thin bars, which no system symbol has. The Sidebar
-opens on a Settings page with this card open and the place on screen marked. The store holds
-the Settings tab, so a place can open Settings at its tab.
+other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
+open one card above the row, as the desktop does: a full-width box grows upward to the card's
+height over 240 ms, the card rises with it from behind the row, and the list above gives it
+room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
+box moves to the new height in the same motion. Only one is open at a time, the same icon closes
+it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
+Settled lists the settled Managers; each row has Reopen, which uses the existing Manager
+endpoint, and stays visible because a phone has no hover. Usage shows what the desktop's card
+shows, laid out the same way: each account's mark, provider and email, a refresh failure on its
+own line, then one line for each limit, with its name, a bar of what is left and the time until
+it resets. A model's limits sit under the model's heading. It has one refresh and is read only
+while the card is open. The Usage page under Settings keeps its fuller ledger. The Usage icon
+draws the desktop's thin bars, which no system symbol has. Settings opens the Settings page
+itself, as the Review card opens Review, and is marked while Settings is on screen.
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window

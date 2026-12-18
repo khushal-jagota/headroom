@@ -5,6 +5,9 @@
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
   import HeadlinePreview from "./pageKit/HeadlinePreview.svelte";
+  import { headlineTag } from "../lib/pageKit/headlines";
+  import { requestBlockScroll } from "../lib/pageKit/blockScroll.svelte";
+  import { workspaceAddress } from "../lib/workspaceAddress";
   import type {HolderHeadline} from "../lib/pageKit/contracts";
   import { skipPreviewTabStops } from "../lib/previewTabOrder";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
@@ -21,16 +24,28 @@
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, element = $bindable<HTMLDivElement | null>(null) }: {
+  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
     headline?: HolderHeadline | null; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     rail: HTMLElement | null; pageTicketRow?: boolean; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
+    /** The tag was pressed: the screen closes the panel before the page opens. */
+    onHeadlineOpen?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
+  // A Manager's or the Chief's headline status, at the end of its title line. A Ticket has none.
+  let tag = $derived(worker ? null : headlineTag(headline));
+  // The tag opens the holder's own page at its headline block.
+  function openHeadline(): void {
+    if (!headline) return;
+    onHeadlineOpen?.();
+    const chief = headline.holder_kind === "chief";
+    requestBlockScroll(`holder:${headline.holder_kind}:${chief ? "chief" : headline.holder_id}`, headline.block.id);
+    window.location.hash = workspaceAddress(chief || !headline.holder_id ? {kind:"chief"} : {kind:"manager",id:headline.holder_id});
+  }
   const preview = conversationPreview(() => ({ visible, target: recapTarget,
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
@@ -178,7 +193,7 @@
   }}>
   <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
   <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
-  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
+  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
@@ -203,6 +218,12 @@
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
+  /* The headline's status, in the rail's label voice and its status colour, on the title's baseline. */
+  .title:has(.headline-tag) .title-text { align-self:baseline; }
+  .headline-tag { flex:none; align-self:baseline; white-space:nowrap; padding:0; border:0; background:none; font-family:inherit; font-size:var(--rail-label-size); font-weight:var(--rail-label-weight); line-height:inherit; font-variant-numeric:tabular-nums; cursor:pointer; }
+  .headline-tag[data-headline-status=bad] { color:var(--accent-error); }
+  .headline-tag[data-headline-status=attention] { color:var(--accent-attention); }
+  .headline-tag[data-headline-status=good] { color:var(--accent-done); }
   .holder-headline { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
   .doing { margin-top:var(--space-3); font-size:var(--type-small); line-height:1.45; overflow-wrap:anywhere; }
   .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }

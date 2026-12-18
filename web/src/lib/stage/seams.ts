@@ -1,12 +1,16 @@
 /* The seams: the dark ground of the Stage, seen in the gaps between the sidebar's cards and round
- * the page. Their colour says where you are (DESIGN.md, "Character in the frame"):
- *   - a Manager's page takes its project's colour, and a Ticket its Manager's project (or its own,
- *     with no Manager). The server numbers each project's colour (server/projects), so the gutters,
- *     sidebar marks and charts all paint the same one;
- *   - the Chief of Staff keeps its own yellow, and Review is the needs-you accent;
+ * the page. Their colour is the project of the thing you are looking at (DESIGN.md, "Character in
+ * the frame"):
+ *   - a Manager's page and a Ticket take their project's colour (a Ticket's project is its
+ *     Manager's); a Ticket with no project, which only the Chief can have, takes the Chief's yellow.
+ *     The server numbers each project's colour (server/projects), so the gutters, sidebar marks
+ *     and charts all paint the same one;
+ *   - the Chief of Staff is All projects, its yellow;
+ *   - Review's base page keeps its blue, and each Review card takes its project's colour;
  *   - every other page leaves the ground as it is.
- * A move crossfades from one colour to the next; only Review pulses. The colours, strengths and
- * timings are tokens in assets/tokens.css. StageSeams.svelte draws them. */
+ * A move crossfades from one colour to the next. Only Review pulses: a card that lands after another
+ * card pulses in its own colour. The colours, strengths and timings are tokens in assets/tokens.css.
+ * StageSeams.svelte draws them. */
 
 export const SEAM_CHIEF = "var(--seam-chief)";
 export const SEAM_REVIEW = "var(--seam-review)";
@@ -23,6 +27,19 @@ export function projectSeamColour(projectId: string | null | undefined, projects
 /** The token for a project colour number. */
 export function projectColourToken(colour: number): string {
   return `var(--seam-project-${colour})`;
+}
+
+/** The seam colour of a thing in a project: its project's colour, or the Chief's yellow (All
+ *  projects) when it has none. Null while its project's colour is not known. */
+export function seamColourOf(projectId: string | null, projects: readonly SeamProject[] | undefined): string | null {
+  return projectId === null ? SEAM_CHIEF : projectSeamColour(projectId, projects);
+}
+
+/** Review pulses only when a card lands after another card, after Approve or Skip for example.
+ *  Each argument is the card on screen (its key), or null for Review's base page or for no page
+ *  yet: the first card after the base page, or one reached from another page, crossfades only. */
+export function reviewCardPulses(previousCard: string | null, card: string | null): boolean {
+  return previousCard !== null && card !== null && card !== previousCard;
 }
 
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
@@ -66,25 +83,34 @@ export function reducedMotion(): boolean {
  *  shown with new cards waiting (--seam-final-new). Skipped cards are not new. */
 export type FinalSeams = null | "quiet" | "new";
 
-/** What Review asks of the seams: a pulse as each card lands, and blue on its final page.
- *  The Stage's StageSeams registers itself as the one receiver; with no Stage (a phone), the
- *  calls do nothing. */
+/** What Review asks of the seams: the colour of the card on screen, a pulse as a card lands after
+ *  another, and blue on its final page. The Stage's StageSeams registers itself as the one
+ *  receiver; with no Stage (a phone), the calls do nothing. */
 export type SeamMoments = {
+  /** The card's colour stands in for the place's while it shows; null gives the place's back. */
+  card(colour: string | null): void;
   pulse(colour: string, delayMs: number): void;
   finalPage(state: FinalSeams, animate: boolean): void;
 };
 
 let receiver: SeamMoments | null = null;
-// The final page's state, kept here so a Stage that arrives later still draws it.
+// Review's card colour and final page, kept here so a Stage that arrives later still draws them.
+let cardColourState: string | null = null;
 let finalPageState: FinalSeams = null;
 
 export function receiveSeamMoments(moments: SeamMoments): () => void {
   receiver = moments;
+  if (cardColourState) moments.card(cardColourState);
   if (finalPageState) moments.finalPage(finalPageState, false);
   return () => { if (receiver === moments) receiver = null; };
 }
 
 export const seamMoments: SeamMoments = {
+  card: (colour) => {
+    if (colour === cardColourState) return;
+    cardColourState = colour;
+    receiver?.card(colour);
+  },
   pulse: (colour, delayMs) => receiver?.pulse(colour, delayMs),
   finalPage: (state, animate) => {
     if (state === finalPageState) return;
