@@ -1117,8 +1117,23 @@ belongs on the device checklist.
 ## Share into Panels
 
 Panels is in the iPhone share sheet. From another app, share a link, up to ten
-photos, up to four videos or up to ten files. The `PanelsShare` extension opens a sheet
-with the Chief selected, the active (not settled) Managers below it, and a message field.
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
+sheet: a Close button, previews of what was shared (one photo or video large, several as a
+four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
+and the active (not settled) Managers below it, and a dock with a note, a mic and one
+"Send to <name>" button.
+
+The sheet draws every item at once and prepares them behind it. Send works from the first
+frame: pressed while a photo or video still prepares, it shows "Preparing video" and sends
+when preparation ends. The sheet keeps the last Manager list for each home in its own
+defaults, shows it at once and refreshes it in the background, so a slow or unreachable home
+never holds Send. A link's title comes from the host app, or from a short metadata fetch
+that Send never waits for.
+
+The mic builds the conversation composer's recorder (`ConversationSpeech`, on-device
+speech) into the extension, and the words join the note. Apple's old guidance says that
+extensions cannot record, so this is unproven on a device. A refused permission, an error
+or silent audio shows one plain line; the note, the items and Send are unaffected.
 
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
@@ -1132,9 +1147,8 @@ preparation, video preparation and the file piece. So a share is prepared and se
 composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
 through a video upload, other files as file pieces, and a link, with any text that comes
 with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files. That also keeps
-the extension within its small memory limit. An item that cannot be prepared shows why
-and stays out.
+the server limits to 20 MiB, so one share carries at most 12 MB of files. An item that
+cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure shows its
@@ -1148,9 +1162,10 @@ second iPhone client.
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
 and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
-the Chief against a real test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
-CODE_SIGN_IDENTITY=-`), because the keychain group needs entitlements.
+CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`), because the keychain
+group needs entitlements.
 
 ## Text entry and navigation
 
