@@ -6,6 +6,11 @@ struct OrchestratorView: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
+    /// Starts the reads that `settled` waits for, when the Manager is chosen.
+    static func open(_ managerID: String, resources: ResourceOwner) -> [() -> Void] {
+        [resources.handle(ManagerResources.detail(managerID)).open(), resources.handle(ManagerResources.content(managerID)).open()]
+            + HolderFirstReads(.manager(managerID), resources: resources).open()
+    }
     private var detail: ManagerDetail? { resource.value }
     // The workspace read resolves IDs retained in links through the home's cutover map.
     private var currentManagerID: String { detail?.id ?? managerID }

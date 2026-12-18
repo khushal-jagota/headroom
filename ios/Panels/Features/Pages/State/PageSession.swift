@@ -89,8 +89,17 @@ import Observation
         await Task.yield()
         await refreshParts()
     }
-    /// The page's first read is in; read its other chart parts.
-    var firstReadAnswered: Bool { holderHandle.answered && readingsHandle.answered }
+    /// For content whose page already holds the first reads: waits for any that have no answer
+    /// yet, a read still running included, and then reads the other chart parts.
+    func readAfterFirst() async {
+        let holder = holderHandle, readings = readingsHandle
+        await withTaskGroup(of: Void.self) { group in
+            if !holder.answered { group.addTask { await holder.refresh() } }
+            if !readings.answered { group.addTask { await readings.refresh() } }
+        }
+        await Task.yield()
+        await refreshParts()
+    }
     func refreshParts() async {
         addParts()
         for handle in partHandles { await handle.refresh() }

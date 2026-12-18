@@ -476,9 +476,11 @@ turn and fades with the slide. Core Animation keeps both moving while the page b
 page switch runs on the first frame after that turn is committed. While the picture slides,
 the shade takes touches, so a quick second tap does not reach the page underneath. The
 shade fades its colour, not its alpha, because a view takes touches by its final values.
-Under the closing panel the new page builds only its frame: bar and title. The page
-starts every read when it is chosen, so its Tickets, sections, artifacts row and chat
-dock mount when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
+Under the closing panel the new page builds only its frame: bar and title. The choice
+itself starts the reads that a Manager or Chief page waits for (`ResourceHandle.open()`),
+before the page builds, and holds them until the close ends. The page then takes those
+reads instead of a second one. Its Tickets, sections, artifacts row and chat dock mount
+when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each

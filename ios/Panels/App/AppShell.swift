@@ -185,6 +185,15 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }
 
+    /// Starts the reads that a chosen page waits for. Each returned call releases one.
+    private func openReads(_ next: AppDestination) -> [() -> Void] {
+        switch next {
+        case .manager(let id): OrchestratorView.open(id, resources: store.resources)
+        case .chief: ChiefView.open(resources: store.resources)
+        case .review, .settings: []
+        }
+    }
+
     /// Switches to `next`. `arrive` sets up the page as it switches; a server switch during the
     /// Sidebar's close cancels both.
     private func select(_ next: AppDestination, arrive: @escaping () -> Void) {
@@ -194,14 +203,18 @@ struct AppShell: View {
         }
         cardClose?.dropSwitch()
         let server = store.baseURL
-        if next != destination, !reduceMotion, sidebar.shown,
-           let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
-                                              switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
-                                              end: { arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
-            cardClose = close
-            arrivals += 1
-            sidebar.reset()
-            return
+        if next != destination, !reduceMotion, sidebar.shown {
+            // The page builds only after the close starts, so its reads start here, at the choice.
+            let opened = openReads(next)
+            if let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+                                                  switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
+                                                  end: { opened.forEach { $0() }; arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {
+                cardClose = close
+                arrivals += 1
+                sidebar.reset()
+                return
+            }
+            NextFrame.run { opened.forEach { $0() } }
         }
         arrive()
         showDestination(next)

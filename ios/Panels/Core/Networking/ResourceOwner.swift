@@ -59,6 +59,9 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var supportsVersionedRead = true
     /// A screen opened with this held copy and waits for the next version check.
     @ObservationIgnored var openCheck = false
+    /// A page about to mount started this read at its choice. Until it is released, a read
+    /// that started after this time answers the page's own demand.
+    @ObservationIgnored var openedAt: Date?
     /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
@@ -105,13 +108,24 @@ fileprivate struct ResourceDecoder: Sendable {
         if entry.demands == 1 { owner.mounted(entry) }
     }
     func release() { owner?.release(entry) }
+    /// Starts this read now, for a page that is chosen but not yet built. The returned call
+    /// releases it, once the page holds its own demand.
+    func open() -> () -> Void {
+        acquire()
+        let entry = entry
+        entry.openedAt = Date()
+        return { [weak self] in
+            entry.openedAt = nil
+            self?.release()
+        }
+    }
     func refresh() async {
         await owner?.refresh(entry)
     }
     /// Brings the copy on screen up to date. A held versioned copy is read again only when the
     /// version check finds it changed. Use `refresh()` when the caller knows that it changed.
     func revalidate() async {
-        await owner?.revalidate(entry, since: Date())
+        await owner?.revalidate(entry, since: entry.openedAt ?? Date())
     }
     /// Used only for accepted mutation results. It never attaches a probed revision.
     /// Mutation acceptance is limited to keys with one registered decoded type. A

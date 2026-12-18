@@ -27,8 +27,8 @@ struct HolderContent: View {
         let session = editOwner.holder(holder, api: store.client, resources: store.resources); pageSession = session
         session.acquire()
         defer { session.release() }
-        // The page that holds this content read its first parts when it was chosen.
-        if session.firstReadAnswered { await session.refreshParts() } else { await session.refresh() }
+        // The page that holds this content started its first reads when it was chosen.
+        await session.readAfterFirst()
         do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
     }
 }
@@ -48,6 +48,8 @@ struct HolderContent: View {
     }
     /// Each read the page waits for has its body or its failure.
     var answered: Bool { tickets.allSatisfy(\.answered) && page.answered }
+    /// Starts the reads that `answered` waits for; see `ResourceHandle.open()`.
+    func open() -> [() -> Void] { tickets.map { $0.open() } + [page.open()] }
 }
 
 extension View {
