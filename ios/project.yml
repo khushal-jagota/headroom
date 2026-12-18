@@ -17,7 +17,15 @@ targets:
   Panels:
     type: application
     platform: iOS
-    sources: [Panels, LiveActivity, MessageSending]
+    sources:
+      - Panels
+      - LiveActivity
+      - MessageSending
+      # The Felt 2 avatar artwork, read from the web app's copy so both apps use one.
+      - path: ../web/src/lib/avatars/felt
+        type: folder
+        buildPhase: resources
+        group: Artwork
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare

@@ -18,6 +18,9 @@ describe('Manager and chart palettes', () => {
     // Keep the cross-client palette check on the series order that identifies chart parts.
     const theme = readFileSync(new URL('../../ios/Panels/Core/Theme/Theme.swift', import.meta.url), 'utf8') as string;
     expect(JSON.parse(theme.match(/static let seriesNames = (\[.*\])/)?.[1] ?? '[]')).toEqual(LINE_PALETTE);
+    // The iPhone paints avatars from its own copy of each avatar colour's steps, in AVATAR_COLOURS order.
+    const copies = [...theme.matchAll(/ColourSteps\(("[^\n]*")\)/g)].map(line => [...line[1].matchAll(/"([^"]+)"/g)].map(step => step[1]));
+    expect(copies.slice(0, AVATAR_COLOURS.length)).toEqual(AVATAR_COLOURS.map(colour => ['deep','rest','lit','fill','light'].map(step => token(`--${colour}-${step}`))));
     const reading: CategoryChartValue = { status: 'value', value: 1, numerator: null, denominator: null, partial: false, missing_dates: [], reasons: [] };
     const parts = [{code:'project_b', label:'Birch'}, {code:'project_a', label:'Apple'}, {code:'tools', label:'tools'}];
     const range = (axis: 'date' | 'category'): CategoryChartRange => ({
