@@ -30,7 +30,7 @@
     onSelect: () => void; onTicket: (id: string) => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
-  // The 40 px avatar leads the name once the avatars are read; until then the name starts at the edge.
+  // The 52 px avatar leads the name once the avatars are read; until then the name starts at the edge.
   const avatars = createQuery(() => queries.avatars());
   const owner = $derived(chief ? { kind: "chief" as const } : { kind: "manager" as const, id });
   let pointed = $state(false);
@@ -45,11 +45,11 @@
   onDestroy(() => head.dispose());
 </script>
 <div class="manager-card-slot">
-<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
+<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" class:marked data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+  <div class="identity" class:marked onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
-      <span class="item-title" class:marked class:lit>{#if marked}<FeltAvatar {owner} size={40} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
+      <span class="item-title" class:marked class:lit>{#if marked}<FeltAvatar {owner} size={52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
       <ConversationSignalMark {signal} {conversationId} />
     </a>
   </div>
@@ -71,11 +71,10 @@
   :global(.board-workspace-shell--rail-hidden) .manager-card > :global(*) { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
   /* Every Manager, the Chief included, is one block with the same parts in the same order:
-     its header (the name alone, as one fill), then its Tickets as one list ordered by mark.
+     its header (one fill for the avatar and name), then its Tickets as one list ordered by mark.
      The header's fill runs the bubble's full width and meets its top: the bubble's 12px corners
      at the top, 8px at the bottom over the list, 12px all round when the card shows no rows.
-     Its name keeps the rows' left edge (the 4px inset plus --rail-pad). Row fills stand 4px
-     inside the bubble. */
+     Row fills stand 4px inside the bubble. */
   /* The bubble holds its last row about 14px from its bottom edge (owner): the fills' 4px inset
      plus 6px. A card with no rows ends at its header. Animate that padding as Focus changes. */
   @property --rail-focus-ticket-padding { syntax:"<length>"; inherits:false; initial-value:10px; }
@@ -90,12 +89,12 @@
      It rests dim unless it needs the person (an unread message for them); the pointer on its
      header, keyboard focus on it, or its own page open brings it to full brightness. */
   .item-title { grid-column:1; min-width:0; overflow-wrap:anywhere; font-size:var(--type-rail-title); font-weight:var(--weight-title); line-height:var(--rail-title-line); letter-spacing:-0.014em; color:var(--rail-tone-title); transition:color var(--motion-fast) var(--motion-ease); }
-  /* The avatar (Felt 2): 40 px before the name, centred on the header, which grows to 52 px
-     (6 px above and below). A wrapped name stays in its own column, clear of the avatar. */
-  .identity.marked { padding-block:var(--button-gap); }
-  .identity.marked .item-head { min-height:var(--page-ring-size); align-items:center; }
+  /* Compact: 12 px to the canvas, then 52 px and an 8 px gap to the name. */
+  .manager-card:not(.bare) .identity { margin-bottom:var(--rail-bubble-pad); }
+  .identity.marked { padding-block:var(--rail-bubble-pad); padding-inline-start:var(--space-3); }
+  .identity.marked .item-head { align-items:center; }
   .identity.marked .item-head > :global(.conversation-signal-marks) { align-self:center; }
-  .item-title.marked { display:grid; grid-template-columns:var(--page-ring-size) minmax(0,1fr); column-gap:var(--space-2); align-items:center; }
+  .item-title.marked { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2); align-items:center; }
   .item-title :global(.rail-avatar) { opacity:.94; transition:opacity var(--motion-base); }
   /* The name and its avatar light together: an unread message for you, the pointer on its
      header, keyboard focus on it, or its own page open. */

@@ -145,10 +145,26 @@ function glance() {
     wait = setTimeout(glance, drift * 2);
   }, drift * (2.5 + Math.random()));
 }
+// A scroll can put a different card under a stationary pointer.
+let railPointer: { x: number; y: number } | null = null;
+function leaveRailOnTouch(event: PointerEvent) {
+  if (event.pointerType === "touch" && railPointer) { railPointer = null; rest(); }
+}
+function followRail() {
+  if (!railPointer || editor || drag || reduced()) return;
+  const { x, y } = railPointer;
+  follow(document.elementFromPoint(x, y), x, y);
+}
+
 /** The avatar under the pointer follows it: the one in the hovered row, or the editor's. */
 function onPointer(e: PointerEvent) {
-  if (reduced() || (e.pointerType === "touch" && !drag)) return;
+  if (e.pointerType === "touch" && !drag) { leaveRailOnTouch(e); return; }
+  if (reduced()) return;
   const target = e.target instanceof Element ? e.target : null;
+  railPointer = target?.closest("[data-active-work-scroll]") ? { x: e.clientX, y: e.clientY } : null;
+  follow(target, e.clientX, e.clientY);
+}
+function follow(target: Element | null, x: number, y: number) {
   const canvas = target?.closest("[data-avatar-gaze]")?.querySelector<HTMLCanvasElement>("canvas[data-felt]");
   const o = drag ?? editor?.hero ?? (canvas ? avatars.get(canvas) : undefined);
   if (attentive && o !== attentive) { point(attentive); attentive = null; }
@@ -157,10 +173,10 @@ function onPointer(e: PointerEvent) {
   attentive = o;
   if (editor) glance();
   const r = drag?.bounds ?? (editor ? editor.hero.bounds : null) ?? o.el.getBoundingClientRect();
-  attend(o, r, e.clientX, e.clientY);
+  attend(o, r, x, y);
 }
 function suspend() {
-  drag = null; rest();
+  railPointer = null; drag = null; rest();
   for (const o of avatars.values()) still(o);
   cancelAnimationFrame(frame); frame = 0;
 }
@@ -168,15 +184,22 @@ function install() {
   if (installed) return;
   installed = true;
   visibility = new IntersectionObserver((entries) => {
+    let enteredRail = false;
     for (const item of entries) {
       const o = avatars.get(item.target as HTMLCanvasElement);
       if (!o) continue;
       o.visible = item.isIntersecting;
       if (!o.visible) still(o);
+      else if (o.role === "mini") enteredRail = true;
     }
+    if (enteredRail) followRail();
   });
+  document.addEventListener("scroll", (event) => {
+    if (railPointer && event.target instanceof Element && event.target.matches("[data-active-work-scroll]")) followRail();
+  }, { capture: true, passive: true });
+  document.addEventListener("pointerdown", leaveRailOnTouch, { passive: true });
   document.addEventListener("pointermove", onPointer, { passive: true });
-  document.documentElement.addEventListener("pointerleave", () => { if (!drag) { rest(); point(editor?.hero); glance(); } });
+  document.documentElement.addEventListener("pointerleave", () => { railPointer = null; if (!drag) { rest(); point(editor?.hero); glance(); } });
   motionOff().addEventListener("change", () => { suspend(); glance(); });
   document.addEventListener("visibilitychange", () => { suspend(); glance(); });
   window.addEventListener("blur", suspend);

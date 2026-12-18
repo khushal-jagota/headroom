@@ -150,12 +150,37 @@ export function canvasPixels(px: number): number {
   // A page rendered on the server has no device yet; it paints after it mounts.
   return px > 80 ? EDGE : Math.ceil(px * min(3, max(2, globalThis.devicePixelRatio ?? 2)));
 }
+// Only active sidebar cards use mini. Measure the cutout at rest once per character
+// and resolution. Keep that offset through every tilt, glance and color change.
+const railOffsets = new Map<string, number>();
+function railOffset(ctx: CanvasRenderingContext2D, px: number, look: FeltLook) {
+  const size = ctx.canvas.width, key = `${look.character}:${size}`;
+  const cached = railOffsets.get(key);
+  if (cached !== undefined) return cached;
+  ctx.save();
+  ctx.translate(size / 2, size / 2);
+  ctx.scale(size / 100, size / 100);
+  felt(ctx, px, "mini", look, restingPose(), false);
+  ctx.restore();
+  const data = ctx.getImageData(0, 0, size, size).data;
+  let left = size;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] > 40) left = min(left, (i >> 2) % size);
+  }
+  const offset = Math.round(4 * size / px) - left;
+  railOffsets.set(key, offset);
+  ctx.clearRect(0, 0, size, size);
+  return offset;
+}
+
 /** Paints a look in a pose. Returns false while the artwork is still loading. */
 export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose()): boolean {
   if (!feltReady(look.character)) return false;
   sampleTokens();
   const ctx = el.getContext("2d")!, size = el.width;
-  ctx.save(); ctx.clearRect(0, 0, size, size); ctx.translate(size / 2, size / 2);
+  ctx.clearRect(0, 0, size, size);
+  const offset = role === "mini" ? railOffset(ctx, px, look) : 0;
+  ctx.save(); ctx.translate(size / 2 + offset, size / 2);
   const scale = size / 100 * (1 - .024 * pose.hit);
   ctx.scale(scale, scale);
   if (pose.progress < 1) { const t = 1 - pose.progress; ctx.translate(0, t * 2); ctx.rotate(-.05 * t); }
