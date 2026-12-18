@@ -24,15 +24,16 @@ struct LoadErrorView: View {
     }
 }
 
-/// A read error that takes the place of one row: the reason cut to one line, then Try again.
-/// It is as tall as a plain row, so the rows below it stay where they were. VoiceOver and Copy
+/// A read error that takes the place of one row: the reason cut to `lines`, then Try again.
+/// It fits the row it replaces, so the rows below it stay where they were. VoiceOver and Copy
 /// carry the whole reason.
 struct RowLoadError: View {
     let message: String
+    var lines = 1
     let retry: () async -> Void
     var body: some View {
         HStack(spacing: PanelsTheme.Space.md) {
-            Text(message).lineLimit(1).textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+            Text(message).lineLimit(lines).textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Borderless, so a tap on the reason does not retry.
             ScreenRetryButton(retry: retry).buttonStyle(.borderless).fixedSize()
@@ -42,7 +43,8 @@ struct RowLoadError: View {
 }
 
 /// A first read's place: the spinner while it reads, then its error in the same space if it
-/// fails. The spinner stays laid out underneath, so nothing below it moves.
+/// fails. The spinner stays laid out underneath, so nothing below it moves. The spinner and its
+/// label are two lines tall, so the reason may use two lines.
 struct ReadPlaceholder: View {
     let label: String
     let error: String?
@@ -52,7 +54,7 @@ struct ReadPlaceholder: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(error == nil ? 1 : 0)
             .accessibilityHidden(error != nil)
-            .overlay { if let error { RowLoadError(message: error, retry: retry) } }
+            .overlay { if let error { RowLoadError(message: error, lines: 2, retry: retry) } }
     }
 }
 
