@@ -4,6 +4,7 @@ import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
 import { refreshScreen } from '../resourceVersions/refresh';
+import { indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
 export const recoveredDrafts = writable<RecoveredDraft[]>([]);
@@ -183,12 +184,13 @@ export function startUpdateHandoff(): () => void {
   document.addEventListener('change', save, true);
   capture = snapshot;
   window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__panelsPrepareScreenReplacement = async () => {
-    try { await prepareUpdateScreenReplacement(); return true; } catch { return false; }
+  window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+    try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
 }
-export async function prepareUpdateScreenReplacement(): Promise<void> {
+/** `restart`: the Mac app restarts next, and session storage does not survive that. */
+export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
   replacing = true;
   noteUpdateRefusal('screens_outdated');
   try {
@@ -196,12 +198,17 @@ export async function prepareUpdateScreenReplacement(): Promise<void> {
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;
+    if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
   } catch (error) { cancelUpdateScreenReplacement(); throw error; }
 }
 
 /** Restore files before their composer mounts; admission reconciliation runs later. */
 export async function restoreUpdateHandoff(): Promise<void> {
+  // A Mac app restart left its session's edits here. They return before anything reads them.
+  if (typeof indexedDB !== 'undefined')
+    await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
+      console.warn('Panels could not restore edits after the restart', error));
   const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
   await restoreAttachmentUpdateHandoff([]);
 }
-declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: () => Promise<boolean> } }
+declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }

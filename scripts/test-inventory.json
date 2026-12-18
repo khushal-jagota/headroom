@@ -98,7 +98,7 @@
     "cases": {
       "desktop_app.spec.ts :: a link in a message opens in the browser, and a page of the connected server opens in the app": "Prove the Electron bridge opens a message's external URL outside the app and a same-home page inside it.",
       "desktop_app.spec.ts :: setup works offline, and the app keeps an address and window place": "Prove actual Electron setup boots offline and durably restores the server address and window placement.",
-      "desktop_app.spec.ts :: the app reopens with the last session, marks it until the server replaces it, and drops it for another server": "Prove Electron restores the last session and then invalidates it on replacement or a different server.",
+      "desktop_app.spec.ts :: the app reopens with the last session, marks it until the server replaces it, and drops it for another server": "Prove Electron restores the last session and an update's kept draft across a restart, then invalidates the session on replacement or a different server.",
       "desktop_app.spec.ts :: the native side shows a notification from the server, and a click opens its place": "Prove a native desktop notification crosses from the server to the OS bridge and click routes its place.",
       "desktop_app.spec.ts :: the screens reach the server through the app, and links leave it": "Prove Electron's renderer reaches the live server through the app and sends external links to the OS.",
       "screens_delivery.spec.ts :: server screens swap fixed-name assets and recover from an unready copy": "Prove the Electron renderer invalidates a reused native asset name and recovers from an unready screen copy."

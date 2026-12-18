@@ -35,7 +35,7 @@ import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindow
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
-import { DESKTOP_UPDATE_HOST, DESKTOP_UPDATE_URL } from './updates/configuration';
+import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_HOST, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
@@ -185,7 +185,7 @@ async function openUpdatePage(): Promise<void> {
       updateBackdrop = picture.isEmpty() ? null : `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
     } catch (error) { console.warn('Desktop update backdrop:', error); }
   }
-  if (!await prepareScreenReplacement()) {
+  if (!await prepareScreenReplacement(true)) {
     updateBackdrop = null;
     void dialog.showMessageBox({
       type: 'warning',
@@ -204,15 +204,74 @@ function withUpdatedMark(url: string): string {
   return next.href;
 }
 
-async function prepareScreenReplacement(): Promise<boolean> {
+/** Pause edits and save them. `restart`: the Mac app may restart next, so the screens also keep a
+ *  copy that outlives their session. */
+async function prepareScreenReplacement(restart = false): Promise<boolean> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return true;
   try {
-    return await window.webContents.executeJavaScript('window.__panelsPrepareScreenReplacement?.()') !== false;
+    const options = restart ? '{ restart: true }' : '';
+    return await window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`) !== false;
   } catch (error) {
     console.warn('Desktop screen handoff:', error);
     return false;
   }
+}
+
+async function cancelScreenReplacement(): Promise<void> {
+  const window = mainWindow;
+  if (!window || !isScreensDocument(window.webContents.getURL())) return;
+  try {
+    await window.webContents.executeJavaScript('window.__panelsCancelScreenReplacement?.()');
+  } catch (error) { console.warn('Desktop screen handoff cancellation:', error); }
+}
+
+/** One check of the server's update status. A confirmation from any device, this Mac included,
+ *  starts the Mac part of that update. The check runs with the screen check and after a wake, so a
+ *  Mac that was asleep or away from the server picks up the confirmation once it answers again. */
+let confirmationCheck: Promise<void> | null = null;
+let protectionDialogOpen = false;
+let protectAgainAt = 0;
+function checkConfirmedUpdate(): void {
+  const address = serverAddress();
+  if (!shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
+  confirmationCheck = (async () => {
+    let status;
+    try { status = await desktopUpdateServer(address).status(new AbortController().signal); }
+    catch { return; } // The next check asks again.
+    if (address !== serverAddress()) return;
+    let paused = false;
+    const result = await updateRun.adopt(status, async () => {
+      paused = true;
+      return prepareScreenReplacement(true);
+    });
+    if (result === 'adopted') {
+      if (mainWindow && !mainWindow.isDestroyed()) openWindow(DESKTOP_UPDATE_URL);
+      return;
+    }
+    if (paused) await cancelScreenReplacement();
+    if (result === 'unprotected') await offerProtectionRetry();
+  })().catch(error => console.warn('Desktop update confirmation:', error))
+    .finally(() => { confirmationCheck = null; });
+}
+
+/** The workspace stays open with its edits. The update waits until Panels can save them. */
+async function offerProtectionRetry(): Promise<void> {
+  protectionDialogOpen = true;
+  let response = 1;
+  try {
+    ({ response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Panels could not save your edits for the update.',
+      detail: 'Your work stays open. The Mac app updates after Panels saves it.',
+      buttons: ['Try Again', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    }));
+  } finally { protectionDialogOpen = false; }
+  if (response === 0) checkConfirmedUpdate();
+  else protectAgainAt = Date.now() + BLOCKED_RETRY_MS;
 }
 
 function returnFromUpdate(updated = false): void {
@@ -499,6 +558,7 @@ void app.whenReady().then(async () => {
     const resumedAt = Date.now();
     const contents = mainWindow?.webContents;
     if (contents && isScreensDocument(contents.getURL())) contents.send(RESUME_CHANNEL, resumedAt);
+    checkConfirmedUpdate();
   });
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
@@ -513,14 +573,8 @@ void app.whenReady().then(async () => {
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
-    prepareActivation: prepareScreenReplacement,
-    cancelActivation: async () => {
-      const window = mainWindow;
-      if (!window || !isScreensDocument(window.webContents.getURL())) return;
-      try {
-        await window.webContents.executeJavaScript('window.__panelsCancelScreenReplacement?.()');
-      } catch (error) { console.warn('Desktop screen handoff cancellation:', error); }
-    },
+    prepareActivation: () => prepareScreenReplacement(),
+    cancelActivation: cancelScreenReplacement,
     request: (path, signal) => {
       const url = new URL(path, SCREENS_URL);
       return forward(new Request(url, { signal }), url);
@@ -554,7 +608,11 @@ void app.whenReady().then(async () => {
     return first;
   });
   startingFirstWindow = false;
-  screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
+  screenInterval = setInterval(() => {
+    void screens.check();
+    checkConfirmedUpdate();
+  }, SCREEN_CHECK_INTERVAL_MS);
+  checkConfirmedUpdate();
   screenInterval.unref();
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.

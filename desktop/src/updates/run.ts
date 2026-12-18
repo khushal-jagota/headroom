@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
-import { UpdateConnectionError, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
+import { UpdateConnectionError, type Adoption, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
 import { installedAtLeast, serverUpdateNotice } from './logic';
 import { CONFIRMATION_MAX_AGE_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
@@ -27,7 +27,15 @@ export function desktopUpdateRun({
   let result: { address: string | null; value: DesktopUpdateResult } | null = null;
   let offerRequest = 0;
   let serverAnswers = false;
+  let adopting = false;
   let operation = new AbortController();
+
+  // A failed write only risks a second adoption, which starts no second server install.
+  function markHandled(at: string | null, attemptId: string): void {
+    if (!at) return;
+    try { store.markHandled(at, attemptId); }
+    catch (error) { console.warn('Could not record the handled update', error); }
+  }
 
   function show(next: DesktopUpdateView): void {
     view = next;
@@ -43,6 +51,7 @@ export function desktopUpdateRun({
 
   function clear(record: ConfirmedUpdate, completed = false): void {
     const attemptId = record.server?.receipt;
+    if (attemptId) markHandled(record.address, attemptId);
     result = attemptId ? {
       address: record.address,
       value: { attemptId, completedAt: completed ? Date.now() : null },
@@ -74,7 +83,8 @@ export function desktopUpdateRun({
     const record = store.load(address());
     if (!record) return;
     const age = Date.now() - record.savedAt;
-    const expired = age < 0 || age >= CONFIRMATION_MAX_AGE_MS || Date.parse(record.server?.deadline ?? '') <= Date.now();
+    const expired = age < 0 || age >= CONFIRMATION_MAX_AGE_MS ||
+      Date.parse(record.server?.expiresAt ?? record.server?.deadline ?? '') <= Date.now();
     const installed = !!record.macTarget && installedAtLeast(installedVersion, record.macTarget);
     if (expired || installed) {
       clear(record, installed && !expired);
@@ -116,6 +126,7 @@ export function desktopUpdateRun({
       target.receipt = receipt.attempt_id;
       target.deadline = receipt.deadline_at;
       store.save(record);
+      markHandled(record.address, receipt.attempt_id);
     }
     return receipt;
   }
@@ -251,6 +262,57 @@ export function desktopUpdateRun({
     }
   }
 
+  /**
+   * A confirmation on the iPhone, in a browser or in this app covers this Mac app too. The server
+   * records it on the attempt. The Mac app runs each one once per server, with the receipt it
+   * already has, so it sends no install request and needs no second press.
+   */
+  async function adopt(current: DesktopServerStatus, protect: () => Promise<boolean>): Promise<Adoption> {
+    const at = address();
+    const attempt = current.attempt;
+    const confirmation = attempt?.confirmation;
+    if (!at || adopting || !attempt || confirmation?.mac !== true) return 'ignored';
+    // An expired or failed attempt starts nothing. A retry is a new attempt with its own confirmation.
+    if (!(Date.parse(confirmation.expires_at) > Date.now()) || attempt.state === 'failed') return 'ignored';
+    // A server that runs neither build moved on to another update.
+    const superseded = attempt.state === 'done' ? current.app_sha !== attempt.to_sha
+      : current.app_sha !== attempt.from_sha && current.app_sha !== attempt.to_sha;
+    if (superseded || store.handled(at) === attempt.attempt_id) return 'ignored';
+    // A run in progress owns the update. Only a failed run gives way to a newer confirmation.
+    if (run && (!run.failure || run.server?.receipt === attempt.attempt_id)) return 'ignored';
+    adopting = true;
+    try {
+      // After the server finished, a Mac app with no newer release has nothing to restart for.
+      // A failed check still adopts, so the run names the failure and offers its retry.
+      if (attempt.state === 'done' && await checkMac().catch(() => true) === false) {
+        markHandled(at, attempt.attempt_id);
+        return 'ignored';
+      }
+      if (!await protect()) return 'unprotected';
+      if (address() !== at || (run && !run.failure)) return 'ignored';
+      if (run) clear(run);
+      operation.abort();
+      operation = new AbortController();
+      status = current;
+      serverAnswers = true;
+      run = {
+        version: 1, savedAt: Date.now(), address: at, retryStep: null, step: 'server', macTarget: null, failure: null,
+        server: {
+          from: attempt.from_sha, to: attempt.to_sha, priorAttempt: null,
+          receipt: attempt.attempt_id, deadline: attempt.deadline_at, expiresAt: confirmation.expires_at,
+          machines: confirmation.machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
+          ...(confirmation.minimum_bridge_version === null ? {} : { minimumBridge: confirmation.minimum_bridge_version }),
+        },
+      };
+      markHandled(at, attempt.attempt_id);
+      try { store.save(run); }
+      catch (error) { console.warn('Could not save the adopted update', error); }
+      changed();
+      void begin(run, 'resume');
+      return 'adopted';
+    } finally { adopting = false; }
+  }
+
   function stop(): void {
     operation.abort();
     operation = new AbortController();
@@ -264,6 +326,7 @@ export function desktopUpdateRun({
     result: () => result?.address === address() ? result.value : null,
     resume: () => { if (run) void begin(run, 'resume'); },
     view: () => view,
+    adopt,
     loadOffer: async () => {
       if (run) return;
       const request = ++offerRequest;
