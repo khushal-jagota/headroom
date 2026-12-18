@@ -66,6 +66,7 @@ fileprivate struct ResourceDecoder: Sendable {
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
     @ObservationIgnored var acceptedDeadline: Double?
+    @ObservationIgnored var expiredResponses = 0
     @ObservationIgnored var probeGeneration = 0
     @ObservationIgnored var targetStamp: (String, String)?
     @ObservationIgnored var fallback: Task<Void, Never>?
@@ -199,7 +200,17 @@ struct ResourceCacheEnvelope: Codable {
     var started: Bool { entry.lastAttempt >= since || entry.data != nil || entry.failure != nil }
 }
 
+struct ResourceDeadlineClock: Sendable {
+    let now: @MainActor () -> Date
+    let sleepUntil: @MainActor (Date) async throws -> Void
+
+    static let system = ResourceDeadlineClock(now: { Date() }, sleepUntil: { date in
+        try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+    })
+}
+
 @MainActor final class ResourceOwner {
+    private let deadlineClock: ResourceDeadlineClock
     private var api: APIClient
     private var serverIdentity: String
     private let cacheStore: LocalStore
@@ -225,7 +236,9 @@ struct ResourceCacheEnvelope: Codable {
     private var wake: Task<Void, Never>?
     private var changes: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
-    init(api: APIClient, transport: ResourceTransport = .live, cacheStore: LocalStore = .shared) {
+    init(api: APIClient, transport: ResourceTransport = .live, cacheStore: LocalStore = .shared,
+         deadlineClock: ResourceDeadlineClock = .system) {
+        self.deadlineClock = deadlineClock
         self.api = api; self.serverIdentity = LocalStore.server(api.baseURL); self.transport = transport; self.cacheStore = cacheStore
     }
     var server: String { serverIdentity }
@@ -358,7 +371,7 @@ struct ResourceCacheEnvelope: Codable {
         for task in scheduledReads.values { task.cancel() }; scheduledReads = [:]
         for entry in entries.values {
             entry.generation += 1; entry.task?.cancel(); entry.task = nil
-            entry.deadline?.cancel(); entry.deadline = nil; entry.nextRefreshAt = nil; entry.isStale = true
+            cancelDeadline(entry); entry.isStale = true
             entry.restoring?.cancel(); entry.restoring = nil
             entry.fallback?.cancel(); entry.fallback = nil
         }
@@ -519,7 +532,7 @@ struct ResourceCacheEnvelope: Codable {
     }
     fileprivate func release(_ entry: ResourceEntry) {
         entry.demands = max(0, entry.demands - 1); entry.lastUsed = Date()
-        if entry.demands == 0 { entry.fallback?.cancel(); entry.fallback = nil; supersede(entry); entry.deadline?.cancel(); entry.deadline = nil; entry.nextRefreshAt = nil }
+        if entry.demands == 0 { entry.fallback?.cancel(); entry.fallback = nil; supersede(entry); cancelDeadline(entry) }
         evict()
     }
     fileprivate func refresh(_ entry: ResourceEntry, automatic: Bool = false) async {
@@ -529,6 +542,10 @@ struct ResourceCacheEnvelope: Codable {
         let task = Task { [weak self] in
             guard let self else { return }
             guard expected == generation, readGeneration == entry.generation, !Task.isCancelled else { return }
+            // Retire this read before a due timer can join it instead of starting the next read.
+            defer {
+                if expected == generation, readGeneration == entry.generation { entry.task = nil }
+            }
             entry.lastAttempt = fallbackNow
             for attempt in 0..<2 {
                 do {
@@ -584,6 +601,7 @@ struct ResourceCacheEnvelope: Codable {
                     }
                     if changed { entry.acceptedDeadline = processed.0.values.compactMap(\.deadline).min() }
                     if let deadline = entry.acceptedDeadline { schedule(entry, at: deadline) }
+                    else if entry.deadline != nil { cancelDeadline(entry) }
                     for type in entry.decoders.keys where entry.decoded[type] == nil { decodeRetained(entry, type: type) }
                     return
                 } catch {
@@ -605,9 +623,6 @@ struct ResourceCacheEnvelope: Codable {
         }
         entry.task = task
         await task.value
-        if expected == generation, readGeneration == entry.generation {
-            entry.task = nil
-        }
     }
     /// Revisions are opaque (including JSON dependency tokens). A confirmation probe
     /// distinguishes a body newer than the earlier probe from an obsolete body.
@@ -628,13 +643,35 @@ struct ResourceCacheEnvelope: Codable {
         }
         return true
     }
-    fileprivate func schedule(_ entry: ResourceEntry, at timestamp: Double) {
-        guard entry.demands > 0, timestamp > Date().timeIntervalSince1970, entry.nextRefreshAt != timestamp else { return }
-        entry.nextRefreshAt = timestamp; entry.deadline?.cancel()
+    private func cancelDeadline(_ entry: ResourceEntry) {
+        entry.deadline?.cancel()
+        entry.deadline = nil
+        entry.nextRefreshAt = nil
+        entry.expiredResponses = 0
+    }
+
+    private func schedule(_ entry: ResourceEntry, at timestamp: Double) {
+        guard entry.demands > 0 else { return }
+        let now = deadlineClock.now()
+        let wake: Date
+        if timestamp <= now.timeIntervalSince1970 {
+            // A response can cross midnight in transit. Persistent clock skew must not spin.
+            entry.isStale = true
+            entry.invalidated = true
+            let delay = entry.expiredResponses == 0 ? 0 : ResourceLimits.retrySeconds(entry.expiredResponses)
+            entry.expiredResponses += 1
+            wake = now.addingTimeInterval(delay)
+        } else {
+            entry.expiredResponses = 0
+            guard entry.nextRefreshAt != timestamp else { return }
+            wake = Date(timeIntervalSince1970: timestamp)
+        }
+        entry.nextRefreshAt = wake.timeIntervalSince1970
+        entry.deadline?.cancel()
         let expected = generation
-        entry.deadline = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0, timestamp - Date().timeIntervalSince1970))) } catch { return }
-            guard let self, expected == generation, entry.demands > 0 else { return }
+        entry.deadline = Task { [weak self, deadlineClock] in
+            do { try await deadlineClock.sleepUntil(wake) } catch { return }
+            guard let self, !Task.isCancelled, expected == generation, entry.demands > 0 else { return }
             entry.nextRefreshAt = nil; entry.isStale = true; entry.invalidated = true; await refresh(entry)
         }
     }
