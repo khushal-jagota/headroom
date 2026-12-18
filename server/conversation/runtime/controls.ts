@@ -1130,6 +1130,7 @@ export async function await_late_steer(
       recording_receipt: null,
       delivery_uncertain: false,
       system_generated: payload.sender === null,
+      step_decisions: payload.step_decisions,
     },
     [],
   );

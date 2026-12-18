@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from '../../../lib/conversation/diagnosticExpiry';
   import UserMessage from '../UserMessage.svelte';
+  import WorkerStepMessage from '../WorkerStepMessage.svelte';
   import SkeletonRegion from '../../SkeletonRegion.svelte';
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
   import { rowForBody } from '../../../lib/conversation/view/presentation';
@@ -28,7 +29,8 @@
   $effect(()=>{if(item && body) { reader.textBodyReady(item.key, row && 'content' in row ? row.content : []); }});
 </script>
 <SkeletonRegion shape="block" loading={!prompt&&!local&&!error} loadingText="Loading conversation detail…">
-  {#if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
+  {#if prompt?.kind === 'prompt' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
+  {:else if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
 </SkeletonRegion>
 <style>
   /* A message that did not load says so in the quiet note voice, where the message would be. */

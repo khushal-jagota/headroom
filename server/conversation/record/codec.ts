@@ -103,6 +103,30 @@ function promptFields(stored: ObjectValue) {
     }),
   };
 }
+function step_decisions(stored: ObjectValue): E.StepDecision[] {
+  if (stored.step_decisions === undefined) return [];
+  return sequence(stored, 'step_decisions').map((value) => {
+    const fields = object(value, 'step decision must be an object');
+    const decided_by = principal(fields, 'decided_by');
+    if (decided_by === null) throw new Error('decided_by must be a principal');
+    const attachment_count = optionalNumber(fields, 'attachment_count', true) ?? 0;
+    if (attachment_count < 0) throw new Error('attachment_count must not be negative');
+    return {
+      decision: choice(
+        text(fields, 'decision'),
+        { approve: 'approve', send_back: 'send_back' } as const,
+        'StepDecision',
+      ),
+      field_label: text(fields, 'field_label'),
+      proposal_id: optionalNumber(fields, 'proposal_id', true),
+      decided_by,
+      decided_by_label: text(fields, 'decided_by_label'),
+      note: optionalText(fields, 'note'),
+      attachment_count,
+      worker_text: text(fields, 'worker_text'),
+    };
+  });
+}
 function mode(stored: ObjectValue) {
   const value = text(stored, 'mode');
   return value === 'run_when_free'
@@ -269,6 +293,7 @@ export function conversation_event_payload_from_canonical_json(
         reconciles_sequence: optionalNumber(stored, 'reconciles_sequence', true),
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -286,6 +311,7 @@ export function conversation_event_payload_from_canonical_json(
         ...promptFields(stored),
         mode: mode(stored),
         failure_detail: optionalText(stored, 'failure_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_discarded':
       return new E.PromptDiscardedEventPayload({
@@ -551,6 +577,21 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+            }
+          : {}),
+        ...((payload.kind === 'prompt' || payload.kind === 'prompt_delivery_uncertain') &&
+        payload.step_decisions.length
+          ? {
+              step_decisions: payload.step_decisions.map((decision) => ({
+                decision: decision.decision,
+                field_label: decision.field_label,
+                proposal_id: decision.proposal_id,
+                decided_by: { kind: decision.decided_by.kind, id: decision.decided_by.id },
+                decided_by_label: decision.decided_by_label,
+                note: decision.note,
+                attachment_count: decision.attachment_count,
+                worker_text: decision.worker_text,
+              })),
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'

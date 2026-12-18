@@ -2,7 +2,7 @@
  "page:focus:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -515,39 +515,6 @@
    },
    {
     "kind": "row",
-    "key": "e27",
-    "row_kind": "message_to_agent",
-    "order": {
-     "sequence": 27,
-     "slot": 0
-    },
-    "source_sequence": 27,
-    "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
-    "turn_key": "turn:e1",
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "message_to_agent",
-      "content": [
-       {
-        "piece": "text",
-        "text": "Holding the PR"
-       }
-      ],
-      "recipient": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "delivery_failure": null
-     }
-    }
-   },
-   {
-    "kind": "row",
     "key": "e30",
     "row_kind": "prompt_refused",
     "order": {
@@ -611,41 +578,6 @@
        "kind": "owner",
        "id": "owner"
       }
-     }
-    }
-   },
-   {
-    "kind": "row",
-    "key": "e33",
-    "row_kind": "prompt",
-    "order": {
-     "sequence": 33,
-     "slot": 0
-    },
-    "source_sequence": 33,
-    "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
-    "turn_key": null,
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "prompt",
-      "content": [
-       {
-        "piece": "text",
-        "text": "From chief"
-       }
-      ],
-      "sender_label": "Chief",
-      "sender": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "mode": "queue",
-      "sent_at_unix_milliseconds": 1000
      }
     }
    },
@@ -859,16 +791,95 @@
     "folded_message_count": 0,
     "latest_message_key": null,
     "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 143000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 4615,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
  "page:focus:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -1381,39 +1392,6 @@
    },
    {
     "kind": "row",
-    "key": "e27",
-    "row_kind": "message_to_agent",
-    "order": {
-     "sequence": 27,
-     "slot": 0
-    },
-    "source_sequence": 27,
-    "sender_message_id": null,
-    "changed_through_sequence": 27,
-    "created_at": 126,
-    "turn_key": "turn:e1",
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "message_to_agent",
-      "content": [
-       {
-        "piece": "text",
-        "text": "Holding the PR"
-       }
-      ],
-      "recipient": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "delivery_failure": null
-     }
-    }
-   },
-   {
-    "kind": "row",
     "key": "e30",
     "row_kind": "prompt_refused",
     "order": {
@@ -1477,41 +1455,6 @@
        "kind": "owner",
        "id": "owner"
       }
-     }
-    }
-   },
-   {
-    "kind": "row",
-    "key": "e33",
-    "row_kind": "prompt",
-    "order": {
-     "sequence": 33,
-     "slot": 0
-    },
-    "source_sequence": 33,
-    "sender_message_id": "m-Fromchief",
-    "changed_through_sequence": 33,
-    "created_at": 132,
-    "turn_key": null,
-    "work_group_key": null,
-    "fold_rule": "never",
-    "body": {
-     "kind": "inline",
-     "value": {
-      "kind": "prompt",
-      "content": [
-       {
-        "piece": "text",
-        "text": "From chief"
-       }
-      ],
-      "sender_label": "Chief",
-      "sender": {
-       "kind": "chief",
-       "id": "chief"
-      },
-      "mode": "queue",
-      "sent_at_unix_milliseconds": 1000
      }
     }
    },
@@ -1725,16 +1668,95 @@
     "folded_message_count": 0,
     "latest_message_key": null,
     "is_latest": true
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 143000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 4615,
+  "body_bytes": 5258,
   "older": null,
   "newer": null
  },
  "page:focus:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1762,7 +1784,7 @@
  "page:focus:turn:turn:e33": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1776,7 +1798,7 @@
  "page:focus:turn:turn:e37": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1804,7 +1826,7 @@
  "page:focus:turn:turn:e42": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1818,7 +1840,7 @@
  "page:focus:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
@@ -1893,7 +1915,7 @@
  "page:focus:work_group:work:e38": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
@@ -1943,8 +1965,8 @@
   "rest": {
    "latest_happened": {
     "kind": "prompt",
-    "sender_label": "You",
-    "excerpt": "Fourth, still running"
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
@@ -2063,8 +2085,8 @@
   "rest": {
    "latest_happened": {
     "kind": "prompt",
-    "sender_label": "You",
-    "excerpt": "Fourth, still running"
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
@@ -2119,7 +2141,7 @@
  "page:full:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -3258,16 +3280,95 @@
       "to_owner": false
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 143000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 5486,
+  "body_bytes": 6451,
   "older": null,
   "newer": null
  },
  "page:full:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -4406,16 +4507,95 @@
       "to_owner": false
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e44",
+    "row_kind": "prompt",
+    "order": {
+     "sequence": 44,
+     "slot": 0
+    },
+    "source_sequence": 44,
+    "sender_message_id": "m-opener",
+    "changed_through_sequence": 44,
+    "created_at": 143,
+    "turn_key": "turn:e42",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "prompt",
+      "content": [
+       {
+        "piece": "text",
+        "text": "Khushal sent back the Plan proposal #2 with this note:\nShorter, please.\n\nChief approved the Wireframe proposal.\n\nWork ticket t_abc — the brief."
+       },
+       {
+        "piece": "image",
+        "stored_file_id": "f-img",
+        "media_type": "image/png",
+        "file_name": "shot.png",
+        "width": 1206,
+        "height": 2622
+       }
+      ],
+      "sender_label": "loop",
+      "sender": null,
+      "mode": "steer",
+      "sent_at_unix_milliseconds": 143000,
+      "worker_step": {
+       "decisions": [
+        {
+         "decision": "send_back",
+         "field_label": "Plan",
+         "decided_by": {
+          "kind": "owner",
+          "id": "owner"
+         },
+         "decided_by_label": "Khushal",
+         "note": "Shorter, please.",
+         "attachments": [
+          {
+           "piece": "image",
+           "stored_file_id": "f-img",
+           "media_type": "image/png",
+           "file_name": "shot.png",
+           "width": 1206,
+           "height": 2622
+          }
+         ],
+         "in_focus": true
+        },
+        {
+         "decision": "approve",
+         "field_label": "Wireframe",
+         "decided_by": {
+          "kind": "chief",
+          "id": "chief"
+         },
+         "decided_by_label": "Chief",
+         "note": null,
+         "attachments": [],
+         "in_focus": false
+        }
+       ],
+       "brief": "Work ticket t_abc — the brief.",
+       "brief_attachments": []
+      }
+     }
+    }
    }
   ],
-  "body_bytes": 5486,
+  "body_bytes": 6451,
   "older": null,
   "newer": null
  },
  "page:full:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -4485,7 +4665,7 @@
  "page:full:turn:turn:e33": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -4499,7 +4679,7 @@
  "page:full:turn:turn:e37": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -4527,7 +4707,7 @@
  "page:full:turn:turn:e42": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -4541,7 +4721,7 @@
  "page:full:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "work_group",
@@ -4616,7 +4796,7 @@
  "page:full:work_group:work:e38": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 7,
+  "projection_version": 8,
   "lens": "full",
   "scope": {
    "kind": "work_group",
@@ -4665,9 +4845,9 @@
   "waiting_messages_revision": 0,
   "rest": {
    "latest_happened": {
-    "kind": "agent_message",
-    "sender_label": null,
-    "excerpt": "Working on it"
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",
@@ -4785,9 +4965,9 @@
   "waiting_messages_revision": 0,
   "rest": {
    "latest_happened": {
-    "kind": "agent_message",
-    "sender_label": null,
-    "excerpt": "Working on it"
+    "kind": "prompt",
+    "sender_label": "loop",
+    "excerpt": "Khushal sent back the Plan proposal #2 with this note:"
    },
    "latest_turn": {
     "kind": "turn",

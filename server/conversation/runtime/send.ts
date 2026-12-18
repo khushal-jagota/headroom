@@ -142,6 +142,7 @@ async function send_owned(
     delivery_uncertain: false,
     system_generated: options.sender == null,
     reconciles_sequence: options.reconciles_sequence ?? null,
+    ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
   };
   const duplicate = await admit_sender(host, state, message);
   if (duplicate) {

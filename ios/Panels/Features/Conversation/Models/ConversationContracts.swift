@@ -138,6 +138,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     /// Who sent a prompt (null for Panels' own) and who a sent agent message went to.
     var sender: Principal? = nil
     var recipient: Principal? = nil
+    /// A prompt that opens or resumes a Ticket's Worker step: its decisions, then the brief.
+    var workerStep: WorkerStep? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
@@ -178,6 +180,24 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
+    struct WorkerStep: Equatable, Codable, Sendable {
+        let decisions: [StepDecision]
+        /// The opener's words after its decisions. Full shows them folded.
+        let brief: String
+        /// Pictures and files that belong to no shown decision, such as an old opener's.
+        let briefAttachments: [Piece]
+    }
+    /// A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note.
+    struct StepDecision: Equatable, Codable, Sendable {
+        let decision: String
+        let fieldLabel: String
+        let decidedBy: Principal
+        let decidedByLabel: String
+        let note: String?
+        let attachments: [Piece]
+        /// Focus shows the owner's decisions that carry a note.
+        let inFocus: Bool
+    }
     /// The owner, the Chief, a Manager, a Ticket, or Panels itself ("system").
     struct Principal: Equatable, Codable, Sendable { let kind: String; let id: String }
     struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }

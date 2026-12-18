@@ -24,7 +24,7 @@ Approve and Send it back both take the note and its files. The controls stay bel
 
 Approve and Send back submit the complete note with the exact visible proposal. The successful decision saves one attributed instruction for the Worker. A stale proposal fails without a success message. Retries keep the same decision identity and cannot duplicate the decision or its instruction.
 
-The conversation system delivers that instruction and shows it in Full history as a system message. It names the authenticated User, Chief, or Manager and the proposal. A busy Worker receives it through the existing queue. Queue admission does not prove receipt. Undelivered notes survive stage changes and restart. An uncertain delivery stops automatic replay. The existing explicit Worker Restart authorizes recovery, including another attempt when the previous delivery remains uncertain.
+The conversation system delivers that instruction as the start of the Worker's next opener. The opener records each decision: what was decided, on which field, by whom, and the note. The conversation shows each decision as its own row and folds the Worker brief after it. The owner's decisions with a note show in Focus and Full. Decisions by the Chief or a Manager, and decisions without a note, show in Full only. A busy Worker receives it through the existing queue. Queue admission does not prove receipt. Undelivered notes survive stage changes and restart. An uncertain delivery stops automatic replay. The existing explicit Worker Restart authorizes recovery, including another attempt when the previous delivery remains uncertain.
 
 Protected decision operations retain the exact command and its outcome with the Ticket transition. The receipt includes the submitted note. A lost response can be recovered without a second decision. A receipt proves the transition, not delivery of a note or guidance into a conversation. Send-back guidance and approval notes must fit the canonical limit before any receipt stores them. Receipt lookup reveals only the caller’s own operations. Unknown and other actors’ operations return the same supported absence. A new operation can change the Ticket, so submission refuses an unavailable identity without exposing its saved contents.
 
@@ -79,4 +79,4 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-18._

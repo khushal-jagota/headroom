@@ -604,7 +604,7 @@ import UniformTypeIdentifiers
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 43]
+                "coverage": ["through_sequence": 44]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
             model.beginTail()
@@ -622,12 +622,12 @@ import UniformTypeIdentifiers
         XCTAssertTrue(blocked.text.contains(try XCTUnwrap(blocked.body?.reason)))
         let task = try XCTUnwrap(model.rows.first { $0.body?.kind == "background_task_started" && $0.body?.taskStatus != nil })
         XCTAssertTrue(task.text.contains(try XCTUnwrap(task.body?.taskStatus)))
-        XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own })
-        XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
+        XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
+        XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
         // The corpus has no standalone tool call. A subagent uses that shape in both frames.
-        for (sequence, state) in [(44, "running"), (45, "completed")] {
-            let json = #"{"kind":"row","key":"e44","row_kind":"tool_call","order":{"sequence":44,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
+        for (sequence, state) in [(45, "running"), (46, "completed")] {
+            let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
             let delta = ConversationTailChanges(lens: "focus", fromSequence: sequence - 1, coverage: .init(throughSequence: sequence),
                 upserts: [agent], scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: [agent.key], removedKeys: [])],
@@ -636,6 +636,34 @@ import UniformTypeIdentifiers
             XCTAssertTrue(applied)
             XCTAssertEqual(model.rows.filter { $0.id == agent.key }.map { $0.body?.status }, [state])
         }
+    }
+
+    /// A Worker step opener draws each decision as its own line, with its note, and folds the
+    /// Worker brief. Focus keeps the owner's send-back with its note and picture; Full adds the
+    /// Chief's approval without a note, and the brief.
+    func testWorkerStepOpenerDrawsDecisionsAndFoldsTheBrief() throws {
+        let corpus = try conversationCorpus()
+        func opener(_ lens: ConversationLens) throws -> ConversationBody.WorkerStep {
+            let page = try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(
+                withJSONObject: try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"])))
+            return try XCTUnwrap(page.items.compactMap { $0.body?.value?.workerStep }.first)
+        }
+        let focus = ConversationItemPresentation.workerStep(try opener(.focus), lens: .focus)
+        XCTAssertEqual(focus.decisions.map(\.fieldLabel), ["Plan"])
+        XCTAssertNil(focus.brief, "Focus shows no Worker brief")
+        let decision = try XCTUnwrap(focus.decisions.first)
+        XCTAssertEqual(decision.note, "Shorter, please.")
+        XCTAssertEqual(decision.attachments.map(\.fileName), ["shot.png"])
+        let line = ConversationItemPresentation.stepDecision(decision, name: "Khushal")
+        XCTAssertEqual(line.label, "Sent back Plan")
+        XCTAssertEqual(line.preview, "by Khushal")
+        XCTAssertEqual(line.mark, .icon(.sendBack))
+        let full = ConversationItemPresentation.workerStep(try opener(.full), lens: .full)
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0, name: $0.decidedByLabel).label },
+                       ["Sent back Plan", "Approved Wireframe"])
+        XCTAssertNil(full.decisions.last?.note)
+        XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
+        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
     }
 
     /// Every page, item and status shape that the server writes now, from

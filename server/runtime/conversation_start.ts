@@ -39,6 +39,7 @@ import type {
   SendOptions,
 } from '../conversation/contracts.ts';
 import type { MessageContent } from '../conversation/message_content.ts';
+import type { StepDecision } from '../conversation/events.ts';
 import { resolve_conversation_start_request } from '../conversation/logic/conversation_start_resolution.ts';
 import { ensure_started_conversation_record } from '../conversation/record/data/store.ts';
 import type { Ticket } from '../tickets/contracts.ts';
@@ -384,6 +385,7 @@ interface MessageOptions {
   sender?: Principal | null;
   recipient?: Principal | null;
   recording_receipt?: NativeMessageOperation | null;
+  step_decisions?: readonly StepDecision[];
 }
 export interface TicketMessageOptions extends MessageOptions {
   /** Record a refusal as a conversation event; the sender is no longer waiting for it. */
@@ -408,6 +410,7 @@ function send_options(
     sender: options.sender,
     recipient: options.recipient,
     recording_receipt: options.recording_receipt,
+    ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
     ...(options.recording_receipt?.in_admission !== undefined
       ? { record_refusal: true }
       : record_refusal === undefined
