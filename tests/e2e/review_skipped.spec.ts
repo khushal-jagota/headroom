@@ -16,12 +16,9 @@ const CARD = `${FRONT} [data-review-ticket-card]`;
 const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
 
-/** The opacity of the final page's blue in the seams, or null when it is not drawn. */
-function finalBlue(page: Page): Promise<number | null> {
-  return page.evaluate(() => {
-    const sheet = document.querySelector('[data-seams-layer="final"] .stage-seam-sheet');
-    return sheet ? Number(getComputedStyle(sheet).opacity) : null;
-  });
+/** The strength the seams settle on (a mix token, lib/stage/seams.ts), or null before they draw. */
+function seamStrength(page: Page): Promise<string | null> {
+  return page.evaluate(() => (document.querySelector('[data-seams-layer="tint"] .stage-seam-sheet') as HTMLElement | null)?.dataset.seamMix ?? null);
 }
 
 async function waitingMessages(server: ServerHandle, count: number): Promise<string[]> {
@@ -77,7 +74,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(page.locator('[data-review-return="new"]')).toHaveCount(0);
   // Only skipped cards: the final page's blue is dimmed (--seam-final-idle).
-  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.45, 2);
+  await expect.poll(() => seamStrength(page)).toBe('--seam-final-idle');
   await shot('2-final-only-skipped');
 
   // The skipped pass holds the three, and "Review new" is not offered while nothing is new.
@@ -110,7 +107,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-return="new"]')).toHaveText('Review new');
   await expect(page.locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
   // A new card waits: the blue is stronger (--seam-final-new).
-  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.75, 2);
+  await expect.poll(() => seamStrength(page)).toBe('--seam-final-new');
   await shot('6-final-both-buttons');
   await page.locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);

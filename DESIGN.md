@@ -114,16 +114,21 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **The mark carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
   with a small rounded square in its project's colour, mixed into the ground the same way: at
   `--rail-mark-rest-mix` at rest, and at `--seam-hover-mix` while its name is lit.
-- **A move crossfades; it never pulses.** The new tint is drawn underneath and the old one fades
-  off the top over `--seam-crossfade`, never darker or brighter on the way.
+- **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
+  intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
+  No caller passes a timing, a fade or a pulse.
+- **Every change crossfades.** A new colour or strength is drawn underneath and the old one fades
+  off the top over `--seam-crossfade`, never darker or brighter on the way. The first paint and
+  reduced motion show at once.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
   pulses the seams in its project's colour up to `--seam-pulse-peak`. The first card after the base
   page, or one reached from another page, only crossfades. The count of cards left flashes, then
-  rests grey. The final page holds blue seams,
-  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, a field of
+  rests grey. The final page holds its blue mixed stronger into the seams,
+  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, and
+  reaches it with the same crossfade, from a card or from another page. It also holds a field of
   faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
   the phone too), and a cut-out square in one of five designed spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
