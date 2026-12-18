@@ -45,6 +45,26 @@ export interface UpdateAttemptView {
   interruption: UpdateInterruption | null;
   /** The installer tried to restore the previous release and could not verify it. */
   rollback_failed?: boolean;
+  /** The owner's confirmation that this attempt carries, or null for a historical attempt.
+   *  Older servers omit it. A Mac app acts only on an attempt that carries one. */
+  confirmation?: UpdateConfirmation | null;
+}
+/**
+ * What one owner confirmation covers: the server, the selected machines, and each Mac app.
+ * The target build is the attempt's `to_sha`.
+ */
+export interface UpdateConfirmation {
+  /** The device that confirmed, from its `X-Panels-Client` header, or null without one.
+   *  It names the device. It grants nothing. */
+  client: Pick<ClientIdentity, 'kind' | 'device_id' | 'version'> | null;
+  /** The confirmation covers each Mac app of this server. */
+  mac: boolean;
+  /** After this time no Mac app starts its update from the confirmation. */
+  expires_at: string;
+  /** The machines that the confirmation selected, with the build that each must reach. */
+  machines: readonly Pick<MachineUpdateState, 'machine_id' | 'target_build_id'>[];
+  /** The Mac app bridge that the target release needs, or null when the release names none. */
+  minimum_bridge_version: number | null;
 }
 
 /** One machine row on the update card, with the words for its state. */

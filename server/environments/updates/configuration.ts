@@ -14,3 +14,5 @@ export const PREVIOUS_APP_PREFIX = '.app-previous-';
 export const ATTEMPT_FILE_NAME = 'update-attempt.json';
 // The installer adapter owns its executable language and copied filename.
 export const ATTEMPT_OBSERVER_SECONDS = 0.25;
+// One confirmation covers each Mac app for this long. A Mac that reconnects later stays as it is.
+export const UPDATE_CONFIRMATION_SECONDS = 24 * 60 * 60;

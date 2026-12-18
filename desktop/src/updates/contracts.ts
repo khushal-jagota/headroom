@@ -44,6 +44,9 @@ export interface ConfirmedUpdate {
     deadline: string | null;
     machines: Pick<MachineUpdateState, 'machine_id' | 'target_build_id'>[];
     minimumBridge?: number;
+    /** A run taken from the server's record of a confirmation lasts until the confirmation expires,
+     *  which can be after the server's own deadline. */
+    expiresAt?: string;
   } | null;
   step: UpdateStep;
   macTarget: string | null;
@@ -55,7 +58,13 @@ export interface UpdateStore {
   load(address: string | null): ConfirmedUpdate | null;
   save(record: ConfirmedUpdate): void;
   clear(address: string | null): void;
+  /** The last server attempt that this Mac app ran or set aside, for each server. */
+  handled(address: string): string | null;
+  markHandled(address: string, attemptId: string): void;
 }
+
+/** What the app did with the server's latest confirmed attempt. */
+export type Adoption = 'adopted' | 'ignored' | 'unprotected';
 
 /** A discarded run must not turn its server receipt into a success notice. */
 export type DesktopUpdateResult = { attemptId: string; completedAt: number | null };
@@ -65,6 +74,8 @@ export interface DesktopUpdateRun {
   restore(installedVersion: string): void;
   resume(): void;
   view(): DesktopUpdateView;
+  /** Start the saved run for a confirmation from any device. `protect` saves the open edits first. */
+  adopt(status: DesktopServerStatus, protect: () => Promise<boolean>): Promise<Adoption>;
   loadOffer(): Promise<void>;
   confirm(): void;
   retry(): Promise<void>;
