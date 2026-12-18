@@ -84,7 +84,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         return text.getClientRects()[0].left - link.getBoundingClientRect().left;
       });
       expect(room).toBe(0);
-      await unread.close();
+      // The fixture closes this context with the others.
       // Its own page is open, so the mark is lit with the name.
       await expect(head).toHaveAttribute('aria-current', 'page');
       await expect.poll(markState).toBe('lit');
