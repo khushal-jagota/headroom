@@ -127,7 +127,7 @@
       {#if workspace.data}
         {@const item = workspace.data}
           <div bind:this={headerElement}>
-          <HolderPageHeader owner={{kind:"manager",id:item.id}} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
+          <HolderPageHeader owner={{kind:"manager",id:item.id}} name={item.title} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
             machineId={item.machine_id} settled={item.settled ?? false}
             recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}>
             {#snippet title()}{item.title}{/snippet}

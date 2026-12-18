@@ -29,7 +29,7 @@ describe("exact conversation signal marks", () => {
 });
 
 import WorkerRow from "../src/components/WorkerRow.svelte";
-import WorkspaceRailCard from "../src/components/WorkspaceRailCard.svelte";
+import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
 
 describe("shared conversation signal consumers", () => {
   it("forwards mixed signal identity through the actual Worker and manager consumers", () => {
@@ -37,11 +37,11 @@ describe("shared conversation signal consumers", () => {
     const worker = render(WorkerRow, { props: {
       title: "Worker", signal, conversationId: "worker-mixed-exact"
     } }).body;
-    const manager = render(WorkspaceRailCard, { props: {
+    const manager = render(WorkspaceRailCard, { props: { card: {
       id: "item-mixed", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "Manager", signal, conversationId: "manager-mixed-exact",
       selected: false, selectedTicketId: null, groups: [], onSelect: () => {},
       onTicket: () => {}, onSettle: () => {}, onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
-    } }).body;
+    } } }).body;
     for (const [html, id] of [[worker, "worker-mixed-exact"], [manager, "manager-mixed-exact"]]) {
       expect(html).toContain(`data-conversation-id="${id}"`);
       expect(html).toContain('data-conversation-signal="message"');
@@ -51,7 +51,7 @@ describe("shared conversation signal consumers", () => {
   });
 
   it("does not let child activity supply a Chief mark", () => {
-    const html = render(WorkspaceRailCard, { props: {
+    const html = render(WorkspaceRailCard, { props: { card: {
       id: "chief", href: "#/workspace/chief-of-staff", ticketHref: (id: string) => `#/workspace/${id}`, title: "Chief", chief: true, selected: false, selectedTicketId: null,
       groups: [{key:"approval_message",cards:[{
         id:"child",title:"Child",stage:"done",ticket_status:"empty",group:"awaiting_approval",
@@ -60,7 +60,7 @@ describe("shared conversation signal consumers", () => {
         conversation_signal:{working:true,message_for_owner:true}
       }]}], onSelect: () => {}, onTicket: () => {}, onSettle: () => {},
       onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
-    } }).body;
+    } } }).body;
     expect(html).toContain('data-conversation-id="child-exact"');
     expect(html).not.toContain('data-conversation-signal="working"');
     // The child's row carries its own mark, and its unread message outranks its approval (owner):

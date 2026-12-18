@@ -121,16 +121,17 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **A project has one colour everywhere.** The server numbers each project's colour: the next of
   the thirteen numbered colours (`--colour-1-*` to `--colour-13-*`) in the order projects were
   made, starting again only past the last. The server holds the list; `tokens.css` and the iPhone's theme copy it, and a test checks both copies.
-  The gutter, the sidebar mark and the charts all paint a step of that one colour. A chart split
+  The gutter, the sidebar avatars and the charts all paint a step of that one colour. A chart split
   by project (stacked, grouped or lines) paints each part in its project's colour and needs no
   key; pressing a bar names the parts. While you point at a bar, it takes its fill step and the
   others their deep step, so moving from bar to bar never lets them all spring back.
 - **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
-- **The mark carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with a small rounded square in its colour: its rest step at rest, its lit step while its name is
-  lit.
+- **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
+  with its Felt 2 avatar, dyed in its colour: 40 px in the sidebar, the hover card and the page
+  title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
+  with its name. It looks toward the pointer over its own row and is still otherwise.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.

@@ -3385,6 +3385,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 /* As staging, a Manager's title carries its conversation marks (working, unread) after its words. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title { display: flex; align-items: center; gap: var(--space-3); }
+/* A Manager's or the Chief's avatar leads its title, beside the heading rather than in it, on
+   the title's first line. The row takes the title's top margin. */
+.manager-workspace-title-row { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-1); }
+.manager-page .manager-column .manager-workspace-head .manager-workspace-title-row > .manager-workspace-title { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 
 /* THE RECAP — body text in the primary tone, never wider than the prose measure. */
 .ticket-recap {
@@ -4721,6 +4725,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
+  .manager-workspace-head .manager-workspace-title-row { margin-top: 0; }
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }

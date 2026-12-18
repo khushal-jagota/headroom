@@ -80,6 +80,50 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20261228_manager_avatar(tx) {
+    // Garden (created at 1) is already here. Birch and Meadow tie on time, so ID order decides.
+    const prefix = tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_id_replacements'")
+      ? 'm_'
+      : 'si_';
+    for (const [name, created_at] of [
+      ['orchard', 3],
+      ['meadow', 2],
+      ['birch', 2],
+    ] as const)
+      tx.run(
+        `INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at)
+        VALUES(?,?,'p','codex','model',?,?)`,
+        [prefix + name, name, created_at, created_at],
+      );
+    const manager = (id: string, character: string, eyes: string) => ({
+      id,
+      avatar_default_character: character,
+      avatar_default_eyes: eyes,
+      avatar_character: null,
+      avatar_eyes: null,
+    });
+    return {
+      read: (sql) => ({
+        managers: sql.all(
+          `SELECT id,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes
+          FROM managers ORDER BY created_at,id`,
+        ),
+        chief_choices: sql.get(
+          'SELECT count(*) AS n FROM chief_settings WHERE avatar_character IS NOT NULL OR avatar_eyes IS NOT NULL',
+        ),
+      }),
+      // The Chief's centurion and deadpan count as used, so no Manager starts with them.
+      expected: {
+        managers: [
+          manager('m_garden', 'wizard', 'round'),
+          manager('m_birch', 'toadstool', 'stern'),
+          manager('m_meadow', 'racer', 'worried'),
+          manager('m_orchard', 'diver', 'pips'),
+        ],
+        chief_choices: { n: 0 },
+      },
+    };
+  },
   ts_20261226_conversation_facts(tx) {
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at)
       VALUES('seedling','codex','garden','full',1,1)`);

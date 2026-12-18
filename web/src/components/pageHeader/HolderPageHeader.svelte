@@ -7,10 +7,13 @@
   import HolderActions from "./HolderActions.svelte";
   import PageLine from "./PageLine.svelte";
   import PageRecap from "./PageRecap.svelte";
+  import AvatarTrigger from "../avatars/AvatarTrigger.svelte";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
 
-  let { owner, machineId, place, stateFact = null, settled = false, recap, title }: {
+  let { owner, name, machineId, place, stateFact = null, settled = false, recap, title }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
+    /** The owner's name, for its avatar's editor. */
+    name: string;
     machineId?: string;
     place: string;
     stateFact?: string | null;
@@ -25,8 +28,9 @@
 </script>
 
 <ManagerHeader {title}>
+  {#snippet avatar()}<AvatarTrigger {owner} {name} />{/snippet}
   {#snippet line()}
-    <PageLine facts={[place]} {stateFact}>
+    <PageLine facts={[place]} {stateFact} nameOwner={owner}>
       {#snippet controls()}
         <HolderActions {owner} {machineId} {settled} bind:error />
       {/snippet}

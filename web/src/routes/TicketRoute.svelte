@@ -322,7 +322,7 @@
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
-          <PageLine facts={[masthead.manager, mastheadTypeLabel]}
+          <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
             stateFact={section && !section.record.value.terminal && section.detail.is_backlogged ? "Backlogged" : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->

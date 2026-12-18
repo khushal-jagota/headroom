@@ -53,31 +53,18 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const head = card.locator('a.item-head');
     await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
     const panel = page.locator('[data-rail-hover-panel]');
-    // The mark's colour: its project colour's lit step or rest step (docs/colour.md), read
-    // against probes painted with the same steps in the same card.
-    const markState = () => card.locator('[data-project-mark]').evaluate((mark) => {
-      const painted = (step: string) => {
-        const probe = document.createElement('span');
-        probe.style.backgroundColor = `var(${step})`;
-        mark.parentElement!.append(probe);
-        const colour = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return colour;
-      };
-      const colour = getComputedStyle(mark).backgroundColor;
-      return colour === painted('--mark-lit') ? 'lit' : colour === painted('--mark-rest') ? 'rest' : colour;
-    });
+    // The avatar rests a little dim and lights with the name (docs/managers.md).
+    const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
     if (name === 'desktop') {
-      // A Manager with a project colour shows its mark before the name. A Manager always has
-      // a project, so its colour is unknown only while the projects are unread: with that read
-      // refused, it shows no mark and its name starts at the header's own edge.
-      await expect(card.locator('.item-title [data-project-mark]')).toBeVisible();
+      // A Manager's 40 px avatar leads its name. With the avatars unread, it shows no avatar
+      // and its name starts at the header's own edge.
+      await expect(card.locator('.item-title canvas[data-felt]')).toBeVisible();
       const unread = await newContext({ viewport });
-      await unread.route((url) => decodeURIComponent(url.href).includes('/api/projects'), (route) => route.abort());
+      await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
       const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
       const bare = uncoloured.locator(`.manager-card[data-manager="${item.id}"]`);
       await expect(bare.locator('.item-title')).toHaveText('Row links');
-      await expect(bare.locator('[data-project-mark]')).toHaveCount(0);
+      await expect(bare.locator('canvas[data-felt]')).toHaveCount(0);
       const room = await bare.locator('a.item-head').evaluate((link) => {
         const text = document.createRange();
         text.selectNodeContents(link.querySelector('.item-title')!);
@@ -85,9 +72,9 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       });
       expect(room).toBe(0);
       // The fixture closes this context with the others.
-      // Its own page is open, so the mark is lit with the name.
+      // Its own page is open, so the avatar is lit with the name.
       await expect(head).toHaveAttribute('aria-current', 'page');
-      await expect.poll(markState).toBe('lit');
+      await expect.poll(avatarOpacity).toBe('1');
     }
     if (name === 'touch') {
       // A long press on a phone sends a touch contextmenu. It keeps the row's preview: the
@@ -152,8 +139,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await row.click();
       await expect(page.locator(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`)).toBeVisible();
       expect(context.pages()).toHaveLength(1);
-      // One of its Tickets open: the Manager's mark rests, and the Ticket's hover card has no status.
-      await expect.poll(markState).toBe('rest');
+      // One of its Tickets open: the Manager's avatar rests, and the Ticket's hover card has no status.
+      await expect.poll(avatarOpacity).toBe('0.94');
       await page.mouse.move(-5, -5);
       await row.hover();
       await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
@@ -171,7 +158,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(panel).not.toHaveClass(/visible/);
       await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
       await page.mouse.move(-5, -5);
-      await expect.poll(markState).toBe('lit');
+      await expect.poll(avatarOpacity).toBe('1');
     }
   });
 }

@@ -2,8 +2,10 @@
   import type { Snippet } from "svelte";
 
   // The title carries no status mark: the conversation dock shows working and unread.
-  let { title, line, children }: {
+  let { title, avatar, line, children }: {
     title: Snippet;
+    /** What leads the title, outside the heading: the owner's avatar and its editor. */
+    avatar?: Snippet;
     /** The page's top line (PageLine). */
     line: Snippet;
     /** What stands under the title. */
@@ -13,9 +15,16 @@
 
 <header class="manager-workspace-head">
   {@render line()}
-  <h1 class="manager-workspace-title" data-page-title>
-    {@render title()}
-  </h1>
+  {#if avatar}
+    <div class="manager-workspace-title-row">
+      {@render avatar()}
+      <h1 class="manager-workspace-title" data-page-title>{@render title()}</h1>
+    </div>
+  {:else}
+    <h1 class="manager-workspace-title" data-page-title>
+      {@render title()}
+    </h1>
+  {/if}
   {@render children?.()}
 </header>
 

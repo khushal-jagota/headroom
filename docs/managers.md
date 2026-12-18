@@ -11,6 +11,7 @@ A Manager is an agent that holds one direction and the Tickets that serve it. It
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
+- **An avatar**: a felt character and a pair of eyes from a fixed catalog (18 × 12), dyed in its project's colour. Each Manager stores a default, chosen at creation from the characters and eyes least used so far, so deleting a Manager never changes another's. The owner's choice shows instead when there is one; Reset clears it. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` sets or clears a choice. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing.
 
 The sidebar follows one saved Manager order across web, desktop, and iPhone. The owner or Chief can move a Manager with `panels manager order <MANAGER_ID> --before <MANAGER_ID>` or `--after <MANAGER_ID>`. New Managers go last. A settled Manager retains its place for reactivation. Chief stays above Managers, and the Settled list keeps its recent-first order.
 
@@ -24,7 +25,7 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 ## Chief
 
-Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled.
+Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its avatar is a gold centurion until the owner chooses another through `PUT /api/workers/chief-of-staff/avatar`.
 
 The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
 
@@ -95,7 +96,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 ## Code
 
-- `server/managers/`: the record, settlement, and launch settings.
+- `server/managers/`: the record, settlement, launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/pages/`: page charts, readings, and headlines.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.
