@@ -49,10 +49,12 @@ export function updateSuccess(
   const attemptId = attempt.attempt_id;
   const native = desktop?.attemptId === attemptId ? desktop : null;
   if (native?.completedAt === null) return null;
-  if ((covered && observedAttempt === attemptId) || !updateReady(status))
+  if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status))
     return { attemptId, currentAt: null };
+  // Once the cover clears, keep that later start across reads and reloads.
+  if (previous?.attemptId === attemptId)
+    return { attemptId, currentAt: Math.max(previous.currentAt ?? now, native?.completedAt ?? 0) };
   if (native) return { attemptId, currentAt: native.completedAt };
-  if (previous?.attemptId === attemptId) return { attemptId, currentAt: previous.currentAt ?? now };
   const completed = Date.parse(attempt.completed_at ?? "");
   if (observedAttempt === attemptId) return { attemptId, currentAt: now };
   return Number.isFinite(completed) ? { attemptId, currentAt: completed } : null;

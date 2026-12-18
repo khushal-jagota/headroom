@@ -6,6 +6,7 @@ import { atUpdateDeadline } from "../src/lib/updates/deadline";
 import { updateCard, updatePresentation, updateSuccess, type UpdatePresentationInput } from "../src/lib/updates/logic/presentation";
 import { update_card } from "../../server/environments/updates/logic/card";
 import type { UpdateStatus, MachineUpdateState } from "../src/lib/updates/contracts";
+import { desktopUpdateCover } from "../src/desktop/updateCover";
 import { updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
@@ -49,6 +50,8 @@ describe("the update cover and sidebar", () => {
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
+    expect(desktopUpdateCover({ phase: "running", step: "machines", status: null }, null))
+      .toMatchObject({ phase: "updating", detail: "Waiting for machine updates" });
     const active = at("updating", { attempt: { ...attempt, state: "preparing" }, deadline_at: new Date(5000).toISOString() });
     expect(updateCoverView({ ...cover, starting: true })?.phase).toBe("updating");
     const lost = { ...cover, connection: "unreachable" as const };
@@ -87,6 +90,11 @@ describe("the update cover and sidebar", () => {
     const native = { attemptId: attempt.attempt_id, completedAt: 80_000 };
     expect(updateSuccess(complete, null, null, 81_000, false, native)?.currentAt).toBe(80_000);
     expect(updateSuccess(complete, null, null, 81_000, false, { ...native, completedAt: null })).toBeNull();
+    const covered = updateSuccess(complete, null, attempt.attempt_id, 81_000, true, native);
+    expect(covered?.currentAt).toBeNull();
+    const revealed = updateSuccess(complete, covered, attempt.attempt_id, 95_000, false, native);
+    expect(revealed?.currentAt).toBe(95_000);
+    expect(updateSuccess(complete, structuredClone(revealed), null, 96_000, false, native)).toEqual(revealed);
     const current = updateSuccess(complete, structuredClone(pending), null, 61_000);
     const nextRead = updateSuccess(complete, structuredClone(current), null, 62_000);
     const expires = 61_000 + UPDATE_CONFIRMATION_MS;
