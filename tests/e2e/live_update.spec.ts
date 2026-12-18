@@ -13,6 +13,7 @@
 import { update_card } from '../../server/environments/updates/logic/card.ts';
 import type { MachineUpdateState, UpdateCardFacts } from '../../server/environments/updates/view_contracts.d.ts';
 import type { Page, WebSocketRoute } from '@playwright/test';
+import { keepHttpRequests } from './support/live_socket.ts';
 import { WAIT_MS, api, captureSuccess, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
 
 const RECAP_SEED = 'Recap as it stood before anyone started typing.';
@@ -203,6 +204,8 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
 
 // Use the same live connection and sidebar. Only the update responses are fictional.
 async function checkMachineRetry(page: Page): Promise<void> {
+  // Later status polls otherwise travel over the socket and bypass the HTTP fixture.
+  await keepHttpRequests(page.context());
   const sha = await page.locator('meta[name="panels-app-sha"]').getAttribute('content') || '2'.repeat(40);
   const desk: MachineUpdateState = {
     machine_id: 'desk', name: 'Desk', platform: 'linux', present: false, state: 'waiting',
