@@ -111,7 +111,9 @@ Creation takes only `machine_id`. Each Ticket also stores a `locale`, derived fr
 
 Outside web links in editable text open in a new browser tab, or the default browser in the desktop app. Artifact links open in the viewer.
 
-The Ticket page shows blockers, steps, artifacts and the conversation. The current step opens first. Each step opens independently and shows its text and any applicable controls. The Artifacts count includes files in folders. A site with an index counts as one file. Select a file to preview it in place. A second preview replaces the first.
+The Ticket page shows blockers, steps, artifacts and the conversation. The current step opens first. Each step opens independently and shows its text and any applicable controls.
+
+The Artifacts row starts closed on each visit. Its count includes files in folders. A site with an index counts as one file. Open the row to see the files. Select a file to preview it in place. A second preview replaces the first.
 
 The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
 
