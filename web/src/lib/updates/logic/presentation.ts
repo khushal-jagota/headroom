@@ -1,7 +1,7 @@
 import { UPDATE_CONFIRMATION_MS } from "../config";
 import type { DesktopUpdateResult } from "../../../../../desktop/src/updates/contracts";
 import type { ConnectionStatus } from "../../liveSocket";
-import type { UpdateStatus } from "../contracts";
+import type { MachineUpdateState, UpdateStatus } from "../contracts";
 import { update_copy } from "../../../../../server/environments/updates/logic/card";
 
 /** What the one update card shows. `null` is no card. */
@@ -37,9 +37,19 @@ export type UpdatePresentationInput = {
 export type UpdateSuccess = UpdatePresentationInput["success"];
 export const updateWords = (status: UpdateStatus | undefined) => status?.card?.experience?.copy ?? update_copy;
 
-function updateReady(status: UpdateStatus): boolean {
-  return status.state !== "updating" && status.writes_admitted !== false &&
-    status.machines.every(machine => machine.state === "current");
+function machineReady(machine: MachineUpdateState): boolean {
+  // For older releases without a build ID, the server checks the reported revision.
+  return machine.state === "current" && !machine.changed &&
+    (machine.target_build_id === null || machine.build_id === machine.target_build_id);
+}
+
+/** Retained targets from other attempts have their own progress and retry. */
+export function updateReady(status: UpdateStatus, attemptId: string | null): boolean {
+  const attempt = status.attempt;
+  return attempt?.state === "done" && attempt.attempt_id === attemptId &&
+    !!status.app_sha && attempt.to_sha === status.app_sha &&
+    status.state !== "updating" && status.writes_admitted &&
+    status.machines.every(machine => machine.attempt_id !== attemptId || machineReady(machine));
 }
 
 /** A native run finishes after its server receipt. Other clients follow machine progress. */
@@ -53,7 +63,7 @@ export function updateSuccess(
   const attemptId = attempt.attempt_id;
   const native = desktop?.attemptId === attemptId ? desktop : null;
   if (native?.completedAt === null) return null;
-  if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status))
+  if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status, attemptId))
     return { attemptId, currentAt: null };
   // Once the cover clears, keep that later start across reads and reloads.
   if (previous?.attemptId === attemptId)
@@ -78,9 +88,7 @@ export function updatePresentation({ status, connection, pageIsBehind, covered, 
   if (macAvailable) return { state: "mac_available" };
   if (machineFailureCard(status)) return { state: "machine_failed" };
   const until = updateConfirmationUntil(success);
-  if (until !== null && now < until && status?.attempt?.state === "done" &&
-    status.attempt.attempt_id === success?.attemptId && status.attempt.to_sha === status.app_sha &&
-    updateReady(status)) return { state: "done" };
+  if (until !== null && now < until && status && success && updateReady(status, success.attemptId)) return { state: "done" };
   return { state: status?.state === "check_unavailable" ? status.state : null };
 }
 
@@ -140,5 +148,6 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
 export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean, paused: boolean): boolean {
   if (!status || pressed || paused || status.state === "updating") return true;
   if (status.attempt && ["preparing", "installing"].includes(status.attempt.state)) return true;
-  return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating");
+  return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating" ||
+    (machine.attempt_id === status.attempt?.attempt_id && machine.state === "current" && !machineReady(machine)));
 }

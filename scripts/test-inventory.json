@@ -52,7 +52,7 @@
       "conversation_video_upload.spec.ts :: test_video_upload_early_send_and_native_range_playback": "Prove real upload admission and Chromium range playback while a video is still in the send path.",
       "desktop_sidebar_drag.spec.ts :: the Mac sidebar button stays outside the drag region when the sidebar closes": "Prove Chromium hit testing excludes the Mac Sidebar button from the drag region when the panel closes.",
       "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask.",
-      "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning and the same page receives a later title change after automatic reconnection.",
+      "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning and the same page receives a later title change after automatic reconnection. Check that the same sidebar exposes machine retry after a reload without a transient success cover and shows success after the target arrives.",
       "live_update.spec.ts :: test_composing_survives_a_change_to_the_same_ticket": "Prove a live same-ticket change keeps the browser editor and its draft in place.",
       "markdown_table_layout.spec.ts :: test_markdown_table_keeps_words_whole phone": "Prove actual Chromium table layout preserves words and contains wide overflow on a narrow screen.",
       "review_ask.spec.ts :: test_review_answers_a_question_and_a_permission_ask": "Prove live question and permission controls submit their own answer through the browser route.",

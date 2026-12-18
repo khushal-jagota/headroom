@@ -86,6 +86,25 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, session: handoff, status: undefined, now: 5000 })).toEqual(late);
     expect(updateCoverView({ ...cover, session: handoff, status: undefined, now: 4999 })?.phase).toBe("updating");
     expect(updateCoverView({ ...cover, session: handoff, status: recovered, behind: true })?.phase).toBe("updating");
+    // A server receipt alone cannot finish the handoff. Release the page for a machine retry.
+    const desk = { ...machine("Desk", "updating"), attempt_id: attempt.attempt_id };
+    const current = { ...desk, state: "current" as const, changed: false, build_id: "new" };
+    const returned = (row: MachineUpdateState) => at("up_to_date", { ...recovered, machines: [
+      { ...current, machine_id: "Office" }, row, machine("Older", "waiting"),
+    ] });
+    const pending: MachineUpdateState[] = [
+      desk, { ...desk, state: "waiting", present: false }, { ...desk, state: "failed", can_retry: true },
+      { ...desk, request_id: "retry" }, { ...current, build_id: "old" }, { ...current, build_id: null },
+    ];
+    for (const row of pending) {
+      const status = returned(row);
+      expect(updateCoverView({ ...cover, session: structuredClone(handoff), status })).toBeNull();
+      expect(updateSuccess(status, null, attempt.attempt_id, 1000)?.currentAt).toBeNull();
+    }
+    const ready = returned(current);
+    expect(updateCoverView({ ...cover, session: handoff, status: ready })?.phase).toBe("done");
+    expect(updateCoverView({ ...cover, session: { ...handoff, observedAttempt: "previous" }, status: ready })).toBeNull();
+    expect(updateCoverView({ ...cover, session: handoff, status: returned({ ...current, target_build_id: null }) })?.phase).toBe("done");
     // Back on the new version, the take-over says Updated, holds it, then hands back.
     const done = updateCoverView({ ...cover, session: handoff, status: recovered });
     expect(done).toMatchObject({ phase: "done", title: "Updated.", lead: "Opening Panels." });
@@ -93,7 +112,12 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...cover, session: holding, status: recovered, now: 1000 + UPDATE_DONE_HOLD_MS - 1 })).toEqual(done);
     expect(updateCoverView({ ...cover, session: holding, status: recovered, now: 1000 + UPDATE_DONE_HOLD_MS })).toBeNull();
     // A page that starts after the hold has ended starts uncovered, or nothing would release it.
-    expect(startingUpdateProgress(holding, 1000 + UPDATE_DONE_HOLD_MS - 1)).toBe(holding.progress);
+    expect(startingUpdateProgress(holding, 1000 + UPDATE_DONE_HOLD_MS - 1)?.view.phase).toBe("updating");
+    expect(updateCoverView({ ...cover, session: holding, status: undefined })?.phase).toBe("updating");
+    expect(updateCoverView({ ...cover, session: holding, status: returned(desk) })).toBeNull();
+    const mac = { ...holding, progress: { ...holding.progress, view: { ...done!, desktopDone: true, detail: "Version 1.2" } } };
+    expect(startingUpdateProgress(mac, 1000)).toBe(mac.progress);
+    expect(updateCoverView({ ...cover, session: mac, status: undefined })).toBe(mac.progress.view);
     expect(startingUpdateProgress(holding, 1000 + UPDATE_DONE_HOLD_MS)).toBeNull();
   });
 
@@ -112,7 +136,7 @@ describe("the update cover and sidebar", () => {
 
   it("starts the eight-second notice after the last machine becomes current, including across a reload", () => {
     const complete = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
-    const working = at("up_to_date", { ...complete, machines: [machine("Desk", "waiting")] });
+    const working = at("up_to_date", { ...complete, machines: [{ ...machine("Desk", "waiting"), attempt_id: attempt.attempt_id }] });
     const pending = updateSuccess(working, null, null, 60_000);
     expect(pending?.currentAt).toBeNull();
     expect(updatePresentation({ ...base, status: working, success: pending, now: 60_000 }).state).toBeNull();
@@ -124,11 +148,15 @@ describe("the update cover and sidebar", () => {
     const revealed = updateSuccess(complete, covered, attempt.attempt_id, 95_000, false, native);
     expect(revealed?.currentAt).toBe(95_000);
     expect(updateSuccess(complete, structuredClone(revealed), null, 96_000, false, native)).toEqual(revealed);
-    const current = updateSuccess(complete, structuredClone(pending), null, 61_000);
-    const nextRead = updateSuccess(complete, structuredClone(current), null, 62_000);
+    const matched = at("up_to_date", { ...complete, machines: [
+      { ...working.machines[0], state: "current", changed: false, present: true, build_id: "new" },
+      machine("Older", "updating"),
+    ] });
+    const current = updateSuccess(matched, structuredClone(pending), null, 61_000);
+    const nextRead = updateSuccess(matched, structuredClone(current), null, 62_000);
     const expires = 61_000 + UPDATE_CONFIRMATION_MS;
-    expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires - 1 }).state).toBe("done");
-    expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires }).state).toBeNull();
+    expect(updatePresentation({ ...base, status: matched, success: nextRead, now: expires - 1 }).state).toBe("done");
+    expect(updatePresentation({ ...base, status: matched, success: nextRead, now: expires }).state).toBeNull();
     expect(updateCard("done", complete)).toMatchObject({ word: "Updated", version: undefined });
     expect(updateCard("done", complete, "0.0.4120").version).toBe("0.0.4120");
   });
