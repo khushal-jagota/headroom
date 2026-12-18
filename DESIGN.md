@@ -26,8 +26,9 @@ bubble-less assistant, recessed composer).
   A row that opens into a card keeps this look on the card's header while the card is
   open, so the header reads as what opened the card and what closes it.
   The stage that holds a proposal splits its header into two keys, the stage and
-  "Approver User", 8px apart like the Manager cards. Each lights only under the pointer;
-  the approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
+  "Approver User", 8px apart like the Manager cards. Each lights only under the pointer,
+  open or closed: this header is the one that does not keep the open card's hover look. The
+  approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
 - `--shadow-float` is the common shadow for menus, popovers, and floating notices.

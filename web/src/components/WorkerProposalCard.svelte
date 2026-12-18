@@ -362,8 +362,11 @@
   /* On a Ticket page the header is two keys, the stage and its approver, as far apart as the
      Manager cards (owner, 18 Dec). Each lights only under the pointer. "Approver User" is one key
      at the row's full height: the reviewer button's target covers it. It turns cobalt under the
-     pointer and while the reviewer list is open; the stage key keeps the page rows' grey hover. */
+     pointer and while the reviewer list is open; the stage key takes the page rows' grey hover. */
   .in-step .proposal-line { flex-wrap:nowrap; align-items:stretch; gap:var(--rail-bubble-gap); }
+  /* Here the stage key does not keep the open card's hover look: it lights only under the pointer,
+     like the approver key (owner, 18 Dec: "why does the clickble header stay hovered when open"). */
+  .in-step .proposal-line :global(.page-line[aria-expanded="true"]:not(:hover)) { background-image:none; color:var(--cv-t3); }
   .in-step .approver { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
     border-radius:var(--cv-r-lg); transition:background-color var(--list-fade); }
   .in-step .reviewer-chevron { display:none; }
