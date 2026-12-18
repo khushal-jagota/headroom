@@ -24,6 +24,38 @@ struct LoadErrorView: View {
     }
 }
 
+/// A read error that takes the place of one row: the reason cut to one line, then Try again.
+/// It is as tall as a plain row, so the rows below it stay where they were. VoiceOver and Copy
+/// carry the whole reason.
+struct RowLoadError: View {
+    let message: String
+    let retry: () async -> Void
+    var body: some View {
+        HStack(spacing: PanelsTheme.Space.md) {
+            Text(message).lineLimit(1).textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // Borderless, so a tap on the reason does not retry.
+            ScreenRetryButton(retry: retry).buttonStyle(.borderless).fixedSize()
+                .accessibilityIdentifier("screen-refresh-error.retry")
+        }
+    }
+}
+
+/// A first read's place: the spinner while it reads, then its error in the same space if it
+/// fails. The spinner stays laid out underneath, so nothing below it moves.
+struct ReadPlaceholder: View {
+    let label: String
+    let error: String?
+    let retry: () async -> Void
+    var body: some View {
+        RingSpinner(label, still: error != nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(error == nil ? 1 : 0)
+            .accessibilityHidden(error != nil)
+            .overlay { if let error { RowLoadError(message: error, retry: retry) } }
+    }
+}
+
 private struct ScreenRetryButton: View {
     let retry: () async -> Void
     @State private var retrying = false

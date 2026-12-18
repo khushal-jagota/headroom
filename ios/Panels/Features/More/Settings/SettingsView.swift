@@ -21,7 +21,6 @@ struct SettingsView: View {
         default: return notificationResource.error
         }
     }
-    private var loading: Bool { !hasData && error == nil }
     @State private var showingServer = false
 
     var body: some View {
@@ -34,15 +33,14 @@ struct SettingsView: View {
                     Text("Notifications").tag("Notifications")
                 }.accessibleSegmentedPicker()
             }.listRowBackground(PanelsTheme.raised)
-            if loading && !hasData { RingSpinner("Reading settings…") }
+            // A first read that fails says why in the spinner's place.
+            if !hasData { ReadPlaceholder(label: "Reading settings…", error: error) { await load() } }
             switch section {
             case "Config": configuration
             case "Scheduled": scheduled
             default: notificationPreferences
             }
             // A failed refresh keeps the rows on screen with no note, as on every other screen.
-            // Only a read that left nothing to show says why, where its rows would be.
-            if let error, !hasData { Section { LoadErrorView(message: error) { await load() } } }
             Section {
                 Button { showingServer = true } label: {
                     LabeledContent("Server", value: store.baseURL.host ?? store.baseURL.absoluteString)

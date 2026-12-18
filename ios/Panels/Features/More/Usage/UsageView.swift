@@ -43,9 +43,11 @@ struct UsageView: View {
                     }
                 }
             }.listRowBackground(PanelsTheme.raised)
-            if loading { RingSpinner("Reading usage…") }
+            // A first read that fails says why in the spinner's place. A failed refresh of rows
+            // already shown says so below them, so no row moves.
+            if loading { ReadPlaceholder(label: "Reading usage…", error: error) { await refresh() } }
             if metric == "Limits" { limits } else { recorded }
-            if let error { Section { LoadErrorView(message: error) { await refresh() } } }
+            if let error, !loading { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
         .resourceDemand(accountsResource, active: metric == "Limits")
