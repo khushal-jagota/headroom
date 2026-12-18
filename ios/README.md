@@ -473,12 +473,16 @@ offset engine draws on the main thread, and a new page holds the main thread whi
 builds. So the choice takes a picture of the panel, commits its slide to Core Animation
 at once, and removes the live Sidebar. A plain shade takes over from the scrim in the same
 turn and fades with the slide. Core Animation keeps both moving while the page builds. The
-page switch runs on the first frame after that turn is committed. While the picture slides,
+page switch runs on the first frame after that turn is committed on which the chosen page's
+reads are on their way, at most six frames later. While the picture slides,
 the shade takes touches, so a quick second tap does not reach the page underneath. The
 shade fades its colour, not its alpha, because a view takes touches by its final values.
-Under the closing panel the new page builds only its frame: bar, title and recap. Its
-Tickets, sections, artifacts row and chat dock mount when the close ends
-(`AfterSidebarClose`), with their saved content. A choice of the page already on
+Under the closing panel the new page builds only its frame: bar and title. The choice
+itself starts the reads that a Manager or Chief page waits for (`ResourceHandle.open()`)
+and holds them until the close ends. Building the page holds the main thread, so the switch
+waits for those reads to start. The page then takes those
+reads instead of a second one. Its Tickets, sections, artifacts row and chat dock mount
+when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
@@ -807,22 +811,35 @@ recording, shows it as done at once and sends it while the app is in the foregro
 
 ## Loading and retry states
 
-Review, Chief, Orchestrator, Ticket and artifact lists share a labeled
-delayed block skeleton on the first load. The retry screen appears only when nothing
+A page opens with what the phone already knows, at full size: the title from the row
+that opened it, and any saved copy. The rest of the page stays hidden until each of its
+reads has answered, then shows in one frame. Chief and Manager pages start the reads of
+their Tickets lists and authored page when the page is chosen, and show the recap,
+Tickets and sections together. Charts fill their own frames when their readings arrive.
+Chief and Manager pages show nothing in place of an empty active Tickets list.
+
+Review, Chief, Orchestrator and Ticket share one loading state. A read that answers
+within a second shows nothing while it loads; a slower one shows the loading ring. No
+placeholder stands in for content. The retry screen appears only when nothing
 has loaded and the server refused the read; a read that cannot reach the server
-keeps the skeleton until sustained loss requires the shared connection cover.
+keeps the ring until sustained loss requires the shared connection cover.
 Failed refreshes keep the last content visible, including an empty result, with no local note. Retry buttons remain disabled until their request
 finishes. Artifact previews also retain their downloaded document after a failed reload.
+
+The conversation dock takes a Ticket's machine from the page's Ticket or the row that
+opened it. Until it has read the status and the machine, its activity line is blank at
+its full two-line height. It says "Current activity is unknown" only after a failed read,
+while the server is unreachable, for a machine out of contact, or when no status has
+arrived after two seconds. The conversation shows "Loading messages" only after a
+second; a failed read says so at once.
 
 Ticket supports pull-to-refresh. Chief and Orchestrator use the system pull
 feedback without an extra haptic. Review's summary keeps its running-agent line and its return button.
 Artifact image, PDF, media and Quick Look viewers keep Refresh in the ••• menu; text, markdown and HTML retain their existing refresh gestures.
 
-These states are verified by a generic iOS Simulator SDK build only. The existing
-four macOS host model tests also pass, but do not exercise SwiftUI states. No new
-view-mirroring tests or connected hosts were added. Offline interaction, layout
-stability, animation and haptic feel still require a later runtime/device pass;
-this lane did not run a simulator or write to a live server.
+A one-off Simulator review recorded these openings frame by frame against the offline
+fixture, with each read delayed 150 ms. `SystemScreenTests` checks when the dock says
+"unknown" and when it waits.
 
 ## Scoped iOS fixes (pios-fix2)
 

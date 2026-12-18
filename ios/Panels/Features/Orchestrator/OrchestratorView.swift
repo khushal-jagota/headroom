@@ -6,11 +6,19 @@ struct OrchestratorView: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
+    /// Starts the reads that `settled` waits for, when the Manager is chosen.
+    static func open(_ managerID: String, resources: ResourceOwner) -> [OpenedRead] {
+        [resources.handle(ManagerResources.detail(managerID)).open(), resources.handle(ManagerResources.content(managerID)).open()]
+            + HolderFirstReads(.manager(managerID), resources: resources).open()
+    }
     private var detail: ManagerDetail? { resource.value }
     // The workspace read resolves IDs retained in links through the home's cutover map.
     private var currentManagerID: String { detail?.id ?? managerID }
     private var contentResource: ResourceHandle<ManagerDocumentContent> { store.resources.handle(ManagerResources.content(currentManagerID)) }
     private var error: String? { resource.error ?? contentResource.error }
+    private var firstReads: HolderFirstReads { HolderFirstReads(.manager(currentManagerID), resources: store.resources) }
+    /// The recap, Tickets and sections show together, once each of their reads has answered.
+    private var settled: Bool { detail != nil && contentResource.answered && firstReads.answered }
 
     private var summary: ManagerSummary? { store.managers.first { $0.id == currentManagerID } }
 
@@ -19,11 +27,11 @@ struct OrchestratorView: View {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager")
-                    if let detail {
+                    if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
                     }
                 }
-                if let detail {
+                if settled, let detail {
                     AfterSidebarClose {
                         HolderContent(holder: .manager(detail.id), editOwner: editOwner)
                         VStack(spacing: 0) {
@@ -47,9 +55,10 @@ struct OrchestratorView: View {
         .id(currentManagerID)
         .resourceDemand(resource)
         .resourceDemand(contentResource)
+        .holderFirstReads(firstReads)
         .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refresh() }
         .panelsRefreshable { await load() }
-        .screenLoadState("orchestrator", hasContent: detail != nil, error: error) { await load() }
+        .screenLoadState("orchestrator", hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")
     }
 
