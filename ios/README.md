@@ -818,9 +818,10 @@ this lane did not run a simulator or write to a live server.
 
 ## Scoped iOS fixes (pios-fix2)
 
-Rows and page titles share one activity mark: an unread dot takes precedence over
+Rows share one activity mark: an unread dot takes precedence over
 the fixed-size working spinner, matching the web. They never appear together. Reduce Motion substitutes a static
-working mark. Detail-page activity sits beside the full title in the scrolling page.
+working mark. Page titles carry no activity mark, as on the web. The conversation dock shows
+working and unread, and while the agent works it shows the unread dot beside its spinner.
 The Chief has no eyebrow or reserved eyebrow height; its header uses its natural
 content height, as do orchestrator headers.
 

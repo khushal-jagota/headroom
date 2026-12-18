@@ -325,8 +325,11 @@ private struct ConversationSurface: View {
                     let latest = model.latestMessage
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
-                            else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
+                            // Page titles carry no unread mark, so the dot stays beside the spinner while the agent works.
+                            if known && activity?.holdsWork == true {
+                                RingSpinner(size: .compact)
+                                if model.hasUnread { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6) }
+                            } else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
                             else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
                             else if let activity, activity.holdsWork { Text(activity.busyWords) }
