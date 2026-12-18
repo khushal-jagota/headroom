@@ -25,6 +25,7 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
+  import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
@@ -140,15 +141,12 @@
           {/snippet}
           {@render tickets()}
           {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          <div class="manager-bands disclosure-bands">
-            <details class="disclosure-band goal-band" data-goal-band>
-              <summary>Goal<span class="disclosure-band-trailing goal-chevron" aria-hidden="true"></span></summary>
-              <div class="disclosure-band-body">
-                <div class="manager-goal">
-                  <MarkdownBlock text={item.goal} quiet="" />
-                </div>
+          <div class="page-list manager-bands">
+            <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
+              <div class="manager-goal">
+                {#if item.goal.trim()}<MarkdownBlock text={item.goal} quiet="" />{:else}<p class="page-meta">No goal set.</p>{/if}
               </div>
-            </details>
+            </PageCardRow>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
           </div>
       {/if}
@@ -179,9 +177,7 @@
 <style>
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
-  .manager-goal { font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
-  .goal-chevron { font-size:var(--type-body); line-height:1; }
-  .goal-chevron::before { content:"\203A"; }
-  .goal-band[open] > summary .goal-chevron::before { content:"\2304"; }
+  .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
+  .manager-goal p { margin:0; }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>
