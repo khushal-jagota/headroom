@@ -1,30 +1,44 @@
 <script lang="ts">
   /** A page's ••• button and its menu. The groups are separated by a line. An open
    *  conversation's options lead the menu as their own group (stageConversation), and the
-   *  button is drawn only while the menu has a row. */
+   *  button is drawn only while the menu has a row.
+   *
+   *  Given `at`, the same menu is a right-click menu instead: no button, open at that point
+   *  while `at` is set, without the conversation's options, which belong to the page. */
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
-  let { groups }: { groups: PageMenuEntry[][] } = $props();
+  let { groups, at = undefined, onclose = undefined }: {
+    groups: PageMenuEntry[][];
+    /** Where a right-click menu opens, or null while it is closed. */
+    at?: { x: number; y: number } | null;
+    /** A right-click menu closed. `returnFocus` is true when it closed from the keyboard or a choice. */
+    onclose?: (returnFocus: boolean) => void;
+  } = $props();
 
+  const pointMenu = $derived(at !== undefined);
   let anchor = $state<HTMLElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
-  let open = $state(false);
+  let buttonOpen = $state(false);
+  const open = $derived(pointMenu ? at != null : buttonOpen);
+  /** The pointer's place, as Floating UI measures a trigger. */
+  const point = $derived(at ? { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) } : null);
   /** The field row that is being edited, and what is typed in it. */
   let editing = $state<string | null>(null);
   let draft = $state("");
   /** The row that asks its confirm question, waiting for a second press. */
   let armed = $state<string | null>(null);
-  const shown = $derived([stageConversation.options, ...groups].filter(group => group.length > 0));
+  const shown = $derived((pointMenu ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
   const id = $props.id();
 
   function close(focusTrigger = false): void {
-    open = false;
     editing = null;
     armed = null;
+    if (pointMenu) { onclose?.(focusTrigger); return; }
+    buttonOpen = false;
     if (focusTrigger) anchor?.querySelector("button")?.focus();
   }
 
@@ -68,32 +82,34 @@
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const rows = items();
-    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const current = rows.indexOf(document.activeElement as HTMLElement);
     const step = event.key === "ArrowDown" ? 1 : rows.length - 1;
-    rows[at < 0 ? 0 : (at + step) % rows.length]?.focus();
+    rows[current < 0 ? 0 : (current + step) % rows.length]?.focus();
   }
 
   function outside(event: PointerEvent): void {
     if (!open) return;
     const target = event.target as Node;
-    if (!menu?.contains(target) && !anchor?.contains(target)) close();
+    if (!menu?.contains(target) && !(!pointMenu && anchor?.contains(target))) close();
   }
 </script>
 
 <svelte:window onpointerdown={outside} />
 
 {#if shown.length > 0}
+{#if !pointMenu}
 <span class="page-actions" bind:this={anchor}>
   <Button variant="ghost" class="page-actions-trigger" aria-label="Page actions" title="Page actions"
     aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-page-actions
-    onclick={() => open ? close() : (open = true)}>
+    onclick={() => open ? close() : (buttonOpen = true)}>
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg>
   </Button>
 </span>
+{/if}
 {#if open}
-  <div {id} class="page-actions-menu" role="menu" aria-label="Page actions" tabindex="-1" popover="manual"
-    bind:this={menu} onkeydown={key} data-page-actions-menu
-    {@attach floatingPanel(anchor, "bottom-end", () => items()[0]?.focus({ preventScroll: true }))}>
+  <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : "Page actions"} tabindex="-1" popover="manual"
+    bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
+    {@attach floatingPanel(pointMenu ? point : anchor, pointMenu ? "bottom-start" : "bottom-end", () => items()[0]?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}
       {#if index > 0}<hr />{/if}
       {#each group as entry (entry.id)}

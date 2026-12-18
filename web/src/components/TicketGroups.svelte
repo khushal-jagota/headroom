@@ -7,16 +7,18 @@
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
-  import { createRailPreviewInput } from "../lib/workspaceRailInteraction";
+  import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import WorkerRow from "./WorkerRow.svelte";
 
   type Group = { key: string; label: string; cards: WorkItemTicketFacts[] };
-  let { id, groups, selectedTicketId = null, onTicket = undefined, onWorkerHover, onLeave }: {
+  let { id, groups, selectedTicketId = null, ticketHref, onTicket = undefined, onWorkerHover, onLeave }: {
     /** The host's identity, which keys the rail's motion. */
     id: string;
     groups: Group[];
     selectedTicketId?: string | null;
+    /** The address of a Ticket's page. Each row is a link to it. */
+    ticketHref: (id: string) => string;
     onTicket?: (id: string) => void;
     onWorkerHover?: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void;
     onLeave: () => void;
@@ -56,7 +58,8 @@
     {#each group.cards as ticket (ticket.id)}
       <WorkerRow agentHold={ticket} approval={ticket.awaiting_approval ? "owner" : ticket.awaiting_agent_approval ? "agent" : null} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id} class="worker-row" active={ticket.id === selectedTicketId} quiet={ticket.stage === "done"}
         data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
-        onclick={(event: MouseEvent) => { if (input(ticket).click(event)) onTicket?.(ticket.id); }}
+        href={ticketHref(ticket.id)} onkeydown={spaceOpensRow}
+        onclick={(event: MouseEvent) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input(ticket).click(event)) onTicket?.(ticket.id); }}
         onpointerenter={(event: PointerEvent) => { event.stopPropagation(); input(ticket).pointerEnter(event); }} onpointerleave={(event: PointerEvent) => input(ticket).leave(event)} onpointerdown={(event: PointerEvent) => input(ticket).down(event)} onpointermove={(event: PointerEvent) => input(ticket).move(event)} onpointerup={() => input(ticket).end()} onpointercancel={() => input(ticket).cancel()} onfocus={(event: FocusEvent) => input(ticket).focus(event)} onblur={(event: FocusEvent) => input(ticket).leave(event)} />
     {/each}
   </div>
@@ -64,6 +67,8 @@
 <style>
   /* Headings and rows sit above the rail's selection and hover fills. */
   .bucket-label, .bucket :global(.worker-row) { position:relative; z-index:1; }
+  /* A held row shows its preview, not the phone browser's own link popup. */
+  .bucket :global(.worker-row) { -webkit-touch-callout:none; }
   /* A quiet group's working mark rests in the quiet tone. */
   .bucket[data-tone="quiet"] :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
 </style>
