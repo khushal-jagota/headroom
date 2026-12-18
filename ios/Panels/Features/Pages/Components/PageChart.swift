@@ -117,7 +117,8 @@ struct PageChart: View {
     }
     private var chartBody: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if quiet == nil { plot }
+            // A held column's popup can reach below the plot, over the range switch.
+            if quiet == nil { plot.zIndex(1) }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
             rangeSwitch
             if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }

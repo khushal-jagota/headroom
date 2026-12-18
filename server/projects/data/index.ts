@@ -50,7 +50,7 @@ export function resolveProject(
   let byName: Project | null = null;
   if (project !== null) {
     byName =
-      sql.get<Project>(`SELECT ${COLUMNS} FROM projects WHERE name = ? COLLATE NOCASE`, [
+      sql.get<Project>(`SELECT * FROM (${PROJECTS_WITH_COLOURS}) WHERE name = ? COLLATE NOCASE`, [
         project.trim(),
       ]) ?? null;
     if (!byName) throw new PlannerError('validation', 'invalid project', { project });

@@ -101,6 +101,7 @@ struct PagePlot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
     @State private var hidden: Set<String> = []
+    @State private var columnLabels = PageColumnLabels()
     private var keys: [String] {
         var result = series.enumerated().map { PageChartPresentation.seriesKey($0.element, $0.offset) }
         if !block["measure_id"].isNull || result.isEmpty { result = ["actual"] }
@@ -173,7 +174,7 @@ struct PagePlot: View {
     }
     var body: some View {
         VStack(spacing: 12) {
-            if block.kind == "bar" { barPlot } else {
+            if block.kind == "bar" { barPlot.zIndex(1) } else {
                 PageLineChart(data: data, series: lineSeries, hidden: hidden, height: manual ? 196 : CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)),
                               domain: manualDomain ?? { let explicit = PageChartPresentation.domain(block, range: range); return explicit.count == 2 && explicit[1] > explicit[0] ? explicit : nil }(),
                               integerTicks: integerTicks, title: block["title"].string ?? "Reading",
@@ -207,7 +208,8 @@ struct PagePlot: View {
             }
             .padding(.trailing, 32).padding(.bottom, 22)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
+            // Under the popup, which can reach down over them.
+            .background(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
         }.frame(height: CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)))
             .accessibilityElement(children: .contain).accessibilityLabel(block["title"].string ?? "Reading chart")
             .accessibilityIdentifier("page-plot-\(block.id)")
@@ -241,6 +243,7 @@ struct PagePlot: View {
     private var bars: some View {
         GeometryReader { geometry in
             let gaps = PageChartPresentation.barGaps(width: geometry.size.width, count: data.count)
+            let labels = columnLabels.labels(data, names: keys.map(name), format: block["format"], hidden: hidden, read: barLabel)
             // A stacked column's corners: at most 6 pt, and a quarter of its width, so a thin column stays a bar.
             let radius = min(6, (geometry.size.width - gaps.bars * CGFloat(max(0, data.count - 1))) / CGFloat(max(1, data.count)) / 4)
             HStack(alignment: .bottom, spacing: gaps.bars) {
@@ -276,7 +279,7 @@ struct PagePlot: View {
                         .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(barLabel(datum))
+                        .accessibilityLabel(labels[datum.id] ?? datum.label)
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
@@ -355,6 +358,19 @@ struct PagePlot: View {
                 }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
             }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
+    }
+}
+
+/// What VoiceOver reads for each bar column, kept until the readings change. A press or slide
+/// moves only the held column, so its steps format none of them again.
+@MainActor private final class PageColumnLabels {
+    private var source: (data: [PageChartDatum], names: [String], format: PageJSON, hidden: Set<String>)?
+    private var labels: [String: String] = [:]
+    func labels(_ data: [PageChartDatum], names: [String], format: PageJSON, hidden: Set<String>, read: (PageChartDatum) -> String) -> [String: String] {
+        if let source, source.data == data, source.names == names, source.format == format, source.hidden == hidden { return labels }
+        source = (data, names, format, hidden)
+        labels = Dictionary(data.map { ($0.id, read($0)) }, uniquingKeysWith: { first, _ in first })
+        return labels
     }
 }
 
