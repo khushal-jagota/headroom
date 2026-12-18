@@ -141,7 +141,7 @@
           {/snippet}
           {@render tickets()}
           {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          <div class="page-list manager-bands">
+          <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
             <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
               <div class="manager-goal">
                 {#if item.goal.trim()}<MarkdownBlock text={item.goal} quiet="" />{:else}<p class="page-meta">No goal set.</p>{/if}
@@ -178,6 +178,8 @@
   /* Until the Tickets card knows its counts it cannot take its height, so what stands under it
      waits unseen: it loads in place and shows where it stays, never pushed off the screen. */
   .manager-workers:has(:global([data-tickets-loading])) ~ :is(.manager-content, .manager-bands) { visibility:hidden; }
+  /* The page's own text stands above the bands, so they wait for it the same way. */
+  .manager-bands.page-waiting { visibility:hidden; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
   .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }

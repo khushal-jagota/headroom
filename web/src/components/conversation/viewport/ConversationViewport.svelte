@@ -842,7 +842,10 @@
    * the tail can grow once the thread is shown. A held body in view is asked for now, so it
    * parses or loads while the thread is still hidden instead of after its first frame. */
   function visibleTailReady(thread: HTMLDivElement): boolean {
-    const viewport = thread.getBoundingClientRect();
+    const box = thread.getBoundingClientRect();
+    // While the dock opens, the thread grows on toward the height it lands at, at most the
+    // screen. The tail is what it will show then, so nothing in it loads after the reveal.
+    const viewport = dockIsOpening(thread) ? { top: Math.min(box.top, box.bottom - window.innerHeight), bottom: box.bottom } : box;
     const roots = reader !== null
       ? [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
       : [...(contentElement?.querySelector<HTMLElement>(':scope > [data-conversation-transcript]')?.children ?? [])]
