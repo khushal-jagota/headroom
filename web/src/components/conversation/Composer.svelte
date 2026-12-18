@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { hold, isMoving, move } from "../../lib/motion/engine";
+  import { springMotion } from "../../lib/motion/mode";
   /** The composer: the one box a person writes in, everywhere in Panels.
    *
    * A conversation, a Review reply, the Chief box on the empty Review page, a proposal note
@@ -287,6 +289,7 @@
   /** The box morphs between its shapes (one line, two rows, an ask) rather than jumping: its
    *  height, the words and every control are read before the change and eased from there to
    *  where they land, over one duration. */
+  let springShape = "";
   const MORPH_MS = 220;
   const MORPH_EASING = "cubic-bezier(.2,.7,.3,1)";
   let morphFrom: number | null = null;
@@ -325,6 +328,27 @@
       if (frame === null || from === null || !frame.isConnected) return;
       if (asking && !animateAsk) return;
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      if (springMotion()) {
+        // The proposed engine: the box and everything in it move on the move spring, from
+        // where each one is now and at its current speed, so a change halfway turns around.
+        frame.style.overflow = "clip";
+        for (const element of [frame, ...movers(frame)]) hold(element);
+        const to = frame.getBoundingClientRect().height;
+        const plays = [move(frame, { height: to }, "move", { from: { height: from } }).finished];
+        for (const element of movers(frame)) {
+          const before = rects.get(element);
+          if (before === undefined) continue;
+          const after = element.getBoundingClientRect();
+          const x = before.left - after.left;
+          const y = before.top - after.top;
+          if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
+        }
+        const shape = askKey + String(compact) + String(asking);
+        springShape = shape;
+        void Promise.all(plays).then(() => { if (springShape === shape) frame.style.removeProperty("overflow"); });
+        if (askArrived && animateAsk) { const ask = frame.querySelector<HTMLElement>(".chat-ask"); if (ask) move(ask, { opacity: 1 }, "state", { from: { opacity: 0 } }); }
+        return;
+      }
       const to = frame.getBoundingClientRect().height;
       // The box's own animation starts first, so each landing place is read with the box at
       // its starting height.

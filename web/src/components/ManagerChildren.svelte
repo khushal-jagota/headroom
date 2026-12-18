@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import PageIcon from "./pageKit/PageIcon.svelte";
+  import { fold } from "../lib/motion/fold";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
@@ -87,7 +88,7 @@
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
-          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`}>
+          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open }}>
             <div use:navigationScrollWindow={paging(group, open)}>
               <div class="group-body">
                 {#if groupLoading(group, open)}

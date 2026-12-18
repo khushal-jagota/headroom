@@ -26,4 +26,6 @@ void Promise.all([restoreSavedSession(queryClient), restoreUpdateHandoff(), read
   await tick();
   if (bootCover) void unmount(bootCover);
   document.documentElement.dataset.panelsReady = "true";
+  // Demo only: the switch between today's motion and the proposed engine.
+  void import("./lib/motion/demo").then(({ startMotionDemo }) => startMotionDemo());
 });

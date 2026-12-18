@@ -9,6 +9,8 @@
    *  Every change of colour or strength crossfades over --seam-crossfade; the first paint and
    *  reduced motion show at once. */
   import { onMount, untrack } from "svelte";
+  import { move } from "../../lib/motion/engine";
+  import { springMotion } from "../../lib/motion/mode";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
   import { pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, seamTarget, tokenMilliseconds, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
 
@@ -41,6 +43,8 @@
    *  faded goes in the same share of the time, so it never slows down. */
   function fadeAway(node: HTMLElement): void {
     if (reducedMotion()) { node.remove(); return; }
+    // The proposed engine: the old colour leaves on the colour spring, from wherever it is.
+    if (springMotion()) { void move(node, { opacity: 0 }, "colour", { hold: true }).finished.then(() => node.remove()); return; }
     const from = Number(getComputedStyle(node).opacity);
     node.getAnimations().forEach((animation) => animation.cancel());
     node.style.opacity = "0";

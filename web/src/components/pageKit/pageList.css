@@ -48,6 +48,8 @@
 }
 .page-list .page-fold.open { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s; }
 .page-list .page-fold > div { min-height:0; min-width:0; overflow:hidden; }
+/* The proposed engine owns the fold: it sets the height and the fade (lib/motion/fold.ts). */
+.page-list .page-fold[data-spring-fold] { display:block; overflow:hidden; opacity:1; visibility:visible; transition:none; }
 @supports (text-box:trim-both cap alphabetic) {
   .page-list { --section-pad:var(--cv-s4); }
   .page-list .list-card .page-name, .page-list .list-card .page-meta { text-box:trim-both cap alphabetic; }

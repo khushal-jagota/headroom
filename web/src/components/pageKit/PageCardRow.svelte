@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import PageIcon from "./PageIcon.svelte";
+  import { fold } from "../../lib/motion/fold";
 
   // A closed page row with an icon, a name and one fact. It opens into a card.
   // The body exists only while the row is open or closing, so a closed row holds no body.
@@ -36,7 +37,7 @@
     <span class="page-name">{name}</span>
     {#if meta}<span class="page-meta">{meta}</span>{/if}
   </button>
-  <div class="page-fold" class:open inert={!open} id={bodyId} ontransitionend={folded}>
+  <div class="page-fold" class:open inert={!open} id={bodyId} ontransitionend={folded} use:fold={{ open, onclosed: () => { mounted = false; } }}>
     <div>{#if mounted}<div class="card-body">{@render children()}</div>{/if}</div>
   </div>
 </div>

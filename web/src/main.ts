@@ -14,6 +14,11 @@ if (location.protocol === "panels:" && location.host === "setup") {
     if (event.source !== parent || event.origin !== "panels://app") return;
     void import("./lib/desktopPreview").then(({ hostDesktopPreview }) => hostDesktopPreview(event));
   });
+} else if (new URLSearchParams(location.search).has("motion-lab")) {
+  // Demo only: today and the proposed motion engine side by side.
+  void import("./lib/motion/MotionLab.svelte").then(({ default: Lab }) => {
+    mount(Lab, { target: document.getElementById("app")! });
+  });
 } else {
   void import("./startApp");
 }

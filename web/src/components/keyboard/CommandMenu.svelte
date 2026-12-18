@@ -12,6 +12,8 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
+  import { move, release } from "../../lib/motion/engine";
+  import { springMotion } from "../../lib/motion/mode";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
@@ -29,16 +31,36 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
+  /** The proposed engine keeps the sheet on screen while it leaves, so it can turn back. */
+  let closing = $state(false);
+  const AWAY = { opacity: 0, y: -6, scale: 0.985 };
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
+    if (open && closing) {
+      closing = false;
+      move(dialog, { opacity: 1, y: 0, scale: 1 }, "move");
+      move(dialog, { opacity: 1 }, "move", { pseudoElement: "::backdrop" });
+    } else if (open && !dialog.open) {
       returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       query = "";
       cursor = 0;
       dialog.showModal();
+      if (springMotion()) {
+        move(dialog, { opacity: 1, y: 0, scale: 1 }, "move", { from: AWAY });
+        move(dialog, { opacity: 1 }, "move", { from: { opacity: 0 }, pseudoElement: "::backdrop" });
+      }
       void tick().then(() => field?.focus());
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!open && dialog.open && !closing) {
+      if (!springMotion()) { dialog.close(); return; }
+      const sheet = dialog;
+      closing = true;
+      move(sheet, { opacity: 0 }, "move", { pseudoElement: "::backdrop", hold: true });
+      void move(sheet, AWAY, "move", { hold: true }).finished.then(() => {
+        if (!closing) return;
+        closing = false;
+        sheet.close();
+        release(sheet);
+      });
     }
   });
 
@@ -126,7 +148,7 @@
 <dialog class="command-menu" bind:this={dialog} aria-label="Commands" data-command-menu
   oncancel={(event) => { event.preventDefault(); close(); }}
   onclick={(event) => { if (event.target === dialog) close(); }}>
-  {#if open}
+  {#if open || closing}
     <input bind:this={field} class="command-search" placeholder="Search pages and commands…" autocomplete="off" spellcheck="false"
       role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={rows.length ? `command-row-${at}` : undefined}
       bind:value={query} oninput={() => (cursor = 0)} onkeydown={onKeydown} data-command-search />
@@ -169,4 +191,5 @@
   .command-row.current { background:var(--surface-hover); color:var(--tone-strong); }
   .command-none { padding:14px 12px; color:var(--tone-tertiary); font-size:var(--type-row); }
   @media (prefers-reduced-motion: reduce) { .command-menu[open] { animation:none; } }
+  :global(:root[data-motion="spring"]) .command-menu[open] { animation:none; }
 </style>

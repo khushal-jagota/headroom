@@ -1,5 +1,7 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
+import { hold, move, valueNow } from "../motion/engine";
+import { springMotion } from "../motion/mode";
 
 /** The review page's Directional Deck.
  *
@@ -146,7 +148,8 @@ function pin(node: HTMLElement, stood: Stood, resetScroll: boolean): void {
   queueMicrotask(() => {
     if (!node.isConnected) return;
     const content = node.firstElementChild?.getBoundingClientRect().top;
-    const dx = onScreen.left - node.getBoundingClientRect().left;
+    // The engine's own move on the node is not part of where it stands.
+    const dx = onScreen.left - node.getBoundingClientRect().left + (springMotion() ? valueNow(node, "x") : 0);
     const dy = contentTop !== null && content !== undefined ? contentTop - content : onScreen.top - node.getBoundingClientRect().top;
     if (Math.abs(dx) > 0.01) node.style.left = `${parseFloat(node.style.left) + dx}px`;
     if (Math.abs(dy) > 0.01) node.style.top = `${parseFloat(node.style.top) + dy}px`;
@@ -178,7 +181,9 @@ export class Deck {
   /** Call before the page draws the next state, while the screen still shows the last one.
    *  The leaving item is measured here: once the next item is in the page, it is too late. */
   beforeChange(root: Element | null, view: string, itemNode: HTMLElement | null): void {
-    settleDeck(root);
+    // The proposed engine never settles the deck: a card still arriving turns and leaves from
+    // where it is. Its motion is held so its place is measured without it.
+    if (springMotion()) { if (itemNode) hold(itemNode); } else settleDeck(root);
     if (view === this.#view) return;
     const previous = this.#view;
     this.#view = view;
@@ -201,6 +206,7 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   // Under an artifact the old card is never seen again, only the artifact leaving.
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
+  if (springMotion()) return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
   return {
     duration: tokens.exit,
     easing: tokens.exitEase,
@@ -213,6 +219,7 @@ export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionC
   if (!deck.hadPrevious) return { duration: 0 };
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
+  if (springMotion()) return { duration: move(node, { x: 0, opacity: 1 }, "move", { from: { x: tokens.distance, opacity: 0 }, delay: ARRIVAL_DELAY_MS }).duration };
   return {
     delay: ARRIVAL_DELAY_MS,
     duration: tokens.enter,
