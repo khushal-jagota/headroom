@@ -1516,25 +1516,10 @@ import UniformTypeIdentifiers
         let admitted = await model.applyTail(.snapshot(snapshot), transcript: false, generation: generation, using: service)
         XCTAssertTrue(admitted)
         XCTAssertEqual(model.items, retained, "Status-only facts do not replace cached transcript rows")
-        XCTAssertEqual(model.compactPreview, "Panels deployment recovery: Inspect interrupted work")
-        model.status = .init(authority: "stale", turnRunning: nil, liveOutput: nil, rest: snapshot.status.rest)
-        XCTAssertEqual(model.compactPreview, "Cached reply", "An outgoing agent message must not replace the dock preview")
         let reply = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([], rest: ["latest_owner_message_preview": "Current reply"]).utf8))
         let replyAdmitted = await model.applyTail(.snapshot(reply), transcript: false, generation: generation, using: service)
         XCTAssertTrue(replyAdmitted)
-        XCTAssertEqual(model.compactPreview, "Current reply")
         XCTAssertEqual(model.items, retained)
-        let refusal = Self.item("refused", kind: "prompt_refused", text: "Earlier refused prompt")
-        model.items = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([refusal]).utf8)).page.items
-        XCTAssertTrue(try XCTUnwrap(model.latestMessage).own)
-        XCTAssertEqual(model.compactPreview, "Current reply", "A retained server refusal is not a new local unsent message")
-        model.items = retained
-        model.status = .init(authority: "stale", turnRunning: nil, liveOutput: nil, rest: reply.status.rest)
-        XCTAssertEqual(model.compactPreview, "Cached reply")
-        model.outgoing = [.init(id: "local", text: "Unsent local message", note: "Queued")]
-        XCTAssertEqual(model.compactPreview, "You: Unsent local message")
-        model.status = reply.status
-        XCTAssertEqual(model.compactPreview, "You: Unsent local message")
         let reads = await service.liveReads
         XCTAssertEqual(reads, 0, "Status-only demand never downloads transcript live output")
         // Dock status can advance past unchanged transcript rows. Opening the page

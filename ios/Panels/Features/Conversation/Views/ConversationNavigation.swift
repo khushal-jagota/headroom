@@ -9,8 +9,14 @@ enum ConversationLayout {
     static let restingHeight: CGFloat = 48
     static let cardHeight: CGFloat = 95
     static let shapeMotion = Animation.timingCurve(0.2, 0.7, 0.5, 1, duration: 0.31)
-    static let lineHeight: CGFloat = 44
-    static let surfaceTopPadding: CGFloat = 8
+    /// The docked status row. Its tap area also covers the space above and below it,
+    /// from the dock's top line to the composer.
+    static let lineHeight: CGFloat = 36
+    static let lineTopPadding: CGFloat = 6
+    static let lineBottomPadding: CGFloat = 4
+    /// The docked composer's distance from the bottom of the screen, and from the keyboard.
+    static let dockBottom: CGFloat = 16
+    static let dockAboveKeyboard: CGFloat = 8
 }
 
 /// Each page's docked conversation model and voice recorder, by owner. The full conversation
@@ -235,6 +241,13 @@ private struct ConversationSurface: View {
         return !currentConversationConfirmed
     }
     @State private var changingQueue = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var keyboardUp = false
+    /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
+    /// so the dock takes its place in its first frame.
+    private var homeBarInset: CGFloat {
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
+    }
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
@@ -365,6 +378,7 @@ private struct ConversationSurface: View {
 
     private var conversation: some View {
         VStack(spacing: 0) {
+            if !isPage { PanelsTheme.border.frame(height: 1) }
             header
             if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
@@ -392,7 +406,11 @@ private struct ConversationSurface: View {
                 bottom.fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.top, isPage ? 0 : ConversationLayout.surfaceTopPadding)
+        // The docked composer sits a fixed distance from the bottom of the screen, inside the
+        // home bar's inset, or a fixed distance above the keyboard.
+        .padding(.bottom, isPage ? 0 : keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .background((isPage ? PanelsTheme.surface : PanelsTheme.raised).ignoresSafeArea(edges: isPage ? .all : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
@@ -400,52 +418,59 @@ private struct ConversationSurface: View {
     }
 
     /// The docked line that opens the full conversation. The full page has no header row.
+    /// One status line, then "New ›" while a message waits, or only the chevron.
     @ViewBuilder private var header: some View {
         if !isPage {
-            Button(action: open) {
-                HStack(spacing: 8) {
-                    let state = dockActivity
-                    let known = state == .known
-                    let activity = model.status?.activity
-                    let latest = model.latestMessage
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            // Page titles carry no unread mark, so the dot stays beside the spinner while the agent works.
-                            if known && activity?.holdsWork == true {
-                                RingSpinner(size: .compact)
-                                if model.hasUnread { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6) }
-                            } else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
-                            if state == .notReadYet { Text(" ") }
-                            else if !known { Text("Current activity is unknown") }
-                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
-                            else if let activity, activity.holdsWork { Text(activity.busyWords) }
-                            else { Text("Idle") }
+            let working = dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
+            // The elapsed time ticks only while the agent works.
+            TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
+                let words = dockStatusWords(now: context.date)
+                let latest = model.latestMessage
+                let notDelivered = latest?.own == true && latest?.note != nil
+                Button(action: open) {
+                    HStack(spacing: 8) {
+                        if dockActivity == .known && model.status?.activity?.holdsWork == true { RingSpinner(size: .compact) }
+                        Text(words).monospacedDigit().lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if notDelivered { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            if model.hasUnread { Text("New ").transition(.opacity) }
+                            Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                         }
-                        if !model.compactPreview.isEmpty, model.compactPreview != "Conversation" {
-                            Text(model.compactPreview).lineLimit(1)
-                        } else if state == .notReadYet {
-                            // The second line keeps its place until the status says what it holds.
-                            Text(" ")
-                        }
+                        .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
+                        .animation(reduceMotion ? nil : PanelsTheme.Motion.fade, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if latest?.own == true, latest?.note != nil {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Not delivered")
-                    }
-                    Image(systemName: "chevron.right").font(.system(size: 11))
+                    .frame(minHeight: ConversationLayout.lineHeight)
+                    .padding(.horizontal, AgentPageLayout.gutter)
+                    .padding(.top, ConversationLayout.lineTopPadding).padding(.bottom, ConversationLayout.lineBottomPadding)
+                    .contentShape(Rectangle())
                 }
-                .padding(.leading, 20).padding(.trailing, 14)
-                .frame(minHeight: ConversationLayout.lineHeight).contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(["Conversation", words.trimmingCharacters(in: .whitespaces),
+                                     model.hasUnread ? "New message" : "", notDelivered ? "Not delivered" : ""]
+                    .filter { !$0.isEmpty }.joined(separator: ". "))
+                .accessibilityIdentifier("conversation-line")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Conversation. " + model.compactPreview)
-            .accessibilityIdentifier("conversation-line")
-            .systemCopyText(model.compactPreview)
-            .frame(minHeight: ConversationLayout.lineHeight)
             .foregroundStyle(PanelsTheme.faint)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("conversation-header")
+        }
+    }
+
+    /// The dock's status words. A status not read yet leaves the line blank at its height.
+    private func dockStatusWords(now: Date) -> String {
+        let activity = model.status?.activity
+        switch dockActivity {
+        case .notReadYet: return " "
+        case .unknown: return "Current activity is unknown"
+        case .known:
+            if activity == .working || activity == .background {
+                guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
+                return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
+            }
+            if let activity, activity.holdsWork { return activity.busyWords }
+            return "Idle"
         }
     }
 
@@ -491,7 +516,7 @@ private struct ConversationSurface: View {
                 ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
             }
         }
-        .padding(.bottom, 1)
+        .padding(.bottom, isPage ? 1 : 0)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }
