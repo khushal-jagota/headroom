@@ -5,6 +5,7 @@
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
   import HeadlinePreview from "./pageKit/HeadlinePreview.svelte";
+  import { headlineTag } from "../lib/pageKit/headlines";
   import type {HolderHeadline} from "../lib/pageKit/contracts";
   import { skipPreviewTabStops } from "../lib/previewTabOrder";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
@@ -31,6 +32,8 @@
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
+  // A Manager's or the Chief's headline status, at the end of its title line. A Ticket has none.
+  let tag = $derived(worker ? null : headlineTag(headline));
   const preview = conversationPreview(() => ({ visible, target: recapTarget,
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
@@ -178,7 +181,7 @@
   }}>
   <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
   <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
-  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
+  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<span class="headline-tag" data-headline-status={tag.status}>{tag.label}</span>{/if}</div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
@@ -203,6 +206,12 @@
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
+  /* The headline's status, in the rail's label voice and its status colour, on the title's baseline. */
+  .title:has(.headline-tag) .title-text { align-self:baseline; }
+  .headline-tag { flex:none; align-self:baseline; white-space:nowrap; font-size:var(--rail-label-size); font-weight:var(--rail-label-weight); font-variant-numeric:tabular-nums; }
+  .headline-tag[data-headline-status=bad] { color:var(--accent-error); }
+  .headline-tag[data-headline-status=attention] { color:var(--accent-attention); }
+  .headline-tag[data-headline-status=good] { color:var(--accent-done); }
   .holder-headline { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
   .doing { margin-top:var(--space-3); font-size:var(--type-small); line-height:1.45; overflow-wrap:anywhere; }
   .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
