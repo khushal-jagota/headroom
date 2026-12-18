@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { CHIEF_COLOUR, REVIEW_COLOUR, reviewCardLanded, seamColourOf, seamTarget } from "../src/lib/stage/seams";
+import { seamColourOf, setDraft, clearDraft } from "../src/lib/avatars/avatars.svelte";
+import { REVIEW_COLOUR, reviewCardLanded, seamTarget } from "../src/lib/stage/seams";
 
 describe("the seams of a Ticket or a Review card", () => {
-  // Distinct risk: a thing with no project once left the ground plain, and Review once pulsed blue
-  // on its first card. Both rules are pure, so this layer proves them without a browser.
-  it("take the project's colour, the Chief's gold with no project, and wait while colours load", () => {
-    const projects = [{ id: "project_a", colour: 1 }, { id: "project_b", colour: 2 }];
-    expect(seamColourOf("project_b", projects)).toBe("colour-2");
-    expect(seamColourOf(null, projects)).toBe(CHIEF_COLOUR);
-    expect(seamColourOf(null, undefined)).toBe(CHIEF_COLOUR);
-    expect(seamColourOf("project_a", undefined)).toBeNull();
+  it("follow the assigned avatar through preview and cancellation, and wait for its read", () => {
+    const avatar = { character: "wizard", eyes: "round" } as const;
+    const base = { avatar, avatar_default: avatar, colour_default: "colour-1" } as const;
+    const data = { managers: [{ ...base, id: "m", colour: "colour-2" as const }], chief: { ...base, colour: "colour-9" as const } };
+    const owner = { kind: "manager", id: "m" } as const;
+    expect(seamColourOf("m", undefined)).toBeNull();
+    setDraft(owner, { avatar, colour: "colour-6" });
+    expect(seamColourOf("m", data)).toBe("colour-6");
+    expect(seamColourOf(null, data)).toBe("colour-9");
+    clearDraft(owner);
+    expect(seamColourOf("m", data)).toBe("colour-2");
   });
 
   it("pulse only when a card lands after another card, in its colour", () => {

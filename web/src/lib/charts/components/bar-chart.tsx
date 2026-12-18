@@ -8,19 +8,16 @@ import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, 
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { ChartInspectionContent } from './chart-inspection-content';
-import { chartProjectColour, PROJECT_BAR_STEP, seriesColor } from './indicators';
-import { colourStep } from '../../stage/seams';
+import { seriesColor } from './indicators';
 
 export const comparisonColor = seriesColor;
 
-/** Grouped bars split by project: each bar is one project, by point key, and the value is its
- *  project's colour (chartProjectColour), whose steps the bar takes. */
+// A grouped project chart has one series. Give each point the colour of its position.
 export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
-  return new Map(range?.series.flatMap(item => item.points.flatMap(point => point.project_colour !== undefined ? [[point.key, chartProjectColour(point.project_colour)] as const] : [])));
+  return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
 }
 
-/** A canvas cannot read CSS variables, so each `var(--token)` becomes the token's value. Token
- *  names can hold digits, as the project colours do (`--colour-12-lit`). */
+/** Resolve token references before passing colors to the canvas. */
 export function resolveTokens(css: string, value: (token: string) => string): string {
   return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
 }
@@ -88,14 +85,15 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const latest = data.at(-1)?.values;
   const selectedRange = categoryRange(projection, range);
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
-  const projectBars = projectBarColours(selectedRange);
+  const byProject = projection?.kind === 'category' && projection.split_by_project;
+  const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
   const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
   const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
     : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i), project: item.project_colour !== undefined ? chartProjectColour(item.project_colour) : null }));
-  if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)', project: null });
+  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
+  if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
 
   const [legendInset, setLegendInset] = useState(0);
   useEffect(() => {
@@ -111,7 +109,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } : {
       type: 'bar', label: entry.label, data: data.map(d => d.values[entry.key] ?? null),
       backgroundColor: block.stacked || plotted.length > 1 || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
-        if (projectBars.has(d.key)) return resolve(colourStep(projectBars.get(d.key)!, PROJECT_BAR_STEP.bar));
+        if (projectBars.has(d.key)) return resolve(projectBars.get(d.key)!);
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
@@ -122,23 +120,13 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       borderSkipped: 'start',
       maxBarThickness: 40, ...(block.stacked ? { stack: 'composition' } : {}),
     });
-    // While a column is inspected the others step back: a project's bars to their deep step and
-    // the inspected one to its fill step (PROJECT_BAR_STEP); any other bar fades to 45%.
-    const grouped = (key: string) => !(block.stacked || plotted.length > 1 || key !== 'actual');
-    datasets.forEach((dataset, datasetIndex) => {
+    // While a column is inspected the others fade to 45%.
+    datasets.forEach(dataset => {
       if (dataset.type !== 'bar') return;
-      const entry = entries[datasetIndex];
       const solid = dataset.backgroundColor;
       const at = (i: number) => (Array.isArray(solid) ? solid[i] : solid) as string;
-      const project = (i: number) => entry.project ?? (grouped(entry.key) ? projectBars.get(data[i]?.key ?? '') ?? null : null);
-      const pointed = (i: number) => { const colour = project(i); return colour ? resolve(colourStep(colour, PROJECT_BAR_STEP.pointed)) : at(i); };
-      dataset.backgroundColor = context => {
-        const i = context.dataIndex, colour = project(i);
-        if (shown.current === null) return at(i);
-        if (shown.current === i) return pointed(i);
-        return colour ? resolve(colourStep(colour, PROJECT_BAR_STEP.others)) : `${at(i)}73`;
-      };
-      dataset.hoverBackgroundColor = context => pointed(context.dataIndex);
+      dataset.backgroundColor = ({dataIndex: i}) => shown.current === null || shown.current === i ? at(i) : `${at(i)}73`;
+      dataset.hoverBackgroundColor = context => at(context.dataIndex);
     });
     const configuration = {
       type: 'bar', data: { labels: data.map(d => d.axisLabel), datasets },
@@ -183,9 +171,6 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       current.options = configuration.options;
       current.update();
     } else {
-      // A Display P3 canvas, so a project's colour keeps on the chart the depth Apple screens show
-      // everywhere else (DESIGN.md, "Colour steps"). Chart.js then takes this same context.
-      ref.current.getContext('2d', { colorSpace: 'display-p3' });
       chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     }
     // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
@@ -212,8 +197,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   // The key stands above the plot, under the title, so it is read before the bars and is
   // never the part a scrolled card leaves below the fold.
   return <>
-    {/* A stacked chart names its parts, unless they are projects: their colours name them. */}
-    {(showLegend || (block.stacked && !(projection?.kind === 'category' && projection.split_by_project))) && <SeriesLegend series={entries} inset={legendInset} />}
+    {(!byProject && (showLegend || block.stacked)) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
     {/* A page chart's bars stand as tall as a line chart's plot and date axis together

@@ -314,6 +314,7 @@ describe('projectWebReviewQueue', () => {
           title: 'Ticket 1',
           stage: 'needs_brief',
           project_id: 'project_a',
+          manager_id: null,
           waiting_since: 100,
           skipped: false,
           skip_mark: ticketMark,
@@ -382,10 +383,10 @@ describe('projectWebReviewQueue', () => {
     const initial = projectWebReviewQueue(response, emptyMasks());
     expect(initial.available).toBe(true);
     expect(initial.summary).toEqual({ new: 1, skipped: 1 });
-    // Each card carries its project for the seams: a Ticket's own, a conversation's from its entry.
-    expect(initial.cards.map((card) => [card.key, card.skipped, card.project_id])).toEqual([
-      ['ticket:t1', false, 'project_a'],
-      ['message:c2', true, 'project_b'],
+    // A Chief Ticket keeps its assignment even with a project.
+    expect(initial.cards.map((card) => [card.key, card.skipped, card.manager_id])).toEqual([
+      ['ticket:t1', false, null],
+      ['message:c2', true, 'm1'],
     ]);
 
     // An unsent local skip marks the exact server-stamped entry skipped before the server accepts it.

@@ -35,7 +35,8 @@
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
-  import { CHIEF_COLOUR, projectSeamColour, REVIEW_COLOUR, seamColourOf } from "../lib/stage/seams";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
+  import { REVIEW_COLOUR } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
@@ -101,26 +102,19 @@
     const corrected = correctedWorkspaceAddress(address, (id) => managerIds.has(id));
     if (corrected !== null) window.location.replace(corrected);
   });
-  // The seams' colour (lib/stage/seams.ts): the place's project, the Chief's own, or Review's.
-  const projectsForSeams = createQuery(() => queries.projects());
-  const managerProjectId = (id: string | null | undefined) => id ? workspace?.rawManagersById.get(id)?.value.project_id ?? null : null;
-  const seamColourOfProject = (projectId: string | null) => projectSeamColour(projectId, projectsForSeams.data?.projects);
+  const avatars = createQuery(() => queries.avatars());
   const seamTicketColour = $derived.by(() => {
     const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
-    // Not loaded yet: a Ticket opened from a Manager's page belongs to that Manager. Otherwise the
-    // ground waits, so that it never flashes the Chief's gold.
-    if (!raw) return opening.openManagerId ? seamColourOfProject(managerProjectId(opening.openManagerId)) : null;
-    // The record's project is the Ticket's Manager's, also once the Manager is settled. Only a
-    // Chief Ticket can have none, and that is the Chief's gold.
-    return seamColourOf("project_id" in raw ? raw.project_id : null, projectsForSeams.data?.projects);
+    if (raw) return seamColourOf(raw.manager_id, avatars.data);
+    return opening.openManagerId ? seamColourOf(opening.openManagerId, avatars.data) : null;
   });
   const seamColour = $derived.by<string | null>(() => {
     // Review's base page; a Review card's own colour stands in for it (ReviewRoute).
     if (onReview) return REVIEW_COLOUR;
     if (externalPane) return null;
     if (opening.markedTicketId) return seamTicketColour;
-    if (managerId) return seamColourOfProject(managerProjectId(managerId));
-    if (opening.chiefMarked) return CHIEF_COLOUR;
+    if (managerId) return seamColourOf(managerId, avatars.data);
+    if (opening.chiefMarked) return seamColourOf(null, avatars.data);
     return null;
   });
   const selectedItemWorkspace = createQuery(() => ({ ...queries.managerWorkspaceContent(managerId ?? ""), enabled: managerId !== null }));

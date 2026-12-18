@@ -13,7 +13,7 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
-import { parse_avatar_choice, set_chief_avatar } from '../managers/avatars.ts';
+import { parse_avatar_choice, parse_colour, set_chief_avatar } from '../managers/avatars.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -60,10 +60,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.put('/workers/chief-of-staff/avatar', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    if (Object.keys(request.body).join(',') !== 'avatar')
-      throw new PlannerError('validation', 'Chief avatar requires exactly one avatar');
+    if (
+      !('avatar' in request.body) ||
+      Object.keys(request.body).some((key) => !['avatar', 'colour'].includes(key))
+    )
+      throw new PlannerError(
+        'validation',
+        'Chief avatar requires an avatar and accepts an optional colour',
+      );
+    const colour = 'colour' in request.body ? parse_colour(request.body.colour, true) : undefined;
     const avatar = parse_avatar_choice(request.body.avatar);
-    return database.write((tx) => set_chief_avatar(tx, avatar));
+    return database.write((tx) => set_chief_avatar(tx, avatar, colour));
   });
   app.put('/workers/chief-of-staff/launch-defaults', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

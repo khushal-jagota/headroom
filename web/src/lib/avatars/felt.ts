@@ -5,7 +5,7 @@
  * Its green and red keyed pixels take the Manager's colour and its accent. One unit square is 100 × 100.
  * Motion lives in ./motion.ts; this file only draws a pose.
  */
-import { AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
+import { AVATAR_COLOURS, AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
 
 const { PI, sin, cos, min, max } = Math;
 const TAU = 2 * PI;
@@ -17,14 +17,12 @@ export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero"
 /** A pose: pointer offset (x, y), gaze (gx, gy), press (hit), lids (blink), spiral turn, entrance progress. */
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
-/** The painted form of an avatar: catalog indices and the colour index (0–12 are colour-1 to colour-13, 13 is gold). */
-export interface FeltLook { character: number; eyes: number; colour: number; }
-export const GOLD = 13;
+/** The painted form of an avatar: catalog indices and the colour index (0–12 are colour-1 to colour-13, 13 is gold, 14 is steel). */
+export interface FeltLook { character: number; eyes: number; colour: number; markStep?: "rest" | "lit"; }
+const GOLD = AVATAR_COLOURS.indexOf("colour-gold");
 /** The colour index of a colour family, such as "colour-3" or "colour-gold". */
 export function colourIndex(family: string | null | undefined): number {
-  if (family === "colour-gold") return GOLD;
-  const n = Number(family?.match(/^colour-(\d+)$/)?.[1]);
-  return n >= 1 && n <= 13 ? n - 1 : 0;
+  return Math.max(0, AVATAR_COLOURS.findIndex(key => key === family));
 }
 export function feltLook(avatar: Avatar, colour: string | null | undefined): FeltLook {
   return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour) };
@@ -73,22 +71,21 @@ export function loadFelt(character: AvatarCharacter | number): Promise<void> {
 
 // Each colour's semantic steps, sampled once from the tokens as RGB.
 const STEPS = ["deep", "rest", "lit", "fill", "light"] as const;
-const COLOUR_KEYS = [...Array.from({ length: 13 }, (_, i) => String(i + 1)), "gold"];
-const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1];
+const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, GOLD];
 let shades: Uint8ClampedArray | null = null;
 const palette = { ink: "", ivory: "", white: "", deep: [] as string[] };
 function sampleTokens(): void {
   if (shades) return;
   const style = getComputedStyle(document.documentElement), token = (name: string) => style.getPropertyValue("--" + name).trim();
-  const sampler = Object.assign(document.createElement("canvas"), { width: 14, height: 5 }).getContext("2d", { willReadFrequently: true })!;
-  for (const [x, key] of COLOUR_KEYS.entries()) for (const [y, step] of STEPS.entries()) {
-    sampler.fillStyle = token(`colour-${key}-${step}`); sampler.fillRect(x, y, 1, 1);
+  const sampler = Object.assign(document.createElement("canvas"), { width: AVATAR_COLOURS.length, height: STEPS.length }).getContext("2d", { willReadFrequently: true })!;
+  for (const [x, key] of AVATAR_COLOURS.entries()) for (const [y, step] of STEPS.entries()) {
+    sampler.fillStyle = token(`${key}-${step}`); sampler.fillRect(x, y, 1, 1);
   }
-  shades = sampler.getImageData(0, 0, 14, 5).data;
+  shades = sampler.getImageData(0, 0, AVATAR_COLOURS.length, STEPS.length).data;
   palette.ink = token("stage-ground"); palette.ivory = token("tone-strong"); palette.white = token("media-overlay-text");
-  palette.deep = COLOUR_KEYS.map((key) => token(`colour-${key}-deep`));
+  palette.deep = AVATAR_COLOURS.map((key) => token(`${key}-deep`));
 }
-const tint = (index: number, step: number) => shades!.subarray(4 * (index + 14 * step), 4 * (index + 14 * step) + 3);
+const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);
 
 // One shared workspace for unpacking, made on first use so the module loads without a DOM.
 let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData } | null = null;
@@ -102,27 +99,33 @@ function tissue(d: Uint8Array): HTMLCanvasElement {
   for (let i = 0, j = 0; i < AREA; i++, j += 4) { raw[j] = d[i]; raw[j + 1] = d[i + AREA]; raw[j + 2] = d[i + AREA * 2]; raw[j + 3] = d[i + AREA * 3]; }
   const c = slab(EDGE); c.getContext("2d")!.putImageData(image, 0, 0); return c;
 }
-function dye(col: number, mini: boolean): Uint8ClampedArray {
-  const key = col * 2 + (mini ? 1 : 0);
+// The rail mark takes rest or lit in the felt shadows, with the same highlights as the portrait.
+function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: number): Uint8ClampedArray {
   const cached = dyes.get(key); if (cached) return cached;
   const [R, G, B] = Array.from(tint(col, 3), (v, i) => mix(v, tint(col, 4)[i], col === GOLD ? .40 : .12));
+  const shadow = markStep && tint(col, STEPS.indexOf(markStep));
   const [AR, AG, AB] = tint(ACCENTS[col], col === GOLD ? 3 : 4);
   const gain = (mini ? 1.33 : 1.13) * (col === GOLD ? 1.15 : 1);
   const d = new Uint8ClampedArray(512 * 4);
   for (let i = 0; i < 256; i++) {
     const j = i * 4, t = min(1.34, i * gain / 109), s = max(0, i - 127) * .58;
-    d[j] = R * t + s; d[j + 1] = G * t + s; d[j + 2] = B * t + s;
+    const light = clamp(t, 0, 1);
+    d[j] = (shadow ? mix(shadow[0], R, light) : R) * t + s;
+    d[j + 1] = (shadow ? mix(shadow[1], G, light) : G) * t + s;
+    d[j + 2] = (shadow ? mix(shadow[2], B, light) : B) * t + s;
     d[j + 1024] = AR * (i / 179); d[j + 1025] = AG * (i / 179); d[j + 1026] = AB * (i / 179);
   }
   dyes.set(key, d); return d;
 }
 /** The dyed cutout of one character in one colour, cached: 40 small ones and 3 full ones. */
-function layer(kind: number, col: number, mini: boolean, full: boolean): HTMLCanvasElement {
-  const key = kind * 64 + col * 2 + (mini ? 1 : 0), cache = full ? large : layers, limit = full ? 3 : 40;
+function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTMLCanvasElement {
+  const { colour: col, markStep } = look;
+  const dyeKey = col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
+  const key = kind * AVATAR_COLOURS.length * 4 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
   const { scratch, brush, image } = workspace();
-  const raw = tiles.get(kind)!, table = dye(col, mini), d = image.data;
+  const raw = tiles.get(kind)!, table = dye(col, mini, markStep, dyeKey), d = image.data;
   for (let i = 0, j = 0; i < AREA; i++, j += 4) {
     const alpha = raw[i + AREA * 3];
     d[j + 3] = alpha;
@@ -189,7 +192,7 @@ function spark(p: Pen, x: number, y: number, n: number, r: number, b: number, an
 }
 
 function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPose, tiny: boolean) {
-  const kind = KINDS[look.character], col = look.colour, upper = layer(kind, col, tiny, px > 80), orbit = kind === ORBIT ? moon : null;
+  const kind = KINDS[look.character], col = look.colour, upper = layer(kind, look, tiny, px > 80), orbit = kind === ORBIT ? moon : null;
   const { x, y, gx, hit, blink } = a;
   const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21, swatch = role === "eyes";
   const cx = (middle / 512 - .5) * 100;

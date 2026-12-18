@@ -1,13 +1,13 @@
 /**
  * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
  * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
- * the Manager row's project mark: it shows only with a known project colour and takes no
+ * the Manager row's avatar: it appears only after the avatar read and takes no
  * room without one, and it is lit with its page open but not with one of its Tickets open. The
  * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
  * and the status opens the Manager's page.
  *
  * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
- * mark's computed colour, room and hover card are the browser's own, so jsdom tests cannot
+ * avatar's opacity, room and hover card are the browser's own, so jsdom tests cannot
  * see them. Set PANELS_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
  */
 import { mkdirSync } from 'node:fs';

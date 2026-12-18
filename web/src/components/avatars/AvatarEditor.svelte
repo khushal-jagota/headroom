@@ -7,7 +7,7 @@
    */
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { AVATAR_CHARACTERS, AVATAR_EYES, type Avatar } from "../../../../server/managers/logic/avatar";
+  import { AVATAR_CHARACTERS, AVATAR_EYES, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { queries } from "../../lib/queryCatalogue";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { avatarLabel } from "../../lib/avatars/labels";
@@ -30,6 +30,23 @@
   const entry = $derived(savedEntry(source.data, owner));
   // The editor starts from what the screen shows; later reads do not move the draft.
   let draft = $state<Avatar | null>(untrack(() => shownAvatar(source.data, owner)?.avatar ?? null));
+  let chosenColour = $state(untrack(() => entry?.colour));
+  let preview = $state<AvatarColour>();
+  const visibleColour = $derived(preview ?? chosenColour);
+  const colours = $derived<readonly AvatarColour[]>(owner.kind === "chief" ? ["colour-steel", "colour-gold", ...MANAGER_COLOURS] : MANAGER_COLOURS);
+  const colourNames = ["Pink", "Crimson", "Orange", "Viridian", "Blue", "Cobalt", "Violet", "Leaf", "Magenta", "Rose", "Azure", "Chocolate", "Purple", "Gold", "Steel"];
+  const swatches: HTMLButtonElement[] = [];
+
+  $effect(() => {
+    if (draft && visibleColour) setDraft(owner, { avatar: draft, colour: visibleColour });
+  });
+
+  function chooseColour(colour: AvatarColour) {
+    chosenColour = colour;
+    preview = undefined;
+    status = colourNames[colourIndex(colour)];
+  }
+
   let pop = $state<HTMLElement>();
   let hero: AvatarMotion | null = null;
   let narrow = $state(matchMedia(NARROW).matches);
@@ -49,20 +66,19 @@
   const indexOf = (avatar: Avatar, field: number) => field === 0 ? AVATAR_CHARACTERS.indexOf(avatar.character) : AVATAR_EYES.indexOf(avatar.eyes);
   const withChoice = (avatar: Avatar, field: number, index: number): Avatar =>
     field === 0 ? { ...avatar, character: AVATAR_CHARACTERS[index] } : { ...avatar, eyes: AVATAR_EYES[index] };
-  const atDefault = $derived(!!draft && !!entry && sameAvatar(draft, entry.avatar_default));
+  const atDefault = $derived(!!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
 
   function adjust(next: Avatar) {
     if (!draft) return;
     if (sameAvatar(draft, next)) { if (hero) playAvatar(hero); return; }
     draft = next;
-    setDraft(owner, next);
     status = `${avatarLabel(next.character)}, ${avatarLabel(next.eyes)}`;
   }
   /** A character no other Manager in this colour uses, and new eyes. */
   function shuffle() {
     if (!draft || !entry || !source.data) return;
     const others = [source.data.chief, ...source.data.managers.filter((m) => m.id !== ownerKey(owner))]
-      .filter((other) => other !== entry && other.colour === entry.colour).map((other) => other.avatar.character);
+      .filter((other) => other !== entry && other.colour === chosenColour).map((other) => other.avatar.character);
     const pool: Avatar[] = [];
     for (const character of AVATAR_CHARACTERS) {
       if (others.includes(character) || character === draft.character) continue;
@@ -70,7 +86,11 @@
     }
     if (pool.length) adjust(pool[Math.floor(Math.random() * pool.length)]);
   }
-  function reset() { if (entry && !atDefault) adjust(entry.avatar_default); }
+  function reset() {
+    if (!entry || atDefault) return;
+    chooseColour(entry.colour_default);
+    adjust(entry.avatar_default);
+  }
 
   /** Restores the saved avatar and closes, unless a save is under way. The trigger calls it too. */
   export function cancel(refocus = true) {
@@ -79,11 +99,11 @@
     onClose(false, refocus);
   }
   async function done() {
-    if (!draft || !entry || saving) return;
-    if (sameAvatar(draft, entry.avatar)) { clearDraft(owner); onClose(false, true); return; }
+    if (!draft || !entry || !chosenColour || saving) return;
+    if (sameAvatar(draft, entry.avatar) && chosenColour === entry.colour) { clearDraft(owner); onClose(false, true); return; }
     saving = true; error = null;
     try {
-      await saveAvatar(owner, draft, entry.avatar_default);
+      await saveAvatar(owner, draft, chosenColour, entry);
       clearDraft(owner);
       onClose(true, true);
     } catch (failure) {
@@ -93,20 +113,26 @@
     }
   }
 
-  function onKey(event: KeyboardEvent, field: number, index: number) {
-    const count = fields[field].keys.length;
-    const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, ArrowDown: index + 6, ArrowUp: index - 6, Home: 0, End: count - 1 } as Record<string, number>)[event.key];
+  function onKey(event: KeyboardEvent, field: number | "colour", index: number) {
+    const count = field === "colour" ? colours.length : fields[field].keys.length;
+    const columns = field === "colour" ? 7 : 6;
+    const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, ArrowDown: index + columns, ArrowUp: index - columns, Home: 0, End: count - 1 } as Record<string, number>)[event.key];
     if (next === undefined || event.altKey || event.metaKey || event.ctrlKey || !draft) return;
     event.preventDefault(); event.stopPropagation();
     const k = (count + next) % count;
-    adjust(withChoice(draft, field, k));
-    buttons[field][k]?.focus({ preventScroll: true });
+    if (field === "colour") {
+      chooseColour(colours[k]);
+      swatches[k]?.focus();
+    } else {
+      adjust(withChoice(draft, field, k));
+      buttons[field][k]?.focus();
+    }
   }
 
   // Every tile is this owner with one choice changed, in its colour.
   $effect(() => {
     if (!artReady || !draft || !entry) return;
-    const colour = colourIndex(entry.colour);
+    const colour = colourIndex(visibleColour);
     for (let field = 0; field < 2; field++) for (const [index, el] of tiles[field].entries()) {
       if (!el) continue;
       const look = withChoice(draft, field, index);
@@ -212,6 +238,26 @@
   </div>
   {#if draft}
     <div class="avatar-editor-controls">
+      <div class="avatar-editor-field">
+        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{colourNames[colourIndex(visibleColour)]}</span></div>
+        <div class="avatar-editor-set swatches" role="radiogroup" aria-label="Colour">
+          {#each colours as colour, index (colour)}
+            {@const label = colourNames[colourIndex(colour)]}
+            <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
+              aria-checked={chosenColour === colour} tabindex={chosenColour === colour ? 0 : -1}
+              onpointerenter={(event) => { if (event.pointerType !== "touch") preview = colour; }}
+              onpointerleave={() => preview = undefined}
+              onfocus={() => preview = colour} onblur={() => preview = undefined}
+              onclick={() => chooseColour(colour)} onkeydown={(event) => onKey(event, "colour", index)}>
+              <span style:background={`var(--${colour}-fill)`}>
+                {#if chosenColour === colour}
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>
+                {/if}
+              </span>
+            </button>
+          {/each}
+        </div>
+      </div>
       {#each fields as field, fieldIndex (field.label)}
         {@const chosen = indexOf(draft, fieldIndex)}
         <div class="avatar-editor-field">
@@ -265,6 +311,15 @@
   .avatar-editor-line { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 var(--space-1); color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:var(--rail-row-line); }
   .avatar-editor-current { color:var(--tone-primary); }
   .avatar-editor-set { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:var(--gap); align-items:center; }
+  .swatches { grid-template-columns:repeat(7, minmax(0, 1fr)); }
+  .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
+  .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
+  .swatch svg { width:var(--type-page-section); }
+  .swatch:is(:hover, :focus-visible) { background:var(--interaction-hover); }
+  @media (prefers-reduced-motion:no-preference) {
+    .swatch span { transition:transform var(--motion-fast); }
+    .swatch:is(:hover, :focus-visible) span { transform:scale(1.12); }
+  }
   .avatar-editor-pick { display:inline-flex; align-items:center; justify-content:center; min-width:0; width:100%; height:var(--thumb); padding:0; border:none; border-radius:var(--radius-md); background:transparent; cursor:pointer; }
   .avatar-editor-pick:hover { background:var(--interaction-hover); }
   .avatar-editor-pick canvas { width:min(100%, var(--thumb)); height:auto; max-height:100%; aspect-ratio:1; pointer-events:none; }
@@ -276,9 +331,9 @@
   .avatar-editor-end .button { flex:1; height:var(--tap); }
   .avatar-editor-status { position:absolute; clip-path:inset(50%); overflow:hidden; width:1px; height:1px; }
   @media (max-width:720px) { .avatar-editor { transform-origin:center; } .avatar-editor::backdrop { background:var(--scrim); } }
-  @media (max-height:735px) { .avatar-editor { --thumb:var(--stage-card-height); --section:var(--space-2);
-    --portrait:clamp(var(--desktop-update-state-height), calc(100dvh - var(--setup-column-width) + var(--page-band-height)), var(--setup-tile-height)); } }
-  @media (max-width:370px), (max-height:602px) { .avatar-editor { --thumb:var(--button-main-height); --lids:var(--button-main-height); --inset:var(--space-3); --gap:var(--border-strong); --section:var(--space-2); } }
+  @media (max-height:805px) { .avatar-editor { --thumb:var(--stage-card-height); --section:var(--space-2);
+    --portrait:clamp(var(--desktop-update-state-height), calc(100dvh - var(--setup-column-width) - var(--page-band-height)), var(--setup-tile-height)); } }
+  @media (max-width:370px), (max-height:715px) { .avatar-editor { --thumb:var(--button-main-height); --lids:var(--button-main-height); --inset:var(--space-3); --gap:var(--border-strong); --section:var(--space-2); } }
   @media (min-width:721px) and (max-height:649px) and (min-height:526px) { .avatar-editor { --thumb:var(--button-main-height); --lids:var(--button-main-height); --inset:var(--space-3); --gap:0; --section:var(--space-1); --portrait:var(--setup-button-min-width); --tap:var(--window-control-size); }
     .avatar-editor-portrait, .avatar-editor-line { margin-bottom:0; } }
   @media (max-height:560px) { .avatar-editor { --portrait:var(--setup-button-min-width); --tap:var(--window-control-size); --gap:0; --section:var(--space-1); }
