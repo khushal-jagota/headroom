@@ -274,48 +274,119 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. Their colour is one solid colour: the colour of what you look at (its project's,
-   * or the Chief's yellow with none) mixed --seam-tint into --stage-ground, and Review's final
-   * page its blue mixed --seam-final-new while new cards wait and --seam-final-idle when nothing
-   * is new. StageSeams.svelte is their one owner: every change of colour or strength crossfades
-   * over --seam-crossfade, and only a Review card that lands after another card pulses, in its
-   * colour, up to --seam-pulse-peak. A sidebar name's mark is mixed the same way: at
-   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. */
-  --seam-tint: 24%;
-  --seam-hover-mix: 39%;
-  --rail-mark-rest-mix: 34%;
+  /* The seams. Their colour is one step of the colour of what you look at (its project's, or
+   * the Chief's gold with none): its deep step, and Review's final page its lit step while new
+   * cards wait and its deep step when nothing is new. StageSeams.svelte is their one owner: every
+   * change crossfades over --seam-crossfade, and only a Review card that lands after another
+   * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
+   * and its lit step when the name is lit. */
   --seam-crossfade: 480ms;
-  --seam-pulse-peak: .45;
-  --seam-final-new: 81%;
-  --seam-final-idle: 58%;
-  /* Project colours. The server gives each project its number: the next of the sixteen in the
+  /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
+   * gutter), rest (a small mark at rest), lit (a mark pointed at or open; a chart's bars), fill
+   * (the brightest; a chart bar pointed at) and light (kept ready, used nowhere yet). In OKLCH, so
+   * Apple screens show the deeper Display P3 colour. Each step is --colour-<name>-<step>. A colour
+   * belongs to no one kind of thing: what takes which colour is decided where it is used.
+   *
+   * The numbered colours. The server gives each project a number: the next of the thirteen in the
    * order projects were made, starting the list again only past the last (server/projects).
-   * Every screen paints a project in a mix of its one colour: the gutter, the sidebar mark and
-   * the charts. The Chief of Staff keeps its yellow, and Review's base page uses the needs-you
-   * accent. Gold and yellow stay out of the project list (the Chief's), and so does teal (it read
-   * as green). The first seven keep the values they had when the list held seven. These copy
-   * the server's one list, PROJECT_COLOUR_VALUES in server/projects/logic/index.ts; a web test
-   * checks the copy. */
-  --seam-project-1: #e0266f; /* pink */
-  --seam-project-2: #c8102e; /* red */
-  --seam-project-3: #ff5a1f; /* orange */
-  --seam-project-4: #0f8a4b; /* green */
-  --seam-project-5: #0098c8; /* cyan */
-  --seam-project-6: #1f46e0; /* cobalt */
-  --seam-project-7: #6b2bd9; /* violet */
-  --seam-project-8: #72ad04; /* lime */
-  --seam-project-9: #bb12bc; /* magenta */
-  --seam-project-10: #f075aa; /* rose */
-  --seam-project-11: #75caf2; /* sky */
-  --seam-project-12: #911b6a; /* plum */
-  --seam-project-13: #ac89e8; /* lavender */
-  --seam-project-14: #b64e10; /* brick */
-  --seam-project-15: #3932a0; /* indigo */
-  --seam-project-16: #26652b; /* forest */
-  /* A part of a chart split by project whose code names no project. */
-  --seam-project-unmatched: #6f6f6f;
-  --seam-chief: #f5cc00;
-  --seam-review: var(--accent-bright);
+   * These copy the server's one list, PROJECT_COLOUR_STEPS in server/projects/logic/index.ts; a
+   * web test checks the copy. Blue's and crimson's deep are the gutters they had before steps. */
+  /* pink */
+  --colour-1-deep: oklch(0.264 0.0945 0.5);
+  --colour-1-rest: oklch(0.330 0.1210 1.6);
+  --colour-1-lit: oklch(0.410 0.1542 2.8);
+  --colour-1-fill: oklch(0.520 0.2006 4.0);
+  --colour-1-light: oklch(0.710 0.2102 6.0);
+  /* crimson */
+  --colour-2-deep: #370b12;
+  --colour-2-rest: oklch(0.330 0.1084 17.7);
+  --colour-2-lit: oklch(0.410 0.1465 20.0);
+  --colour-2-fill: oklch(0.520 0.2010 22.3);
+  --colour-2-light: oklch(0.710 0.1976 24.3);
+  /* orange */
+  --colour-3-deep: oklch(0.256 0.0488 49.0);
+  --colour-3-rest: oklch(0.330 0.0718 47.7);
+  --colour-3-lit: oklch(0.410 0.1008 46.3);
+  --colour-3-fill: oklch(0.520 0.1435 45.0);
+  --colour-3-light: oklch(0.710 0.1897 47.0);
+  /* viridian */
+  --colour-4-deep: oklch(0.220 0.0435 172.0);
+  --colour-4-rest: oklch(0.330 0.0679 172.0);
+  --colour-4-lit: oklch(0.410 0.0883 172.0);
+  --colour-4-fill: oklch(0.520 0.1169 172.0);
+  --colour-4-light: oklch(0.710 0.1563 174.0);
+  /* blue */
+  --colour-5-deep: #072b37;
+  --colour-5-rest: oklch(0.330 0.0609 226.4);
+  --colour-5-lit: oklch(0.410 0.0832 228.0);
+  --colour-5-fill: oklch(0.520 0.1156 229.6);
+  --colour-5-light: oklch(0.710 0.1612 231.6);
+  /* cobalt */
+  --colour-6-deep: oklch(0.255 0.1384 263.9);
+  --colour-6-rest: oklch(0.330 0.1820 265.2);
+  --colour-6-lit: oklch(0.410 0.2300 266.4);
+  --colour-6-fill: oklch(0.520 0.2432 267.7);
+  --colour-6-light: oklch(0.710 0.1388 269.7);
+  /* violet */
+  --colour-7-deep: oklch(0.250 0.1180 282.8);
+  --colour-7-rest: oklch(0.330 0.1595 283.5);
+  --colour-7-lit: oklch(0.410 0.2029 284.3);
+  --colour-7-fill: oklch(0.520 0.2564 285.0);
+  --colour-7-light: oklch(0.710 0.1477 287.0);
+  /* leaf */
+  --colour-8-deep: oklch(0.250 0.0602 128.0);
+  --colour-8-rest: oklch(0.330 0.0875 132.6);
+  --colour-8-lit: oklch(0.410 0.1215 137.3);
+  --colour-8-fill: oklch(0.520 0.1749 141.9);
+  --colour-8-light: oklch(0.710 0.2505 143.9);
+  /* magenta */
+  --colour-9-deep: oklch(0.273 0.1135 311.7);
+  --colour-9-rest: oklch(0.330 0.1403 313.8);
+  --colour-9-lit: oklch(0.410 0.1779 315.9);
+  --colour-9-fill: oklch(0.520 0.2303 318.0);
+  --colour-9-light: oklch(0.710 0.2316 320.0);
+  /* rose */
+  --colour-10-deep: oklch(0.238 0.0745 338.0);
+  --colour-10-rest: oklch(0.330 0.1132 340.7);
+  --colour-10-lit: oklch(0.410 0.1528 343.3);
+  --colour-10-fill: oklch(0.520 0.2092 346.0);
+  --colour-10-light: oklch(0.710 0.2486 348.0);
+  /* azure */
+  --colour-11-deep: oklch(0.228 0.0497 247.9);
+  --colour-11-rest: oklch(0.330 0.0807 248.2);
+  --colour-11-lit: oklch(0.410 0.1118 248.4);
+  --colour-11-fill: oklch(0.520 0.1567 248.7);
+  --colour-11-light: oklch(0.710 0.1443 250.7);
+  /* chocolate */
+  --colour-12-deep: oklch(0.210 0.0241 55.0);
+  --colour-12-rest: oklch(0.330 0.0390 55.0);
+  --colour-12-lit: oklch(0.410 0.0503 55.0);
+  --colour-12-fill: oklch(0.520 0.0661 55.0);
+  --colour-12-light: oklch(0.710 0.0882 57.0);
+  /* purple */
+  --colour-13-deep: oklch(0.242 0.0835 300.8);
+  --colour-13-rest: oklch(0.330 0.1274 301.2);
+  --colour-13-lit: oklch(0.410 0.1752 301.6);
+  --colour-13-fill: oklch(0.520 0.2438 302.0);
+  --colour-13-light: oklch(0.710 0.1741 304.0);
+  /* A part of a chart split by project whose code names no project: grey, on the same steps. */
+  --colour-grey-deep: oklch(0.250 0 0);
+  --colour-grey-rest: oklch(0.330 0 0);
+  --colour-grey-lit: oklch(0.410 0 0);
+  --colour-grey-fill: oklch(0.520 0 0);
+  --colour-grey-light: oklch(0.710 0 0);
+  /* The Chief of Staff's gold: its gutter, its sidebar mark, and a Ticket with no project. */
+  --colour-gold-deep: oklch(0.300 0.0499 86.0);
+  --colour-gold-rest: oklch(0.330 0.0586 86.7);
+  --colour-gold-lit: oklch(0.410 0.0775 87.3);
+  --colour-gold-fill: oklch(0.520 0.1044 88.0);
+  --colour-gold-light: oklch(0.710 0.1425 90.0);
+  /* Review's steel blue: its base page and its final page. */
+  --colour-steel-deep: oklch(0.264 0.0523 259.0);
+  --colour-steel-rest: oklch(0.330 0.0614 257.7);
+  --colour-steel-lit: oklch(0.410 0.0724 256.3);
+  --colour-steel-fill: oklch(0.520 0.0877 255.0);
+  --colour-steel-light: oklch(0.710 0.0662 257.0);
   /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
   --place-tile-review: #1f46e0;
   --place-tile-review-glyph: #f2b600;
@@ -338,13 +409,14 @@
   --link-underline: color-mix(in srgb, #de90ab 60%, transparent);
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
-  /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named
-   * for its control. At rest each control keeps its own look. */
-  --control-send-fill-hover: var(--seam-project-6); /* cobalt: a ready send arrow under the pointer */
-  --control-stop-fill-hover: var(--seam-project-1); /* pink: Stop */
-  --control-open-fill-hover: var(--seam-project-1); /* pink: the dock's Open and Close */
-  --control-sidebar-fill-hover: var(--seam-project-7); /* violet: show or hide the sidebar */
-  --control-decision-fill-hover: var(--seam-project-6); /* cobalt: Approve and Send it back */
+  /* Controls that take bright colours on hover (owner, 11 Dec). Like the places, the Focus switch
+   * and the links above, these are the bright set: outside the colour steps, one colour each,
+   * and no project's colour (owner, 18 Dec). At rest each control keeps its own look. */
+  --control-send-fill-hover: #1f46e0; /* cobalt: a ready send arrow under the pointer */
+  --control-stop-fill-hover: #e0266f; /* pink: Stop */
+  --control-open-fill-hover: #e0266f; /* pink: the dock's Open and Close */
+  --control-sidebar-fill-hover: #6b2bd9; /* violet: show or hide the sidebar */
+  --control-decision-fill-hover: #1f46e0; /* cobalt: Approve and Send it back */
   --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
   --review-count-rest: #2a2a2a;

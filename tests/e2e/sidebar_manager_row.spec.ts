@@ -53,19 +53,19 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const head = card.locator('a.item-head');
     await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
     const panel = page.locator('[data-rail-hover-panel]');
-    // The mark's colour: 'lit' at --seam-hover-mix, 'rest' at --rail-mark-rest-mix, read
-    // against probes mixed from the same project colour in the same card.
+    // The mark's colour: its project colour's lit step or rest step (docs/colour.md), read
+    // against probes painted with the same steps in the same card.
     const markState = () => card.locator('[data-project-mark]').evaluate((mark) => {
-      const mixed = (token: string) => {
+      const painted = (step: string) => {
         const probe = document.createElement('span');
-        probe.style.backgroundColor = `color-mix(in srgb, ${getComputedStyle(mark).getPropertyValue('--project')} var(${token}), var(--stage-ground))`;
+        probe.style.backgroundColor = `var(${step})`;
         mark.parentElement!.append(probe);
         const colour = getComputedStyle(probe).backgroundColor;
         probe.remove();
         return colour;
       };
       const colour = getComputedStyle(mark).backgroundColor;
-      return colour === mixed('--seam-hover-mix') ? 'lit' : colour === mixed('--rail-mark-rest-mix') ? 'rest' : colour;
+      return colour === painted('--mark-lit') ? 'lit' : colour === painted('--mark-rest') ? 'rest' : colour;
     });
     if (name === 'desktop') {
       // A Manager with a project colour shows its mark before the name. A Manager always has

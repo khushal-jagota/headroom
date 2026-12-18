@@ -100,37 +100,47 @@ Working surfaces stay quiet: cards, rows, type and the conversation are as above
 character lives in the frame (the seams, the dark ground between the panels) and in short moments.
 
 - **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
-  intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
+  intense, with the richness of the gutter blue and crimson.
+- **Colour steps.** Every colour has five steps of one depth, darkest first: **deep** (the gutter),
+  **rest** (a small mark at rest), **lit** (a mark pointed at, open or unread; a chart's bars),
+  **fill** (the brightest; the chart bar you point at) and **light** (kept ready, used nowhere
+  yet). Each is a token, `--colour-<name>-<step>`, in OKLCH, so Apple screens show the deeper Display
+  P3 colour. A fade within one colour moves along its own steps; a fade between two colours is
+  the crossfade below. Blue's and crimson's deep steps are the gutters they had before steps. A
+  colour belongs to no one kind of thing; what takes which colour is decided where it is used.
+- **The bright set.** Buttons, icons and moments keep one bright colour each, outside the steps:
+  the bottom card's tiles, the Focus switch, links, Review's final squares and the controls
+  below. No project uses them.
 - **Seam colour is the project of what you look at.** A Manager's page and a Ticket take their
-  project's colour, and so does each Review card. The Chief of Staff is All projects, its yellow,
-  and so is a Ticket or card with no project. Review's base page keeps the needs-you blue.
+  project's colour, and so does each Review card. The Chief of Staff is All projects, its gold,
+  and so is a Ticket or card with no project. Review's base page keeps its steel blue.
 - **A project has one colour everywhere.** The server numbers each project's colour: the next of
-  the sixteen `--seam-project-*` colours in the order projects were made, starting again only past
-  the last. The server holds the list; `tokens.css` and the iPhone copy it, and a test checks
-  the copies. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
-  split by project (stacked, grouped or lines) paints each part in its project's colour and needs no key; pressing a bar names
-  the parts.
-- **One solid colour.** The tint that stays (`--seam-tint`) is the colour mixed into the ground. A
-  layer on top replaces the colour beneath it, so the frame never shows a muddy third colour.
-  Hovering a sidebar card leaves the seams as they are.
+  the thirteen numbered colours (`--colour-1-*` to `--colour-13-*`) in the order projects were
+  made, starting again only past the last. The server holds the list; `tokens.css` copies it, and a test checks the copy.
+  The gutter, the sidebar mark and the charts all paint a step of that one colour. A chart split
+  by project (stacked, grouped or lines) paints each part in its project's colour and needs no
+  key; pressing a bar names the parts. While you point at a bar, it takes its fill step and the
+  others their deep step, so moving from bar to bar never lets them all spring back.
+- **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour
+  beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
+  seams as they are.
 - **The mark carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with a small rounded square in its project's colour, mixed into the ground the same way: at
-  `--rail-mark-rest-mix` at rest, and at `--seam-hover-mix` while its name is lit.
+  with a small rounded square in its colour: its rest step at rest, its lit step while its name is
+  lit.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
-- **Every change crossfades.** A new colour or strength is drawn underneath and the old one fades
+- **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
   off the top over `--seam-crossfade`, never darker or brighter on the way. The first paint and
   reduced motion show at once.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
-  pulses the seams in its project's colour up to `--seam-pulse-peak`. The first card after the base
-  page, or one reached from another page, only crossfades. The count of cards left flashes, then
-  rests grey. The final page holds its blue mixed stronger into the seams,
-  `--seam-final-new` while new cards wait and `--seam-final-idle` when nothing is new, and
-  reaches it with the same crossfade, from a card or from another page. It also holds a field of
+  pulses the seams in its project's colour, from its deep step up to its rest step. The first card
+  after the base page, or one reached from another page, only crossfades. The count of cards left
+  flashes, then rests grey. The final page holds its blue at its lit step while new cards wait and
+  its deep step when nothing is new, and reaches it with the same crossfade, from a card or from another page. It also holds a field of
   faint blue halftone dots that grows into the page's bottom-right corner (`--final-dots-*`, on
   the phone too), and a cut-out square in one of five designed spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the

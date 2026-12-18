@@ -9,6 +9,7 @@
   import { railFocus } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
+  import { colourStep } from "../lib/stage/seams";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
@@ -36,7 +37,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => input().focus(event)} onblur={(event) => input().leave(event)}>
-      <span class="item-title" class:marked={Boolean(projectColour)} style:--project={projectColour}>{#if projectColour}<span class="project-mark" data-project-mark aria-hidden="true"></span>{/if}{title}</span>
+      <span class="item-title" class:marked={Boolean(projectColour)} style:--mark-rest={projectColour ? colourStep(projectColour, "rest") : null} style:--mark-lit={projectColour ? colourStep(projectColour, "lit") : null}>{#if projectColour}<span class="project-mark" data-project-mark aria-hidden="true"></span>{/if}{title}</span>
       <ConversationSignalMark {signal} {conversationId} />
     </a>
   </div>
@@ -77,16 +78,16 @@
      It rests dim unless it needs the person (an unread message for them); the pointer on its
      header, keyboard focus on it, or its own page open brings it to full brightness. */
   .item-title { grid-column:1; min-width:0; overflow-wrap:anywhere; font-size:var(--type-rail-title); font-weight:var(--weight-title); line-height:var(--rail-title-line); letter-spacing:-0.014em; color:var(--rail-tone-title); transition:color var(--motion-fast) var(--motion-ease); }
-  /* The mark: a rounded square in the project's colour, mixed into the ground as the gutter
-     mixes it, set in the name's line and centred on its capitals. It reaches --rail-mark-over
+  /* The mark: a rounded square in the project's colour at its rest step (DESIGN.md, "Colour steps"), set in
+     the name's line and centred on its capitals. It reaches --rail-mark-over
      past them above and below and never makes the line taller. Wrapped lines hang under the
      name's first letter, clear of the mark. */
   .item-title.marked { --mark-size:calc(round(1cap, 1px) + 2 * var(--rail-mark-over)); --mark-room:calc(var(--mark-size) + var(--space-2)); padding-left:var(--mark-room); text-indent:calc(-1 * var(--mark-room)); }
-  .project-mark { display:inline-block; width:var(--mark-size); height:var(--mark-size); margin-right:var(--space-2); vertical-align:calc(-1 * var(--rail-mark-over)); border-radius:var(--radius-sm); text-indent:0; background:color-mix(in srgb, var(--project) var(--rail-mark-rest-mix), var(--stage-ground)); transition:background-color var(--motion-fast) var(--motion-ease); }
-  /* The name and its mark light together: an unread message for you, the pointer on its header,
-     keyboard focus on it, or its own page open. */
+  .project-mark { display:inline-block; width:var(--mark-size); height:var(--mark-size); margin-right:var(--space-2); vertical-align:calc(-1 * var(--rail-mark-over)); border-radius:var(--radius-sm); text-indent:0; background:var(--mark-rest); transition:background-color var(--motion-fast) var(--motion-ease); }
+  /* The name and its mark light together, the mark at its colour's lit step: an unread message
+     for you, the pointer on its header, keyboard focus on it, or its own page open. */
   .item-head[data-unread="true"] .item-title, .identity:hover .item-title, .item-head:focus-visible .item-title, .item-head[aria-current="page"] .item-title { color:var(--rail-tone-title-bright); }
-  .item-head[data-unread="true"] .project-mark, .identity:hover .project-mark, .item-head:focus-visible .project-mark, .item-head[aria-current="page"] .project-mark { background-color:color-mix(in srgb, var(--project) var(--seam-hover-mix), var(--stage-ground)); }
+  .item-head[data-unread="true"] .project-mark, .identity:hover .project-mark, .item-head:focus-visible .project-mark, .item-head[aria-current="page"] .project-mark { background-color:var(--mark-lit); }
   /* A Manager's name is bright under staging's condition alone: an unread message for you, the
      pointer on its header, or its own page open. Being inside it (one of its items open) has
      no mark of its own: only the open item is lit (owner). */

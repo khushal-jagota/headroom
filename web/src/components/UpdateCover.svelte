@@ -96,9 +96,9 @@
 <style>
   .cover { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: var(--text-default); outline: none; }
   .cover::backdrop { background: transparent; }
-  /* The ground round the sheet takes the update's blue, by the place seams' rule. Over the
-     page it crossfades from the place's own colour; the sheet arrives with the cover. */
-  .frame { position: absolute; inset: 0; background: color-mix(in srgb, var(--accent-bright) var(--seam-tint), var(--stage-ground)); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
+  /* The ground round the sheet takes the update's blue, Review's at its deep step, by the place
+     seams' rule. Over the page it crossfades from the place's own colour; the sheet arrives with the cover. */
+  .frame { position: absolute; inset: 0; background: var(--colour-steel-deep); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
   .boot .frame { animation: none; }
   .drag { display: none; }
   :global(:root[data-desktop-window]) .drag { display: block; position: absolute; inset: 0 0 auto; height: var(--window-top-row); -webkit-app-region: drag; }
