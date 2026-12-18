@@ -340,9 +340,15 @@ private struct SidebarUsageCard: View {
                     if let refreshError { note(refreshError) }
                     if let accounts = resource.value {
                         ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
-                            if index > 0 { Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale).padding(.vertical, PanelsTheme.Space.sm) }
+                            // The desktop's hairline between accounts runs the card's inner width.
+                            if index > 0 {
+                                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
+                                    .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                            }
+                            // The driver's colour, as the desktop's card takes it; a source no driver
+                            // names takes the desktop's neutral grey.
                             SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                                color: Color(hex: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
                                                 now: now)
                         }
                         if accounts.accounts.isEmpty { note("No account reports limits yet.") }
@@ -394,7 +400,9 @@ private struct SidebarUsageAccount: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PanelsTheme.Space.sm) {
-                ConversationBackendMark(backend: account.backendKey)
+                // The desktop shows the driver's own icon, drawn in the driver's colour (Claude
+                // orange, Codex white); the bundled marks are single-colour, so they take it.
+                ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
                 Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
                 if let label = account.accountLabel {
