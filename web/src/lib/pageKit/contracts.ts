@@ -430,6 +430,8 @@ export interface CategoryChartPoint {
   label: string;
   date: string | null;
   actual: CategoryChartValue;
+  /** Set only on a grouped bar of a chart split by project: as CategoryChartSeries.project_colour. */
+  project_colour?: number | null;
 }
 
 export interface CategoryChartSeries {
@@ -480,7 +482,8 @@ export interface CategoryChartProjection {
   measure_values: Array<MeasureValue>;
   /**
    * Present on a chart whose dataset is split by a dimension named `project` or `project_id`.
-   * Each series is then one project, painted in that project's colour, and needs no key.
+   * Each series (each bar, when bars are grouped) is then one project, painted in that
+   * project's colour, and needs no key.
    */
   split_by_project?: true;
 }

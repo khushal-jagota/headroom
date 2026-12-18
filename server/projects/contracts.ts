@@ -7,7 +7,7 @@ export interface Project {
   default_branch: string | null;
   created_at: number;
   updated_at: number;
-  /** The project's colour, 1 to PROJECT_COLOURS: see projectColourOrder in data/index.ts. */
+  /** The project's colour, 1 to PROJECT_COLOURS: see PROJECTS_WITH_COLOURS in logic/index.ts. */
   colour: number;
 }
 export interface CreateProjectBody {

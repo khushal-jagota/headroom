@@ -129,6 +129,7 @@ struct PagePlot: View {
     }
     private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
         if key == "target" { return PanelsTheme.PageKit.reference }
+        if let name = datum?.color { return PanelsTheme.PageKit.seriesColor(name, index: index, composed: true) }
         if block["stacked"].bool == true || series.count > 1 || index > 0 || !block["binding"].isNull && block.kind != "bar" {
             return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
         }

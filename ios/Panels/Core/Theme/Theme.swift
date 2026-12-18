@@ -332,6 +332,8 @@ extension PanelsTheme {
         static let palette = [chartPrimary, Color(hex: 0xc66828), Color(hex: 0x1c9987), Color(hex: 0x9e1d50), Color(hex: 0x8a6700), Color(hex: 0x965cc8), Color(hex: 0x5a9831), chartBad, Color(hex: 0x438cbf), Color(hex: 0x872c8a)]
         /// The project colours, numbered 1 to 16 by the server (`--seam-project-N` in tokens.css).
         /// A chart split by project paints each project's series in its own colour.
+        /// Copies of the server's one list (PROJECT_COLOUR_VALUES in server/projects/logic/index.ts),
+        /// checked by web/tests/project-colours.test.ts.
         static let projectColours = [0xe0266f, 0xc8102e, 0xff5a1f, 0x0f8a4b, 0x0098c8, 0x1f46e0, 0x6b2bd9, 0x72ad04,
                                      0xbb12bc, 0xf075aa, 0x75caf2, 0x911b6a, 0xac89e8, 0xb64e10, 0x3932a0, 0x26652b].map { Color(hex: UInt32($0)) }
         /// A series in a chart split by project whose code is no project's id.

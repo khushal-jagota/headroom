@@ -643,8 +643,9 @@ export function dataset_chart_projection(
     ratio = !('field' in metric),
     scale = 'field' in metric ? 1 : (metric.scale ?? 1);
   const grouped = chart.kind === 'bar' && !chart.stacked,
-    // A series split by project takes its project's name and colour, matched by exact id only.
-    split_by_project = !grouped && PROJECT_DIMENSIONS.has(binding.group_by),
+    // A part split by project takes its project's name and colour, matched by exact id only:
+    // a series of stacked bars or lines, or one bar of grouped bars.
+    split_by_project = PROJECT_DIMENSIONS.has(binding.group_by),
     project_of = (code: string) => (split_by_project ? options.projects?.get(code) : undefined),
     latest = binding.aggregation === 'latest',
     reported = (day: string) => results.has(day);
@@ -806,7 +807,13 @@ export function dataset_chart_projection(
         const actual = totals.get(code);
         if (actual == null) continue;
         const point_key = key('category', code);
-        points.push({ key: point_key, label: labels.get(code) ?? code, date: null, actual });
+        points.push({
+          key: point_key,
+          label: project_of(code)?.name ?? labels.get(code) ?? code,
+          date: null,
+          actual,
+          ...(split_by_project ? { project_colour: project_of(code)?.colour ?? null } : {}),
+        });
         inspections.push({ key: point_key, summary: summary(chart, actual, summary_date) });
       }
       series.push({ key: 'actual', label: chart.title ?? definition.name, points, summary: total });

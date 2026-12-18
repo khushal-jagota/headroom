@@ -838,7 +838,7 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
   expect(() => validate_chart({ ...chart, kind: 'bar' })).toThrow(/legend needs a line chart/);
 
   // Distinct risk: a chart split by project must paint each project in its own colour and name
-  // it, matching codes by exact project id only; any other split, or a grouped bar, is unchanged.
+  // it, matching codes by exact project id only, in every form; any other split is unchanged.
   const projects = new Map([
     ['project_panels', { name: 'Panels', colour: 1 }],
     ['project_wren', { name: 'Wren', colour: 9 }],
@@ -856,17 +856,33 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
   };
   const read = (block: ChartBlock, definition: Dataset) =>
     project(block, [result('2026-10-29', rows)], { definition, projects });
-  const split = read(split_chart('project'), by_project);
-  expect(split.split_by_project).toBe(true);
-  expect(
-    selected(split, 'week').series.map((item) => [item.key, item.label, item.project_colour]),
-  ).toEqual([
+  const parts = [
     ['category:"panels"', 'panels', null],
     ['category:"project_panels"', 'Panels', 1],
     ['category:"project_wren"', 'Wren', 9],
     ['category:"tools-repo"', 'tools-repo', null],
-  ]);
-  // The same codes under another dimension name, or as a grouped bar, take no project colour.
+  ];
+  // Stacked bars and lines: each series is one part.
+  for (const block of [
+    split_chart('project'),
+    { ...split_chart('project', false), kind: 'line' } as ChartBlock,
+  ]) {
+    const split = read(block, by_project);
+    expect(split.split_by_project).toBe(true);
+    expect(
+      selected(split, 'week').series.map((item) => [item.key, item.label, item.project_colour]),
+    ).toEqual(parts);
+  }
+  // Grouped bars: each bar is one part.
+  const grouped = read(split_chart('project', false), by_project);
+  expect(grouped.split_by_project).toBe(true);
+  expect(
+    selected(grouped, 'week')
+      .series.flatMap((item) => item.points)
+      .map((point) => [point.key, point.label, point.project_colour]),
+  ).toEqual(expect.arrayContaining(parts));
+  expect(selected(grouped, 'week').series.flatMap((item) => item.points)).toHaveLength(4);
+  // The same codes under another dimension name take no project colour.
   const other: Dataset = { ...dataset(), dimensions: [{ name: 'repo', label: 'Repo' }] };
   const renamed = rows.map((row) => ({ ...row, dimensions: { repo: row.dimensions.project! } }));
   const plain = project(split_chart('repo'), [result('2026-10-29', renamed)], {
@@ -875,8 +891,6 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
   });
   expect(plain.split_by_project).toBeUndefined();
   expect(selected(plain, 'week').series.every((item) => !('project_colour' in item))).toBe(true);
-  const grouped = read(split_chart('project', false), by_project);
-  expect(grouped.split_by_project).toBeUndefined();
 });
 
 test('weekly dataset averages and most recent exclude unfinished and missing weeks', () => {

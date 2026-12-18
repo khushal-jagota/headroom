@@ -9,6 +9,8 @@ struct PageChartDatum: Equatable, Identifiable, Sendable {
     var comparison: Bool? = nil
     var observation: PageJSON = .null
     var evidence: PageJSON = .null
+    /// A grouped bar of a chart split by project: `project-N`, or `project-unmatched`.
+    var color: String? = nil
 }
 
 struct PageChartHeadline: Equatable, Sendable {
@@ -188,12 +190,15 @@ enum PageChartPresentation {
         var data: [PageChartDatum] = []
         if !block["binding"].isNull {
             let selected = categoryRange(projection, range)
+            // Grouped bars split by project: each bar is one project, in that project's colour.
+            let projectBars = projection["split_by_project"].bool == true && selected["axis"].text == "category"
             for series in selected["series"].array {
                 for point in series["points"].array {
                     let key = point["key"].text
                     let index: Int
                     if let found = data.firstIndex(where: { $0.id == key }) { index = found }
                     else { index = data.count; data.append(.init(id: key, label: selected["axis"].text == "date" ? periodLabel(selected.id, point["date"].string) : point["label"].text)) }
+                    if projectBars { data[index].color = point["project_colour"].number.map { "project-\(Int($0))" } ?? "project-unmatched" }
                     data[index].values[series["key"].text] = validNumber(point["actual"])
                     if let summary = selected["point_summaries"].array.first(where: { $0["key"].text == key })?["summary"] {
                         data[index].values["target"] = validNumber(summary["comparison"])

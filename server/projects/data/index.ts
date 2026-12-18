@@ -1,9 +1,14 @@
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import koffi from 'koffi';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { CreateProjectBody, Project, UpdateProjectBody } from '../contracts.ts';
-import { PROJECT_COLOURS, projectIdForName, resolveProjectRepository } from '../logic/index.ts';
+import {
+  PROJECTS_WITH_COLOURS,
+  projectIdForName,
+  resolveProjectRepository,
+} from '../logic/index.ts';
 
 const libc = koffi.load(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6');
 const passwordEntry = koffi.struct('CatalogPasswordEntry', {
@@ -24,14 +29,19 @@ function accountHome(name: string): string | undefined {
     : (koffi.decode(pointer, passwordEntry) as { pw_dir: string }).pw_dir;
 }
 
-const COLUMNS =
-  'id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at';
 /**
- * Every project with its colour: the next colour in the order projects were made (ties by
- * id), so a new project never moves another's. Past the last colour the list starts again.
- * Worked out on each read, so nothing is stored. Every screen paints this one number.
+ * A short digest of every project's id, name and colour. A screen that shows project names or
+ * colours keeps its answer only while this holds. It covers the names themselves, so a rename
+ * in the same second as the last write still moves it (updated_at counts whole seconds).
  */
-export const PROJECTS_WITH_COLOURS = `SELECT ${COLUMNS}, (ROW_NUMBER() OVER (ORDER BY created_at, id) - 1) % ${PROJECT_COLOURS} + 1 AS colour FROM projects`;
+export function projectsRevision(sql: ReadSql): string {
+  const digest = createHash('sha256');
+  for (const row of sql.all<{ id: string; name: string; colour: number }>(
+    `SELECT id, name, colour FROM (${PROJECTS_WITH_COLOURS}) ORDER BY id`,
+  ))
+    digest.update(`${row.id}\u0000${row.name}\u0000${row.colour}\u0000`);
+  return digest.digest('hex').slice(0, 16);
+}
 export function listProjects(sql: ReadSql): Project[] {
   return sql.all<Project>(`SELECT * FROM (${PROJECTS_WITH_COLOURS}) ORDER BY lower(name), id`);
 }

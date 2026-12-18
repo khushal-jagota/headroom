@@ -16,14 +16,8 @@ import {
   QueryIntegerError,
   scalarQueries,
 } from '../list_reads/http.ts';
-import {
-  createProject,
-  listProjects,
-  PROJECTS_WITH_COLOURS,
-  readProject,
-  updateProject,
-} from './data/index.ts';
-import { bodyString, nullableString } from './logic/index.ts';
+import { createProject, listProjects, readProject, updateProject } from './data/index.ts';
+import { bodyString, nullableString, PROJECTS_WITH_COLOURS } from './logic/index.ts';
 import type { CreateProjectBody, UpdateProjectBody } from './contracts.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {

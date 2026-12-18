@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
-import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
+import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
@@ -14,6 +14,11 @@ export const comparisonColor = seriesColor;
 
 /** A canvas cannot read CSS variables, so each `var(--token)` becomes the token's value. Token
  *  names can hold digits, as the project colours do (`--seam-project-12`). */
+/** Grouped bars split by project: each bar is one project, in that project's colour, by point key. */
+export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
+  return new Map(range?.series.flatMap(item => item.points.flatMap(point => point.project_colour !== undefined ? [[point.key, seriesColor({ name: point.label, points: [], project_colour: point.project_colour }, 0)] as const] : [])));
+}
+
 export function resolveTokens(css: string, value: (token: string) => string): string {
   return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
 }
@@ -81,6 +86,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const latest = data.at(-1)?.values;
   const selectedRange = categoryRange(projection, range);
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
+  const projectBars = projectBarColours(selectedRange);
   const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
@@ -103,6 +109,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } : {
       type: 'bar', label: entry.label, data: data.map(d => d.values[entry.key] ?? null),
       backgroundColor: block.stacked || plotted.length > 1 || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
+        if (projectBars.has(d.key)) return resolve(projectBars.get(d.key)!);
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;

@@ -9,6 +9,7 @@ import { validate_graph } from '../measures/logic/formulas.ts';
 import type { PageDocument } from './contracts.ts';
 import { document_readings_json, reading_calendar, page_part_query } from './views.ts';
 import { with_calendar_iso } from './calendar.ts';
+import { projectsRevision } from '../projects/data/index.ts';
 import {
   prepare_document,
   charts,
@@ -60,11 +61,8 @@ export function configure_page_documents(): void {
           sql.get<{ revision: number }>(
             'SELECT revision FROM resource_source_versions WHERE source_kind=? AND source_id=?',
             ['automatic-measures', 'all'],
-          )?.revision ?? 0,
-        projects = sql.get<{ count: number; updated: number | null }>(
-          'SELECT COUNT(*) AS count, MAX(updated_at) AS updated FROM projects',
-        )!;
-      return [data, dates, next, projects.count, projects.updated ?? 0].join(':');
+          )?.revision ?? 0;
+      return [data, dates, next, projectsRevision(sql)].join(':');
     },
   });
 }

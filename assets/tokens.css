@@ -296,7 +296,9 @@
    * Every screen paints a project in a mix of its one colour: the gutter, the sidebar mark and
    * the charts. The Chief of Staff keeps its yellow, and Review's base page uses the needs-you
    * accent. Gold and yellow stay out of the project list (the Chief's), and so does teal (it read
-   * as green). The first seven keep the values they had when the list held seven. */
+   * as green). The first seven keep the values they had when the list held seven. These copy
+   * the server's one list, PROJECT_COLOUR_VALUES in server/projects/logic/index.ts; a web test
+   * checks the copy. */
   --seam-project-1: #e0266f; /* pink */
   --seam-project-2: #c8102e; /* red */
   --seam-project-3: #ff5a1f; /* orange */

@@ -104,8 +104,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
   and so is a Ticket or card with no project. Review's base page keeps the needs-you blue.
 - **A project has one colour everywhere.** The server numbers each project's colour: the next of
   the sixteen `--seam-project-*` colours in the order projects were made, starting again only past
-  the last. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
-  split by project paints each part in its project's colour and needs no key; pressing a bar names
+  the last. The server holds the list; `tokens.css` and the iPhone copy it, and a test checks
+  the copies. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
+  split by project (stacked, grouped or lines) paints each part in its project's colour and needs no key; pressing a bar names
   the parts.
 - **One solid colour.** The tint that stays (`--seam-tint`) is the colour mixed into the ground. A
   layer on top replaces the colour beneath it, so the frame never shows a muddy third colour.
