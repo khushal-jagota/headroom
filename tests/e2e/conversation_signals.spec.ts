@@ -562,7 +562,7 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await expect(preview).toBeHidden();
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
   await pageRow.hover({ timeout: WAIT_MS });
-  await expect(preview.getByText(ticket.title, { exact: true })).toBeVisible({ timeout: WAIT_MS });
+  await expect(preview).toBeHidden();
   await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);

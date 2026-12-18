@@ -868,7 +868,7 @@
 
 /* The pane, Review replies, a key request in Review and every composer share the same
    conversation controls and surfaces, so they look the same on whatever page they stand. */
-[data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
+.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
   --cv-accent: #bccbf0;
   --cv-accent-wash: rgb(188 203 240 / 12%);
   --cv-accent-line: rgb(188 203 240 / 45%);

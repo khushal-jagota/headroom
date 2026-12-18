@@ -28,7 +28,7 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { list_folder, listed_targets } from './catalog/folder.ts';
+import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
@@ -211,8 +211,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       db = join(realpathSync(dirname(configured)), basename(configured));
     const root = join(filesRoot(db, kind), owner),
       prefix = `/files/${kind === 'manager' ? 'managers' : kind + 's'}/${owner}/`;
-    const listing = await list_folder(root, prefix, directory),
-      rows = listing.rows;
+    // A summary skips the unbounded root listing. Paging uses directory entries.
+    const documents =
+      query.count === 'files' && !directory ? await count_documents(root, kind === 'ticket') : null;
+    const listing = documents ? null : await list_folder(root, prefix, directory);
+    const rows = listing?.rows ?? [];
     // Only the Ticket root merges linked files, and it hides those that a folder already lists.
     const listed =
       !directory && kind === 'ticket'
@@ -245,6 +248,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           )?.revision ?? 0,
         );
       }
+      if (documents) return { ...documents, files: documents.files + total };
       const entries = [];
       let used = 0;
       for (const row of window) {
@@ -260,9 +264,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       // The hidden links enter the revision, so a client restarts its pages when they change.
       const listed_revision = listed.size
         ? createHash('sha256')
-            .update(listing.revision + JSON.stringify([...listed].sort()))
+            .update(listing!.revision + JSON.stringify([...listed].sort()))
             .digest('hex')
-        : listing.revision;
+        : listing!.revision;
       return { revision: listed_revision + ':' + revision, directory, offset, total, entries };
     });
   });

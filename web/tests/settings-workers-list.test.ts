@@ -55,7 +55,9 @@ describe("Settings Workers list", () => {
     expect(markup).toMatch(/1\s+stage\b/);
     expect(markup).toContain('href="#/settings/workers/coding"');
     expect(markup).toContain('data-settings-row="workers:research"');
-    expect(markup).toContain("gpt-6 high");
+    const text = markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Coding 3 stages gpt-6 high");
+    expect(text).toContain("Research 1 stage gpt-6 high");
   });
 
   it("keeps the rows when the stage read fails, and does not invent a zero count", () => {

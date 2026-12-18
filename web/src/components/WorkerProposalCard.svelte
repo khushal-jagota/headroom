@@ -31,7 +31,7 @@
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -57,6 +57,7 @@
     /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
      *  proposal's own text is already on another screen and this stands in for a conversation composer. */
     composerOnly?: boolean;
+    step?: { heading: Snippet; open: boolean; bodyId: string };
     /** Actions about the queue rather than the proposal (Skip, Open ticket): they come before
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
@@ -225,20 +226,13 @@
 
 </script>
 
-<section inert={disabled || busy || resolved} class="worker-proposal" class:composer-only={composerOnly} data-approval-block data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+{#snippet notices()}
+  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
+  {#if visibleError}<ErrorLine error={visibleError} />{/if}
+{/snippet}
+
+{#snippet content()}
   {#if !composerOnly}
-  <!-- The stage and who decides are small print over the card. The proposal's own first line
-       is the card's title: the thing being decided, not the stage's generic name. -->
-  <div class="proposal-line">
-    <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
-    <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
-         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
-    <span class="proposal-line-sep" aria-hidden="true">·</span>
-    <div class="approver">
-      <span class="approver-label">Approver</span>
-      <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
-    </div>
-  </div>
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
@@ -268,12 +262,37 @@
         onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
     </div>
   </div>
+{/snippet}
+
+<section inert={disabled || busy || resolved} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+  {#if !composerOnly}
+  <div class="proposal-line">
+    {#if step}
+      {@render step.heading()}
+    {:else}
+    <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
+    <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
+         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
+    <span class="proposal-line-sep" aria-hidden="true">·</span>
+    {/if}
+    <div class="approver">
+      <span class="approver-label">Approver</span>
+      <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
+    </div>
+  </div>
+  {/if}
+  {#if step}
+    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId}>
+      <div><div class="step-content">{@render content()}{@render notices()}</div></div>
+    </div>
+  {:else}
+    {@render content()}
+  {/if}
   <!-- The decisions are the page's foot. The panel opens above them, in the viewport. -->
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
     approvalCeiling={nextCeiling} bind:controller={scopePicker}
     holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
-  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
-  {#if visibleError}<ErrorLine error={visibleError} />{/if}
+  {#if !step}{@render notices()}{/if}
 </section>
 <style>
   /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
@@ -295,7 +314,7 @@
      the decisions below it (owner's choice), rather than stopping at the prose measure. */
   .proposal-prose { margin-top:var(--space-2); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
-  .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
+  .worker-proposal:not(.in-step) .proposal-prose :global(.markdown > p:first-child), .worker-proposal:not(.in-step) .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   /* The approver is a select: the reviewer's name in the primary tone with a chevron, no fill
      until pointed at, on a 28px target. */
@@ -325,15 +344,24 @@
   /* On both proposal screens the card ends in one
      row: the note, then Send it back and Approve; Skip and Open ticket stand in the page's top
      band, as staging (owner's choice). On a phone the decisions go under the note. */
-  .worker-proposal:has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  .worker-proposal:has(> .revision) > * { grid-column:1 / -1; }
-  .worker-proposal:has(> .revision) > .revision { grid-column:1; }
-  .worker-proposal:has(> .revision) > .actions { grid-column:2; margin-top:0; }
+  :is(.worker-proposal, .step-content):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
+  :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
   /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
-  .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:52px; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:52px; }
   @media (max-width:720px) {
-    .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+    :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
+  .worker-proposal.in-step { background:none; padding:0; border:0; }
+  .in-step .proposal-line { flex-wrap:nowrap; gap:var(--cv-s1); }
+  .in-step .approver { font:var(--list-meta); gap:var(--cv-s1); padding-right:var(--list-pad); align-items:center; }
+  .in-step .reviewer-chevron { display:none; }
+  .in-step .approver-label { color:var(--cv-system-ink); }
+  .in-step .reviewer { font:inherit; color:var(--cv-narration-ink); margin:calc(-1 * var(--cv-s1)) calc(-1 * var(--cv-s1)) calc(-1 * var(--cv-s1)) 0; padding:var(--cv-s1); }
+  .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:var(--section-pad) var(--control-pad) var(--cv-s4); }
+  .step-content .proposal-prose { margin:0 0 0 calc(var(--list-inset) - var(--control-pad)); }
+  @media (max-width:430px) { .in-step .approver { gap:0; } }
 </style>

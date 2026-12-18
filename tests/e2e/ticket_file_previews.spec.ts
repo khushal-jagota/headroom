@@ -190,16 +190,9 @@ async function settleWhatChanges(server: ServerHandle, ticketId: string, body: s
 }
 
 async function openTicketField(page: Page, field: string): Promise<void> {
-  await page.locator('details[data-stage-fold]').evaluate((node) => {
-    (node as HTMLDetailsElement).open = true;
-  });
-  const section = page.locator(`details[data-field="${field}"]`).first();
-  await section.evaluate((node) => {
-    const settledStages = node.closest('details[data-stage-fold]') as HTMLDetailsElement | null;
-    if (settledStages) settledStages.open = true;
-    (node as HTMLDetailsElement).open = true;
-  });
-  await page.locator(`details[data-field="${field}"][open]`).waitFor({ state: 'attached', timeout: WAIT_MS });
+  const section = page.locator(`[data-stage-state][data-field="${field}"]`);
+  const heading = section.locator('.step');
+  if (await heading.getAttribute('aria-expanded') !== 'true') await heading.click();
   await section.scrollIntoViewIfNeeded({ timeout: WAIT_MS });
 }
 
@@ -394,10 +387,8 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   });
   await expectResponse(response.ok(), true, response);
   await page.goto(`${server.base}/#/workspace/manager/${manager.id}`);
-  await page.locator('[data-goal-band]').waitFor({ timeout: WAIT_MS });
-  await page.locator('[data-goal-band]').evaluate((node) => {
-    (node as HTMLDetailsElement).open = true;
-  });
+  // Clicking Goal also moves the pointer off the sidebar left under it by navigation.
+  await page.locator('[data-goal-band] summary').click({ timeout: WAIT_MS });
   await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],
@@ -530,7 +521,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     ceiling_holder: { kind: 'owner', id: 'owner' },
   });
 
-  const liveCard = page.locator('[data-worker-live-card]');
+  const liveCard = page.locator('[data-worker-live-card] [data-approval-block]');
   await expect(liveCard).toHaveAttribute('data-proposal-id', String(initialProposalId + 1), {
     timeout: WAIT_MS,
   });

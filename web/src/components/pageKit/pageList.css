@@ -1,0 +1,82 @@
+/* Page rows use the conversation scale. Keep the same columns as a row opens. */
+.page-list {
+  --list-pad: var(--cv-s4);
+  --list-inset: calc(var(--list-pad) + var(--cv-mark-slot) + var(--cv-s2));
+  --list-meta: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+  --list-row: var(--cv-weight-body) var(--cv-type-ui)/var(--cv-leading-ui) var(--cv-font);
+  --list-fade: var(--cv-dur-fast) var(--cv-ease-out);
+  --list-fold: var(--cv-dur-expand) var(--cv-ease-out);
+  --section-pad: calc(var(--cv-s4) - var(--cv-s1));
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.page-list .page-line {
+  display:flex;
+  align-items:center;
+  gap:var(--cv-s2);
+  width:100%;
+  min-width:0;
+  min-height:var(--button-main-height);
+  padding:0 var(--list-pad);
+  margin:0;
+  border:0;
+  border-radius:var(--cv-r-lg);
+  background:none;
+  text-align:start;
+  font:var(--list-row);
+  color:var(--cv-t3);
+  text-decoration:none;
+  cursor:pointer;
+  touch-action:manipulation;
+  transition:background-color var(--list-fade),color var(--list-fade);
+}
+.page-list .page-name { flex:1; min-width:0; overflow-wrap:anywhere; text-wrap:pretty; }
+.page-list .page-meta { font:var(--list-meta); color:var(--cv-system-ink); }
+.page-list .page-slot { display:grid; place-items:center; flex:none; width:var(--cv-mark-slot); color:var(--cv-t3); }
+.page-list .page-line:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
+.page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold); }
+.page-list .list-card.open { background:var(--cv-well); }
+.page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
+.page-list .page-fold {
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  visibility:hidden;
+  transition:grid-template-rows var(--list-fold),opacity var(--cv-dur-base) var(--cv-ease-out),visibility 0s linear var(--cv-dur-expand);
+}
+.page-list .page-fold.open { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s; }
+.page-list .page-fold > div { min-height:0; min-width:0; overflow:hidden; }
+@supports (text-box:trim-both cap alphabetic) {
+  .page-list { --section-pad:var(--cv-s4); }
+  .page-list .list-card .page-name, .page-list .list-card .page-meta { text-box:trim-both cap alphabetic; }
+  .page-list .list-card .page-slot { height:0; align-content:center; }
+}
+@media (hover:hover) {
+  .page-list .page-line:hover { background-color:var(--cv-well); color:var(--cv-t2); }
+  .page-list .list-card .page-line:hover { background-image:var(--interaction-hover); }
+  .page-list .page-heading[aria-expanded=true]:hover { background:none; }
+}
+@media (max-width:720px) {
+  .page-list { --list-pad:var(--cv-s3); }
+  :is(.ticket-col, .manager-column) .page-list { margin-inline:calc(var(--page-gutter) - var(--space-5)); }
+}
+@media (max-width:359px) { .page-list { --list-pad:var(--cv-s2); } }
+@media (prefers-reduced-motion:reduce) {
+  .page-list .list-card, .page-list .page-line, .page-list .page-fold { transition:none; }
+}
+.page-list .list-card :is(.proposal-prose, .ticket-field-value) .markdown {
+  font:var(--cv-weight-body) var(--cv-type-prose)/var(--leading-body) var(--cv-font);
+  color:var(--cv-narration-ink);
+  overflow-wrap:anywhere;
+  text-wrap:pretty;
+}
+.page-list .list-card :is(.proposal-prose, .ticket-field-value) .markdown > p {
+  margin:0; color:inherit; font:inherit;
+}
+.page-list .list-card :is(.proposal-prose, .ticket-field-value) .markdown > p + p { margin-top:var(--cv-s2); }
+.page-list .list-card :is(.proposal-prose, .ticket-field-value) .markdown strong { font-weight:var(--cv-weight-label); color:var(--cv-t2); }
+@supports (text-box:trim-both cap alphabetic) {
+  .page-list .list-card .markdown > p:first-child { text-box:trim-start cap alphabetic; }
+  .page-list .list-card .markdown > p:last-child { text-box:trim-end cap alphabetic; }
+  .page-list .list-card .markdown > p:only-child { text-box:trim-both cap alphabetic; }
+}

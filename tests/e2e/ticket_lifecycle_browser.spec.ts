@@ -45,10 +45,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
-  await api.patch(server, `/api/tickets/${ticketId}`, {
-    field_values: { brief: `Approved brief with [retained evidence](${artifactHref}).` },
-    replaced_field_values: { brief: approved.field_values.brief },
-  });
   const proposal = `Pending success evidence survives deferral. [Original artifact](${artifactHref})`;
   await proposeAsWorker(server, ticketId, proposal);
   await startConversation(server, 'synthetic-lifecycle-conversation');
@@ -69,6 +65,19 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.setViewportSize(lifecycleViewport);
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  // Closing an approved step must save its editor while the next proposal stays live.
+  const brief = worker.locator('[data-stage-state][data-field="brief"]');
+  const heading = brief.locator('.step');
+  await heading.click();
+  await brief.locator('[data-markdown-inline-edit]').click();
+  await page.keyboard.press('Control+End');
+  const addition = ' Keep the original evidence.';
+  await page.keyboard.insertText(addition);
+  const edit = page.waitForResponse(response =>
+    response.request().method() === 'PATCH' && response.url().endsWith(`/api/tickets/${ticketId}`));
+  await heading.click();
+  const saved = await edit;
+  await expectResponse(saved.ok(), true, saved);
   await expect(worker.locator('[data-ticket-retire-action]')).toHaveCount(0);
   const lifecycleAction = worker.locator('[data-page-action="backlog"]');
   const openPageMenu = () => worker.locator('[data-page-actions]').click();
@@ -85,6 +94,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const backlogResponse = await backlogPromise;
   await expectResponse(backlogResponse.ok(), true, backlogResponse);
   const deferred = await api.get(server, path);
+  expect(deferred.field_values.brief).toBe(approved.field_values.brief + addition);
   expect(deferred.is_backlogged).toBe(true);
   expect(deferred.stage).toEqual(before.stage);
   expect(deferred.pending_proposal).toEqual(before.pending_proposal);
@@ -113,22 +123,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
-  // Neither Backlogged row is in the sidebar. An open preview must let the next title take hover.
+  // Neither Backlogged row is in the sidebar.
   const sidebar = page.locator(`.board-workspace-left .manager-card[data-manager="${item.id}"]`);
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
-  const backlogRows = backlogGroup.locator('.ticket-row');
-  await expect(backlogRows).toHaveCount(2);
-  const firstTitle = backlogRows.first().locator('.ticket-row-text');
-  const nextRow = backlogRows.last();
-  const nextTitle = nextRow.locator('.ticket-row-text');
-  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
-  await firstTitle.hover();
-  await expect(preview.getByText(await firstTitle.innerText(), { exact: true })).toBeVisible();
-  const nextBounds = await nextTitle.boundingBox();
-  expect(nextBounds).not.toBeNull();
-  await page.mouse.move(nextBounds!.x + 4, nextBounds!.y + nextBounds!.height / 2);
-  await expect(preview.getByText(await nextTitle.innerText(), { exact: true })).toBeVisible();
+  await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
+  await deferredRow.hover();
+  await deferredRow.focus();
+  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
