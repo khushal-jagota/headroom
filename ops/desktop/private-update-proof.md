@@ -10,6 +10,7 @@ The signed proof uses one disposable hosted Mac for each case. It starts A with 
 - **Quit and late.** Lose the server reply after acceptance. Exit A and reopen it while the server is unavailable. Restore contact and publish C during the machine step. In all three cases check for one server install request and a restart into C.
 - **Disconnect.** Close the socket before the response headers. Check that A reads status without a second install request. Repeat the quit and late release checks.
 - **Mac-only.** Verify B with no server offer, then publish C. Check that Update relaunches the app into C without a server install request.
+- **iPhone.** Start A with no Mac release and an unsaved draft in its session. Record a confirmed attempt on the test peer, as a press on the iPhone does, and publish C. Check that A leaves the workspace alone while the server and machine update. Then check that A takes the window to the update page without a press, writes the draft copy to IndexedDB, and restarts directly into C. The peer must receive no install request.
 - **Failed verification.** Offer a modified C ZIP with a matching manifest checksum. Check that A stays installed and running. Restore signed C and choose Try again. Check that the app restarts directly into C.
 
 The jobs upload the confirmation and progress or failure screens, app versions, native install events, and the before and after process IDs. The server and machine receipts in this proof come from the test peer. The installed release checks exercise the server and machine installers separately.

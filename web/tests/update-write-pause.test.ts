@@ -140,6 +140,14 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   await expect(pending).rejects.toThrow("renderer replaced");
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
+  // Risk: a saved secret becomes a stored, replayable write. A credential write waits in memory only.
+  vi.mocked(retainRefusedWrite).mockClear();
+  const secret = new AbortController();
+  const credential = clientFetch("/api/credentials/requests/r1/save", { method: "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
+  await Promise.resolve();
+  secret.abort(new Error("renderer replaced"));
+  await expect(credential).rejects.toThrow("renderer replaced");
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
   vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
   observeUpdateAdmission(status(), false);
 });

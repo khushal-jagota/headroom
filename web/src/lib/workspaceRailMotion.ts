@@ -141,14 +141,10 @@ export function createRailMotionController(root: () => HTMLElement | null,
     const railRoot = root();
     markBusy();
     const beforeExit = measure();
-    // Exit while the old space still exists. Headings leave with their last row.
+    // Exit while the old space still exists.
     const remaining = new Set<string>(["card:chief", "settled-section", ...next.rail.items.map((item) => `card:${item.id}`)]);
-    for (const [id, groups] of [["chief", next.rail.chiefGroups], ...next.rail.items.map((item) => [item.id, item.groups] as const)] as const) {
-      for (const group of groups) {
-        remaining.add(`heading:${id}:${group.key}`);
-        for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
-      }
-    }
+    for (const groups of [next.rail.chiefGroups, ...next.rail.items.map((item) => item.groups)])
+      for (const group of groups) for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
     await Promise.all(exits.map(([, part]) => animate(part.node, [{ opacity: 1 }, { opacity: 0 }], RAIL_MOTION.exit, 0, false, RAIL_MOTION.leave)));

@@ -597,6 +597,13 @@ test('the app reopens with the last session, marks it until the server replaces 
     await first.window.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await expect(title(first.window)).toHaveText('Saved ticket before the change', { timeout: WAIT_MS });
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
+    // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
+    // The app asks the screens to keep their edits before a restart, as an update does.
+    expect(await first.window.evaluate(async () => {
+      sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart');
+      const screens = window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> };
+      return screens.__panelsPrepareScreenReplacement?.({ restart: true });
+    })).toBe(true);
   } finally {
     await first.app.close();
   }
@@ -608,6 +615,8 @@ test('the app reopens with the last session, marks it until the server replaces 
   try {
     const page = second.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+    expect(await page.evaluate(() => sessionStorage.getItem('panels:composer-draft:owner:chief')))
+      .toBe('draft kept across the restart');
     expect(await pageUrl(page)).toBe(`panels://app/#/workspace/${ticketId}`);
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
