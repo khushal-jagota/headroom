@@ -73,8 +73,8 @@ Foreground return and reconnect reconcile active demand. Headlines and page read
 refresh at calendar boundaries without a database write. If the response arrives
 after its deadline, the owner reads again at once while the screen needs it.
 Repeated expired responses delay retries by 30, 60, then 120 seconds.
-The last release cancels the timer. A read starts as soon as its key is
-demanded. Reads do not wait in a queue, so a page that opens never waits behind the
+Change signals and reconnects respect that delay. The last release cancels the timer.
+A read starts as soon as its key is demanded. Reads do not wait in a queue, so a page that opens never waits behind the
 reads of a page that was left.
 
 Headlines, holder pages and their readings use this owner. Local edits and

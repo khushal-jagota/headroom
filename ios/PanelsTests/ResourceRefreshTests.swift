@@ -909,17 +909,23 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(handle.entry.nextRefreshAt, midnight + 86_400)
     }
 
-    func testRepeatedExpiredDeadlinesBackOffUntilRelease() async throws {
+    func testRepeatedExpiredDeadlinesBackOffDespiteReconciliationUntilRelease() async throws {
         let transport = OwnerTransport(), time = DeadlineTime()
-        let shared = owner(transport, deadlineClock: time.clock)
+        let api = APIClient(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session)
+        let shared = owner(transport, api: api, deadlineClock: time.clock)
         defer { shared.stop() }
         let handle = shared.handle(ResourceRegistration<String>(key: "/api/skew", nextRefreshAt: { _ in 999 }))
         handle.acquire(); await handle.refresh()
         try await until { handle.entry.nextRefreshAt == 1_030 }
+        shared.start() // Foreground recovery also asks for an automatic read outside the probe.
         for (index, delay) in [30.0, 60, 120, 120].enumerated() {
-            let timer = try XCTUnwrap(handle.entry.deadline)
+            // Signals and reconnects must not pull the next read forward or postpone it.
+            await shared.reconcile()
+            await shared.reconcile(includeUnversioned: true)
+            await shared.reconcile()
             let count = await transport.count
             XCTAssertEqual(count, index + 2)
+            let timer = try XCTUnwrap(handle.entry.deadline)
             guard handle.entry.nextRefreshAt == time.now.timeIntervalSince1970 + delay else {
                 return XCTFail("Expected a retry after \(delay) seconds")
             }

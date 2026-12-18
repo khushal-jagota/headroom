@@ -67,6 +67,8 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var invalidated = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var expiredResponses = 0
+    // The deadline timer owns this retry, even when foreground recovery resets network backoff.
+    var awaitingDeadlineRetry: Bool { expiredResponses > 0 && nextRefreshAt != nil }
     @ObservationIgnored var probeGeneration = 0
     @ObservationIgnored var targetStamp: (String, String)?
     @ObservationIgnored var fallback: Task<Void, Never>?
@@ -458,6 +460,7 @@ struct ResourceDeadlineClock: Sendable {
             if let stamp, let revision = stamp.1 { entry.targetStamp = (stamp.0, revision); entry.probeGeneration += 1 }
             let fallback = failed || (entry.versioned && knownRevision == nil)
             let opened = entry.openCheck; entry.openCheck = false
+            guard !entry.awaitingDeadlineRetry else { continue }
             let interval = entry.versioned ? ResourceLimits.fallbackSeconds : entry.signalRefreshInterval
             let fallbackDue = signalled && (fallback || !entry.versioned) && interval.map { fallbackNow.timeIntervalSince(entry.lastAttempt) >= $0 } == true
             if signalled, (fallback || !entry.versioned), let interval, !fallbackDue {
@@ -536,7 +539,8 @@ struct ResourceDeadlineClock: Sendable {
         evict()
     }
     fileprivate func refresh(_ entry: ResourceEntry, automatic: Bool = false) async {
-        guard entry.server == server, !automatic || Date() >= entry.retryAt else { return }
+        guard entry.server == server else { return }
+        if automatic, entry.awaitingDeadlineRetry || Date() < entry.retryAt { return }
         if let task = entry.task { await task.value; return }
         let expected = generation, readGeneration = entry.generation, api = api
         let task = Task { [weak self] in
@@ -658,6 +662,7 @@ struct ResourceDeadlineClock: Sendable {
             // A response can cross midnight in transit. Persistent clock skew must not spin.
             entry.isStale = true
             entry.invalidated = true
+            entry.fallback?.cancel(); entry.fallback = nil
             let delay = entry.expiredResponses == 0 ? 0 : ResourceLimits.retrySeconds(entry.expiredResponses)
             entry.expiredResponses += 1
             wake = now.addingTimeInterval(delay)
