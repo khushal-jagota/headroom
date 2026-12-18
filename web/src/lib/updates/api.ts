@@ -14,6 +14,8 @@ export type UpdateActionRequest = { action: "install" | "retry" }
  * recorded just after the action route answers, so the first read can still be the old answer. */
 export const updateStarting = writable<string | null>(null);
 export const updateAccepted = writable<UpdateAttemptView | null>(null);
+/** When this device pressed, on its own clock. The take-over counts from here. */
+export const updatePressedAt = writable<number | null>(null);
 
 const answerKey = (status: UpdateStatus) => `${status.state}:${status.attempt?.attempt_id ?? ""}`;
 let startingUntil = 0;
@@ -25,6 +27,7 @@ export function settleUpdateStarting(status: UpdateStatus | undefined, readAt = 
       (readAt >= startingUntil && !pressInFlight && !get(updateAccepted)))) {
     updateStarting.set(null);
     updateAccepted.set(null);
+    updatePressedAt.set(null);
   }
 }
 
@@ -79,6 +82,7 @@ export async function performUpdateAction(
   pressInFlight = true;
   if (startsServer) {
     startingUntil = Date.now() + UPDATE_STARTING_LIMIT_MS;
+    updatePressedAt.set(Date.now());
     updateStarting.set(pressedAgainst);
   }
   try {
@@ -99,7 +103,7 @@ export async function performUpdateAction(
       }
     }
   } catch (error) {
-    if (startsServer && !(error instanceof PlannerFetchError)) updateStarting.set(null);
+    if (startsServer && !(error instanceof PlannerFetchError)) { updateStarting.set(null); updatePressedAt.set(null); }
     throw error;
   } finally {
     pressInFlight = false;

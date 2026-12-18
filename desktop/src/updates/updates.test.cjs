@@ -302,6 +302,39 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
   run.stop();
 });
 
+test('Try again from the card confirms on the update page and retries only the failed attempt', async () => {
+  const failed = { attempt_id: 'failed', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
+  const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
+  let status = { state: 'failed', app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], available: null, attempt: failed, machines: [] };
+  const retried = [];
+  let installs = 0;
+  const run = testRun({
+    server: () => ({
+      status: async () => status,
+      install: async () => assert.fail('a retry does not install a new offer'),
+      retry: async prior => {
+        retried.push(prior.attempt_id);
+        status = { ...status, state: 'up_to_date', app_sha: 'next', allowed_actions: [], attempt: replacement };
+        return replacement;
+      },
+    }),
+    checkMac: async () => false,
+    installMac: async () => { installs++; return false; },
+    changed: () => {},
+  });
+  await run.loadOffer();
+  assert.equal(run.view().phase, 'offer');
+  assert.equal(run.view().withServer, true);
+  assert.equal(run.view().serverRetry, true);
+  assert.deepEqual(retried, [], 'opening the page sends nothing');
+  run.confirm();
+  await settle();
+  assert.deepEqual(retried, ['failed']);
+  assert.equal(run.view().phase, 'done');
+  assert.equal(installs, 1);
+  run.stop();
+});
+
 test('Update selects the Mac part from a fresh feed check and keeps the server update independent', async (t) => {
   const offer = { available: { app_sha: 'next' }, app_sha: 'old', allowed_actions: ['update'] };
   const receipt = { attempt_id: 'accepted', from_sha: 'old', deadline_at: null, state: 'done', to_sha: 'next' };
@@ -337,7 +370,7 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         if (mac === 'check_failed') harness.feedFails(true);
         await run.loadOffer();
         const warning = mac === 'check_failed' ? 'The Mac app could not check for updates.' : null;
-        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac: mac === 'late' ? 'current' : mac, warning });
+        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac: mac === 'late' ? 'current' : mac, warning, serverRetry: false });
         assert.equal(serverInstalls, 0);
         run.confirm();
         if (mac === 'late') harness.releases('0.0.3', 1);
@@ -440,7 +473,7 @@ test('a restored step opens before the workspace connects and appears before rec
   page.window.emit('ready-to-show');
   assert.deepEqual(page.events, ['panels://update/', 'connect']);
   await page.run.loadOffer();
-  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null });
+  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null, startedAt: page.run.view().startedAt, serverAnswers: false });
   page.ready();
   await page.connected();
   t.mock.timers.runAll();
@@ -512,7 +545,8 @@ test('quit before receipt, machine retry and Mac handoff survive separate launch
   run.stop();
   run = launch();
   assert.equal(run.current(), true);
-  assert.deepEqual(run.view(), { phase: 'running', step: 'server', status: null });
+  // A relaunch waits for the server before it names a step.
+  assert.deepEqual(run.view(), { phase: 'running', step: 'server', status: null, startedAt: run.view().startedAt, serverAnswers: false });
   status = { app_sha: 'next', writes_admitted: true, attempt: receipt, machines: [machine] };
   run.resume();
   await settle();
@@ -640,7 +674,7 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
     }) }),
   });
   run.restore('0.0.1');
-  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null });
+  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null, startedAt: run.view().startedAt, serverAnswers: false });
   run.resume();
   await settle();
   assert.match(run.view().detail, /selected machines/);

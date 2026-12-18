@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting, updateActionRoute } from "../src/lib/updates/api";
-import { UPDATE_CONFIRMATION_MS } from "../src/lib/updates/config";
+import { UPDATE_CONFIRMATION_MS, UPDATE_DONE_HOLD_MS } from "../src/lib/updates/config";
 import { atUpdateDeadline } from "../src/lib/updates/deadline";
 import { updateCard, updatePresentation, updateSuccess, type UpdatePresentationInput } from "../src/lib/updates/logic/presentation";
 import { update_card } from "../../server/environments/updates/logic/card";
 import type { UpdateStatus, MachineUpdateState } from "../src/lib/updates/contracts";
 import { desktopUpdateCover } from "../src/desktop/updateCover";
-import { updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
+import { startingUpdateProgress, updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
+import { noteServerTime } from "../src/lib/serverClock";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
@@ -42,22 +43,42 @@ describe("the update cover and sidebar", () => {
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
     expect(updateCard("offline", undefined).word).toBe("This device is offline");
-    expect(updateCard("available", status)).toMatchObject({ word: "Update available", action: { label: "Update" }, detail: undefined });
-    expect(updateCard("failed", failed)).toMatchObject({ word: "Update didn't install", action: { label: "Try again" }, detail: undefined });
+    expect(updateCard("available", status)).toMatchObject({ word: "Update Panels", tone: "update", action: { does: "install" } });
+    expect(updateCard("failed", failed)).toMatchObject({ word: "Update didn't install", tone: "plain", mark: "problem", action: { does: "retry" } });
     expect(updateCard("failed", withCard({ ...failed, allowed_actions: [] })).action).toBeUndefined();
     const { card: _card, ...older } = status;
-    expect(updateCard("available", older)).toMatchObject({ word: "Refresh to load this version", action: { does: "refresh" } });
+    expect(updateCard("available", older)).toMatchObject({ word: "Refresh to the new version", action: { does: "refresh" } });
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
-    expect(desktopUpdateCover({ phase: "running", step: "machines", status: null }, null))
-      .toMatchObject({ phase: "updating", detail: "Waiting for machine updates" });
+    expect(desktopUpdateCover({ phase: "running", step: "machines", status: null, startedAt: 1, serverAnswers: true }, null))
+      .toMatchObject({ phase: "updating", step: "machines", startedAt: 1 });
+    // A relaunch waits for the server. A restart it saw begin says so while the server is away.
+    const away = { phase: "running", step: "server", startedAt: 1, serverAnswers: false } as const;
+    expect(desktopUpdateCover({ ...away, status: null }, null)?.step).toBe("waiting");
+    const stopping = at("updating", { attempt: { ...attempt, state: "installing", step: "pausing" } });
+    expect(desktopUpdateCover({ ...away, status: stopping }, null)?.step).toBe("restarting");
+    expect(desktopUpdateCover({ ...away, status: stopping, serverAnswers: true }, null)?.step).toBe("pausing");
+    // A machine failure after a good server update must not say that Panels could not go back.
+    const serverDone = at("up_to_date", { attempt: { ...attempt, state: "done" } });
+    const nativeFailed = { phase: "failed", detail: "x", restored: false, retry: true, mac: false } as const;
+    expect(desktopUpdateCover({ ...nativeFailed, status: serverDone }, null)?.lead).toBe("");
+    expect(desktopUpdateCover({ ...nativeFailed, status: at("failed", { attempt: { ...attempt, state: "failed" } }) }, null)?.lead).toBe("Panels couldn't go back.");
     const active = at("updating", { attempt: { ...attempt, state: "preparing" }, deadline_at: new Date(5000).toISOString() });
     expect(updateCoverView({ ...cover, starting: true })?.phase).toBe("updating");
     const lost = { ...cover, connection: "unreachable" as const };
     expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");
     const late = updateCoverView({ ...lost, status: active, now: 5000 });
-    expect(late).toMatchObject({ phase: "late", title: "Panels isn't back yet" });
+    expect(late).toMatchObject({ phase: "late", lead: "Taking longer than usual.", step: "waiting" });
+    // The time counts on this device's clock: from the press here, or from the server's start
+    // corrected by the server's own time. A device a minute behind still counts from the start.
+    const restarting = at("updating", { attempt: { ...attempt, state: "installing", step: "restarting", started_at: new Date(100_000).toISOString() } });
+    expect(updateCoverView({ ...cover, status: restarting, pressedAt: 7 })?.startedAt).toBe(7);
+    noteServerTime(160_000, "heartbeat", 100_000);
+    expect(updateCoverView({ ...cover, status: restarting })?.startedAt).toBe(40_000);
+    noteServerTime(100_000, "header", 100_000);
+    expect(updateCoverView({ ...cover, status: restarting })?.startedAt).toBe(40_000);
+    noteServerTime(100_000, "heartbeat", 100_000);
     expect(updateCoverView({ ...lost, status: active, pause: "move" })).toBeNull();
     expect(updateCoverView({ ...lost, status })).toBeNull();
     const recovered = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
@@ -65,20 +86,28 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, session: handoff, status: undefined, now: 5000 })).toEqual(late);
     expect(updateCoverView({ ...cover, session: handoff, status: undefined, now: 4999 })?.phase).toBe("updating");
     expect(updateCoverView({ ...cover, session: handoff, status: recovered, behind: true })?.phase).toBe("updating");
-    expect(updateCoverView({ ...cover, session: handoff, status: recovered })).toBeNull();
+    // Back on the new version, the take-over says Updated, holds it, then hands back.
+    const done = updateCoverView({ ...cover, session: handoff, status: recovered });
+    expect(done).toMatchObject({ phase: "done", title: "Updated.", lead: "Opening Panels." });
+    const holding = { ...handoff, progress: { ...handoff.progress, view: done!, doneAt: 1000 } };
+    expect(updateCoverView({ ...cover, session: holding, status: recovered, now: 1000 + UPDATE_DONE_HOLD_MS - 1 })).toEqual(done);
+    expect(updateCoverView({ ...cover, session: holding, status: recovered, now: 1000 + UPDATE_DONE_HOLD_MS })).toBeNull();
+    // A page that starts after the hold has ended starts uncovered, or nothing would release it.
+    expect(startingUpdateProgress(holding, 1000 + UPDATE_DONE_HOLD_MS - 1)).toBe(holding.progress);
+    expect(startingUpdateProgress(holding, 1000 + UPDATE_DONE_HOLD_MS)).toBeNull();
   });
 
   it("uses the settled failure and suppresses it only for the continued attempt", () => {
     const failed = at("failed", { attempt: { ...attempt, detail: "Health check failed" }, allowed_actions: ["retry"] });
     expect(updateCoverView({ ...cover, status: failed })).toMatchObject({
-      phase: "failed", lead: "Panels is back on the version you had.", detail: "Health check failed", retry: "Try again", continue: "Continue",
+      phase: "failed", lead: "Panels is back as it was.", detail: "Health check failed", retry: "Try again", continue: "Continue",
     });
     expect(updateCoverView({ ...cover, status: failed, session: { ...session, continued: attempt.attempt_id } })).toBeNull();
     const superseded = withCard({ ...failed, state: "available", allowed_actions: ["update"] });
     expect(updateCoverView({ ...cover, status: superseded, session: { ...session, observedAttempt: attempt.attempt_id } }))
       .toMatchObject({ phase: "failed", retry: undefined, continue: "Continue" });
     const unresolved = withCard({ ...failed, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
-    expect(updateCoverView({ ...cover, status: unresolved })).toMatchObject({ phase: "failed", lead: "", retry: undefined, continue: undefined });
+    expect(updateCoverView({ ...cover, status: unresolved })).toMatchObject({ phase: "failed", lead: "Panels couldn't go back.", retry: undefined, continue: undefined });
   });
 
   it("starts the eight-second notice after the last machine becomes current, including across a reload", () => {
@@ -100,7 +129,8 @@ describe("the update cover and sidebar", () => {
     const expires = 61_000 + UPDATE_CONFIRMATION_MS;
     expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires - 1 }).state).toBe("done");
     expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires }).state).toBeNull();
-    expect(updateCard("done", complete).word).toBe("Panels is up to date");
+    expect(updateCard("done", complete)).toMatchObject({ word: "Updated", version: undefined });
+    expect(updateCard("done", complete, "0.0.4120").version).toBe("0.0.4120");
   });
 
   it("only gives failed machines a card and groups their names for the rail", () => {

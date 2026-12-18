@@ -12,11 +12,15 @@ export type UpdatePresentation = { state: UpdateCardState | null };
 
 /** What the card's action button does. */
 export type UpdateCardAction = "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
+/** One card row. `update` is the blue card for news about a version, `plain` the rail's grey,
+ * `quiet` the grey line for the saved session. `mark` draws a check or a problem before the words. */
 export type UpdateCard = {
   word: string;
-  tone: "changing" | "settled" | "wrong" | "done";
+  tone: "update" | "plain" | "quiet";
+  mark?: "done" | "problem";
+  /** A dimmer word after the main one, such as the version. */
+  version?: string;
   action?: { label: string; does: UpdateCardAction };
-  detail?: string;
 };
 
 export type UpdatePresentationInput = {
@@ -84,7 +88,7 @@ export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard
   const experience = status?.card?.experience;
   const failed = status?.card?.experience?.machine_failure;
   if (failed) return {
-    word: failed.title, tone: "wrong",
+    word: failed.title, tone: "plain", mark: "problem",
     action: failed.can_retry ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
   };
   if (experience) return null;
@@ -92,33 +96,40 @@ export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard
   const rows = status?.card?.machines.filter(machine => machine.state === "failed" || machine.state === "unavailable") ?? [];
   if (!rows.length) return null;
   return {
-    word: `${rows.length === 1 ? rows[0].name : `${rows.length} machines`} didn't update`, tone: "wrong",
+    word: `${rows.length === 1 ? rows[0].name : `${rows.length} machines`} didn't update`, tone: "plain", mark: "problem",
     action: rows.some(machine => machine.can_retry) ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
   };
 }
 
-export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined): UpdateCard {
+/** The card's words. A message with an action is one whole-card press. `version` is the Mac
+ * app's own version, which only the Mac app has. */
+export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined, version?: string | null): UpdateCard {
+  const install = { label: "Update Panels", does: "install" } as const;
+  // A server older than this page sends no card, so the page asks for its own refresh.
+  if ((state === "available" || state === "failed" || state === "check_unavailable") && !status?.card)
+    return updateCard("refresh_needed", status);
   switch (state) {
     case "mac_available":
-      return { word: "Update available", tone: "settled", action: { label: "Update", does: "install" } };
+    case "available":
+      return { word: "Update Panels", tone: "update", action: state === "mac_available" || status?.card?.action ? install : undefined };
     case "refresh_needed":
-      return { word: "Refresh to load this version", tone: "settled", action: { label: "Refresh", does: "refresh" } };
+      return { word: "Refresh to the new version", tone: "update", action: { label: "Refresh", does: "refresh" } };
     case "unreachable":
-      return { word: "Can't reach Panels", tone: "wrong", detail: "Trying again every few seconds", action: { label: "Try now", does: "reconnect" } };
+      return { word: "Can't reach Panels", tone: "plain", mark: "problem", action: { label: "Try now", does: "reconnect" } };
     case "offline":
-      return { word: "This device is offline", tone: "wrong", detail: "Panels reconnects when the network is back", action: { label: "Try now", does: "reconnect" } };
+      return { word: "This device is offline", tone: "plain", mark: "problem", action: { label: "Try now", does: "reconnect" } };
     case "done":
-      return { word: updateWords(status).current, tone: "done" };
+      return { word: "Updated", tone: "update", mark: "done", version: version ?? undefined };
     case "machine_failed":
-      return machineFailureCard(status) ?? { word: "", tone: "wrong" };
+      return machineFailureCard(status) ?? { word: "", tone: "plain" };
+    case "failed": {
+      const retry = status?.card?.action?.does === "retry";
+      return { word: updateWords(status).failed.card, tone: "plain", mark: "problem",
+        action: retry ? { label: updateWords(status).failed.retry, does: "retry" } : undefined };
+    }
+    case "check_unavailable":
+      return { word: "Couldn't check for updates", tone: "plain", mark: "problem" };
   }
-  const card = status?.card;
-  if (!card) return updateCard("refresh_needed", status);
-  return {
-    word: card.title, tone: card.tone,
-    detail: state === "check_unavailable" ? card.detail ?? undefined : undefined,
-    action: card.action ?? undefined,
-  };
 }
 
 /**

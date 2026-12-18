@@ -219,8 +219,9 @@ try {
       const restored = await page.evaluate(() =>
         (window as unknown as { panels: { desktopUpdate(action: 'status'): Promise<unknown> } }).panels.desktopUpdate('status'));
       log(`offline view: ${JSON.stringify(restored)}`);
-      assert.deepEqual(restored, { phase: 'running', status: null, step: 'server' });
-      await page.getByText('Updating the server', { exact: true }).waitFor();
+      const { startedAt: _started, ...shown } = restored as { startedAt?: number };
+      assert.deepEqual(shown, { phase: 'running', status: null, step: 'server', serverAnswers: false });
+      await page.getByText('Waiting for the server', { exact: true }).waitFor();
       offline = false;
     }
     log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
@@ -247,9 +248,20 @@ try {
       (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
     assert.equal(cachedOffer, false);
   }
-  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  // The sidebar card offers a server update. With no server offer, the shell's own page for an
+  // older server offers the Mac update.
+  const update = page.getByRole('button', { name: combined ? 'Update Panels' : 'Update', exact: true });
+  await update.waitFor({ timeout: 30_000 }).catch(async error => {
+    await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
+    log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
+      nodes.map(node => `${node.getAttribute('aria-hidden') ?? ''}|${(node as HTMLElement).innerText}`).join(' / '))}`);
+    throw error;
+  });
+  await update.click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
+  // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
+  if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
   const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
   if (late) assert.equal(await restart.count(), 0);
   else await restart.waitFor();
@@ -258,6 +270,13 @@ try {
   if (combined) {
     await until(() => stage === 'server', 'server attempt');
     assertStillA();
+    // The line under the headline counts from the press and names the step.
+    const line = page.locator('[data-update-cover] .now');
+    await line.waitFor();
+    const said = await line.innerText();
+    log(`step line: ${said.replace(/\s+/g, ' ')}`);
+    assert.match(said, /\d+:\d\d/);
+    await page.screenshot({ path: join(evidence, 'step-line.png') });
     if (scenario === 'disconnect') {
       await until(() => missedPolls > 0 || posts > 1, 'read-only recovery after a lost reply');
       assert.equal(posts, 1, 'the dropped socket must not replay the accepted POST');
@@ -265,7 +284,7 @@ try {
     if (lostReply) await reopen();
     stage = 'machine';
     log('server completed, machine still updates');
-    await page.getByText('Waiting for machine updates').waitFor();
+    await page.getByText('Updating machines', { exact: true }).waitFor();
     if (scenario === 'quit') {
       // A direct second launch bypasses Finder. It must exit before it can
       // recover the same confirmation and compete for the native installer.
@@ -277,7 +296,7 @@ try {
       log('second process exited cleanly while the original kept the machine step');
       await reopen();
     } else await page.reload();
-    await page.getByText('Waiting for machine updates').waitFor();
+    await page.getByText('Updating machines', { exact: true }).waitFor();
     await page.screenshot({ path: join(evidence, 'machine-progress.png') });
     assertStillA();
     if (late) {
@@ -296,6 +315,17 @@ try {
   }
 
   await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);
+  // macOS relaunches C with no debugging port, so the screen is the record of its first paint:
+  // Updated with C's version, then the workspace with the Updated card.
+  for (let shot = 0; shot < 16; shot++) {
+    try {
+      execFileSync('/usr/sbin/screencapture', ['-x', join(evidence, `relaunch-${String(shot).padStart(2, '0')}.png`)]);
+    } catch (error) {
+      log(`screen capture failed: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
   assert.equal(installedVersion(), releases.c.version);
   assert(!readdirSync(resources).some(name => name.startsWith('confirmed-update-') && name.endsWith('.json')),
     'The installed app must clear the completed confirmation.');

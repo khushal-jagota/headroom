@@ -632,7 +632,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    await page.getByRole('button', { name: 'Server connection details' }).click();
+    await page.getByRole('button', { name: "Can't reach Panels" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();

@@ -39,6 +39,8 @@ export interface PanelsBridge {
   supportsDesktopUpdate(): Promise<boolean>;
   /** Read-only outcome for the workspace after the native page closes. */
   desktopUpdateResult(): Promise<DesktopUpdateResult | null>;
+  /** Bundled update page only: a picture of the screen it replaced, and the Mac app's version. */
+  desktopUpdatePage(): Promise<{ backdrop: string | null; version: string }>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
   desktopUpdate(action: 'open' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */

@@ -6,7 +6,12 @@ import { list_client_versions } from '../../client_versions/data.ts';
 import { client_supported_now } from '../../client_versions/policy.ts';
 import { UpdateConflict } from './attempts.ts';
 import { is_object } from './codec.ts';
-import type { UpdateAttempt, UpdateAttemptView, UpdateInterruption } from './contracts.ts';
+import type {
+  ServerUpdateStep,
+  UpdateAttempt,
+  UpdateAttemptView,
+  UpdateInterruption,
+} from './contracts.ts';
 import type { UpdateService } from './service.ts';
 import { update_card } from './logic/card.ts';
 
@@ -21,7 +26,20 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
     ...(attempt.steps.rollback_failed !== undefined && { rollback_failed: true }),
     detail: attempt.detail,
     deadline_at: attempt.deadline_at,
+    started_at: attempt.created_at,
+    step: server_update_step(attempt),
   };
+}
+
+/**
+ * The step comes from the record the attempt already keeps. Preparing checks the release and
+ * copies the database. Installing freezes writes, so agents pause, until the installer stops
+ * the service. A status read during the restart comes from the new server.
+ */
+function server_update_step(attempt: UpdateAttempt): ServerUpdateStep | null {
+  if (attempt.state === 'preparing') return 'backup';
+  if (attempt.state !== 'installing') return null;
+  return attempt.steps.service_stopped === undefined ? 'pausing' : 'restarting';
 }
 function body(raw: unknown): Record<string, unknown> {
   if (is_object(raw)) return raw;
