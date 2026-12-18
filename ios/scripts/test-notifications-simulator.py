@@ -61,7 +61,7 @@ def main():
         accepted=[],
         receipts=[],
         fail_preference=False,
-        drop_reply_response=False,
+        dropped_reply_id=None,
         hide_receipts=False,
     )
     chief = dict(
@@ -213,9 +213,9 @@ def main():
                     if path == "/proof/fail-preference":
                         state["fail_preference"] = True
                     elif path == "/proof/drop-reply-response":
-                        state["drop_reply_response"] = True
                         state["hide_receipts"] = True
                     elif path == "/proof/recover":
+                        state["attempts_before_relaunch"] = len(state["attempts"])
                         state["hide_receipts"] = False
                     elif path != "/proof/state":
                         self.respond({}, 404)
@@ -341,13 +341,18 @@ def main():
                     for old in state["accepted"]
                 ):
                     state["accepted"].append(entry)
-                record()
-                if state["drop_reply_response"]:
-                    state["drop_reply_response"] = False
+                # An older outbox item can repeat before the recovery reply arrives.
+                if (
+                    state["hide_receipts"]
+                    and state["dropped_reply_id"] is None
+                    and body["content"] == [dict(piece="text", text="Recover the notification receipt")]
+                ):
+                    state["dropped_reply_id"] = body["sender_message_id"]
                     record()
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.connection.close()
                     return
+                record()
                 self.respond(dict(conversation_id="c_original", fate="started"))
 
     # Binding fails before Xcode starts if another task owns the surveyed port.

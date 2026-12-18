@@ -123,7 +123,8 @@ final class SidebarNavigationTests: XCTestCase {
         capture(app, "sidebar-04-chief-composer-keyboard")
         app.buttons["conversation-line"].tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(keyboard.exists, "The keyboard stays up across the push")
+        XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The page's composer stays above the keyboard")
         XCTAssertEqual(inputs.count, 1, "An open conversation has one composer, with none under it")
         XCTAssertEqual(input.value as? String, "Kept across destinations")
         XCTAssertFalse(app.sidebarButton.exists, "A pushed page shows Back, not the Sidebar button")
@@ -137,6 +138,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1)
         XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertTrue(keyboard.exists, "Back hands the keyboard to the docked composer")
 
         // Only the leading edge opens the Sidebar; a drag across the page does not.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.45))

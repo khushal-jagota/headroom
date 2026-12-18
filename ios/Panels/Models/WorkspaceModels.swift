@@ -161,6 +161,21 @@ enum TicketMachine {
         guard case .ticket = owner else { return false }
         return activityUnknown(locale, health: health)
     }
+    enum DockActivity: Equatable { case known, unknown, notReadYet }
+    /// What the conversation dock may say about activity. "Unknown" is only for a failed
+    /// read, a machine out of contact, or a status still missing when the wait has ended.
+    /// A status or machine the phone has not read yet leaves the line blank.
+    static func dockActivity(owner: ConversationOwner, statusCurrent: Bool, readFailed: Bool,
+                             locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
+        if readFailed { return .unknown }
+        var waiting = !statusCurrent
+        if case .ticket = owner {
+            if locale == nil || (isExternal(locale) && health == nil) { waiting = true }
+            else if activityUnknown(locale, health: health) { return .unknown }
+        }
+        if waiting { return waitEnded ? .unknown : .notReadYet }
+        return .known
+    }
     static func unknownActivityText(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) {
             return "Current activity on \(machine.name) is unknown."

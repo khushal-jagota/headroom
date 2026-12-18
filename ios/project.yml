@@ -73,7 +73,9 @@ targets:
   PanelsShare:
     type: app-extension
     platform: iOS
-    sources: [PanelsShare, MessageSending]
+    # The note's recorder is the conversation composer's.
+    sources: [PanelsShare, MessageSending, Panels/Features/Conversation/State/ConversationSpeech.swift,
+              Panels/Features/Conversation/Models/ConversationSpeechDraft.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share

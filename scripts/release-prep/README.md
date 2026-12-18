@@ -45,9 +45,9 @@ The scripts no longer hold a fixed commit. Set `CANDIDATE_SHA` (`readiness.py`, 
 
 The write-pause proofs need live's real update press, installer, home trial and rollback. `update_from_live.py` re-enacts the installer by hand and cannot show them. These scripts run the real code on a copy. "Harness" below means a folder that holds these scripts. The shim reads it from `harness` in its config.
 
-- **Sandbox.** `copy_unit_start.sh` starts the copy home as a transient user unit, `panels-rehearsal-<tag>.service`. All of `/home` is read-only except the copy (`ProtectHome=read-only`, `ReadWritePaths=<copy>`). A process of the copy gets "Read-only file system" for every live path. Its `PATH` starts with `<copy>/shim`. systemd-run collapses `$$` to `$`, so the scripts write `$$$$`.
+- **Sandbox.** Use the isolated trial below for every copy unit. The home, machine and installer require `shim/isolation.json`. The user manager expands dollar signs in arguments. Write `$$$$` for the shell PID.
 - **Copy-only `systemctl`.** Copy `systemctl_shim.py` to `<copy>/shim/systemctl` and write `<copy>/shim/config.json` (`harness`, `unit`, `update_unit`, `port`, `live_sha`, `machine_policy`, `mach_rev`, `extra_env`). It maps stop and start of the copy unit to `stop_copy.py` and `copy_unit_start.sh`. It serves the server's `enable`, `daemon-reload`, `show` and `restart --no-block` of the copy's `panels-home-update-<hash>.service` by starting the installer in a sandboxed unit. It refuses every other unit and verb, and any argument that names a live unit. Show that with test calls before a real run.
-- **Home machine.** No trial passes without one: the trial waits for two leases from the home machine. `enroll_home_machine.py` writes a fresh credential into the copy database only. `copy_machine.sh` runs live's machine code with system Node and `HOME`, `PLAN_EXECUTOR_ROOT` inside the copy (no logins, so no agent can start). `MACH_REV` sets the revision that it reports. Set it to the target SHA, because the fake publication carries no executor package and live then treats the home machine as already current. The machine's own runtime update is therefore not exercised. The publish workflow's historical machine compatibility job covers it.
+- **Home machine.** Use `enroll_home_machine.py` for a new private credential. Use the actual installed revision and executor build. Supply the candidate executor through the private feed. Check the socket and both leases. The copy lacks agent logins. A refused launch can follow an accepted send.
 - **Stop.** `stop_copy.py` takes the unit as a fourth argument and counts only processes in that unit's cgroup. Without it, the installer, which runs the copy's Node, counts as a process that did not stop, and the installer rolls back.
 - **Release feed.** The provider hard-codes `https://api.github.com`. On the copy only, replace it in the release's `server/environments/updates/provider.ts` with the feed address, then rewrite the copy's `manifest.json` digest with `redigest_copy.ts` (the launcher refuses a changed tree otherwise). Set `REHEARSAL_LIVE_RELEASE_JSON` to the release record supplied with the copy. `release_publication.py` writes a publication for an admitted `.app-next-<sha>`. `release_feed.py` serves it. Set `REHEARSAL_RELEASE_REPOSITORY` for both scripts to match `PLAN_UPDATE_REPOSITORY` in the copy's `extra_env`.
 - **Press and watch.** Press with `POST /api/updates/install {"app_sha"}`. `watch_update.py` records health, `writes_admitted`, `write_pause_reason`, the marker and the record. `press_probe.py` also sends an owner message and an ordinary write during the snapshot and reads the machine's lease time. `old_page_watch.mjs` watches an open page.
@@ -133,3 +133,38 @@ Attach both outcomes and the pause to the release review. A failed or absent reh
 Run the sanitizer before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys. Keep the copy offline. Reject links that leave the private root before the installer or browser reads copied files.
 
 The browser fixture shows a fictional predecessor until the simulated install completes. Its new screens and target then match the private home. The fixture intercepts the install and machine retry requests. It checks one press, a reload, a machine failure and one targeted retry.
+
+## Isolated Linux trial with saved conversation facts
+
+Use a private network namespace with only loopback up. Record its owner PID and namespace identity.
+Keep the feed, browser and probes in that network. Use a fresh private port for each home.
+Keep the private feed on loopback. Do not mount the live home in any trial.
+
+1. Put each copy under `.release-checks/<tag>` in the Ticket checkout. Use separate directories for Update and rollback.
+   Use a short lowercase tag. Make an empty directory with that tag under the user runtime directory.
+   Put the admitted predecessor executor under `.release-checks/pkg/old/mach`. Create a private `tmp` directory in each copy.
+2. Write `shim/isolation.json` in each copy. Set `source` to the canonical copy path and `pid` to the namespace owner PID.
+   Set `host_namespace` and `namespace` to the host and private network identities from `readlink` on the respective procfs namespace links.
+   Set `baseline` to the full installed SHA. Use the runtime alias for the paths inside the trial.
+   Reject all links from copied data before launch. Give the harness only to a trusted operator.
+3. Use `python3 -I scripts/release-prep/isolated_unit.py COPY probe COMMAND ...` from the host.
+   Call the copy's shim from that probe. Check the alias and source directory identities and socket inodes.
+   Each service checks the namespace before and after entry. Bubblewrap hides the host home directories.
+   Only the harness, trial directory and its own temporary locks are available there.
+4. Before startup, run `history_audit.py DATABASE REPORT` on the sanitized seed.
+   After each trial, pass the seed report as the third argument. Check every appended event against the probe receipts.
+   Use `retained_files.py SEED TRIAL REPORT` before Retry. Check each expiry against the predecessor cleanup time.
+   Keep every private report with the copies.
+5. Run `turn_pages.py PORT SEED_REPORT OUTPUT old` before the press. Repeat after rollback with the first output as the fourth argument.
+   Use `new` and a separate reference for raw and complete reads on the candidate. Inspect differences across projections.
+6. For a late result, invoke `app/node/bin/node HARNESS/late_result.mjs PORT SHA` through the isolated probe.
+   Wait for write admission. Start before the rebuild ends. The script adds only a fictional conversation without an assignment.
+   It uses the real store while the server advances the cursor. It cannot prove live delivery by an agent.
+7. For deterministic intermediate reads, copy the sanitized database to `.release-checks/replay/planner.db`.
+   Run `schema_timed.mjs` with the sealed candidate, the disposable database, `backup` and an output path.
+   Keep the seed untouched. Use `schema_summary.py` for individual times.
+   Run `APP/node/bin/node scripts/release-prep/facts_replay.mjs APP SEED_REPORT` on that fresh offline replay.
+8. Keep an unskipped item for the Review check. If all items are skipped, reset one skip only on a disposable trial.
+   Use a real document for the browser handoff. A synthetic navigation response can prevent the loopback socket from opening.
+9. Stop only the recorded trial processes. Check all private ports, units, mounts and paths.
+   Remove every copy, replay and private report. Check the protected live state again.

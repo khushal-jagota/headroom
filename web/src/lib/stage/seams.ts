@@ -2,7 +2,9 @@
  * the page. Their colour is the project of the thing you are looking at (DESIGN.md, "Character in
  * the frame"):
  *   - a Manager's page and a Ticket take their project's colour (a Ticket's project is its
- *     Manager's); a Ticket with no project, which only the Chief can have, takes the Chief's yellow;
+ *     Manager's); a Ticket with no project, which only the Chief can have, takes the Chief's yellow.
+ *     The server numbers each project's colour (server/projects), so the gutters, sidebar marks
+ *     and charts all paint the same one;
  *   - the Chief of Staff is All projects, its yellow;
  *   - Review's base page keeps its blue, and each Review card takes its project's colour;
  *   - every other page leaves the ground as it is.
@@ -10,22 +12,21 @@
  * card pulses in its own colour. The colours, strengths and timings are tokens in assets/tokens.css.
  * StageSeams.svelte draws them. */
 
-/** The number of project colours (--seam-project-1 to --seam-project-7 in tokens.css). */
-export const SEAM_PROJECT_COLOURS = 7;
-
 export const SEAM_CHIEF = "var(--seam-chief)";
 export const SEAM_REVIEW = "var(--seam-review)";
 
-export type SeamProject = { id: string; created_at: number };
+export type SeamProject = { id: string; colour: number };
 
-/** A project's seam colour: the next colour in the order projects were made (ties by id), so a
- *  new project never moves another's. Past the seventh project the list starts again. Null when
- *  the project is not known yet. */
+/** A project's colour as a token: the number the server gives each project (server/projects).
+ *  Null when the project is not known yet. */
 export function projectSeamColour(projectId: string | null | undefined, projects: readonly SeamProject[] | undefined): string | null {
-  if (!projectId || !projects) return null;
-  const ordered = [...projects].sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const at = ordered.findIndex((project) => project.id === projectId);
-  return at < 0 ? null : `var(--seam-project-${(at % SEAM_PROJECT_COLOURS) + 1})`;
+  const project = projectId ? projects?.find((item) => item.id === projectId) : undefined;
+  return project ? projectColourToken(project.colour) : null;
+}
+
+/** The token for a project colour number. */
+export function projectColourToken(colour: number): string {
+  return `var(--seam-project-${colour})`;
 }
 
 /** The seam colour of a thing in a project: its project's colour, or the Chief's yellow (All

@@ -28,7 +28,7 @@ final class ShareTargetTests: XCTestCase {
         send(from: photos)
 
         shareFromPhotos(photos, item: "Video, ")
-        let video = photos.staticTexts.matching(NSPredicate(format: "label ENDSWITH '.mp4' OR label ENDSWITH '.MP4' OR label ENDSWITH '.mov' OR label ENDSWITH '.MOV'")).firstMatch
+        let video = photos.descendants(matching: .any).matching(NSPredicate(format: "label == 'Video'")).firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 30), photos.debugDescription)
         type("Shared clip for the Chief", in: photos)
         capture(photos, "share-sheet-video-to-chief")
@@ -46,7 +46,7 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 10), safari.debugDescription)
         share.tap()
         openPanels(in: safari)
-        let link = safari.staticTexts.matching(NSPredicate(format: "label CONTAINS '/api/meta'")).firstMatch
+        let link = safari.staticTexts.matching(NSPredicate(format: "label CONTAINS '127.0.0.1'")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 15), safari.debugDescription)
         capture(safari, "share-sheet-link-to-chief")
         send(from: safari)
@@ -54,6 +54,12 @@ final class ShareTargetTests: XCTestCase {
 
     @MainActor private func shareFromPhotos(_ photos: XCUIApplication, item prefix: String) {
         photos.launch()
+        // A fresh Simulator shows What's New in Photos once, and Photos reopens on the
+        // photo it last showed.
+        let welcome = photos.buttons["Continue"]
+        if welcome.waitForExistence(timeout: 3) { welcome.tap() }
+        let back = photos.navigationBars.buttons["Back"]
+        if back.waitForExistence(timeout: 2) { back.tap() }
         let item = photos.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' AND label BEGINSWITH %@", prefix)).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 15), photos.debugDescription)
         item.tap()
@@ -64,18 +70,17 @@ final class ShareTargetTests: XCTestCase {
     }
 
     @MainActor private func type(_ text: String, in host: XCUIApplication) {
-        let field = host.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Add a message' OR label == 'Add a message'")).firstMatch
+        let field = host.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Add a note…' OR label == 'Add a note…'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), host.debugDescription)
         field.tap()
         field.typeText(text)
     }
 
     @MainActor private func send(from host: XCUIApplication) {
-        let send = host.navigationBars["Panels"].buttons["Send"]
+        // Send is ready at once; a send pressed while an item prepares waits for it.
+        let send = host.buttons["share.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), host.debugDescription)
-        // Send waits for the shared items to finish preparing.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, host.debugDescription)
+        XCTAssertTrue(send.isEnabled, host.debugDescription)
         send.tap()
         XCTAssertTrue(host.navigationBars["Panels"].waitForNonExistence(timeout: 60), host.debugDescription)
     }

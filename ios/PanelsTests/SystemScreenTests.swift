@@ -147,6 +147,20 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertFalse(TicketMachine.signal(signal, locale: "external", health: ready, completed: true)?.working == true)
         XCTAssertTrue(TicketMachine.signal(signal, locale: "vps", health: nil)?.working == true)
         XCTAssertEqual(TicketMachine.name("external"), "Remote machine")
+        // The dock says "unknown" only for a real unknown; a status or machine not read yet stays blank.
+        func dock(_ owner: ConversationOwner = .ticket("t"), current: Bool = true, failed: Bool = false, locale: String? = "external",
+                  health: ExecutorHealth? = ready, waited: Bool = false) -> TicketMachine.DockActivity {
+            TicketMachine.dockActivity(owner: owner, statusCurrent: current, readFailed: failed, locale: locale, health: health, waitEnded: waited)
+        }
+        XCTAssertEqual(dock(), .known)
+        XCTAssertEqual(dock(locale: nil), .notReadYet)
+        XCTAssertEqual(dock(health: nil), .notReadYet)
+        XCTAssertEqual(dock(current: false), .notReadYet)
+        XCTAssertEqual(dock(.manager("m"), current: false, locale: nil), .notReadYet)
+        XCTAssertEqual(dock(current: false, waited: true), .unknown)
+        XCTAssertEqual(dock(health: disconnected), .unknown)
+        XCTAssertEqual(dock(failed: true), .unknown)
+        XCTAssertEqual(dock(locale: "vps", health: nil), .known)
     }
     func testBrokenTicketIsDiagnosticWithoutHidingTheRestOfTheList() throws {
         let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","group":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#

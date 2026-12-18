@@ -158,6 +158,7 @@ export function selectedSeries(block: ChartBlock, range: string, projection?: Ch
   if (block.binding) return categoryRange(projection, range)?.series.map(item => ({
     key: item.key, name: item.label,
     points: item.points.map(point => ({ label: point.label, value: categoryNumber(point.actual) ?? null })),
+    ...(item.project_colour !== undefined ? { project_colour: item.project_colour } : {}),
   })) ?? [];
   const series = block.ranges?.find(item => item.id === range)?.series ?? block.series ?? block.ranges?.[0]?.series ?? [];
   return block.measure_id ? series.slice(0, 1) : series;

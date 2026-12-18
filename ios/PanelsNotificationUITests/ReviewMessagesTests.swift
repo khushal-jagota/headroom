@@ -137,8 +137,13 @@ final class ReviewMessagesTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
-        // Prior parent focus alone caused restoration. Do not focus the child here.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The parent must release focus before the push")
+        // The keyboard passes to the full page's composer, so the push keeps it still.
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "The keyboard must stay up across the push")
+        let focusedInput = app.textFields.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
+        XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
+        // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
+        app.scrollViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         back.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         capture(app, "chief-parent-return-before-focus-check")
