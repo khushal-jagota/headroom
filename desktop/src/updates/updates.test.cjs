@@ -359,6 +359,8 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         }
         if (mac === 'current') {
           assert.equal(run.view().phase, 'done');
+          assert.equal(run.result().attemptId, receipt.attempt_id);
+          assert.ok(Number.isFinite(run.result().completedAt));
           assert.equal(harness.restarts(), 0);
         } else {
           assert.deepEqual(harness.requests.map(candidate => candidate.version), ['0.0.3']);
@@ -403,6 +405,65 @@ function savedRun() {
       deadline: null, machines: [{ machine_id: 'desk', target_build_id: 'new' }], minimumBridge: 3 },
   };
 }
+
+// Drive the real startup decision and controller with a window that emits only the events under test.
+function firstLaunch(t, record) {
+  const { EventEmitter } = require('node:events');
+  const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [];
+  const run = testRun({
+    address: () => home,
+    store: { load: () => record },
+    server: () => ({ status: () => { events.push('resume'); return new Promise(() => {}); } }),
+  });
+  run.restore('0.0.1');
+  const window = new EventEmitter();
+  window.show = () => events.push('show');
+  const workspace = Promise.withResolvers();
+  let ready;
+  const launch = openFirstWindow(run, (url, resume) => {
+    events.push(url);
+    ready = showWhenReady(window, false, resume);
+  }, () => {
+    events.push('connect');
+    return workspace.promise;
+  });
+  return {
+    events, window, run, ready: () => ready(),
+    connected: () => { workspace.resolve('panels://app/'); return launch; },
+  };
+}
+
+test('a restored step opens before the workspace connects and appears before recovery', async t => {
+  const page = firstLaunch(t, { ...savedRun(), step: 'machines' });
+  page.window.emit('ready-to-show');
+  assert.deepEqual(page.events, ['panels://update/', 'connect']);
+  await page.run.loadOffer();
+  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null });
+  page.ready();
+  await page.connected();
+  t.mock.timers.runAll();
+  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+});
+
+test('a silent update page cannot hide the window or stall recovery', t => {
+  const page = firstLaunch(t, savedRun());
+  t.mock.timers.tick(2_000);
+  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+  page.ready(); // A late renderer must not start another recovery.
+  assert.equal(page.events.length, 4);
+});
+
+test('ordinary startup waits for both the workspace and ready-to-show', async t => {
+  const page = firstLaunch(t, null);
+  assert.deepEqual(page.events, ['connect']);
+  await page.connected();
+  t.mock.timers.runAll();
+  assert.deepEqual(page.events, ['connect', 'panels://app/']);
+  page.window.emit('ready-to-show');
+  assert.deepEqual(page.events, ['connect', 'panels://app/', 'show']);
+});
 
 test('quit before receipt, machine retry and Mac handoff survive separate launches with one install', async t => {
   const store = diskStore(t);
@@ -472,9 +533,11 @@ test('quit before receipt, machine retry and Mac handoff survive separate launch
   run.stop();
   run = launch('0.0.9');
   assert.match(run.view().detail, /0\.0\.9 instead of 0\.0\.10/);
+  assert.equal(run.result(), null);
   assert.equal(run.view().retry, true);
   run.stop();
   run = launch('0.0.10');
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: Date.now() });
   assert.equal(run.current(), false);
   assert.equal(store.load(home), null);
 });
@@ -583,6 +646,7 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
   assert.match(run.view().detail, /selected machines/);
   assert.equal(run.view().retry, true);
   assert.equal(run.dismiss(), true);
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: null });
 });
 
 test('only install uses Node fetch and a disconnect after headers counts as a lost reply', async t => {

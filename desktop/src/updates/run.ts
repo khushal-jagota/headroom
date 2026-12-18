@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
-import { UpdateConnectionError, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun,
+import { UpdateConnectionError, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
 import { installedAtLeast, serverUpdateNotice } from './logic';
 import { CONFIRMATION_MAX_AGE_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
@@ -24,6 +24,7 @@ export function desktopUpdateRun({
   let view: DesktopUpdateView = { phase: 'unavailable', status: null };
   let status: DesktopServerStatus | null = null;
   let run: ConfirmedUpdate | null = null;
+  let result: { address: string | null; value: DesktopUpdateResult } | null = null;
   let offerRequest = 0;
   let operation = new AbortController();
 
@@ -39,14 +40,19 @@ export function desktopUpdateRun({
     }
   }
 
-  function clear(record: ConfirmedUpdate): void {
+  function clear(record: ConfirmedUpdate, completed = false): void {
+    const attemptId = record.server?.receipt;
+    result = attemptId ? {
+      address: record.address,
+      value: { attemptId, completedAt: completed ? Date.now() : null },
+    } : null;
     // An undeletable file must not prevent startup or trap the user on the cover.
     try { store.clear(record.address); }
     catch (error) { console.warn('Could not clear the saved update', error); }
   }
 
-  function finish(record: ConfirmedUpdate): void {
-    clear(record);
+  function finish(record: ConfirmedUpdate, completed = false): void {
+    clear(record, completed);
     run = null;
     show({ phase: 'done', status });
     changed();
@@ -67,9 +73,10 @@ export function desktopUpdateRun({
     const record = store.load(address());
     if (!record) return;
     const age = Date.now() - record.savedAt;
-    if (age < 0 || age >= CONFIRMATION_MAX_AGE_MS || Date.parse(record.server?.deadline ?? '') <= Date.now() ||
-      (record.macTarget && installedAtLeast(installedVersion, record.macTarget))) {
-      clear(record);
+    const expired = age < 0 || age >= CONFIRMATION_MAX_AGE_MS || Date.parse(record.server?.deadline ?? '') <= Date.now();
+    const installed = !!record.macTarget && installedAtLeast(installedVersion, record.macTarget);
+    if (expired || installed) {
+      clear(record, installed && !expired);
       return;
     }
     run = record;
@@ -231,7 +238,7 @@ export function desktopUpdateRun({
       });
       if (signal.aborted || restarting) return;
       if (record.macTarget) throw new Error(`The Mac update to ${record.macTarget} is still unavailable.`);
-      finish(record);
+      finish(record, true);
     } catch (error) {
       if (signal.aborted || record.failure) return;
       fail(record, error instanceof Error ? error.message : 'Panels could not complete the update.',
@@ -249,6 +256,7 @@ export function desktopUpdateRun({
 
   return {
     restore,
+    result: () => result?.address === address() ? result.value : null,
     resume: () => { if (run) void begin(run, 'resume'); },
     view: () => view,
     loadOffer: async () => {

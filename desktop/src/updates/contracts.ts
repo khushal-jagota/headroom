@@ -47,7 +47,11 @@ export interface UpdateStore {
   clear(address: string | null): void;
 }
 
+/** A discarded run must not turn its server receipt into a success notice. */
+export type DesktopUpdateResult = { attemptId: string; completedAt: number | null };
+
 export interface DesktopUpdateRun {
+  result(): DesktopUpdateResult | null;
   restore(installedVersion: string): void;
   resume(): void;
   view(): DesktopUpdateView;

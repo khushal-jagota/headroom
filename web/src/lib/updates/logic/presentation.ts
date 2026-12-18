@@ -1,4 +1,5 @@
 import { UPDATE_CONFIRMATION_MS } from "../config";
+import type { DesktopUpdateResult } from "../../../../../desktop/src/updates/contracts";
 import type { ConnectionStatus } from "../../liveSocket";
 import type { UpdateStatus } from "../contracts";
 import { update_copy } from "../../../../../server/environments/updates/logic/card";
@@ -32,17 +33,28 @@ export type UpdatePresentationInput = {
 export type UpdateSuccess = UpdatePresentationInput["success"];
 export const updateWords = (status: UpdateStatus | undefined) => status?.card?.experience?.copy ?? update_copy;
 
-/** An observed machine transition starts the clock. A later visit uses the original receipt. */
+function updateReady(status: UpdateStatus): boolean {
+  return status.state !== "updating" && status.writes_admitted !== false &&
+    status.machines.every(machine => machine.state === "current");
+}
+
+/** A native run finishes after its server receipt. Other clients follow machine progress. */
 export function updateSuccess(
   status: UpdateStatus | undefined, previous: UpdateSuccess, observedAttempt: string | null, now: number, covered = false,
+  desktop: DesktopUpdateResult | null = null,
 ): UpdateSuccess {
   const attempt = status?.attempt;
   if (!status) return previous;
   if (!status.app_sha || attempt?.state !== "done" || attempt.to_sha !== status.app_sha) return null;
   const attemptId = attempt.attempt_id;
-  if ((covered && observedAttempt === attemptId) || status.machines.some(machine => machine.state !== "current"))
+  const native = desktop?.attemptId === attemptId ? desktop : null;
+  if (native?.completedAt === null) return null;
+  if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status))
     return { attemptId, currentAt: null };
-  if (previous?.attemptId === attemptId) return { attemptId, currentAt: previous.currentAt ?? now };
+  // Once the cover clears, keep that later start across reads and reloads.
+  if (previous?.attemptId === attemptId)
+    return { attemptId, currentAt: Math.max(previous.currentAt ?? now, native?.completedAt ?? 0) };
+  if (native) return { attemptId, currentAt: native.completedAt };
   const completed = Date.parse(attempt.completed_at ?? "");
   if (observedAttempt === attemptId) return { attemptId, currentAt: now };
   return Number.isFinite(completed) ? { attemptId, currentAt: completed } : null;
@@ -62,7 +74,9 @@ export function updatePresentation({ status, connection, pageIsBehind, covered, 
   if (macAvailable) return { state: "mac_available" };
   if (machineFailureCard(status)) return { state: "machine_failed" };
   const until = updateConfirmationUntil(success);
-  if (success && (until === null || now < until)) return { state: "done" };
+  if (until !== null && now < until && status?.attempt?.state === "done" &&
+    status.attempt.attempt_id === success?.attemptId && status.attempt.to_sha === status.app_sha &&
+    updateReady(status)) return { state: "done" };
   return { state: status?.state === "check_unavailable" ? status.state : null };
 }
 

@@ -62,6 +62,10 @@
   // The server's Review count. The queue's own window holds the same members.
   let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
 
+  // A server receipt can predate the Mac restart, or a dismissed failure.
+  let desktopResult = $state.raw<import("../../desktop/src/updates/contracts").DesktopUpdateResult | null>();
+  void Promise.resolve(desktopBridge()?.desktopUpdateResult?.() ?? null)
+    .then(value => { desktopResult = value; }).catch(() => {});
   const initialUpdateSession = readUpdateSession();
   let updateSession = $state.raw(initialUpdateSession);
   let coverOnScreen = $state(!!initialUpdateSession.progress);
@@ -113,7 +117,8 @@
     const observedAttempt = $updateAccepted?.attempt_id ??
       (status?.attempt?.state === "preparing" || status?.attempt?.state === "installing"
         ? status.attempt.attempt_id : previous.observedAttempt);
-    const success = updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen);
+    const success = desktopResult === undefined ? previous.success :
+      updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen, desktopResult);
     const continued = status && status.attempt?.attempt_id !== previous.continued ? null : previous.continued;
     const next = { progress, observedAttempt, success, continued };
     if (JSON.stringify(next) !== JSON.stringify(previous)) updateSession = next;
@@ -149,7 +154,7 @@
   }
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
-    macAvailable, success: updateSession.success, now: updateClock }));
+    macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {

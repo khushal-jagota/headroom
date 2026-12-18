@@ -78,7 +78,7 @@ Every Mac trial takes that snapshot, including a trial with no schema change. Ro
 
 If the installer is interrupted before acceptance, its service manager can restart it to reconcile the saved attempt under the lock. It restores the previous selection and any required snapshot. After acceptance it preserves the newly committed data. Diagnose failed rollback from the installer journal and retain both releases and the snapshot.
 
-The installer records success before it reopens writes. On failure it records the cause and the outcome of restoring the previous version. If the connection stays down past the deadline, the update screen says that Panels is not back yet. The attempt record determines success or failure. Once the server and compatible screens return, the cover fades and the sidebar shows that Panels is up to date. That notice stays through the machine updates and briefly after all machines are current.
+The installer records success before it reopens writes. On failure it records the cause and the outcome of restoring the previous version. If the connection stays down past the deadline, the update screen says that Panels is not back yet. The attempt record determines success or failure. The sidebar shows “Panels is up to date” for eight seconds once the server, compatible screens and selected machines are ready. A confirmed Mac update also waits for the [Mac app](desktop.md#app-updates) to finish.
 
 ## The server and each machine
 

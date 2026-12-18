@@ -21,8 +21,6 @@ import { join } from 'node:path';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
-  DESKTOP_UPDATE_HOST,
-  DESKTOP_UPDATE_URL,
   SCREENS_HOST,
   SCREEN_RECOVERY_HOST,
   SCREEN_RECOVERY_URL,
@@ -37,7 +35,8 @@ import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindow
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
-import { focusWindow, handleWindowActivation } from './window_activation';
+import { DESKTOP_UPDATE_HOST, DESKTOP_UPDATE_URL } from './updates/configuration';
+import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
@@ -71,6 +70,7 @@ const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;
+let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
@@ -95,7 +95,7 @@ const updateRun = desktopUpdateRun({
   },
 });
 
-function createWindow(): BrowserWindow {
+function createWindow(resume?: () => void): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
   const window = new BrowserWindow({
     ...bounds,
@@ -116,15 +116,17 @@ function createWindow(): BrowserWindow {
     },
   });
   shellUpdates?.windowChanged();
-  if (maximized) window.maximize();
-  window.once('ready-to-show', () => window.show());
+  showRestoredWindow = showWhenReady(window, maximized, resume);
   rememberWindowPlace(window);
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
   observeScreenStart(window);
   sendWindowState(window);
   window.on('closed', () => {
-    if (mainWindow === window) mainWindow = null;
+    if (mainWindow === window) {
+      mainWindow = null;
+      showRestoredWindow = undefined;
+    }
     shellUpdates?.windowChanged();
   });
   return window;
@@ -144,9 +146,10 @@ function sendWindowState(window: BrowserWindow): void {
   window.webContents.on('dom-ready', send);
 }
 
-function openWindow(url: string): BrowserWindow {
-  mainWindow ??= createWindow();
-  void mainWindow.loadURL(screenRecovery && new URL(url).host === SCREENS_HOST ? SCREEN_RECOVERY_URL : url);
+function openWindow(url: string, resume?: () => void): BrowserWindow {
+  mainWindow ??= createWindow(resume);
+  const target = screenRecovery && new URL(url).host === SCREENS_HOST ? SCREEN_RECOVERY_URL : url;
+  void mainWindow.loadURL(target).catch(error => console.warn('Desktop window load:', error));
   return mainWindow;
 }
 
@@ -317,6 +320,8 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
+  ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
+    fromAppOrAddressPage(event) ? updateRun.result() : null);
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
@@ -326,6 +331,7 @@ function answerBridgeCalls(): void {
       throw new Error('Only the bundled update page can control Mac updates.');
     switch (action) {
       case 'open': await updateRun.loadOffer(); break;
+      case 'ready': showRestoredWindow?.(); break;
       case 'status': break;
       case 'confirm': updateRun.confirm(); break;
       case 'retry': await updateRun.retry(); break;
@@ -508,7 +514,6 @@ void app.whenReady().then(async () => {
   if (packagedMac) {
     updateRun.restore(app.getVersion());
     shellUpdates = startShellUpdates(serverAddress, updateRun.current);
-    updateRun.resume();
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
@@ -546,9 +551,11 @@ void app.whenReady().then(async () => {
   });
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
-  const first = await firstPage();
-  await screens.connect();
-  openWindow(updateRun.current() ? DESKTOP_UPDATE_URL : first);
+  await openFirstWindow(updateRun, openWindow, async () => {
+    const first = await firstPage();
+    await screens.connect();
+    return first;
+  });
   startingFirstWindow = false;
   screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
   screenInterval.unref();

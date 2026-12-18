@@ -9,11 +9,10 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
 import { desktopIdentityHeaders } from './client_identity';
+import { DESKTOP_UPDATE_HOST } from './updates/configuration';
 import type { ScreenPresentation } from './screens/controller';
 
 // Node gives a URL of a custom scheme the origin "null", so pages are told apart by host.
-export const DESKTOP_UPDATE_HOST = 'update';
-export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
 export const SCREENS_HOST = 'app';
 export const ADDRESS_PAGE_HOST = 'setup';
 export const SCREEN_RECOVERY_HOST = 'recovery';

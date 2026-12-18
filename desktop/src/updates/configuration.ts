@@ -1,3 +1,7 @@
+export const DESKTOP_UPDATE_HOST = 'update';
+export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
+/** Give the bundled page time to paint without letting a broken renderer block recovery. */
+export const UPDATE_PAGE_READY_MS = 2_000;
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const NO_WINDOW_DELAY_MS = 10 * 60 * 1000;
 /** While the server needs a newer app, check again and repeat a dismissed dialog after this interval. */
