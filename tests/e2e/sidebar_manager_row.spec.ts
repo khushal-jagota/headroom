@@ -168,7 +168,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(tag).toHaveAttribute('data-headline-status', 'bad');
       await tag.click();
       await expect.poll(() => new URL(page.url()).hash).toBe(`#/workspace/manager/${item.id}`);
-      await expect(page.locator('[data-block-id="milestones"]')).toBeInViewport();
+      await expect(panel).not.toHaveClass(/visible/);
+      await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
       await page.mouse.move(-5, -5);
       await expect.poll(markState).toBe('lit');
     }
