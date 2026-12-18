@@ -90,8 +90,17 @@ A deferred body that the reader opens in place, such as Read message on the
 newest message, is not new output, so it cannot turn following back on before
 it grows.
 
+A link leaves the thread, so it does not tell the thread. On 18 December a
+proposal link stopped following. After Back and Full the thread grew above the
+newest line, and the reader landed short of it. The proposal row and the
+provider guide links keep their look but do not hold. A reader at the newest
+line is there again after Back, and a reader scrolled back keeps their place.
+
 One host case covers the tap rule. The Latest screen check starts with a step
-opened at the bottom and checks that it stays within 2 points.
+opened at the bottom and checks that it stays within 2 points. It then opens a
+proposal link from Focus, goes Back, chooses Full, and checks that the newest
+line and later output stay in sight. It opens the link again while scrolled back
+and checks that the reader stays within 2 points.
 
 ## Verification and test admission
 
@@ -109,7 +118,7 @@ keyboard remains open. The test checks small-drag visibility, button clearance,
 reader-position preservation during streaming, the new-output cue, return and
 completion, and keyboard/draft preservation. Screenshot text recognition checks
 the final visible line above the conversation line with and without a keyboard.
-The final connected case passed in 40.941 seconds. All 40 host checks passed.
+The final connected case, with the link sequence, passed in about 86 seconds (85.7 seconds, and 86.8 seconds with the iPhone dock). All 40 host checks passed.
 Ruff and Python syntax checks passed for the stub harness. Strict mypy is not
 clean for this pre-existing untyped script: the base reports 46 errors and this
 revision reports 49 (the three extra reports are calls into existing untyped

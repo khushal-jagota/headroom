@@ -62,7 +62,8 @@ struct ConversationItemRow<Details: View>: View {
 
     @ViewBuilder private var row: some View {
         if let link {
-            NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle())
+            // A link leaves the thread. It must not stop following, or Back returns short of the newest line.
+            NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
             Button { drawn = true; open.toggle() } label: { sentence }
@@ -154,10 +155,12 @@ extension ConversationItemRow where Details == EmptyView {
 }
 
 /// A pressed row fills with the control colour and its label lightens, as the web's hover.
+/// A row that opens in place holds the thread. A row that leaves the thread does not.
 struct ConversationItemPressStyle: PrimitiveButtonStyle {
+    var holds = true
     @Environment(\.conversationRowTap) private var rowTap
     func makeBody(configuration: Configuration) -> some View {
-        Button { rowTap?.hold(); configuration.trigger() } label: { configuration.label }
+        Button { if holds { rowTap?.hold() }; configuration.trigger() } label: { configuration.label }
             .buttonStyle(Highlight())
     }
     private struct Highlight: ButtonStyle {
@@ -171,6 +174,7 @@ struct ConversationItemPressStyle: PrimitiveButtonStyle {
 
 /// The full conversation's hold for a tap. A button in the thread calls it before it acts, so the
 /// thread stops following its bottom edge and what the tap opens grows below the tapped row.
+/// A link that leaves the thread does not call it.
 @MainActor final class ConversationRowTap {
     var hold: () -> Void = {}
 }
