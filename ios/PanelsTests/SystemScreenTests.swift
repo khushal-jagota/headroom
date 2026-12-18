@@ -200,6 +200,8 @@ final class SystemScreenTests: XCTestCase {
         await editor.save(subjectKey: "chief", type: "message", enabled: false, using: client, resources: resources)
         XCTAssertEqual(handle.value?.subjects.first?.types.first?.enabled, true)
         XCTAssertNotNil(editor.error)
+        XCTAssertNotNil(editor.failure(subjectKey: "chief", type: "message"))
+        XCTAssertNil(editor.failure(subjectKey: "chief", type: "stalled"), "Only the switch that failed shows the failure")
         XCTAssertFalse(editor.isSaving)
 
         let started = expectation(description: "Retry reaches held transport")

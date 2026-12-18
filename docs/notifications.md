@@ -45,7 +45,7 @@ The flags are separate because the events are separate. Held as one flag, a mess
 
 A message push names its sender and shows a short plain-text preview. An approval push names the Ticket and the stage that waits. Both native and browser push use these words. Text limits preserve complete visible characters. The source write saves this context with its edge, so later messages or stage changes do not replace it. If context creation fails, the core write still commits and the alert uses generic text. A push also carries a link and one replacement tag per subject. A newer push replaces the older one on the device. The link opens the Ticket, Chief, or Manager it is about.
 
-The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. A preference change affects future edges and does not replay the past.
+The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. On the iPhone the error and Try again take the place of that switch's description, so no row moves. A preference change affects future edges and does not replay the past.
 
 Panels can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker only handles pushes. It does not cache the app, and there is no offline copy.
 

@@ -23,7 +23,10 @@ struct NotificationDeviceSettings: View {
             @unknown default:
                 Text("Check notification access in iOS Settings.").textSelection(.enabled)
             }
-            Text(notifications.registrationMessage).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            // Two lines are held for every message, so a longer failure does not push the switches down.
+            // Copy carries a message that is cut short.
+            Text(notifications.registrationMessage).lineLimit(2, reservesSpace: true)
+                .textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
         }.listRowBackground(PanelsTheme.raised)
             .task { await notifications.refresh(using: store.client) }
     }

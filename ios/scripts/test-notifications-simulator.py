@@ -241,6 +241,8 @@ def main():
                     value = dict(workers=[], chief_of_staff=chief)
                 elif path == "/api/skills":
                     value = dict(skills=[])
+                elif path == "/api/dangerous-mode":
+                    value = dict(enabled=False)
                 elif path == "/api/workers/chief-of-staff/settings":
                     value = chief
                 elif path == "/api/chief/conversation":
@@ -305,6 +307,10 @@ def main():
 
         def do_PUT(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
+            if self.path == "/api/dangerous-mode":
+                # Every change is refused, so the review sees its failure in the row.
+                self.respond(dict(error=dict(message="Local Dangerous mode save refused")), 503)
+                return
             if self.path != "/api/notifications/preferences/tickets/awaiting_reply":
                 self.respond({}, 404)
                 return

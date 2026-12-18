@@ -34,13 +34,15 @@ struct SettingsView: View {
                     Text("Notifications").tag("Notifications")
                 }.accessibleSegmentedPicker()
             }.listRowBackground(PanelsTheme.raised)
-            if let error { Section { LoadErrorView(message: error) { await load() } } }
             if loading && !hasData { RingSpinner("Reading settings…") }
             switch section {
             case "Config": configuration
             case "Scheduled": scheduled
             default: notificationPreferences
             }
+            // A failed refresh keeps the rows on screen with no note, as on every other screen.
+            // Only a read that left nothing to show says why, where its rows would be.
+            if let error, !hasData { Section { LoadErrorView(message: error) { await load() } } }
             Section {
                 Button { showingServer = true } label: {
                     LabeledContent("Server", value: store.baseURL.host ?? store.baseURL.absoluteString)
@@ -92,13 +94,6 @@ struct SettingsView: View {
                     }
                 } header: { MoreSelectableText("Workers", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
-            if let error = dangerousModeEditor.error {
-                Section {
-                    LoadErrorView(message: error) {
-                        await dangerousModeEditor.retry(using: store.client, resources: store.resources)
-                    }
-                }
-            }
             if let dangerousMode = dangerousModeResource.value {
                 Section {
                     Toggle(isOn: Binding(get: { dangerousMode.enabled }, set: { enabled in
@@ -106,11 +101,14 @@ struct SettingsView: View {
                     })) {
                         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                             Text("Dangerous mode").font(PanelsTheme.TypeScale.itemTitle).foregroundStyle(PanelsTheme.error)
-                            Text(Self.dangerousModeWarning).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                            SettingsSwitchDetail(description: Self.dangerousModeWarning, failure: dangerousModeEditor.error,
+                                                 retryIdentifier: "settings-dangerous-mode.retry") {
+                                await dangerousModeEditor.retry(using: store.client, resources: store.resources)
+                            }
                         }
                     }
                     .tint(PanelsTheme.error)
-                    .systemCopyText("Dangerous mode\n" + Self.dangerousModeWarning)
+                    .systemCopyText(["Dangerous mode", dangerousModeEditor.error.map { "Not saved: " + $0 } ?? Self.dangerousModeWarning].joined(separator: "\n"))
                     .disabled(dangerousModeEditor.isSaving)
                     .accessibilityIdentifier("settings-dangerous-mode")
                 } header: { MoreSelectableText("Permissions", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
@@ -155,17 +153,11 @@ struct SettingsView: View {
     private var notificationPreferences: some View {
         Group {
             NotificationDeviceSettings()
-            if let error = notificationEditor.error {
-                Section {
-                    LoadErrorView(message: error) {
-                        await notificationEditor.retry(using: store.client, resources: store.resources)
-                    }
-                }
-            }
             if let notifications {
                 ForEach(notifications.subjects, id: \.key) { subject in
                     Section {
                         ForEach(subject.types) { preference in
+                            let failure = notificationEditor.failure(subjectKey: subject.key, type: preference.id)
                             Toggle(isOn: Binding(get: { preference.enabled }, set: { enabled in
                                 let shown = notificationEditor.error
                                 Task {
@@ -177,11 +169,14 @@ struct SettingsView: View {
                             })) {
                                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                     Text(preference.label).font(PanelsTheme.TypeScale.itemTitle)
-                                    Text(preference.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                                    SettingsSwitchDetail(description: preference.description, failure: failure,
+                                                         retryIdentifier: "notification-preference-\(subject.key)-\(preference.id).retry") {
+                                        await notificationEditor.retry(using: store.client, resources: store.resources)
+                                    }
                                 }
                             }
                             .tint(PanelsTheme.accent)
-                            .systemCopyText(preference.label + "\n" + preference.description)
+                            .systemCopyText(preference.label + "\n" + (failure.map { "Not saved: " + $0 } ?? preference.description))
                             .disabled(notificationEditor.isSaving)
                             .accessibilityIdentifier("notification-preference-\(subject.key)-\(preference.id)")
                         }
@@ -202,6 +197,36 @@ struct SettingsView: View {
         }
     }
 
+}
+
+/// A switch's grey description, or its failed save in the same space. The description stays
+/// laid out underneath, so the row keeps its height and no row below it moves. A long reason
+/// is cut to that space; VoiceOver and Copy carry it whole.
+private struct SettingsSwitchDetail: View {
+    let description: String
+    let failure: String?
+    let retryIdentifier: String
+    let retry: () async -> Void
+
+    var body: some View {
+        Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            .opacity(failure == nil ? 1 : 0)
+            .accessibilityHidden(failure != nil)
+            .overlay(alignment: .topLeading) {
+                if let failure {
+                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
+                        Text("Not saved · \(failure)").foregroundStyle(PanelsTheme.error)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel("Not saved. \(failure)")
+                        // Borderless, so a tap on the rest of the row does not retry.
+                        // The save clears the failure as it starts, so the description returns at once.
+                        Button("Try again") { Task { await retry() } }
+                            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
+                            .accessibilityIdentifier(retryIdentifier)
+                    }.font(PanelsTheme.TypeScale.small)
+                }
+            }
+    }
 }
 
 private struct SettingsAgentDetail: View {
