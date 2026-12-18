@@ -1,8 +1,8 @@
 /**
  * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
  * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
- * the Manager row's project mark: it shows only with a project colour and takes no room
- * without one, and it is lit with its page open but not with one of its Tickets open. The
+ * the Manager row's project mark: it shows only with a known project colour and takes no
+ * room without one, and it is lit with its page open but not with one of its Tickets open. The
  * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
  * and the status opens the Manager's page.
  *
@@ -25,7 +25,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
   test(`sidebar_manager_row_${name}`, async ({ server, newContext }) => {
     const project = await api.post(server, '/api/projects', { name: 'Row proof' });
     const item = await api.post(server, '/api/managers', { title: 'Row links', project_id: project.id });
-    const loose = await api.post(server, '/api/managers', { title: 'No project' });
     // A checklist headline past its deadline (the test clock is 2026-07-04) is Off track.
     await api.patch(server, `/api/managers/${item.id}/page`, { page: {
       kind: 'headroom.page', version: 1, title: '', summary: '',
@@ -69,18 +68,23 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       return colour === mixed('--seam-hover-mix') ? 'lit' : colour === mixed('--rail-mark-rest-mix') ? 'rest' : colour;
     });
     if (name === 'desktop') {
-      // A Manager with a project colour shows its mark before the name. One with none shows
-      // no mark, and its name starts at the header's own edge.
+      // A Manager with a project colour shows its mark before the name. A Manager always has
+      // a project, so its colour is unknown only while the projects are unread: with that read
+      // refused, it shows no mark and its name starts at the header's own edge.
       await expect(card.locator('.item-title [data-project-mark]')).toBeVisible();
-      const looseCard = page.locator(`.manager-card[data-manager="${loose.id}"]`);
-      await expect(looseCard.locator('.item-title')).toHaveText('No project');
-      await expect(looseCard.locator('[data-project-mark]')).toHaveCount(0);
-      const room = await looseCard.locator('a.item-head').evaluate((link) => {
+      const unread = await newContext({ viewport });
+      await unread.route((url) => decodeURIComponent(url.href).includes('/api/projects'), (route) => route.abort());
+      const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
+      const bare = uncoloured.locator(`.manager-card[data-manager="${item.id}"]`);
+      await expect(bare.locator('.item-title')).toHaveText('Row links');
+      await expect(bare.locator('[data-project-mark]')).toHaveCount(0);
+      const room = await bare.locator('a.item-head').evaluate((link) => {
         const text = document.createRange();
         text.selectNodeContents(link.querySelector('.item-title')!);
         return text.getClientRects()[0].left - link.getBoundingClientRect().left;
       });
       expect(room).toBe(0);
+      await unread.close();
       // Its own page is open, so the mark is lit with the name.
       await expect(head).toHaveAttribute('aria-current', 'page');
       await expect.poll(markState).toBe('lit');
