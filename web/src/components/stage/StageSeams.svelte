@@ -6,13 +6,12 @@
    *    - the tint that stays: one solid colour mixed into the ground, for the place, the Review
    *      card on screen, or Review's final page at its stronger blue;
    *    - Review's pulse as a card lands after another card.
-   *  Every change of colour or strength crossfades over --seam-crossfade; the first paint and
+   *  Every change of colour or strength crossfades on the colour spring (lib/motion); the first paint and
    *  reduced motion show at once. */
   import { onMount, untrack } from "svelte";
   import { move } from "../../lib/motion/engine";
-  import { springMotion } from "../../lib/motion/mode";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
-  import { pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, seamTarget, tokenMilliseconds, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
+  import { pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, seamTarget, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
 
   let { colour }: {
     /** The colour of where you are; null for a page that leaves the ground as it is. */
@@ -39,17 +38,12 @@
     return node;
   }
 
-  /** Take a sheet away over --seam-crossfade, or at once with reduced motion. A sheet already part
-   *  faded goes in the same share of the time, so it never slows down. */
+  /** Take a sheet away on the colour spring, from wherever it is, or at once with reduced
+   *  motion. */
   function fadeAway(node: HTMLElement): void {
     if (reducedMotion()) { node.remove(); return; }
-    // The proposed engine: the old colour leaves on the colour spring, from wherever it is.
-    if (springMotion()) { void move(node, { opacity: 0 }, "colour", { hold: true }).finished.then(() => node.remove()); return; }
-    const from = Number(getComputedStyle(node).opacity);
-    node.getAnimations().forEach((animation) => animation.cancel());
-    node.style.opacity = "0";
-    node.animate([{ opacity: from }, { opacity: 0 }], { duration: tokenMilliseconds("--seam-crossfade", host!) * from, easing: "ease-in-out" })
-      .finished.then(() => node.remove(), () => node.remove());
+    const from = { opacity: Number(getComputedStyle(node).opacity) };
+    void move(node, { opacity: 0 }, "colour", { from, hold: true }).finished.then(() => node.remove());
   }
 
   // ---------------------------------------------------------------- the tint that stays

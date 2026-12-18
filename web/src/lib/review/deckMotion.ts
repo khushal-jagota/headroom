@@ -1,7 +1,7 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
 import { hold, move, valueNow } from "../motion/engine";
-import { springMotion } from "../motion/mode";
+import { SPRINGS, springProgress } from "../motion/springs";
 
 /** The review page's Directional Deck.
  *
@@ -9,8 +9,10 @@ import { springMotion } from "../motion/mode";
  * new one arrives from the right, including the way back from the final screen. On a phone the
  * artifact is a layer on the vertical axis: it rises to open and drops to close. Wider, it fades.
  *
- * Every distance, duration and curve comes from `assets/tokens.css`. The one value that is
- * not a token is how long an arrival waits after the exit has begun.
+ * Every move runs on the move spring (lib/motion). A move that starts while another is under way
+ * starts from where the card is and how fast it goes, so nothing waits and nothing jumps. The
+ * distances come from `assets/tokens.css`. The one value that is not a token is how long an
+ * arrival waits after the exit has begun.
  */
 
 /** The key a page gives its deck under, so the cards inside it can take part in its moves. */
@@ -22,42 +24,16 @@ export const ARRIVAL_DELAY_MS = 60;
 /** The view key of the final screen. Every other key is an item's own. */
 export const FINAL_VIEW = "final";
 
-type Easing = (progress: number) => number;
-
-/** The curve a CSS `cubic-bezier()` draws, for the places a framework asks for a function. */
-export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Easing {
-  const x = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
-  const y = (s: number) => 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
-  return (progress) => {
-    if (progress <= 0) return 0;
-    if (progress >= 1) return 1;
-    let low = 0;
-    let high = 1;
-    let s = progress;
-    for (let step = 0; step < 24; step += 1) {
-      s = (low + high) / 2;
-      if (x(s) < progress) low = s;
-      else high = s;
-    }
-    return y(s);
-  };
-}
+/** The rest of a card waits this long after a part starts to leave before it closes the gap. */
+const GAP_DELAY_MS = SPRINGS.state.duration * 1000;
 
 export interface DeckTokens {
   /** How far an item travels. */
   distance: number;
   /** How far the artifact layer travels. */
   layerRise: number;
-  exit: number;
-  enter: number;
+  /** The one fade that stands in for every move when the reader asks for less motion. */
   fade: number;
-  /** The gap-closing duration. */
-  collapse: number;
-  exitEase: Easing;
-  enterEase: Easing;
-  /** The curve that closes a gap, as a function and as the CSS value for animations written straight to the element. */
-  move: Easing;
-  moveEase: string;
 }
 
 function lengthToken(style: CSSStyleDeclaration, name: string): number {
@@ -69,25 +45,13 @@ function durationToken(style: CSSStyleDeclaration, name: string): number {
   return (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
 }
 
-function easingToken(style: CSSStyleDeclaration, name: string): Easing {
-  const numbers = style.getPropertyValue(name).match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
-  return numbers.length === 4 ? cubicBezier(numbers[0], numbers[1], numbers[2], numbers[3]) : (progress) => progress;
-}
-
 /** The tokens in force where the element is drawn, including any override above it. */
 export function readDeckTokens(element: Element): DeckTokens {
   const style = getComputedStyle(element);
   return {
     distance: lengthToken(style, "--space-6"),
     layerRise: lengthToken(style, "--space-5"),
-    exit: durationToken(style, "--motion-base"),
-    enter: durationToken(style, "--motion-slow"),
-    fade: durationToken(style, "--motion-fast"),
-    collapse: durationToken(style, "--motion-slow"),
-    exitEase: easingToken(style, "--motion-ease-exit"),
-    enterEase: easingToken(style, "--motion-ease"),
-    move: easingToken(style, "--motion-move"),
-    moveEase: style.getPropertyValue("--motion-move").trim() || "ease-in-out"
+    fade: durationToken(style, "--motion-fast")
   };
 }
 
@@ -96,23 +60,6 @@ export function reducedMotion(): boolean {
 }
 
 const LEAVING = "data-deck-leaving";
-
-/** Stop everything the deck has running. Nothing waits on an old animation: one that is
- *  leaving jumps to its end, and one that is arriving jumps to its resting place. */
-export function settleDeck(root: Element | null): void {
-  if (!root) return;
-  for (const element of root.querySelectorAll("[data-deck-item], [data-deck-part], [data-deck-layer], [data-deck-shift]")) {
-    const leaving = element.hasAttribute(LEAVING);
-    for (const animation of element.getAnimations()) {
-      try {
-        if (leaving) animation.finish();
-        else animation.cancel();
-      } catch {
-        // An animation that cannot finish has nothing left to settle.
-      }
-    }
-  }
-}
 
 /** Hold a leaving element exactly where it stands on the screen, at the size it has.
  *
@@ -149,7 +96,7 @@ function pin(node: HTMLElement, stood: Stood, resetScroll: boolean): void {
     if (!node.isConnected) return;
     const content = node.firstElementChild?.getBoundingClientRect().top;
     // The engine's own move on the node is not part of where it stands.
-    const dx = onScreen.left - node.getBoundingClientRect().left + (springMotion() ? valueNow(node, "x") : 0);
+    const dx = onScreen.left - node.getBoundingClientRect().left + valueNow(node, "x");
     const dy = contentTop !== null && content !== undefined ? contentTop - content : onScreen.top - node.getBoundingClientRect().top;
     if (Math.abs(dx) > 0.01) node.style.left = `${parseFloat(node.style.left) + dx}px`;
     if (Math.abs(dy) > 0.01) node.style.top = `${parseFloat(node.style.top) + dy}px`;
@@ -180,10 +127,10 @@ export class Deck {
 
   /** Call before the page draws the next state, while the screen still shows the last one.
    *  The leaving item is measured here: once the next item is in the page, it is too late. */
-  beforeChange(root: Element | null, view: string, itemNode: HTMLElement | null): void {
-    // The proposed engine never settles the deck: a card still arriving turns and leaves from
-    // where it is. Its motion is held so its place is measured without it.
-    if (springMotion()) { if (itemNode) hold(itemNode); } else settleDeck(root);
+  beforeChange(view: string, itemNode: HTMLElement | null): void {
+    // Nothing is settled first: a card still arriving turns and leaves from where it is. Its
+    // motion is held so that its place is measured without it.
+    if (itemNode) hold(itemNode);
     if (view === this.#view) return;
     const previous = this.#view;
     this.#view = view;
@@ -206,12 +153,7 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   // Under an artifact the old card is never seen again, only the artifact leaving.
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  if (springMotion()) return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
-  return {
-    duration: tokens.exit,
-    easing: tokens.exitEase,
-    css: (t, u) => `opacity:${t};transform:translateX(${-tokens.distance * u}px)`
-  };
+  return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
 }
 
 // Show the title and every ready part immediately. A slower part fills its own region.
@@ -219,13 +161,7 @@ export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionC
   if (!deck.hadPrevious) return { duration: 0 };
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  if (springMotion()) return { duration: move(node, { x: 0, opacity: 1 }, "move", { from: { x: tokens.distance, opacity: 0 }, delay: ARRIVAL_DELAY_MS }).duration };
-  return {
-    delay: ARRIVAL_DELAY_MS,
-    duration: tokens.enter,
-    easing: tokens.enterEase,
-    css: (t, u) => `opacity:${t};transform:translateX(${tokens.distance * u}px)`
-  };
+  return { duration: move(node, { x: 0, opacity: 1 }, "move", { from: { x: tokens.distance, opacity: 0 }, delay: ARRIVAL_DELAY_MS }).duration };
 }
 
 /** One part of a mixed Ticket leaves left and the rest of the card closes the gap.
@@ -247,23 +183,9 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
   pin(node, stood, false);
   const closed = before - (followers[0]?.getBoundingClientRect().top ?? 0);
   if (closed !== 0) {
-    for (const follower of followers) {
-      follower.setAttribute("data-deck-shift", "");
-      const slide = follower.animate(
-        [{ transform: `translateY(${closed}px)` }, { transform: "none" }],
-        { duration: tokens.collapse, delay: tokens.exit, easing: tokens.moveEase, fill: "both" }
-      );
-      slide.onfinish = slide.oncancel = () => {
-        slide.cancel();
-        follower.removeAttribute("data-deck-shift");
-      };
-    }
+    for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed }, delay: GAP_DELAY_MS });
   }
-  return {
-    duration: tokens.exit,
-    easing: tokens.exitEase,
-    css: (t, u) => `opacity:${t};transform:translateX(${-tokens.distance * u}px)`
-  };
+  return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
 }
 
 /** What belongs to a part but stands outside it, such as the request for a recap that only a
@@ -272,15 +194,15 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
 export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (deck.covering || reducedMotion()) return { duration: 0 };
   node.setAttribute(LEAVING, "");
-  const tokens = readDeckTokens(node);
   const style = getComputedStyle(node);
   const height = node.offsetHeight;
   const marginTop = parseFloat(style.marginTop) || 0;
   const marginBottom = parseFloat(style.marginBottom) || 0;
+  const { duration, easing } = springProgress("move");
   return {
-    delay: tokens.exit,
-    duration: tokens.collapse,
-    easing: tokens.move,
+    delay: GAP_DELAY_MS,
+    duration,
+    easing,
     css: (t) => `overflow:hidden;opacity:${t};height:${height * t}px;margin-top:${marginTop * t}px;margin-bottom:${marginBottom * t}px`
   };
 }
@@ -292,11 +214,7 @@ export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): Transition
   deck.covering = true;
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  return {
-    duration: tokens.enter,
-    easing: tokens.enterEase,
-    css: (t, u) => `opacity:${t};transform:translateY(${tokens.layerRise * u}px)`
-  };
+  return { duration: move(node, { y: 0, opacity: 1 }, "move", { from: { y: tokens.layerRise, opacity: 0 } }).duration };
 }
 
 /** The artifact layer drops to close. When the decision made inside it finished the item,
@@ -308,11 +226,6 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   const left = deck.layerExit === "left";
   deck.layerExit = "drop";
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  return {
-    duration: tokens.exit,
-    easing: tokens.exitEase,
-    css: left
-      ? (t, u) => `opacity:${t};transform:translateX(${-tokens.distance * u}px)`
-      : (t, u) => `opacity:${t};transform:translateY(${tokens.layerRise * u}px)`
-  };
+  const away = left ? { x: -tokens.distance, opacity: 0 } : { y: tokens.layerRise, opacity: 0 };
+  return { duration: move(node, away, "move", { hold: true }).duration };
 }

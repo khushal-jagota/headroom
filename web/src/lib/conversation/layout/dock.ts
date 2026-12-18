@@ -1,4 +1,4 @@
-import { conversationMotion, CONVERSATION_CARD_MS } from '../surfaceMotion';
+import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
 import { layoutChangesJump } from '../../artifactViewer.svelte';
@@ -125,15 +125,14 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
           // Keep it bottom anchored throughout return. Rejoining the row is the final step.
           host.setAttribute('data-conversation-dock-transition', '');
           const movingLayer = layer;
-          // v9 (14): the dock's top edge fades with the dock, over DOCK_EDGE_FADE_MS: out at
-          // the start of opening, and in over the last DOCK_EDGE_FADE_MS of the return, so it
-          // never shows alone on a tall moving layer and never arrives after the dock lands.
+          // v9 (14): the dock's top edge fades with the dock: out over the start of opening,
+          // and in over the end of the return, so it never shows alone on a tall moving layer
+          // and never arrives after the dock lands.
           const toLine = nextState === 'opened' ? 0 : 1;
-          void motion.move(layer, fraction => {
-            const eased = 1 - Math.pow(1 - fraction, 3);
-            movingLayer.style.height = `${from + (wanted - from) * eased}px`;
-            movingLayer.style.setProperty('--conversation-dock-line', String(dockEdgeOpacity(fromLine, toLine, fraction)));
-          }, CONVERSATION_CARD_MS, () => {
+          void motion.move(layer, progress => {
+            movingLayer.style.height = `${from + (wanted - from) * progress}px`;
+            movingLayer.style.setProperty('--conversation-dock-line', String(dockEdgeOpacity(fromLine, toLine, progress)));
+          }, undefined, () => {
             movingLayer.style.removeProperty('height');
             movingLayer.style.removeProperty('--conversation-dock-line');
             endTransition();
@@ -205,16 +204,16 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   } };
 }
 
-/** v9 (14): how long the dock's top edge takes to fade, in milliseconds. */
-export const DOCK_EDGE_FADE_MS = 180;
+/** v9 (14): how much of the dock's travel its top edge takes to fade. */
+export const DOCK_EDGE_FADE_SHARE = 0.4;
 
-/** The dock edge's opacity at a point of the dock's move (fraction 0..1 of
- *  CONVERSATION_CARD_MS). Fading out (opening), it runs over the first DOCK_EDGE_FADE_MS;
- *  fading in (returning to the dock), over the last DOCK_EDGE_FADE_MS, so it is fully there
- *  exactly when the dock lands. Linear in time. */
-export function dockEdgeOpacity(fromLine: number, toLine: number, fraction: number): number {
-  const elapsed = Math.min(1, Math.max(0, fraction)) * CONVERSATION_CARD_MS;
-  const start = toLine < fromLine ? 0 : Math.max(0, CONVERSATION_CARD_MS - DOCK_EDGE_FADE_MS);
-  const progress = Math.min(1, Math.max(0, (elapsed - start) / DOCK_EDGE_FADE_MS));
-  return fromLine + (toLine - fromLine) * progress;
+/** The dock edge's opacity at a point of the dock's travel (`progress` 0..1, on the move
+ *  spring). Fading out (opening), it runs over the first DOCK_EDGE_FADE_SHARE of the travel;
+ *  fading in (returning to the dock), over the last, so it is fully there exactly when the
+ *  dock lands. */
+export function dockEdgeOpacity(fromLine: number, toLine: number, progress: number): number {
+  const travelled = Math.min(1, Math.max(0, progress));
+  const start = toLine < fromLine ? 0 : 1 - DOCK_EDGE_FADE_SHARE;
+  const faded = Math.min(1, Math.max(0, (travelled - start) / DOCK_EDGE_FADE_SHARE));
+  return fromLine + (toLine - fromLine) * faded;
 }

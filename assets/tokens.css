@@ -256,17 +256,29 @@
   --radius-xl: 24px;
   --radius-pill: 999px;
 
-  /* Motion durations — entrances ease out, nothing bounces */
+  /* Motion. Every move runs on one of four springs (web/src/lib/motion/springs.ts): state, move,
+   * frame and colour. Script moves run on the motion engine; CSS moves take the same springs from
+   * the tokens below, each a duration and a curve. Content never bounces; only the frame does. */
+  /* springs: begin (written by web/scripts/write-spring-tokens.ts) */
+  --spring-state-duration: 246ms;
+  --spring-move-duration: 433ms;
+  --spring-frame-duration: 496ms;
+  --spring-frame-easing: linear(0, 0.026, 0.089, 0.174, 0.269, 0.366, 0.46, 0.547, 0.625, 0.694, 0.754, 0.804, 0.847, 0.882, 0.91, 0.933, 0.951, 0.965, 0.976, 0.984, 0.99, 0.995, 0.998, 1, 1.002, 1.002, 1.003, 1.003, 1.003, 1.003, 1.002, 1.002, 1);
+  --spring-colour-duration: 675ms;
+  --spring-make-room: 144ms;
+  --spring-ease: linear(0, 0.005, 0.017, 0.036, 0.06, 0.088, 0.119, 0.152, 0.187, 0.223, 0.259, 0.295, 0.331, 0.367, 0.402, 0.435, 0.468, 0.499, 0.53, 0.559, 0.587, 0.613, 0.638, 0.662, 0.684, 0.706, 0.726, 0.745, 0.762, 0.779, 0.795, 0.809, 0.823, 0.836, 0.848, 0.859, 0.869, 0.879, 0.888, 0.897, 0.904, 0.912, 0.918, 0.925, 0.93, 0.936, 0.941, 0.945, 0.95, 0.954, 0.957, 0.961, 0.964, 0.967, 0.969, 0.972, 0.974, 0.976, 0.978, 0.98, 0.981, 0.983, 0.984, 0.986, 0.987, 0.988, 0.989, 0.99, 0.991, 0.991, 0.992, 0.993, 0.993, 0.994, 0.994, 0.995, 0.995, 0.996, 0.996, 0.996, 0.997, 0.997, 0.997, 0.997, 0.998, 0.998, 1);
+  /* springs: end */
+  /* CSS's names for the springs. A hover or a press answers at once (--motion-fast); a small
+   * change of state takes the state spring; a move or a change of size takes the move spring. */
   --motion-fast: 90ms;
-  --motion-base: 150ms;
-  --motion-slow: 240ms;
-  --motion-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
-  /* Leaving ends faster than it starts: a card or layer going away. */
-  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  /* Looping animations (spinner, chat thinking dots) */
+  --motion-base: var(--spring-state-duration);
+  --motion-slow: var(--spring-move-duration);
+  --motion-enter: var(--spring-move-duration);
+  --motion-ease: var(--spring-ease);
+  --motion-ease-exit: var(--spring-ease);
+  /* Looping animations (spinner, chat thinking dots): not moves, so not springs. */
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
-  --motion-enter: 320ms;
 
   /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
    * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams, Review's
@@ -284,7 +296,7 @@
   --seam-tint: 24%;
   --seam-hover-mix: 39%;
   --rail-mark-rest-mix: 34%;
-  --seam-crossfade: 480ms;
+  --seam-crossfade: var(--spring-colour-duration);
   --seam-pulse-peak: .45;
   --seam-final-new: 81%;
   --seam-final-idle: 58%;
@@ -374,7 +386,7 @@
   /* Skeleton fills and the shared swap duration. */
   --skeleton-line:rgba(255,255,255,.045);
   --skeleton-block:rgba(255,255,255,.028);
-  --skeleton-fade:300ms;
+  --skeleton-fade:var(--spring-state-duration);
   --skeleton-delay:200ms;
 
   /* Spacing scale */
@@ -611,8 +623,8 @@
   --rail-preview-width: 340px;
   --rail-preview-pad: 16px;
   --rail-preview-recap-size: 13px;
-  --motion-wash: 200ms;
-  --motion-move: cubic-bezier(.45, 0, .55, 1);
+  --motion-wash: var(--spring-state-duration);
+  --motion-move: var(--spring-ease);
 }
 
 /* In the desktop app on a Mac the sidebar button stands after the window buttons; in full
@@ -879,10 +891,10 @@
   --cv-focus-offset: 2px;
 
   /* Motion */
-  --cv-dur-fast: 120ms;
-  --cv-dur-base: 180ms;
-  --cv-dur-expand: 220ms;
-  --cv-ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --cv-dur-fast: var(--motion-fast);
+  --cv-dur-base: var(--spring-state-duration);
+  --cv-dur-expand: var(--spring-move-duration);
+  --cv-ease-out: var(--spring-ease);
   --cv-spin: 1s;
   --cv-shimmer: 2s;
 }
@@ -923,5 +935,5 @@
   --cv-data-1: #bccbf0;
   --cv-data-2: #e0b36b;
 
-  --cv-dur-status-icon: 150ms;
+  --cv-dur-status-icon: var(--spring-state-duration);
 }

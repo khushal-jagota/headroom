@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import Button from "./Button.svelte";
+  import { fold } from "../lib/motion/fold";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
@@ -282,7 +283,7 @@
   </div>
   {/if}
   {#if step}
-    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId}>
+    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId} use:fold={{ open: step.open }}>
       <div><div class="step-content">{@render content()}{@render notices()}</div></div>
     </div>
   {:else}

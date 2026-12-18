@@ -9,7 +9,7 @@
  * The motion itself is handed to the browser as Web Animations keyframes sampled at 120 a second.
  * Transform and opacity then run on the compositor, at the display's own rate, even while the
  * page is busy. Height and width run on the main thread, as any layout change must. */
-import { SPRINGS, settleTime, springState, type Spring, type SpringName } from "./springs";
+import { SPRINGS, cssSpring, settleTime, springState, type Spring, type SpringName } from "./springs";
 
 /** x and y move in px, scale is a factor, opacity 0..1, height and width in px. */
 export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width", number>>;
@@ -136,7 +136,7 @@ export function move(node: Element, to: MotionValues, springName: SpringName, op
     else value = target;
     const velocity = moving?.velocity ?? 0;
     const delay = options.delay ?? 0;
-    const settle = reduced() ? 0 : settleTime(spring, value - target, velocity / 1, epsilon(key));
+    const settle = reduced() ? 0 : settleTime(spring, value - target, velocity, epsilon(key));
     current.channels.set(key, { from: value, v0: velocity, target, start: at, delay, spring, end: at + delay + settle * 1000, hold: options.hold ?? false });
   }
   const finished = new Promise<void>((resolve) => current.waiting.push(resolve));
@@ -184,4 +184,12 @@ export function release(node: Element): void {
     current.channels.clear();
     rest(node, pseudoElement, current);
   }
+}
+
+/** A change of colour (or any value CSS can blend) on a named spring, from rest. Colour needs no
+ *  speed to keep: a new change starts from the colour on screen. */
+export function blend(node: Element, frames: Keyframe[], springName: SpringName): Animation | null {
+  if (reduced() || typeof node.animate !== "function") return null;
+  const { easing, milliseconds } = cssSpring(SPRINGS[springName]);
+  return node.animate(frames, { duration: milliseconds, easing });
 }

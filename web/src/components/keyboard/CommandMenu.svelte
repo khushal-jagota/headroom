@@ -12,8 +12,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
-  import { move, release } from "../../lib/motion/engine";
-  import { springMotion } from "../../lib/motion/mode";
+  import { closeDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
@@ -31,36 +30,23 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
-  /** The proposed engine keeps the sheet on screen while it leaves, so it can turn back. */
+  /** The menu stays on screen while it leaves, so it can turn back if it is opened again. */
   let closing = $state(false);
-  const AWAY = { opacity: 0, y: -6, scale: 0.985 };
   $effect(() => {
     if (!dialog) return;
-    if (open && closing) {
-      closing = false;
-      move(dialog, { opacity: 1, y: 0, scale: 1 }, "move");
-      move(dialog, { opacity: 1 }, "move", { pseudoElement: "::backdrop" });
-    } else if (open && !dialog.open) {
-      returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-      query = "";
-      cursor = 0;
-      dialog.showModal();
-      if (springMotion()) {
-        move(dialog, { opacity: 1, y: 0, scale: 1 }, "move", { from: AWAY });
-        move(dialog, { opacity: 1 }, "move", { from: { opacity: 0 }, pseudoElement: "::backdrop" });
+    const sheet = dialog;
+    if (open && (!sheet.open || closing)) {
+      if (!sheet.open) {
+        returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+        query = "";
+        cursor = 0;
       }
+      closing = false;
+      openDialog(sheet);
       void tick().then(() => field?.focus());
-    } else if (!open && dialog.open && !closing) {
-      if (!springMotion()) { dialog.close(); return; }
-      const sheet = dialog;
+    } else if (!open && sheet.open && !closing) {
       closing = true;
-      move(sheet, { opacity: 0 }, "move", { pseudoElement: "::backdrop", hold: true });
-      void move(sheet, AWAY, "move", { hold: true }).finished.then(() => {
-        if (!closing) return;
-        closing = false;
-        sheet.close();
-        release(sheet);
-      });
+      void closeDialog(sheet).then((closed) => { if (closed) closing = false; });
     }
   });
 
@@ -176,9 +162,7 @@
   /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
     background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:hidden; }
-  .command-menu[open] { animation:command-rise var(--motion-base) var(--motion-ease); }
   .command-menu::backdrop { background:var(--scrim); }
-  @keyframes command-rise { from { opacity:0; transform:translateY(-6px) scale(.985); } }
   .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-bottom:var(--border-hairline) solid var(--border-color); border-radius:0; outline:0;
     background:none; color:var(--tone-strong); font:15px var(--font-ui); }
   .command-search::placeholder { color:var(--tone-tertiary); }
@@ -190,6 +174,4 @@
   .command-row small { max-width:45%; overflow:hidden; color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; text-overflow:ellipsis; }
   .command-row.current { background:var(--surface-hover); color:var(--tone-strong); }
   .command-none { padding:14px 12px; color:var(--tone-tertiary); font-size:var(--type-row); }
-  @media (prefers-reduced-motion: reduce) { .command-menu[open] { animation:none; } }
-  :global(:root[data-motion="spring"]) .command-menu[open] { animation:none; }
 </style>

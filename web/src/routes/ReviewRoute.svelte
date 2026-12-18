@@ -104,7 +104,6 @@
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
-  let rootElement = $state<HTMLElement | null>(null);
   let deckItemElement = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
   let coverEpoch = $state(0);
@@ -410,7 +409,7 @@
     if (!opened) return;
     void partsKey;
     void artifact.shown;
-    untrack(() => deck.beforeChange(rootElement, view, deckItemElement));
+    untrack(() => deck.beforeChange(view, deckItemElement));
   });
   let wasCovered = false;
   $effect.pre(() => {
@@ -576,7 +575,7 @@
   <ReviewProposalRead {proposal} />
 {/each}
 
-<div class="review-root" data-review-root bind:this={rootElement}>
+<div class="review-root" data-review-root>
   <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
   {#if opened && showFinal}<ReviewFinalDots animate={moved} />{/if}
   <div class="review-character" aria-hidden="true">

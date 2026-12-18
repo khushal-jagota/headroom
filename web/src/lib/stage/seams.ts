@@ -11,7 +11,7 @@
  *   - every other page leaves the ground as it is.
  * One owner moves them: StageSeams.svelte. Callers give intents only, never a timing or a flag:
  * the place's colour (BoardRoute), and what Review shows (reviewSeams.show). The rule: every change
- * of colour or strength crossfades over --seam-crossfade, and a Review card that lands after
+ * of colour or strength crossfades on the colour spring (lib/motion), and a Review card that lands after
  * another card also pulses in its colour. The first paint, and reduced motion, show at once.
  * seamTarget and reviewCardLanded below are that owner's decision. The colours, strengths and
  * timings are tokens in assets/tokens.css. */

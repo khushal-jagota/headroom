@@ -23,11 +23,7 @@
 
   function toggle() {
     open = !open;
-    if (!open && matchMedia("(prefers-reduced-motion: reduce)").matches) mounted = false;
     onToggle?.(open);
-  }
-  function folded(event: TransitionEvent) {
-    if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && !open) mounted = false;
   }
 </script>
 
@@ -37,7 +33,7 @@
     <span class="page-name">{name}</span>
     {#if meta}<span class="page-meta">{meta}</span>{/if}
   </button>
-  <div class="page-fold" class:open inert={!open} id={bodyId} ontransitionend={folded} use:fold={{ open, onclosed: () => { mounted = false; } }}>
+  <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open, onclosed: () => { mounted = false; } }}>
     <div>{#if mounted}<div class="card-body">{@render children()}</div>{/if}</div>
   </div>
 </div>

@@ -1,8 +1,0 @@
-/* The proposed engine's second tier: moves CSS still runs take their curve from a spring.
-   The sidebar is the frame, so it takes the frame spring, the one spring with a little bounce.
-   Only the sidebar's own slow moves change; hover and fades keep their timing. */
-:root[data-motion="spring"]:has(.board-workspace-shell--rail-moving) :is(
-  .board-workspace-shell, .workspace-rail, .board-workspace-right, .stage-top-card, .stage-card, .manager-card) {
-  --motion-slow: var(--spring-frame-duration);
-  --motion-ease: var(--spring-frame-easing);
-}

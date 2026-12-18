@@ -9,7 +9,8 @@
   import { retryChangeStream } from "../lib/changeStream";
   import type { UpdateStatus } from "../lib/updates/contracts";
   import { machineFailureCard, updateCard, type UpdateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
-  import { RAIL_MOTION } from "../lib/workspaceRailMotion";
+  import { isMoving, move, release } from "../lib/motion/engine";
+  import { SPRINGS, springProgress } from "../lib/motion/springs";
 
   let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
     blocked, actionError, version = null, oninstall, onretry }: {
@@ -85,7 +86,6 @@
   let open = $state(false);
   let closing = $state(false);
   let slot = $state<HTMLDivElement | null>(null);
-  let resize: Animation | null = null;
 
   // The slot's height has one lifecycle and one rule: every handover starts from the
   // size on screen. The 0fr to 1fr row carries an entrance and an exit on its own, but
@@ -95,20 +95,12 @@
   // rendered size first. Opposite directions share the rule, so neither can expose a
   // size the user was not already looking at.
   //
-  // A cancelled animation settles its promise after the replacement is already in
-  // hand, so cleanup releases the handle only while it still owns it. Otherwise a
-  // later handover has nothing to cancel, and a stale effect outlives it.
+  // The card is part of the sidebar's frame, so its height moves on the frame spring. A new
+  // handover starts from the size on screen and keeps the speed the height had.
   function animateHeight(from: number, to: number, delay = 0): void {
-    dropResize();
-    if (!slot || typeof slot.animate !== "function") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (Math.abs(to - from) <= 0.5) return;
-    const animation = slot.animate([{ height: `${from}px` }, { height: `${to}px` }],
-      { duration: RAIL_MOTION.space, delay, easing: RAIL_MOTION.ease, fill: "backwards" });
-    resize = animation;
-    void animation.finished.catch(() => {}).then(() => {
-      if (resize === animation) resize = null;
-    });
+    if (!slot) return;
+    if (Math.abs(to - from) <= 0.5) { dropResize(); return; }
+    move(slot, { height: to }, "frame", { from: { height: from }, delay });
   }
 
   // The endpoint is always the card's own height. The slot is not a reliable endpoint:
@@ -135,18 +127,16 @@
   // which reads as a jump up before the fall. The row still collapses underneath on the
   // same schedule, so both land on zero together.
   function collapseHeight(): void {
-    if (!resize || !slot) { dropResize(); return; }
-    animateHeight(slot.getBoundingClientRect().height, 0, RAIL_MOTION.exit);
+    if (!slot || !isMoving(slot)) { dropResize(); return; }
+    animateHeight(slot.getBoundingClientRect().height, 0, SPRINGS.state.duration * 1000);
   }
 
   function dropResize(): void {
-    resize?.cancel();
-    resize = null;
+    if (slot) release(slot);
   }
 
   // The slot leaves with the component. A detached node keeps a running effect alive.
   onDestroy(dropResize);
-  const motionStyle = `--glide-space:${RAIL_MOTION.space}ms;--glide-fade:${RAIL_MOTION.fadeIn}ms;--glide-delay:${RAIL_MOTION.fadeDelay}ms;--glide-exit:${RAIL_MOTION.exit}ms;--glide-ease:${RAIL_MOTION.ease};--glide-enter:${RAIL_MOTION.enter};--glide-leave:${RAIL_MOTION.leave}`;
 
   $effect(() => {
     const word = statusKey;
@@ -161,7 +151,7 @@
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
       // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
-        !replacing && !open && resize !== null && slot ? slot.getBoundingClientRect().height : null);
+        !replacing && !open && slot && isMoving(slot) ? slot.getBoundingClientRect().height : null);
       const applyWord = async () => {
         if (obsolete) return;
         // The row can still move during the text fade. Start from its current
@@ -201,7 +191,7 @@
         displayedWord = null;
         displayedHealth = null;
         closing = false;
-      }, RAIL_MOTION.exit + RAIL_MOTION.space);
+      }, springProgress("state").duration + springProgress("frame").duration);
     }
     return () => {
       obsolete = true;
@@ -237,7 +227,7 @@
 
 <div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={status?.attempt?.attempt_id}
   data-open={open ? "" : undefined} data-closing={closing ? "" : undefined}
-  aria-hidden={statusKey === null ? "true" : undefined} style={motionStyle}>
+  aria-hidden={statusKey === null ? "true" : undefined}>
   <div role="status" aria-live="polite" inert={closing ? true : undefined}>
     {#if displayedWord}
       {#if additionalFailure}{@render row(additionalFailure)}{/if}
@@ -284,10 +274,12 @@
   @keyframes reach-in { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { dialog[open], .reach-spinner { animation: none; } }
 
-  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--glide-space) var(--glide-ease); }
+  /* The slot is the sidebar's frame and opens on the frame spring. The card is content: it
+     arrives on the move spring once the slot has begun to open, and leaves on the state spring. */
+  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--spring-frame-duration) var(--spring-frame-easing); }
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
-  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--glide-exit); }
+  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--spring-state-duration); }
   /* The size and rounding of the stage cards, with the Review card's padding. */
   .status-card {
     display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: var(--stage-card-height);
@@ -295,7 +287,7 @@
     background-color: var(--surface-rail); color: var(--tone-primary); font: inherit; font-size: var(--type-row); font-weight: 500; line-height: 20px;
     text-align: left; white-space: nowrap;
     opacity: 0; transform: translateY(var(--space-1));
-    transition: opacity var(--glide-fade) var(--glide-enter) var(--glide-delay), transform var(--glide-fade) var(--glide-enter) var(--glide-delay), background-color var(--motion-slow) var(--motion-ease);
+    transition: opacity var(--spring-move-duration) var(--spring-ease) var(--spring-make-room), transform var(--spring-move-duration) var(--spring-ease) var(--spring-make-room), background-color var(--spring-move-duration) var(--spring-ease);
   }
   .status-card[data-tone="update"] { background-color: var(--accent-surface); color: var(--accent-text); }
   .status-card[data-tone="quiet"] { color: var(--tone-tertiary); font-weight: var(--weight-small); }
@@ -305,7 +297,7 @@
   .status-slot[data-open] .status-card { opacity: 1; transform: none; }
   .status-slot[data-closing] .status-card {
     opacity: 0; transform: translateY(calc(var(--space-1) * -1));
-    transition: opacity var(--glide-exit) var(--glide-leave), transform var(--glide-exit) var(--glide-leave);
+    transition: opacity var(--spring-state-duration) var(--spring-ease), transform var(--spring-state-duration) var(--spring-ease);
   }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }

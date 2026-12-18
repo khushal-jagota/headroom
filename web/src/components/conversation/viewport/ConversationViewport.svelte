@@ -512,11 +512,12 @@
    * `startOffset` starts it that far from where the thread is (a pinned send starts where the pin held it).
    * `current` lets a move that lost its owner stop writing; `afterFrame` runs after each write.
    */
-  async function move(thread: HTMLDivElement, destination: () => number, { duration = CONVERSATION_MOVE_MS, followsReplyLine = false, startOffset = 0, current = () => true, afterFrame }: { duration?: number; followsReplyLine?: boolean; startOffset?: number; current?: () => boolean; afterFrame?: () => void } = {}): Promise<boolean> {
+  async function move(thread: HTMLDivElement, destination: () => number, { followsReplyLine = false, startOffset = 0, current = () => true, afterFrame }: { followsReplyLine?: boolean; startOffset?: number; current?: () => boolean; afterFrame?: () => void } = {}): Promise<boolean> {
     const remaining = thread.scrollTop + startOffset - destination();
     if (!followsReplyLine) replyLineDue = -Infinity;
     if (Math.abs(remaining) < .5) { afterFrame?.(); return true; }
     const now = performance.now();
+    const duration = followsReplyLine ? REPLY_LINE_MOVE_MS : CONVERSATION_MOVE_MS;
     // Within one line's duration of the due time, this line continues the last one.
     const start = followsReplyLine && now - replyLineDue < duration ? replyLineDue : now;
     replyLineDue = followsReplyLine ? start + duration : -Infinity;
@@ -524,7 +525,7 @@
         if (!current()) return;
         moveTheThread(thread, destination() + remaining * (1 - fraction));
         afterFrame?.();
-      }, duration, undefined, true, start);
+      }, followsReplyLine ? REPLY_LINE_MOVE_MS : undefined, undefined, true, start);
     if (!completed) replyLineDue = -Infinity;
     return completed;
   }
@@ -1128,7 +1129,7 @@
             const step = Math.min(distance, Number.isFinite(line) && line > 0 ? line : 24);
             const before = thread.scrollTop;
             // One line toward the newest line, never past it.
-            await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), before + step), { duration: REPLY_LINE_MOVE_MS, followsReplyLine: true });
+            await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), before + step), { followsReplyLine: true });
             const moved = Math.max(0, thread.scrollTop - before);
             liveArrivalPixels = moved < 0.5 ? 0 : Math.max(0, liveArrivalPixels - moved);
             const remaining = threadGeometry(thread, reservedSpaceElement).read(reservedSpacePixels).newestLineBottomPixels;
