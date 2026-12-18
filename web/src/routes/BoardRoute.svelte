@@ -200,8 +200,13 @@
       railHiddenBefore = hidden;
     });
   });
+  // A sidebar turned around halfway cancels the first move and starts the second at once.
+  // The move ends only when no grid track transition still runs.
   function railMoved(event: TransitionEvent): void {
-    if (event.target === shellElement && event.propertyName === "grid-template-columns") railMoving = false;
+    const shell = event.currentTarget as HTMLElement;
+    if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
+    railMoving = shell.getAnimations().some((animation) => animation instanceof CSSTransition
+      && animation.transitionProperty === "grid-template-columns" && animation.playState === "running");
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
