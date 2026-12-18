@@ -31,6 +31,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     can_retry: true,
   };
   const release: PublishedUpdate = {
+    artifact_source: 'github-release',
     publication_run_id: 1,
     artifact_id: 1,
     proof_artifact_id: 2,
@@ -143,7 +144,13 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect(offered.interruption.agents).toEqual(['First agent']);
     expect(interrupted).toHaveBeenLastCalledWith([HOME_MACHINE_ID, machine.machine_id]);
     interrupted.mockReturnValue(['Agent that started after the offer']);
-    const pressed = service.install(release.manifest.app_sha);
+    const iphone = {
+      kind: 'ios' as const,
+      device_id: 'owner-iphone',
+      version: '0.0.3816',
+      build: 9,
+    };
+    const pressed = service.install(release.manifest.app_sha, iphone);
     // Risk: a page that loses the server while it prepares said "Can't reach Panels".
     // It shows Updating only while the status carries a deadline, so the press sets one.
     expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
@@ -163,6 +170,33 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     };
     expect(attempt_body(stopped).step).toBe('restarting');
     expect(attempt_body({ ...stopped, state: 'done' }).step).toBeNull();
+    // Risk: a Mac app cannot act on a press from another device. The receipt carries the
+    // confirmation, with the selected machine and its own expiry, past the server deadline.
+    expect(attempt_body(pressed).confirmation).toEqual({
+      client: { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816' },
+      mac: true,
+      expires_at: new Date((now + 24 * 60 * 60) * 1000).toISOString().replace('.000Z', '+00:00'),
+      machines: [{ machine_id: machine.machine_id, target_build_id: machine.target_build_id }],
+      minimum_bridge_version: null,
+    });
+    const browser = { kind: 'browser' as const, device_id: 'owner-browser', version: 'web' };
+    expect(attempt_body(service.install(release.manifest.app_sha, browser))).toMatchObject({
+      attempt_id: pressed.attempt_id,
+      confirmation: { client: { kind: 'ios', device_id: 'owner-iphone' } },
+    });
+    expect(attempt_body({ ...pressed, extra: {} }).confirmation).toBeNull();
+    attempts.change(pressed.attempt_id, new Set(['preparing']), (current) => ({
+      ...current,
+      state: 'failed',
+    }));
+    admission.reopen('update');
+    const retried = service.retry(pressed.attempt_id, browser);
+    expect(retried.attempt_id).not.toBe(pressed.attempt_id);
+    expect(attempt_body(retried).confirmation?.client).toEqual({
+      kind: 'browser',
+      device_id: 'owner-browser',
+      version: 'web',
+    });
     // Risk: a rollback runs an earlier release, whose record reader requires these fields.
     expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
       mode: 'now',

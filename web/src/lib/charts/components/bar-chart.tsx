@@ -12,13 +12,12 @@ import { seriesColor } from './indicators';
 
 export const comparisonColor = seriesColor;
 
-/** A canvas cannot read CSS variables, so each `var(--token)` becomes the token's value. Token
- *  names can hold digits, as the project colours do (`--seam-project-12`). */
-/** Grouped bars split by project: each bar is one project, in that project's colour, by point key. */
+// A grouped project chart has one series. Give each point the colour of its position.
 export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
-  return new Map(range?.series.flatMap(item => item.points.flatMap(point => point.project_colour !== undefined ? [[point.key, seriesColor({ name: point.label, points: [], project_colour: point.project_colour }, 0)] as const] : [])));
+  return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
 }
 
+/** Resolve token references before passing colors to the canvas. */
 export function resolveTokens(css: string, value: (token: string) => string): string {
   return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
 }
@@ -86,7 +85,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const latest = data.at(-1)?.values;
   const selectedRange = categoryRange(projection, range);
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
-  const projectBars = projectBarColours(selectedRange);
+  const byProject = projection?.kind === 'category' && projection.split_by_project;
+  const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
   const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
@@ -120,16 +120,14 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       borderSkipped: 'start',
       maxBarThickness: 40, ...(block.stacked ? { stack: 'composition' } : {}),
     });
-    for (const dataset of datasets) {
-      if (dataset.type !== 'bar') continue;
+    // While a column is inspected the others fade to 45%.
+    datasets.forEach(dataset => {
+      if (dataset.type !== 'bar') return;
       const solid = dataset.backgroundColor;
-      const at = (i: number) => Array.isArray(solid) ? solid[i] : solid;
-      dataset.backgroundColor = context => {
-        const value = at(context.dataIndex) as string;
-        return shown.current === null || shown.current === context.dataIndex ? value : `${value}73`;
-      };
-      dataset.hoverBackgroundColor = context => at(context.dataIndex) as string;
-    }
+      const at = (i: number) => (Array.isArray(solid) ? solid[i] : solid) as string;
+      dataset.backgroundColor = ({dataIndex: i}) => shown.current === null || shown.current === i ? at(i) : `${at(i)}73`;
+      dataset.hoverBackgroundColor = context => at(context.dataIndex);
+    });
     const configuration = {
       type: 'bar', data: { labels: data.map(d => d.axisLabel), datasets },
       options: {
@@ -172,7 +170,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       });
       current.options = configuration.options;
       current.update();
-    } else chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
+    } else {
+      chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
+    }
     // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
   }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless]);
@@ -197,8 +197,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   // The key stands above the plot, under the title, so it is read before the bars and is
   // never the part a scrolled card leaves below the fold.
   return <>
-    {/* A stacked chart names its parts, unless they are projects: their colours name them. */}
-    {(showLegend || (block.stacked && !(projection?.kind === 'category' && projection.split_by_project))) && <SeriesLegend series={entries} inset={legendInset} />}
+    {(!byProject && (showLegend || block.stacked)) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
     {/* A page chart's bars stand as tall as a line chart's plot and date axis together

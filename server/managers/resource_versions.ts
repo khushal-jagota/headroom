@@ -11,6 +11,8 @@ import { read_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../pages/calendar.ts';
 import { TestClock } from '../core/clock.ts';
 import { current_manager_id } from './id_replacements.ts';
+import { content_snapshot } from '../resource_versions/content.ts';
+import { read_avatars } from './avatars.ts';
 let clock: Clock;
 export function configure_manager_resources(value: Clock): void {
   clock = value;
@@ -67,5 +69,12 @@ export class ManagerDocumentResources implements ResourceProvider {
         chosen_agent_machine_id(sql, `manager_${id}`),
       read: () => manager_workspace_document(sql, id),
     };
+  }
+}
+/** Every avatar, so a screen that shows any of them refreshes when one changes. */
+export class AvatarResources implements ResourceProvider {
+  capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
+    if (key !== '/api/avatars') return null;
+    return content_snapshot(read_avatars(sql));
   }
 }

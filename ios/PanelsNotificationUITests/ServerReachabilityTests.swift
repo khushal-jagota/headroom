@@ -83,12 +83,18 @@ final class ServerReachabilityTests: XCTestCase {
         app.openDestination("sidebar-chief")
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
-        input.typeText("Queued through the server cover")
+        let message = "Queued through the server cover"
+        input.typeText(message)
         app.buttons["Send message"].tap()
-        let savedMessage = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Queued through the server cover")).firstMatch
+        let line = app.buttons["conversation-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        let savedMessage = app.scrollViews["conversation-thread"].readableTexts.matching(
+            NSPredicate(format: "label == %@ OR value == %@", message, message)
+        ).firstMatch
         XCTAssertTrue(savedMessage.waitForExistence(timeout: 5))
         capture(app, "unreachable-saved-message-offline")
+        app.backButton.tap()
         // The explicit offline choice survives a background return during this outage.
         XCUIDevice.shared.press(.home)
         app.activate()

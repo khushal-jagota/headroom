@@ -89,8 +89,7 @@
   .state.is-failed { color:var(--accent-error); white-space:normal; text-align:right; flex:0 1 auto; }
   .state.is-updated { animation:usage-fade 1.8s var(--motion-ease) forwards; }
   @keyframes usage-fade { 0%,65% { opacity:1; } 100% { opacity:0; } }
-  .spinner { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--border-color); border-top-color:var(--tone-secondary); animation:usage-spin .7s linear infinite; }
-  @keyframes usage-spin { to { transform:rotate(360deg); } }
+  .spinner { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--border-color); border-top-color:var(--tone-secondary); animation:panels-spin var(--motion-loop-spin) linear infinite; }
 
   .window { display:grid; grid-template-columns:minmax(0,184px) minmax(0,1fr) 76px 96px; align-items:center; gap:var(--space-4); min-height:32px; padding-left:26px; font-size:var(--type-row); }
   .window-label { color:var(--tone-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

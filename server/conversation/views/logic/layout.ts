@@ -287,6 +287,26 @@ export function changes_lens(candidate: Candidate, lens: ConversationViewLens): 
   return lens === 'team' ? candidate.changes_team : candidate.changes_focus;
 }
 
+/**
+ * Whether a lens draws this segment's turn line. A turn's gap and its line go together: when
+ * a lens draws any row of the turn, it draws the line that ends it too. Full draws every turn.
+ * Focus and Team also draw a turn that a person or an agent opened or that spoke to the owner
+ * (its Focus head), and leave out a turn they draw nothing of.
+ */
+export function turn_drawn_in(s: Segment, lens: ConversationViewLens): boolean {
+  const turn = s.turn;
+  if (!turn) return false;
+  if (lens === 'full' || turn.focus_head) return true;
+  for (const row of s.rows.values())
+    if (
+      (row.turn_key === turn.key || row.sequence === turn.source_sequence) &&
+      !row.work_group_key &&
+      shown_in(row.effect, lens)
+    )
+      return true;
+  return false;
+}
+
 // Pages and live changes must admit exactly the same members.
 export function belongs(
   s: Segment,
@@ -297,7 +317,7 @@ export function belongs(
 ) {
   if (item.removed) return false;
   const full = lens === 'full';
-  if (item.kind === 'turn') return scope.kind === 'timeline' && (full || !!s.turn?.focus_head);
+  if (item.kind === 'turn') return scope.kind === 'timeline' && turn_drawn_in(s, lens);
   if (item.kind === 'work_group') {
     const group = s.groups.get(item.key)!;
     return scope.kind === 'timeline' ? full : scope.kind === 'turn' && group.turn_key === scope.key;

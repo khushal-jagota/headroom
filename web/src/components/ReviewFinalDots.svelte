@@ -1,6 +1,6 @@
 <script lang="ts">
-  /** Review's final page: a field of halftone dots in the page's bottom-right corner, behind the
-   *  square. The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
+  /** The update cover has a field of halftone dots in the bottom-right corner.
+   *  The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
    *  the bottom-right corner. The values are the --final-dots-* tokens in tokens.css. */
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -9,7 +9,7 @@
 
   /** `reach` scales the field's size and `faint` halves its strength: the update take-over grows
    *  the field with its progress and drops it when the update fails. */
-  let { animate, reach: scale = 1, faint = false }: { animate: boolean; reach?: number; faint?: boolean } = $props();
+  let { animate, ink, reach: scale = 1, faint = false }: { animate: boolean; ink?: string | null; reach?: number; faint?: boolean } = $props();
   let canvas = $state<HTMLCanvasElement | null>(null);
 
   function draw(target: HTMLCanvasElement, scaleReach: number, weak: boolean) {
@@ -26,6 +26,8 @@
     const reach = scaleReach * token("--final-dots-reach") * Math.min(width, token("--final-dots-reach-height") * height);
     const row = pitch / Math.SQRT2;
     context.scale(scale, scale);
+    // A new ink must repaint the canvas even if its size stays the same.
+    target.style.color = ink ?? "";
     context.fillStyle = style.color;
     context.globalAlpha = token("--final-dots-alpha") * (weak ? 0.5 : 1);
     context.beginPath();

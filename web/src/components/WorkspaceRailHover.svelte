@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FeltAvatar from "./avatars/FeltAvatar.svelte";
+  import type { AvatarOwner } from "../lib/avatars/avatars.svelte";
   import StageMark from "./StageMark.svelte";
   import { conversationPreview } from "../lib/conversation/preview.svelte";
   import { activity_holds_work } from "../../../server/conversation/activity.ts";
@@ -36,6 +38,9 @@
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
+  // A Manager's or the Chief's preview leads with its 40 px avatar; a Ticket's does not.
+  let avatarOwner = $derived<AvatarOwner | null>(currentWorker || !recapTarget ? null
+    : recapTarget.kind === "chief" ? { kind: "chief" } : recapTarget.kind === "manager" ? { kind: "manager", id: recapTarget.id } : null);
   // A Manager's or the Chief's headline status, at the end of its title line. A Ticket has none.
   let tag = $derived(worker ? null : headlineTag(headline));
   // The tag opens the holder's own page at its headline block.
@@ -193,7 +198,7 @@
   }}>
   <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
   <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
-  <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
+  <div class="title" data-avatar-gaze>{#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}<span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
@@ -216,7 +221,7 @@
   .kicker { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
+  .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
   /* The headline's status, in the rail's label voice and its status colour, on the title's baseline. */
   .title:has(.headline-tag) .title-text { align-self:baseline; }

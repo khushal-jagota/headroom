@@ -1933,16 +1933,17 @@ select {
   border-color: var(--accent-surface);
   border-right-color: var(--accent-bright);
   border-top-color: var(--accent-bright);
-  animation: stage-mark-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 .stage-mark--current-waiting {
   border-color: var(--accent-bright);
 }
 
+/* In a sidebar card the dot takes the card's colour (WorkspaceRailCard); elsewhere the accent. */
 .stage-mark--current-awaiting-approval {
-  background: var(--accent-bright);
-  border-color: var(--accent-bright);
+  background: var(--rail-mark-yours-shown, var(--accent-bright));
+  border-color: var(--rail-mark-yours-shown, var(--accent-bright));
 }
 
 .stage-mark--errored {
@@ -1969,7 +1970,14 @@ select {
   border-color: var(--text-faintest);
 }
 
-@keyframes stage-mark-spin {
+/* The one spinner turn. Every spinner in the app uses these keyframes and --motion-loop-spin;
+ * web/src/lib/spinnerClock.ts finds them by this name and starts each on the page's clock. The
+ * turn starts at 0deg whatever a spinner's resting angle is, so one that rests turned (the
+ * conversation's system line) still points with the rest. */
+@keyframes panels-spin {
+  from {
+    transform: rotate(0deg);
+  }
   to {
     transform: rotate(360deg);
   }
@@ -3199,12 +3207,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 }
 
-/* A Ticket group: a readable heading (12/600 at 64%, no count) 4px over its rows, the rows
-   tight under it with no gap, so the group reads as one list. The header unit (eyebrow and
-   name) and every group stand 12px apart; all of it on the rail's 4px grid. */
-.workspace-ticket-bucket { display:flex; flex-direction:column; margin-top:var(--rail-group-gap); }
-.manager-card > :not(.workspace-ticket-bucket) + .workspace-ticket-bucket { margin-top:var(--rail-header-clear); }
-.workspace-ticket-bucket .bucket-label { box-sizing:border-box; display:block; min-height:var(--rail-heading-line); padding:0 var(--rail-pad); margin:0 0 var(--rail-heading-gap); position:relative; top:var(--rail-heading-nudge); border:0; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); overflow-wrap:anywhere; }
+/* A card's Tickets: one list straight under its header, with no headings and no gaps. Each
+   block of rows that show one mark is a plain column. */
+.workspace-ticket-bucket { display:flex; flex-direction:column; }
 /* A Ticket row: 13.5/400 on a 20px line inside its 24px fill (padding 2/2), on the rail's one text edge,
    the unread dot in a fixed column at the right. A row that needs the person is bright; every
    other row rests dim (tone only). */
@@ -3213,10 +3218,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* As staging: a Ticket's title stays on one line and ends in an ellipsis (CSS only); the full
    title is in its hover preview and on its page. */
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-/* Every mark in a row's mark column (the Review icon, the unread dot, the working mark) stands in
-   one 14px box, centred, so a dot and an icon share one centre line (owner). */
-.workspace-ticket-bucket .worker-row .conversation-signal-marks { grid-column:2; justify-self:end; align-self:start; height:var(--rail-row-line); width:14px; justify-content:center; }
-.workspace-ticket-bucket:is([data-bucket-key="awaiting_approval"], [data-bucket-key="awaiting_answer"], [data-bucket-key="errored"]) .worker-row,
+/* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
+   14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
+.workspace-ticket-bucket .worker-row .rail-mark { align-self:start; }
+.workspace-ticket-bucket .worker-row:is([data-ticket-group="awaiting_approval"], [data-ticket-group="awaiting_answer"], [data-ticket-group="errored"]),
 .workspace-ticket-bucket .worker-row[data-unread="true"] { color:var(--rail-tone-attention); }
 .workspace-ticket-bucket .worker-row:is(:hover, [aria-current="page"]) { color:var(--rail-tone-bright); }
 .workspace-ticket-bucket .worker-row:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
@@ -3320,32 +3325,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .managed-html-fetch-notice{display:flex;align-items:center;justify-content:center;height:100%;padding:var(--space-5)}
 @media (max-width:720px){.skeleton-document{padding:var(--space-5) var(--space-4)}}
 
-/* Native document bands share their summary and body rhythm. */
-.disclosure-band {
-  line-height:1.6;
-  border-top:var(--border-hairline) solid var(--border-color);
-  border-bottom:var(--border-hairline) solid var(--border-color);
-}
-.disclosure-bands > .disclosure-band + .disclosure-band { border-top:0; }
-.disclosure-band > summary {
-  display:flex;
-  align-items:center;
-  gap:var(--space-3);
-  padding:14px var(--space-2);
-  margin-inline:calc(-1 * var(--space-2));
-  border-radius:var(--radius-sm);
-  font-size:var(--type-sm);
-  font-weight:var(--weight-title);
-  color:var(--text-faint);
-  cursor:pointer;
-  list-style:none;
-}
-.disclosure-band > summary::-webkit-details-marker { display:none; }
-.disclosure-band > summary:hover { background-image:var(--interaction-hover); color:var(--text-strong); }
-.disclosure-band > summary:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-.disclosure-band-trailing { margin-left:auto; font-weight:var(--weight-small); color:var(--text-faintest); }
-.disclosure-band-body { padding-bottom:var(--space-4); }
-
 /* One moving decoration per scroller keeps selection distinct from the rail content. */
 .approved-rail :is(.active-work-scroll, .settled-body) { position:relative; isolation:isolate; }
 /* One quiet fill marks the open item and a fainter one follows the pointer, each on the row's
@@ -3365,7 +3344,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .approved-rail :is(.utility:hover, .utility[aria-current="page"], .utility[aria-expanded="true"]) { border-color:transparent; background:none; }
 .approved-rail :is(.item-head, .worker-row, .settled-title, .utility):focus-visible { outline:none; }
 .approved-rail .workspace-ticket-bucket .worker-row { background:none; }
-.approved-rail .bucket-label { border-bottom:0; }
 .approved-rail .settled-row:hover .settled-title, .approved-rail .settled-title[aria-current="page"] { color:var(--rail-tone-bright); }
 
 /* === The main pane's page system ==========================================
@@ -3415,6 +3393,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 /* As staging, a Manager's title carries its conversation marks (working, unread) after its words. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title { display: flex; align-items: center; gap: var(--space-3); }
+/* A Manager's or the Chief's avatar leads its title, beside the heading rather than in it, on
+   the title's first line. The row takes the title's top margin. */
+.manager-workspace-title-row { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-1); }
+.manager-page .manager-column .manager-workspace-head .manager-workspace-title-row > .manager-workspace-title { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 
 /* THE RECAP — body text in the primary tone, never wider than the prose measure. */
 .ticket-recap {
@@ -3638,7 +3620,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   flex: none;
   box-sizing: border-box;
   border-radius: var(--cv-r-pill);
-  animation: cv-spin var(--cv-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 [data-conversation-pane] .cv-spinner {
   width: var(--cv-s3);
@@ -3667,7 +3649,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .cv-glyph--danger { color: var(--cv-danger); }
 .cv-glyph--caution { color: var(--cv-caution); }
-@keyframes cv-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .cv-spinner { animation: none; transform: rotate(35deg); }
 }
@@ -4573,7 +4554,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-receipt svg { flex: none; width: 14px; height: 14px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-@keyframes acp-spin { to { transform: rotate(360deg); } }
 /* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;
@@ -4581,7 +4561,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
   border-top-color: currentColor;
-  animation: acp-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 /* --- The dock ---------------------------------------------------------------------------------
@@ -4751,6 +4731,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
+  .manager-workspace-head .manager-workspace-title-row { margin-top: 0; }
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }

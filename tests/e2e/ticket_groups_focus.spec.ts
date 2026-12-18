@@ -1,7 +1,7 @@
 /**
  * Prove that Focus changes the sidebar and never the Tickets card of a Manager page.
  *
- * Focus hides the sidebar's agent groups except their Tickets with a message for the owner. The
+ * Focus hides the sidebar's agent-group rows except the Tickets with a message for the owner. The
  * page card reads the same group windows but stands alone. The risk is that the card loses a
  * Ticket to Focus, or that the sidebar stops hiding one: the server's group windows, the live
  * message signal and the stored Focus choice meet only in a real browser against a real server.
@@ -50,8 +50,8 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   const page = await openPage(context, server, `#/workspace/item/${item.id}`, `[data-manager-children="manager:${item.id}"]`);
   // The sidebar with Focus on keeps only the agent Tickets with a message for the owner.
   const sidebar = page.locator(`.manager-card[data-manager="${item.id}"]`);
-  await expect(sidebar.locator(`[data-bucket-key="agent"] [data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
-  await expect(sidebar.locator(`[data-bucket-key="status_awaiting_approval"] [data-ticket-id="${parked}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(sidebar.locator(`[data-ticket-id="${working}"][data-ticket-group="agent"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(sidebar.locator(`[data-ticket-id="${parked}"][data-ticket-group="status_awaiting_approval"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(sidebar.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
   // A closed group shows only its count. Open it to see both Tickets despite Focus.
   const card = page.locator(`[data-manager-children="manager:${item.id}"]`);

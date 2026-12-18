@@ -388,7 +388,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await expectResponse(response.ok(), true, response);
   await page.goto(`${server.base}/#/workspace/manager/${manager.id}`);
   // Clicking Goal also moves the pointer off the sidebar left under it by navigation.
-  await page.locator('[data-goal-band] summary').click({ timeout: WAIT_MS });
+  await page.locator('[data-goal-band] > button').click({ timeout: WAIT_MS });
   await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],

@@ -734,7 +734,7 @@
     flex-wrap: wrap;
     align-items: center;
     column-gap: var(--cv-s1);
-    min-height: 42px;
+    min-height: var(--cv-composer-rest-height);
     box-sizing: border-box;
     padding: var(--cv-s1);
   }

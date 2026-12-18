@@ -15,6 +15,8 @@ import {
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { new_manager_default_avatar } from './avatars.ts';
+import type { Avatar, ManagerColour } from './logic/avatar.ts';
 import type {
   Manager,
   ManagerLaunchConfiguration,
@@ -143,8 +145,9 @@ export function create_manager(
     manager_agent_key(id),
   ]);
   const defaults = read_launch_defaults(tx);
+  const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers))',
+    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
     [
       id,
       options.title,
@@ -155,6 +158,9 @@ export function create_manager(
       defaults.employee_launch_reasoning_effort,
       now,
       now,
+      avatar.character,
+      avatar.eyes,
+      avatar.colour,
     ],
   );
   return read_manager(tx, id).item;
@@ -167,6 +173,9 @@ export function update_manager(
     clock: Clock;
     /** This write empties the recap because a fresh one was asked for. */
     recap_requested?: boolean;
+    /** The owner's avatar choice; null clears it, so the stored default shows. */
+    avatar?: Avatar | null;
+    colour?: ManagerColour | null;
   },
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];
@@ -197,6 +206,16 @@ export function update_manager(
     fields.push('recap_requested_at');
     values.push(options.recap_requested ? now : null);
   }
+  // An avatar is how the Manager looks, not work on it: it leaves updated_at, which orders
+  // the Settled list, as it was.
+  if (options.colour !== undefined)
+    tx.run('UPDATE managers SET colour=? WHERE id=?', [options.colour, id]);
+  if (options.avatar !== undefined)
+    tx.run('UPDATE managers SET avatar_character=?, avatar_eyes=? WHERE id=?', [
+      options.avatar?.character ?? null,
+      options.avatar?.eyes ?? null,
+      id,
+    ]);
   if (fields.length) {
     tx.run(
       `UPDATE managers SET ${fields.map((field) => `${field}=?`).join(', ')}, updated_at=? WHERE id=?`,

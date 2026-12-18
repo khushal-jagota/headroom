@@ -6,10 +6,11 @@ The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
-The app icon uses the Chief of Staff portrait from
-`web/src/assets/chief-of-staff-profile.webp`, centered on its black background.
-Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
-`project.yml` selects `AppIcon` for the Panels target.
+`scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
+versions when the art allows, from a master picture in that folder,
+together with the Mac and web icons and the update-flow picture. The 1024×1024
+PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
+`AppIcon` for the Panels target.
 
 Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
@@ -69,9 +70,12 @@ Generation checks reject late responses after a newer probe or server change.
 Explicit refresh and confirmed writes reconcile affected reads immediately.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
-Foreground return and reconnect reconcile active demand. Domain deadlines cover
-calendar changes without a database write. A read starts as soon as its key is
-demanded. Reads do not wait in a queue, so a page that opens never waits behind the
+Foreground return and reconnect reconcile active demand. Headlines and page readings
+refresh at calendar boundaries without a database write. If the response arrives
+after its deadline, the owner reads again at once while the screen needs it.
+Repeated expired responses delay retries by 30, 60, then 120 seconds.
+Change signals and reconnects respect that delay. The last release cancels the timer.
+A read starts as soon as its key is demanded. Reads do not wait in a queue, so a page that opens never waits behind the
 reads of a page that was left.
 
 Headlines, holder pages and their readings use this owner. Local edits and
@@ -595,8 +599,11 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 Chief, Orchestrator and Ticket share a docked status line and a composer. The line
 shows the spinner while the agent works, the status words, and "New ›" while a message
-waits, or only a chevron. It shows no message preview. The docked composer sits 16 pt
-above the bottom of the screen and 8 pt above the keyboard. Tapping
+waits, or only a chevron. It shows no message preview. The docked composer and the full
+conversation's composer both sit 16 pt above the bottom of the screen and 8 pt above the
+keyboard, so the composer does not step when the conversation opens or closes. While
+either composer holds the keyboard, opening the full conversation, Back and the edge swipe
+pass the keyboard to the composer that arrives, so the keyboard stays still. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
 Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
@@ -1025,8 +1032,10 @@ columns, and release clears it. A chart works out its readings, scale and
 headline once per readings and range, so a press or slide only redraws. Its
 popup fits its content and leaves out parts at 0. A stacked column is one bar:
 one outline, rounded only at its end, parts edge to edge. A chart split by
-project paints each project in its server colour (the 16 `--seam-project-*`
-tokens, grey for other codes) and shows no legend. Rings retain the selected reading. Missing readings stay
+project paints each project in its server colour (grey for other codes) and
+shows no legend. It draws the same colour steps as the web, in Display P3: bars,
+lines and keys at lit; while a column is held, that column at fill and the
+others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes
@@ -1202,4 +1211,10 @@ The normal-priority tap gesture lets child text selection, controls, links, and 
 Those scroll areas also support interactive keyboard dismissal.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
+A conversation's own push and pop are the exception: its dock to its full page, Back and
+the edge swipe. While one of its composers holds the keyboard, the composer that arrives
+takes the keyboard, and the keyboard stays up. A canceled swipe leaves it on the page.
+The dock under an artifact and a linked conversation page keep the rule above.
+When the keyboard closed during these transitions, the composer dropped with it, and the
+dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.

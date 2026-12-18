@@ -619,11 +619,13 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
 /// These cases exercise shared admission, not a second HTTP host. The controlled
 /// transport deliberately completes a canceled read to prove the generation fence.
 @MainActor final class ResourceOwnerTests: XCTestCase {
-    private func owner(_ fixture: OwnerTransport, cacheStore: LocalStore? = nil, api: APIClient? = nil) -> ResourceOwner {
+    private func owner(_ fixture: OwnerTransport, cacheStore: LocalStore? = nil, api: APIClient? = nil,
+                       deadlineClock: ResourceDeadlineClock = .system) -> ResourceOwner {
         ResourceOwner(api: api ?? APIClient(baseURL: URL(string: "https://owner.invalid")!), transport: ResourceTransport(
             versions: { _, keys in await fixture.probe(keys) },
             read: { api, key, _ in try await fixture.read(api.baseURL.absoluteString, key) }),
-            cacheStore: cacheStore ?? LocalStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("owner.store")))
+            cacheStore: cacheStore ?? LocalStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("owner.store")),
+            deadlineClock: deadlineClock)
     }
     private func until(_ condition: @escaping () async -> Bool) async throws {
         for _ in 0..<200 {
@@ -844,16 +846,98 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertGreaterThan(concurrency, 3, "A demanded read never waits behind other reads")
         XCTAssertTrue(handles.allSatisfy { $0.value == "1" })
     }
+    // One resource per clock. Advancing before the timer task starts also satisfies its wait.
+    @MainActor private final class DeadlineTime {
+        var now = Date(timeIntervalSince1970: 1_000)
+        private var tick: AsyncStream<Void>.Continuation?
+        var clock: ResourceDeadlineClock {
+            ResourceDeadlineClock(now: { self.now }, sleepUntil: { date in
+                while self.now < date {
+                    try Task.checkCancellation()
+                    let (ticks, tick) = AsyncStream<Void>.makeStream()
+                    self.tick = tick
+                    for await _ in ticks { break }
+                }
+            })
+        }
+        func advance(_ seconds: TimeInterval) {
+            now.addTimeInterval(seconds)
+            tick?.finish()
+        }
+    }
+
     func testDeadlineResumesAfterDemandReleaseAndReacquisition() async throws {
-        let transport = OwnerTransport()
-        let shared = self.owner(transport)
-        let deadline = Date().timeIntervalSince1970 + 0.15
-        let handle = shared.handle(ResourceRegistration<String>(key: "/api/deadline", nextRefreshAt: { _ in deadline }))
-        handle.acquire(); await handle.refresh(); handle.release()
+        let transport = OwnerTransport(), time = DeadlineTime()
+        let shared = owner(transport, deadlineClock: time.clock)
+        let deadline = time.now.timeIntervalSince1970 + 1
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/deadline", nextRefreshAt: {
+            $0 == "1" ? deadline : nil
+        }))
         handle.acquire(); await handle.refresh()
+        let original = try XCTUnwrap(handle.entry.deadline)
+        handle.release()
+        guard original.isCancelled else { return XCTFail("Release did not cancel the first deadline") }
+        await original.value
+        handle.acquire(); defer { handle.release(); shared.stop() }
+        await handle.refresh()
+        guard handle.entry.nextRefreshAt == deadline else { return XCTFail("Reacquisition lost the original deadline") }
+        let resumed = try XCTUnwrap(handle.entry.deadline)
         let count = await transport.count
-        try await until { await transport.count > count }
-        handle.release(); shared.stop()
+        await transport.setRevision("2")
+        time.advance(1)
+        await resumed.value
+        let after = await transport.count
+        XCTAssertEqual(after, count + 1)
+    }
+
+    func testDeadlineCrossedDuringReadFetchesFreshBody() async throws {
+        let transport = OwnerTransport(), time = DeadlineTime()
+        let shared = owner(transport, deadlineClock: time.clock)
+        let midnight = time.now.timeIntervalSince1970 + 1
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/day", nextRefreshAt: {
+            $0 == "1" ? midnight : midnight + 86_400
+        }))
+        await transport.holdFirst()
+        handle.acquire(); defer { handle.release(); shared.stop() }
+        try await until { await transport.count == 1 }
+        time.advance(2)
+        await transport.setRevision("2")
+        await transport.finishFirst()
+        try await until { handle.value == "2" }
+        let count = await transport.count
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(handle.entry.nextRefreshAt, midnight + 86_400)
+    }
+
+    func testRepeatedExpiredDeadlinesBackOffDespiteReconciliationUntilRelease() async throws {
+        let transport = OwnerTransport(), time = DeadlineTime()
+        let api = APIClient(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session)
+        let shared = owner(transport, api: api, deadlineClock: time.clock)
+        defer { shared.stop() }
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/skew", nextRefreshAt: { _ in 999 }))
+        handle.acquire(); await handle.refresh()
+        try await until { handle.entry.nextRefreshAt == 1_030 }
+        shared.start() // Foreground recovery also asks for an automatic read outside the probe.
+        for (index, delay) in [30.0, 60, 120, 120].enumerated() {
+            // Signals and reconnects must not pull the next read forward or postpone it.
+            await shared.reconcile()
+            await shared.reconcile(includeUnversioned: true)
+            await shared.reconcile()
+            let count = await transport.count
+            XCTAssertEqual(count, index + 2)
+            let timer = try XCTUnwrap(handle.entry.deadline)
+            guard handle.entry.nextRefreshAt == time.now.timeIntervalSince1970 + delay else {
+                return XCTFail("Expected a retry after \(delay) seconds")
+            }
+            time.advance(delay)
+            await timer.value
+        }
+        let pending = try XCTUnwrap(handle.entry.deadline)
+        handle.release()
+        time.advance(120)
+        await pending.value
+        let count = await transport.count
+        XCTAssertEqual(count, 6, "No catch-up read after the last release")
     }
     func testServerRoundTripRejectsOldCallbackAndFailedRefreshRetainsContent() async throws {
         let transport = OwnerTransport(); await transport.holdFirst()

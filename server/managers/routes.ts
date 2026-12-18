@@ -18,6 +18,7 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
+import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
@@ -177,6 +178,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     }
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
   });
+  app.get('/avatars', async () => database.read(read_avatars));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id/order', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
@@ -372,12 +374,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
     for (const key of Object.keys(body))
-      if (!['title', 'goal', 'recap', 'project_id', 'project'].includes(key))
+      if (!['title', 'goal', 'recap', 'project_id', 'project', 'avatar', 'colour'].includes(key))
         throw new PlannerError('validation', 'unknown item field', { field: key });
     if (!Object.keys(body).length)
       throw new PlannerError('validation', 'no item fields to update', {});
     const edits: Record<string, string | null> = {};
     for (const key of ['title', 'goal', 'recap']) if (key in body) edits[key] = body_str(body, key);
+    const colour = 'colour' in body ? parse_colour(body.colour) : undefined;
+    const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
         edits.project_id = resolveProject(
@@ -386,7 +390,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           body_opt_str(body, 'project'),
           true,
         )!.id;
-      data.update_manager(tx, request.params.item_id, { edits, clock });
+      data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
       return views.manager_detail(tx, request.params.item_id);
     });
   });

@@ -96,6 +96,9 @@ final class RingSpinnerUIView: UIView {
             spin.duration = PanelsTheme.Motion.loopSpin
             spin.repeatCount = .infinity
             spin.timingFunction = CAMediaTimingFunction(name: .linear)
+            // Every ring turns in step, as on the web: start this one where the shared clock is
+            // in its turn, so a ring that appears later points the same way as the rest.
+            spin.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: spin.duration)
             layer.add(spin, forKey: "panels-ring-spin")
         }
     }

@@ -160,6 +160,10 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
 test('CLI validates missing native values and skips an absent optional page continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   try {
+    expect(
+      (await run(['project', 'set', 'project_orchid', 'colour', '--value', '6'], SERVER)).exit_code,
+    ).toBe(2);
+    expect(request).not.toHaveBeenCalled();
     const missing = await run(
       ['project', 'create', '--name', 'Missing wire values', '--json'],
       SERVER,

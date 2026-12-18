@@ -1,6 +1,7 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
+import type { Avatar, AvatarColour } from './logic/avatar.ts';
 import type { PageDocument as WirePageDocument } from '../../web/src/lib/pageKit/contracts.ts';
 export type ManagerPageDocument = NumericJSON<WirePageDocument>;
 export interface ManagerOrderPlacement {
@@ -33,4 +34,19 @@ export interface Manager {
 }
 export interface ManagerRead {
   item: Manager;
+}
+/** One avatar as `GET /api/avatars` reports it. `avatar` is the choice, or the default without one. */
+export interface AvatarEntry {
+  avatar: Avatar;
+  avatar_default: Avatar;
+  colour: AvatarColour;
+  colour_default: AvatarColour;
+}
+export interface ManagerAvatarEntry extends AvatarEntry {
+  id: string;
+}
+/** `GET /api/avatars`: every Manager, settled ones too, in sidebar order. */
+export interface AvatarsResponse {
+  chief: AvatarEntry;
+  managers: ManagerAvatarEntry[];
 }

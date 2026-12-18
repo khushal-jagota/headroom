@@ -106,7 +106,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const categorySeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: seriesKey(item, index), label: item.name, color: seriesColor(item, index), area: index === 0 }));
   // A line chart with a legend draws its lines as peers: each its own hue, none filled, each
   // one the reader can turn off. The other line charts keep the first line's status colour.
-  const legend = block.kind === 'line' && !!block.legend;
+  const legend = block.kind === 'line' && !!block.legend && !(projection?.kind === 'category' && projection.split_by_project);
   // A compact chart (a headline preview) is a glance: it draws every line and offers no switches.
   const toggles = legend && !chatSnapshot && !small;
   const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: item.name, color: lineColor(item, index), dashed: item.dashed, area: false }));

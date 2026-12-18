@@ -184,7 +184,7 @@
     width:var(--border-hairline); background:var(--cv-line-strong);
   }
   .well {
-    margin:var(--cv-s1) 0 var(--cv-s2) var(--list-pad); padding:var(--cv-s3) var(--cv-s4);
+    margin:var(--cv-s1) var(--cv-s2) var(--cv-s2) var(--list-pad); padding:var(--cv-s3) var(--cv-s4);
     height:var(--file-preview-markdown-max-height); overflow:auto;
     border-radius:var(--cv-r-md); background:var(--surface-recessed);
   }

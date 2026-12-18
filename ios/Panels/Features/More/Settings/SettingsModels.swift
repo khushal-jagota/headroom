@@ -118,6 +118,7 @@ enum SettingsResources {
 }
 
 /// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
+/// `error` is the reason the last change failed; the switch's row shows it.
 @MainActor @Observable final class DangerousModeEditor {
     private(set) var isSaving = false
     private(set) var error: String?
@@ -136,7 +137,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.dangerousMode).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = "Could not change Dangerous mode. \(error.localizedDescription)"
+            self.error = error.localizedDescription
             failedChange = enabled
         }
     }
@@ -150,6 +151,7 @@ enum SettingsResources {
 }
 
 /// Preference writes retain the confirmed catalogue until the server accepts a change.
+/// `error` is the reason the last change failed; `failure(subjectKey:type:)` gives it to that switch's row.
 @MainActor @Observable final class NotificationPreferenceEditor {
     private struct Change {
         let subjectKey: String
@@ -174,7 +176,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.notifications).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = "Could not change this notification. \(error.localizedDescription)"
+            self.error = error.localizedDescription
             failedChange = change
         }
     }
@@ -182,6 +184,11 @@ enum SettingsResources {
     func retry(using client: APIClient, resources: ResourceOwner) async {
         guard let change = failedChange else { return }
         await save(subjectKey: change.subjectKey, type: change.type, enabled: change.enabled, using: client, resources: resources)
+    }
+
+    func failure(subjectKey: String, type: String) -> String? {
+        guard let failedChange, failedChange.subjectKey == subjectKey, failedChange.type == type else { return nil }
+        return error
     }
 
     func resetError() { error = nil; failedChange = nil }

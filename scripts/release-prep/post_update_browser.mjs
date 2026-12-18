@@ -76,13 +76,18 @@ try {
   let installRequests = 0;
   let retryRequests = 0;
   const runningSha = () => phase === 'available' || phase === 'installing' ? source : target;
-  await page.route(base + '/', async route => {
-    const response = await route.fetch();
-    const html = await response.text();
-    const boot = `<meta name="panels-app-sha" content="${sha}">`;
-    assert.ok(html.includes(boot));
-    await route.fulfill({ response, body: html.replace(boot, boot.replace(sha, runningSha())) });
-  });
+  // A fulfilled document can lose Chromium's loopback network access. Keep the
+  // navigation real. Change only the boot marker before the application module runs.
+  await page.addInitScript(({ source, target }) => {
+    if (sessionStorage.getItem('rehearsal-replaced') === target) return;
+    const observer = new MutationObserver(() => {
+      const boot = document.querySelector('meta[name="panels-app-sha"]');
+      if (!boot) return;
+      observer.disconnect();
+      if (boot.content === target) boot.content = source;
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }, { source, target });
   await page.route(base + '/api/meta', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), app_sha: runningSha() } });
@@ -159,11 +164,14 @@ try {
   await cover.waitFor({ timeout: 20_000 });
   await page.reload();
   await cover.waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('meta[name="panels-app-sha"]').getAttribute('content'), source);
+  await page.evaluate((target) => sessionStorage.setItem('rehearsal-replaced', target), target);
   phase = 'done';
   await cover.waitFor({ state: 'hidden', timeout: 20_000 });
   await shell.getByText("Copy machine didn't update").waitFor({ timeout: 20_000 });
   await shell.getByRole('button', { name: "Copy machine didn't update", exact: true }).click();
   await shell.getByText("Copy machine didn't update").waitFor({ state: 'hidden', timeout: 20_000 });
+  assert.equal(await page.locator('meta[name="panels-app-sha"]').getAttribute('content'), target);
   assert.equal(installRequests, 1);
   assert.equal(retryRequests, 1);
   evidence.update = {
