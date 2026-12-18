@@ -156,26 +156,34 @@ private struct ConversationTopFade: View {
     /// How far into the thread the fade clears: the thread's own top margin, so the first row
     /// rests clear of it.
     static let tail: CGFloat = 12
+    /// How far below a machine label messages darken. The label's strip has no messages
+    /// behind it, so this fade lies wholly over the thread, as deep as the one behind the bar.
+    static let belowLabel: CGFloat = 48
     /// The thread starts under the bar. Otherwise a machine label sits between them, and the
-    /// fade stays below it.
+    /// fade starts below it.
     let underBar: Bool
     /// From the screen's top to the thread's top, while the thread starts under the bar.
     @State private var measuredAbove: CGFloat = 0
 
     var body: some View {
-        let aboveThread = underBar ? measuredAbove : 0
-        let total = max(aboveThread + Self.tail, 1)
+        let total = max(underBar ? measuredAbove + Self.tail : Self.belowLabel, 1)
+        // Under the bar: solid behind the status bar, darkened behind the buttons, clear at the
+        // first row. Under a label: solid at the label, then darkening away over the thread.
+        let stops: [Gradient.Stop] = underBar ? [
+            .init(color: PanelsTheme.surface, location: 0),
+            .init(color: PanelsTheme.surface, location: measuredAbove * 0.6 / total),
+            .init(color: PanelsTheme.surface.opacity(0.85), location: measuredAbove / total),
+            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+        ] : [
+            .init(color: PanelsTheme.surface, location: 0),
+            .init(color: PanelsTheme.surface.opacity(0.85), location: 0.35),
+            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+        ]
         Color.clear
-            .frame(height: Self.tail)
+            .frame(height: underBar ? Self.tail : Self.belowLabel)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { measuredAbove = max($0, 0) }
             .background(alignment: .bottom) {
-                LinearGradient(stops: [
-                    .init(color: PanelsTheme.surface, location: 0),
-                    .init(color: PanelsTheme.surface, location: aboveThread * 0.6 / total),
-                    .init(color: PanelsTheme.surface.opacity(0.85), location: aboveThread / total),
-                    .init(color: PanelsTheme.surface.opacity(0), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: total)
+                LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).frame(height: total)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
