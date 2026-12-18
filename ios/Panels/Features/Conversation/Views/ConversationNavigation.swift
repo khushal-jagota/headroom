@@ -14,7 +14,7 @@ enum ConversationLayout {
     static let lineHeight: CGFloat = 36
     static let lineTopPadding: CGFloat = 6
     static let lineBottomPadding: CGFloat = 4
-    /// The docked composer's distance from the bottom of the screen, and from the keyboard.
+    /// Both composers' distance from the bottom of the screen, and from the keyboard.
     static let dockBottom: CGFloat = 16
     static let dockAboveKeyboard: CGFloat = 8
 }
@@ -406,9 +406,9 @@ private struct ConversationSurface: View {
                 bottom.fixedSize(horizontal: false, vertical: true)
             }
         }
-        // The docked composer sits a fixed distance from the bottom of the screen, inside the
-        // home bar's inset, or a fixed distance above the keyboard.
-        .padding(.bottom, isPage ? 0 : keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
+        // Both composers sit a fixed distance from the bottom of the screen, inside the home
+        // bar's inset, or a fixed distance above the keyboard, so neither steps on open or Back.
+        .padding(.bottom, keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .background((isPage ? PanelsTheme.surface : PanelsTheme.raised).ignoresSafeArea(edges: isPage ? .all : .bottom))
@@ -516,7 +516,6 @@ private struct ConversationSurface: View {
                 ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry)
             }
         }
-        .padding(.bottom, isPage ? 1 : 0)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }
