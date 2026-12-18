@@ -1,7 +1,7 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
-import type { Avatar } from './logic/avatar.ts';
+import type { Avatar, AvatarColour } from './logic/avatar.ts';
 import type { PageDocument as WirePageDocument } from '../../web/src/lib/pageKit/contracts.ts';
 export type ManagerPageDocument = NumericJSON<WirePageDocument>;
 export interface ManagerOrderPlacement {
@@ -35,13 +35,12 @@ export interface Manager {
 export interface ManagerRead {
   item: Manager;
 }
-/** The colour family an avatar is dyed in: a project colour or the Chief's gold. */
-export type AvatarColour = `colour-${number}` | 'colour-gold';
 /** One avatar as `GET /api/avatars` reports it. `avatar` is the choice, or the default without one. */
 export interface AvatarEntry {
   avatar: Avatar;
   avatar_default: Avatar;
   colour: AvatarColour;
+  colour_default: AvatarColour;
 }
 export interface ManagerAvatarEntry extends AvatarEntry {
   id: string;

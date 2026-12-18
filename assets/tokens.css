@@ -274,23 +274,19 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. Their colour is one step of the colour of what you look at (its project's, or
-   * the Chief's gold with none): its deep step, and Review's final page its lit step while new
+  /* The seams take the deep colour of the Manager or Chief. Review's final page uses lit blue while new
    * cards wait and its deep step when nothing is new. StageSeams.svelte is their one owner: every
    * change crossfades over --seam-crossfade, and only a Review card that lands after another
    * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
    * and its lit step when the name is lit. */
   --seam-crossfade: 480ms;
   /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
-   * gutter), rest (a small mark at rest), lit (a mark pointed at or open; a chart's bars), fill
-   * (the brightest; a chart bar pointed at) and light (kept ready, used nowhere yet). In OKLCH, so
-   * Apple screens show the deeper Display P3 colour. Each step is --colour-<name>-<step>. A colour
+   * gutter), rest (a small mark at rest), lit (a mark pointed at or open), fill
+   * (the swatch) and light (the felt highlights). Blue and crimson keep their original hex
+   * gutters. Other steps use OKLCH. Each step is --colour-<name>-<step>. A colour
    * belongs to no one kind of thing: what takes which colour is decided where it is used.
    *
-   * The numbered colours. The server gives each project a number: the next of the thirteen in the
-   * order projects were made, starting the list again only past the last (server/projects).
-   * These copy the server's one list, PROJECT_COLOUR_STEPS in server/projects/logic/index.ts; a
-   * web test checks the copy. Blue's and crimson's deep are the gutters they had before steps. */
+   * The thirteen numbered families are available to Managers and the Chief. */
   /* pink */
   --colour-1-deep: oklch(0.264 0.0945 0.5);
   --colour-1-rest: oklch(0.330 0.1210 1.6);
@@ -369,19 +365,13 @@
   --colour-13-lit: oklch(0.410 0.1752 301.6);
   --colour-13-fill: oklch(0.520 0.2438 302.0);
   --colour-13-light: oklch(0.710 0.1741 304.0);
-  /* A part of a chart split by project whose code names no project: grey, on the same steps. */
-  --colour-grey-deep: oklch(0.250 0 0);
-  --colour-grey-rest: oklch(0.330 0 0);
-  --colour-grey-lit: oklch(0.410 0 0);
-  --colour-grey-fill: oklch(0.520 0 0);
-  --colour-grey-light: oklch(0.710 0 0);
-  /* The Chief of Staff's gold: its gutter, its sidebar mark, and a Ticket with no project. */
+  /* The Chief can also choose gold and steel. */
   --colour-gold-deep: oklch(0.300 0.0499 86.0);
   --colour-gold-rest: oklch(0.330 0.0586 86.7);
   --colour-gold-lit: oklch(0.410 0.0775 87.3);
   --colour-gold-fill: oklch(0.520 0.1044 88.0);
   --colour-gold-light: oklch(0.710 0.1425 90.0);
-  /* Review's steel blue: its base page and its final page. */
+  /* Review also uses steel blue for its base and final pages. */
   --colour-steel-deep: oklch(0.264 0.0523 259.0);
   --colour-steel-rest: oklch(0.330 0.0614 257.7);
   --colour-steel-lit: oklch(0.410 0.0724 256.3);
@@ -410,8 +400,8 @@
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
   /* Controls that take bright colours on hover (owner, 11 Dec). Like the places, the Focus switch
-   * and the links above, these are the bright set: outside the colour steps, one colour each,
-   * and no project's colour (owner, 18 Dec). At rest each control keeps its own look. */
+   * and the links above, these are the bright set: outside the colour steps, one colour each.
+   * At rest each control keeps its own look. */
   --control-send-fill-hover: #1f46e0; /* cobalt: a ready send arrow under the pointer */
   --control-stop-fill-hover: #e0266f; /* pink: Stop */
   --control-open-fill-hover: #e0266f; /* pink: the dock's Open and Close */
@@ -628,9 +618,6 @@
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
    * title ends at one edge and every dot stands in one column. */
   --rail-mark-column: 16px;
-  /* A Manager's or the Chief's project mark, in line before its name: the name's capital height
-   * plus this much above and below, so it stays inside the 24px line. */
-  --rail-mark-over: 2px;
   /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;

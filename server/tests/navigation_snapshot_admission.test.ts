@@ -965,10 +965,10 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     ]);
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
-    // The gutter paints each card in its project's colour. A settled Manager's Ticket keeps the
-    // Manager's project, and the Chief's card has none (the Chief's yellow).
+    // Review needs the assignment even after settlement, so it can resolve the avatar and gutter.
     expect(ticketEntries()[0]).toMatchObject({
       id: childProp.id,
+      manager_id: 'm-settled',
       project_id: 'project_vylo',
       proposal: { ticket_id: childProp.id },
       messages: [],

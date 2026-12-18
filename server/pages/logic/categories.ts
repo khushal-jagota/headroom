@@ -590,7 +590,7 @@ export interface ProjectionOptions {
   /** Build only these ranges. Absent: every range this chart has. */
   ranges?: ReadonlySet<ChartRangeId>;
   /** Every project by id, for a chart split by project. */
-  projects?: ReadonlyMap<string, { name: string; colour: number }>;
+  projects?: ReadonlyMap<string, { name: string }>;
 }
 /** A dataset dimension that names projects: its codes are project ids. */
 const PROJECT_DIMENSIONS = new Set(['project', 'project_id']);
@@ -643,7 +643,7 @@ export function dataset_chart_projection(
     ratio = !('field' in metric),
     scale = 'field' in metric ? 1 : (metric.scale ?? 1);
   const grouped = chart.kind === 'bar' && !chart.stacked,
-    // A part split by project takes its project's name and colour, matched by exact id only:
+    // A part split by project takes its project's name, matched by exact id only:
     // a series of stacked bars or lines, or one bar of grouped bars.
     split_by_project = PROJECT_DIMENSIONS.has(binding.group_by),
     project_of = (code: string) => (split_by_project ? options.projects?.get(code) : undefined),
@@ -812,7 +812,6 @@ export function dataset_chart_projection(
           label: project_of(code)?.name ?? labels.get(code) ?? code,
           date: null,
           actual,
-          ...(split_by_project ? { project_colour: project_of(code)?.colour ?? null } : {}),
         });
         inspections.push({ key: point_key, summary: summary(chart, actual, summary_date) });
       }
@@ -832,7 +831,6 @@ export function dataset_chart_projection(
             actual: value_of(bar, (day) => dated.get(code)!.get(day)!)[0],
           })),
           summary: totals.get(code)!,
-          ...(split_by_project ? { project_colour: project_of(code)?.colour ?? null } : {}),
         });
       inspections.push(
         ...bars.map((bar) => {

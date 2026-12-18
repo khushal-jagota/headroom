@@ -57,6 +57,7 @@ import { simulator_keys_step } from './ts_20261224_simulator_keys.ts';
 import { conversation_events_step } from './ts_20261225_conversation_events.ts';
 import { conversation_facts_step } from './ts_20261226_conversation_facts.ts';
 import { project_colour_step } from './ts_20261227_project_colour.ts';
+import { manager_colour_step } from './ts_20261229_manager_colour.ts';
 import { manager_avatar_step } from './ts_20261228_manager_avatar.ts';
 import { dangerous_mode_step } from './ts_20261223_dangerous_mode.ts';
 
@@ -171,6 +172,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   conversation_facts_step,
   project_colour_step,
   manager_avatar_step,
+  manager_colour_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

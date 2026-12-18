@@ -10,11 +10,12 @@
   import { canvasPixels, feltLook, loadFelt, type AvatarRole, type FeltLook } from "../../lib/avatars/felt";
   import { changeLook, registerAvatar, releaseAvatar, type AvatarMotion } from "../../lib/avatars/motion";
 
-  let { owner, size, role, class: className = "", changeMode = "quiet", onMotion }: {
+  let { owner, size, role, markStep, class: className = "", changeMode = "quiet", onMotion }: {
     owner: AvatarOwner;
     /** The displayed size in CSS pixels. */
     size: number;
     role: AvatarRole;
+    markStep?: FeltLook["markStep"];
     class?: string;
     /** How a new look arrives: the editor's large avatar settles a draft in; a cancel is still. */
     changeMode?: "draft" | "restore" | "quiet";
@@ -29,7 +30,7 @@
 
   $effect(() => {
     if (!shown || !canvas) return;
-    const look = feltLook(shown.avatar, shown.colour), el = canvas, mode = changeMode;
+    const look = { ...feltLook(shown.avatar, shown.colour), markStep }, el = canvas, mode = changeMode;
     latest = look;
     loadFelt(look.character).then(() => {
       // A later look may have arrived while this artwork loaded.

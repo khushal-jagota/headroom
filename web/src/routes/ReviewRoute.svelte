@@ -20,7 +20,8 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
-  import { reviewSeams, seamColourOf, type ReviewSeamView } from "../lib/stage/seams";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
+  import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -390,7 +391,7 @@
   // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's dots and
   // cut-out square land with the page after a move within Review.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
-  const projectsForSeams = createQuery(() => queries.projects());
+  const avatars = createQuery(() => queries.avatars());
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
@@ -399,7 +400,7 @@
     const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
     const seams: ReviewSeamView = view === FINAL_VIEW
       ? { final: finalSummary?.new ? "new" : "quiet" }
-      : { card: view, colour: card ? seamColourOf(card.project_id, projectsForSeams.data?.projects) : null };
+      : { card: view, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
     untrack(() => {
       reviewSeams.show(seams);
       if (seenView !== null && view !== seenView) moved = true;

@@ -16,7 +16,7 @@ import {
 import { requireAbove } from '../core/authority/service.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
-import type { Avatar } from './logic/avatar.ts';
+import type { Avatar, ManagerColour } from './logic/avatar.ts';
 import type {
   Manager,
   ManagerLaunchConfiguration,
@@ -147,7 +147,7 @@ export function create_manager(
   const defaults = read_launch_defaults(tx);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?)',
+    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
     [
       id,
       options.title,
@@ -160,6 +160,7 @@ export function create_manager(
       now,
       avatar.character,
       avatar.eyes,
+      avatar.colour,
     ],
   );
   return read_manager(tx, id).item;
@@ -174,6 +175,7 @@ export function update_manager(
     recap_requested?: boolean;
     /** The owner's avatar choice; null clears it, so the stored default shows. */
     avatar?: Avatar | null;
+    colour?: ManagerColour | null;
   },
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];
@@ -206,6 +208,8 @@ export function update_manager(
   }
   // An avatar is how the Manager looks, not work on it: it leaves updated_at, which orders
   // the Settled list, as it was.
+  if (options.colour !== undefined)
+    tx.run('UPDATE managers SET colour=? WHERE id=?', [options.colour, id]);
   if (options.avatar !== undefined)
     tx.run('UPDATE managers SET avatar_character=?, avatar_eyes=? WHERE id=?', [
       options.avatar?.character ?? null,

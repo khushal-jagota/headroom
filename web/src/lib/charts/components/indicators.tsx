@@ -8,20 +8,10 @@ import type { LineChartDatum } from './line-chart-integrated';
 import { AnimatedCounter } from './animated-counter';
 import { motionTokens } from '../lib/motion-tokens';
 import { readingSuffix, formatReading, allocationData, seriesKey } from '../presentation';
-import { colourStep, GREY_COLOUR, numberedColour, type ColourStep } from '../../stage/seams';
 
 export const LINE_PALETTE = ['blue', 'orange', 'teal', 'plum', 'ochre', 'violet', 'green', 'red', 'sky', 'magenta'] as const;
-/** A chart split by project paints each part in its project's colour (DESIGN.md, "Colour steps"): every bar
- *  at its lit step; while you point at a bar, that bar at its fill step and the others at their
- *  deep step. Lines and keys take the lit step. */
-export const PROJECT_BAR_STEP = { bar: 'lit', pointed: 'fill', others: 'deep' } as const satisfies Record<string, ColourStep>;
-/** The colour of a part of a chart split by project: its project's, or grey for a part whose code
- *  names no project. */
-export const chartProjectColour = (project_colour: number | null) => project_colour === null ? GREY_COLOUR : numberedColour(project_colour);
-export const seriesColor = (series: ChartSeries, index: number, _palette = 'allocation', _active = false) => {
-  // A part of a chart split by project is its project's own colour, the one every screen paints.
-  if (series.project_colour !== undefined) return colourStep(chartProjectColour(series.project_colour), PROJECT_BAR_STEP.bar);
-  const name = series.color === 'blue-muted' ? 'orange' : series.color === 'blue-dark' ? 'teal' : series.color ?? LINE_PALETTE[index % LINE_PALETTE.length];
+export const seriesColor = (series: ChartSeries | undefined, index: number, _palette = 'allocation', _active = false) => {
+  const name = series?.color === 'blue-muted' ? 'orange' : series?.color === 'blue-dark' ? 'teal' : series?.color ?? LINE_PALETTE[index % LINE_PALETTE.length];
   return `var(--chart-series-${name})`;
 };
 export const lineColor = seriesColor;

@@ -59,6 +59,8 @@ export interface ReviewQueueTicketEntry {
   id: string;
   title: string;
   stage: string;
+  /** Null means the Chief, even when the Ticket has a project. */
+  manager_id: string | null;
   /** The Ticket's project, which is its Manager's. Null for a Chief Ticket with no project. */
   project_id: string | null;
   waiting_since: number;

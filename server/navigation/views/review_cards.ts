@@ -204,6 +204,7 @@ function buildEntry(
       id,
       title,
       stage: String(value.stage ?? ''),
+      manager_id: value.manager_kind === 'chief' ? null : value.manager_id,
       project_id: typeof value.project_id === 'string' ? value.project_id : null,
       waiting_since: rank,
       skipped: partSkipped.every(Boolean),

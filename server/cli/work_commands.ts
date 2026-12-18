@@ -14,8 +14,6 @@ import type { RecordParts } from './record_projection.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
 import { scalar_text as scalar } from './text.ts';
 import { ticket_argument } from './parser.ts';
-import { integer } from './declarations.ts';
-import { PROJECT_COLOURS } from '../projects/logic/index.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
@@ -902,16 +900,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : v.field === 'default-branch'
               ? 'default_branch'
               : v.field;
-      let next: unknown = v.field === 'summary' ? (value ?? '') : value;
-      if (v.field === 'colour' && value !== null) {
-        try {
-          next = integer(1, PROJECT_COLOURS)(value);
-        } catch (error) {
-          fail_validation(inv, `colour must be an integer from 1 to ${PROJECT_COLOURS}`, {
-            cause: error,
-          });
-        }
-      }
+      const next = v.field === 'summary' ? (value ?? '') : value;
       data = await send(inv, 'PATCH', `/api/projects/${v.project_id}`, {
         json_body: { [field]: next },
       });

@@ -198,7 +198,7 @@ export function releaseAvatar(o: AvatarMotion) {
 /** A new look. While editing, the large avatar settles the change in; a restored look is still. */
 export function changeLook(o: AvatarMotion, look: FeltLook, mode: "draft" | "restore" | "quiet") {
   const old = o.look;
-  if (old.character === look.character && old.eyes === look.eyes && old.colour === look.colour) { paint(o); return; }
+  if (old.character === look.character && old.eyes === look.eyes && old.colour === look.colour && old.markStep === look.markStep) { paint(o); return; }
   o.look = look;
   if (old.eyes !== look.eyes) { o.turn = o.spin = o.lids = o.blink = 0; }
   if (mode === "draft" && o.role === "hero" && !reduced()) react(o, old.character !== look.character || old.eyes !== look.eyes);
