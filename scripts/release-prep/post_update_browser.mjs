@@ -57,34 +57,54 @@ try {
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   await restrict_to_rehearsal_origin(page.context(), base);
-  const target = 'f'.repeat(40);
+  // Only the browser sees the fictional predecessor. Once the handoff starts,
+  // serve the candidate's actual boot revision and keep its live socket intact.
+  const source = sha === 'f'.repeat(40) ? 'e'.repeat(40) : 'f'.repeat(40);
+  const target = sha;
   const attempt = {
-    attempt_id: 'rehearsal-next-offer', from_sha: sha, to_sha: target,
+    attempt_id: 'rehearsal-next-offer', from_sha: source, to_sha: target,
     deadline_at: new Date(Date.now() + 120_000).toISOString(),
     detail: null, interruption: null,
   };
   const delayedMachine = {
-    ...current.machines[0], machine_id: 'copy-machine', name: 'Copy machine',
+    machine_id: 'copy-machine', name: 'Copy machine', platform: 'linux', present: true,
+    build_id: 'copy-machine-old', request_id: 'first', detail: null,
     attempt_id: attempt.attempt_id, target_build_id: 'copy-machine-next', changed: true,
     state: 'failed', can_retry: true,
   };
   let phase = 'available';
   let installRequests = 0;
   let retryRequests = 0;
+  const runningSha = () => phase === 'available' || phase === 'installing' ? source : target;
+  await page.route(base + '/', async route => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const boot = `<meta name="panels-app-sha" content="${sha}">`;
+    assert.ok(html.includes(boot));
+    await route.fulfill({ response, body: html.replace(boot, boot.replace(sha, runningSha())) });
+  });
+  await page.route(base + '/api/meta', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), app_sha: runningSha() } });
+  });
   const updateStatus = () => {
     const running = phase === 'installing';
     const offering = phase === 'available';
     const facts = {
-      ...current,
+      ...current, app_sha: runningSha(),
       state: offering ? 'available' : running ? 'updating' : 'up_to_date',
       allowed_actions: offering ? ['update'] : [],
       available: offering ? { app_sha: target } : null,
-      available_machines: [],
+      available_machines: offering ? [{ ...delayedMachine, state: 'available', can_retry: false,
+        attempt_id: null, request_id: null }] : [],
       attempt: offering ? null : { ...attempt, state: running ? 'installing' : 'done' },
       deadline_at: running ? attempt.deadline_at : null,
       writes_admitted: !running,
       write_pause_reason: running ? 'update' : null,
-      machines: phase === 'done' ? [delayedMachine] : [],
+      machines: phase === 'done' ? [delayedMachine] : phase === 'retried' ? [{
+        ...delayedMachine, state: 'current', changed: false, can_retry: false,
+        request_id: 'second', build_id: delayedMachine.target_build_id,
+      }] : [],
     };
     return { ...facts, card: update_card(facts) };
   };
@@ -112,7 +132,7 @@ try {
   await page.route(base + '/api/updates/**', (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (request.method() !== 'POST' || request.headers()['x-panels-app-sha'] !== sha)
+    if (request.method() !== 'POST' || request.headers()['x-panels-app-sha'] !== runningSha())
       return route.fulfill({ status: 400, json: { detail: 'Unexpected fixture request' } });
     if (path === '/api/updates/install' && request.postDataJSON()?.app_sha === target) {
       installRequests += 1;
@@ -128,7 +148,7 @@ try {
   });
   await page.goto(base + '/#/workspace/chief-of-staff');
   const shell = page.locator('[data-shell-status]').filter({ visible: true });
-  const update = shell.getByRole('button', { name: 'Update', exact: true });
+  const update = shell.getByRole('button', { name: 'Update Panels', exact: true });
   const confirm = page.locator('[data-update-confirm]');
   await update.click({ timeout: 30_000 });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -142,7 +162,7 @@ try {
   phase = 'done';
   await cover.waitFor({ state: 'hidden', timeout: 20_000 });
   await shell.getByText("Copy machine didn't update").waitFor({ timeout: 20_000 });
-  await shell.getByRole('button', { name: 'Try again', exact: true }).click();
+  await shell.getByRole('button', { name: "Copy machine didn't update", exact: true }).click();
   await shell.getByText("Copy machine didn't update").waitFor({ state: 'hidden', timeout: 20_000 });
   assert.equal(installRequests, 1);
   assert.equal(retryRequests, 1);
