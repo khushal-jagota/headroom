@@ -17,6 +17,8 @@
      *  where the controls are a menu or a dialog's trigger that always fits. */
     foldControls?: boolean;
   } = $props();
+  // A name that is already the place, such as a conversation card's owner, is not said twice.
+  const name = $derived(stageTopLineName.text === facts.at(-1) ? "" : stageTopLineName.text);
 </script>
 
 <!-- In the wide layout the line stands at the top of the page panel. -->
@@ -27,9 +29,9 @@
         {#if mark}<span class="page-facts-mark">{@render mark()}</span>{/if}
         <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}<span>{fact}</span>{/each}</span>
         {#if stateFact}<span class="page-facts-separator" aria-hidden="true">·</span><span class="page-facts-state" data-page-state>{stateFact}</span>{/if}
-        {#if stageTopLineName.text}
+        {#if name}
           <span class="page-line-name" class:page-line-name--shown={stageTopLineNameShown()} aria-hidden={!stageTopLineNameShown()} data-page-line-name>
-            <span class="page-line-name-separator" aria-hidden="true">›</span><span class="page-line-name-text">{stageTopLineName.text}</span>
+            <span class="page-line-name-separator" aria-hidden="true">›</span><span class="page-line-name-text">{name}</span>
           </span>
         {/if}
       </div>
