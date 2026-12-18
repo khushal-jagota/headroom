@@ -623,8 +623,10 @@ struct ConversationThread: View {
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
                 scrollPolicy.measure(distance: new.distanceFromLatest)
             }
-            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, _ in
-                if old != nil { scrollPolicy.receiveOutput() }
+            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, new in
+                // A deferred body read in place, such as Read message, is not new output.
+                let readInPlace = old?.first == new?.first && model.rows.last?.item?.body?.reference != nil
+                if old != nil && !readInPlace { scrollPolicy.receiveOutput() }
                 // Layout, not the pre-layout text update, owns bottom alignment.
             }
             .overlay(alignment: .bottomTrailing) {

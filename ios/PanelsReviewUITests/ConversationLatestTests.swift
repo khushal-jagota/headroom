@@ -21,6 +21,23 @@ final class ConversationLatestTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         let thread = app.scrollViews.firstMatch
         let latest = app.buttons["Latest"]
+        // A step opened at the very bottom grows below it. Following must not push it up.
+        try await proof(base, "expanding")
+        let step = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Checked the newest step'")).firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1))
+        let place = step.frame.minY
+        try await proof(base, "start/open-at-latest")
+        step.tap()
+        let output = app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'output line 1' OR value CONTAINS 'output line 1'")).firstMatch
+        XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
+        try await Task.sleep(for: .seconds(1)) // The opening animation lands.
+        if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
+        try await proof(base, "stop")
+        step.tap()
+        try await proof(base, "reset")
+        XCTAssertTrue(step.waitForNonExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1))
         try await proof(base, "start/latest-distance")
         // Touch-down should not offer a jump when the newest message is in sight.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.7)).press(forDuration: 0.8)
@@ -75,20 +92,6 @@ final class ConversationLatestTests: XCTestCase {
         if !baseline { XCTAssertTrue(landedWithKeyboard, "Latest failed with the keyboard open") }
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
-        try await proof(base, "stop")
-
-        // A step opened at the very bottom grows below it. Following must not push it up.
-        try await proof(base, "expanding")
-        let step = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Checked the newest step'")).firstMatch
-        XCTAssertTrue(step.waitForExistence(timeout: 5))
-        try await Task.sleep(for: .seconds(1))
-        let place = step.frame.minY
-        try await proof(base, "start/open-at-latest")
-        step.tap()
-        let output = app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'output line 1' OR value CONTAINS 'output line 1'")).firstMatch
-        XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
-        try await Task.sleep(for: .seconds(1)) // The opening animation lands.
-        if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
         try await proof(base, "stop")
     }
 

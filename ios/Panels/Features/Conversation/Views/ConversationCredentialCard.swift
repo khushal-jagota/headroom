@@ -18,6 +18,7 @@ struct ConversationCredentialCard: View {
     @State private var showsKey = false
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.conversationRowTap) private var rowTap
     @State private var importing = false
     /// The file field being chosen. The picker clears `importing` before its completion runs.
     @State private var importTarget: String?
@@ -208,6 +209,7 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func help(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             Button {
+                rowTap?.hold()
                 draft.helpOpen.toggle()
             } label: {
                 HStack(spacing: 4) {
@@ -339,7 +341,7 @@ extension ConversationCredentialCard {
             let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             actions {
                 if current.help?.isEmpty == false || current.helpUrl != nil {
-                    Button { draft.helpOpen.toggle() } label: {
+                    Button { rowTap?.hold(); draft.helpOpen.toggle() } label: {
                         HStack(spacing: 2) {
                             Text("How to get a key")
                             ConversationItemIcon(mark: .icon(.chevron), size: 14)

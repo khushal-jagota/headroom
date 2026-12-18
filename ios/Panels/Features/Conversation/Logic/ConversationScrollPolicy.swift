@@ -32,7 +32,7 @@ struct ConversationScrollPolicy {
     }
 
     /// A tap opens or closes something in place. Following would pin the bottom edge and
-    /// push the tapped row up, so the view holds still until the next output.
+    /// push the tapped row up, so the view holds still.
     mutating func tap() {
         guard shouldFollowContent else { return }
         followsLatest = false

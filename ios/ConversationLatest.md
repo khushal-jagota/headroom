@@ -78,15 +78,20 @@ on a row does not start a scroll phase, so nothing stopped following. Mid-scroll
 the same step already opened below.
 
 Every row that opens is a button in the thread. Each button in the thread now
-tells the thread before it acts, through the shared row press style or the
-thread's plain button style. Following stops, so the growth goes below the tapped
+tells the thread before it acts, through the shared row press style, the
+thread's plain button style, or, for the key help in a credential card, its own
+action. Following stops, so the growth goes below the tapped
 row. This does not depend on timing, so it also covers a run whose steps arrive
 from the server later. Output follows again once the newest line is within 1 point
 of the bottom, for example after the row closes. Until then, output gives Latest
 its dot. A first version put a tap gesture on the scroll view. It changed how the
 short drag in the Latest screen check flung, so the hook moved to the buttons.
 
-One host case covers the tap rule. The Latest screen check ends with a step
+A deferred body that the reader opens in place, such as Read message on the
+newest message, is not new output, so it cannot turn following back on before
+it grows.
+
+One host case covers the tap rule. The Latest screen check starts with a step
 opened at the bottom and checks that it stays within 2 points. On this Mac's iOS
 27.0 Simulator, its two 2-second waits for the final streamed line also fail on
 unchanged `staging`. The screen shows the line in place.
