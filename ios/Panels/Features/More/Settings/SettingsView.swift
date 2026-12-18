@@ -209,7 +209,9 @@ private struct SettingsSwitchDetail: View {
     let retry: () async -> Void
 
     var body: some View {
+        // Full width, so a short description still leaves the failure the whole line.
         Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(failure == nil ? 1 : 0)
             .accessibilityHidden(failure != nil)
             .overlay(alignment: .topLeading) {

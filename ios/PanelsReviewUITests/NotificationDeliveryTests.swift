@@ -46,7 +46,7 @@ final class NotificationDeliveryTests: XCTestCase {
         assertValue(preference, "1")
 
         // Dangerous mode reports a refused change the same way.
-        app.segmentedControls.buttons["Config"].tap()
+        select(app.segmentedControls.buttons["Config"])
         let dangerous = app.switches["settings-dangerous-mode"]
         for _ in 0..<4 where !dangerous.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         reveal(dangerous, in: app)
@@ -59,6 +59,7 @@ final class NotificationDeliveryTests: XCTestCase {
         capture("dangerous-mode-failed-confirmed-value")
         XCTAssertEqual(dangerous.frame, dangerousRowBefore, "A failed save moved or resized the switch row")
         XCTAssertTrue(app.buttons["settings-dangerous-mode.retry"].exists)
+        select(app.segmentedControls.buttons["Notifications"])
 
         // Foreground banner retains the stage sentence from the shared push copy.
         try await control(base, "/push/approval")
@@ -150,6 +151,16 @@ final class NotificationDeliveryTests: XCTestCase {
         } while Date() < end
         XCTFail("The local notification operation did not reach its expected state")
         throw URLError(.timedOut)
+    }
+
+    /// A tab tap just after the retry can be dropped; tap again until the tab is selected.
+    @MainActor private func select(_ tab: XCUIElement) {
+        let selected = NSPredicate(format: "isSelected == true")
+        for _ in 0..<3 where !tab.isSelected {
+            tab.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: tab)], timeout: 2)
+        }
+        XCTAssertTrue(tab.isSelected)
     }
 
     /// A row that exists can still sit under the bottom edge; scroll until all of it shows.
