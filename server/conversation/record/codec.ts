@@ -495,6 +495,23 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         title: text(stored, 'title'),
       });
+    case 'proposal_filed':
+      return new E.ProposalFiledEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+      });
+    case 'proposal_decided': {
+      const decision = text(stored, 'decision');
+      if (decision !== 'approve' && decision !== 'send_back')
+        throw new Error('proposal decision is not approve or send_back');
+      return new E.ProposalDecidedEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+        decision,
+      });
+    }
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -713,6 +730,19 @@ export function conversation_event_payload_json_object(
       };
     case 'ticket_created':
       return { ticket_id: payload.ticket_id, title: payload.title };
+    case 'proposal_filed':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+      };
+    case 'proposal_decided':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+        decision: payload.decision,
+      };
     case 'system_notice':
       return { notice_text: payload.notice_text };
     case 'command_reply':

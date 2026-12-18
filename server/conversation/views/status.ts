@@ -16,7 +16,7 @@ import type {
 } from './contracts.ts';
 import { diagnostics_expired } from './omissions.ts';
 import { Selection } from './data/selection.ts';
-import type { RowRecord, Segment } from './logic/layout.ts';
+import { shown_in, type RowRecord, type Segment } from './logic/layout.ts';
 import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
@@ -171,7 +171,7 @@ export function read_status(
         boundary = row;
       if ((!full || !focus) && event_has_rest_text(row.payload)) {
         full ??= row;
-        if (row.effect.focus_visible) focus ??= row;
+        if (shown_in(row.effect, lens)) focus ??= row;
       }
     }
     // A tool preview can survive because it is the latest event in either

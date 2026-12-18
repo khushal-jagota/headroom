@@ -198,6 +198,9 @@ export type TranscriptRow =
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
+  /** A proposal this agent filed, or a decision it made on one. */
+  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
+  | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
       key: string;
       kind: "turn_ended";

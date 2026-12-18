@@ -35,6 +35,7 @@ import {
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
+import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { decision_routes } from './decision_routes.ts';
@@ -565,14 +566,23 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
-      return services.database.write((tx) => {
-        const { ticket, filed_stage } = apply(tx, 'propose', id, {
-          body,
-          principal,
-          now,
-          expected_stage,
-        });
-        return { ...ticket_json(ticket, now), filed_stage };
+      const propose = (tx: TransactionSql) =>
+        apply(tx, 'propose', id, { body, principal, now, expected_stage });
+      const answer = ({ ticket, filed_stage }: ReturnType<typeof propose>) => ({
+        ...ticket_json(ticket, now),
+        filed_stage,
+      });
+      // The chat of the agent that filed it keeps a "Proposal filed" row.
+      const { conversationId } = services.identity(request);
+      const conversations = services.conversationSystem;
+      if (conversationId === null || !conversations?.record_events_transaction)
+        return services.database.write((tx) => answer(propose(tx)));
+      return conversations.record_events_transaction(conversationId, (tx) => {
+        const filed = propose(tx);
+        return {
+          value: answer(filed),
+          payloads: [proposal_filed_event(filed.ticket, filed.filed_stage)],
+        };
       });
     },
   );

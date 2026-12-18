@@ -101,6 +101,8 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "command_reply":
     case "system_notice":
     case "ticket_created":
+    case "proposal_filed":
+    case "proposal_decided":
       return null;
   }
 }

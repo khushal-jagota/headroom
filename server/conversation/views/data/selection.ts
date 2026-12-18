@@ -10,6 +10,7 @@ import { event_effect } from '../logic/effects.ts';
 import {
   layout,
   belongs,
+  shown_in,
   type Segment,
   type OpenTurn,
   type Source,
@@ -351,10 +352,10 @@ export class Selection {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.latest) return;
     return this.batch(sequence, true, 1, sequence)[0];
   }
-  // If a whole batch is silent, seek to the next possible Focus row. This
-  // is a superset: layout still decides about retries, send commands, and
+  // If a whole batch is silent, seek to the next possible Focus or Team row.
+  // This is a superset: layout still decides about retries, send commands, and
   // turns. A completed silent turn cannot have a Focus head by itself.
-  private nextFocus(sequence: number, older: boolean) {
+  private nextShown(sequence: number, older: boolean, lens: 'focus' | 'team') {
     const comparison = older ? '<=' : '>=',
       order = older ? 'DESC' : 'ASC';
     let next = older ? 0 : this.latest;
@@ -372,8 +373,12 @@ export class Selection {
         case 'answer_applied':
         case 'dangerous_mode_released':
         case 'explicit_reply_missing':
-        case 'message_to_agent':
           continue;
+        case 'message_to_agent':
+        case 'proposal_filed':
+        case 'proposal_decided':
+          if (lens === 'focus') continue;
+          break;
         case 'tool_call_started':
           if (subagents?.kind !== 'completed_tool') continue;
           condition = "AND json_extract(payload,'$.title') IN (SELECT value FROM json_each(?))";
@@ -413,14 +418,15 @@ export class Selection {
       const edge = records.at(-1)!;
       sequence = older ? edge.first - 1 : edge.last + 1;
       if (
-        lens === 'focus' &&
+        lens !== undefined &&
+        lens !== 'full' &&
         sequence > 0 &&
         sequence <= this.latest &&
         !records.some(
-          (s) => s.turn?.focus_head || [...s.rows.values()].some((r) => r.effect.focus_visible),
+          (s) => s.turn?.focus_head || [...s.rows.values()].some((r) => shown_in(r.effect, lens)),
         )
       )
-        sequence = this.nextFocus(sequence, older);
+        sequence = this.nextShown(sequence, older, lens);
     }
   }
   // Common streaming events extend a turn without revisiting its prefix.
@@ -629,6 +635,7 @@ function call_candidate(call: Source): Candidate {
   return {
     kind: 'row',
     changes_focus: true,
+    changes_team: true,
     key: 'e' + call.sequence,
     sequence: call.sequence,
     slot: 1,

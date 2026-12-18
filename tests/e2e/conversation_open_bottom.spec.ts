@@ -23,7 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { BrowserContext, BrowserContextOptions, Page, TestInfo } from '@playwright/test';
 import { bindConversation, cli, expect, settleAnimations, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
-import { post } from './support/conversation.ts';
+import { chooseLens, post } from './support/conversation.ts';
 
 type Lens = 'full' | 'focus';
 
@@ -430,7 +430,7 @@ test('image and live replies open at the bottom on their first frame', async ({ 
   const watcher = await openScreen(full, server, `#/workspace/${live.id}`, ticketScreen(live.id));
   await dockReady(watcher);
   await expand(watcher);
-  await watcher.locator('[data-conversation-lens-choice="full"]').click({ timeout: WAIT_MS });
+  await chooseLens(watcher, 'full', { timeout: WAIT_MS });
   await threadShown(watcher);
   await watcher.waitForTimeout(500);
   for (let part = 1; part <= 6; part++) {
@@ -542,8 +542,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   for (const [name, choice] of [['lens-switch-to-focus', 'focus'], ['lens-switch-to-full', 'full']] as const) {
     errors = testInfo.errors.length;
     await settleAnimations(page);
-    const control = `[data-conversation-lens-choice="${choice}"]`;
-    const state = await measure(page, () => page.locator(control).click({ timeout: WAIT_MS }), { readyWhen: `${control}[aria-pressed="true"]` });
+    const state = await measure(page, () => chooseLens(page, choice, { timeout: WAIT_MS }), { readyWhen: `[data-conversation-lens-switch="${choice}"]` });
     await expectOpenAtBottom(testInfo, name, state);
     await captureIfFailed(page, testInfo, errors, name);
   }

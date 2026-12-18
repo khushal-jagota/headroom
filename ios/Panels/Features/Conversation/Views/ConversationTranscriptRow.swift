@@ -58,7 +58,7 @@ struct ConversationTranscriptRow: View {
             let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
                                               settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
             let head = clock.head
-            let folded = model.lens == .focus && item.settled == true && (item.foldedMessageCount ?? 0) > 0
+            let folded = model.lens != .full && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
                     // The one place to open what this turn said before its answer.
@@ -238,6 +238,9 @@ struct ConversationTranscriptRow: View {
                     .accessibilityIdentifier("conversation-ask")
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
+            case "proposal_filed", "proposal_decided":
+                ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
+                    .accessibilityIdentifier("conversation-proposal")
             default:
                 let duration = row.item?.turnKey.flatMap(model.turnDuration)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: duration) {

@@ -2,11 +2,27 @@
  * Conversation helpers shared by the conversation signal, Ticket conversation and video
  * upload browser tests.
  */
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { cli } from './api.ts';
 import { bindConversation } from './agents.ts';
 import { WAIT_MS, type JsonObject, type ServerHandle } from './server.ts';
 import { openPage } from './fixtures.ts';
+
+/** Where each lens's stop sits on the 66 px switch, left to right. */
+const LENS_STOP_X = { focus: 10, team: 33, full: 56 } as const;
+
+/** Press a conversation's lens switch on the stop for this lens, as a person does. A press on
+ *  the stop it is already at moves it on, so that press is skipped. */
+export async function chooseLens(
+  scope: Page | Locator,
+  lens: keyof typeof LENS_STOP_X,
+  options: { timeout?: number } = {},
+): Promise<void> {
+  const control = scope.locator('[data-conversation-lens-switch]').first();
+  if ((await control.getAttribute('data-conversation-lens-switch', options)) === lens) return;
+  await control.click({ position: { x: LENS_STOP_X[lens], y: 16 }, ...options });
+  await expect(control).toHaveAttribute('data-conversation-lens-switch', lens);
+}
 
 /** POST JSON (an empty object by default) and require a 2xx answer. */
 export async function post(server: ServerHandle, path: string, body: unknown = {}): Promise<JsonObject> {

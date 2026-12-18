@@ -53,6 +53,8 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'command_reply': return { ...base, kind: body.kind, replyText: body.reply_text };
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
+        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label };
+        case 'proposal_decided': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, decision: body.decision };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
     }

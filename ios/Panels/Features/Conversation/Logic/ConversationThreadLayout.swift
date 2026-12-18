@@ -80,7 +80,7 @@ struct ConversationThreadLayout {
         case .message: return kind == "agent_message" ? .prose : .work
         case .system:
             return ["background_task_started", "background_task_ended", "safety_check_refused", "system_notice", "command_reply",
-                    "permission_ask", "user_input", "agent_turn_started"].contains(kind) ? .work : .other
+                    "permission_ask", "user_input", "agent_turn_started", "proposal_filed", "proposal_decided"].contains(kind) ? .work : .other
         }
     }
 }

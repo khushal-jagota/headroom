@@ -15,6 +15,7 @@ import {
 } from '../../message_content.ts';
 import { ConversationStorePrimitives } from '../../record/data/store.ts';
 import { encode_wire, read_page } from '../data/storage.ts';
+import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
 import { read_status, type ViewStatusLiveOutput } from '../status.ts';
 
 export const PHONE_WIRE_FIXTURE_PATH = 'ios/PanelsTests/Fixtures/conversation-wire.json';
@@ -151,6 +152,19 @@ const EVENTS: [ConversationEventKind, object][] = [
   ['command_reply', { reply_text: 'Command output' }],
   ['system_notice', { notice_text: 'Notice text' }],
   ['ticket_created', { ticket_id: 't_abc', title: 'New ticket' }],
+  [
+    'proposal_filed',
+    { ticket_id: 't_abc', ticket_title: 'New ticket', field_label: 'What Changes' },
+  ],
+  [
+    'proposal_decided',
+    {
+      ticket_id: 't_abc',
+      ticket_title: 'New ticket',
+      field_label: 'Brief',
+      decision: 'send_back',
+    },
+  ],
   ['background_task_started', { task_id: 'bg1', task_description: 'Long job' }],
   [
     'background_task_ended',
@@ -370,13 +384,13 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
   const corpus: Record<string, unknown> = {};
   const wire = (value: unknown) => JSON.parse(encode_wire(value)) as unknown;
   database.read((sql) => {
-    for (const lens of ['focus', 'full'] as const) {
+    for (const lens of CONVERSATION_VIEW_LENSES) {
       for (const stopped of [false, true])
         corpus[`page:${lens}:timeline:stopped=${stopped}`] = wire(
           read_page(sql, conversation_id, lens, { stopped }),
         );
       const scopes = new Map<string, { kind: 'turn' | 'work_group'; key: string }>();
-      for (const either of ['focus', 'full'] as const)
+      for (const either of CONVERSATION_VIEW_LENSES)
         for (const item of read_page(sql, conversation_id, either).items)
           if (item.kind === 'turn' || item.kind === 'work_group')
             scopes.set(`${item.kind}:${item.key}`, { kind: item.kind, key: item.key });

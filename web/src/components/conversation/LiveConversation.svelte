@@ -33,7 +33,7 @@
   import type { SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
-    heldPromptIsInLens,
+    heldPromptLenses,
     conversationLensPreference,
     rememberConversationLensPreference,
     type ConversationLens
@@ -432,7 +432,7 @@
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
-    if (message.fromServer && lens === "focus" && message.inFocusLens === false) return false;
+    if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
     return openedId !== null ? message.conversationId === openedId
@@ -446,7 +446,7 @@
     if (snapshot === null) return;
     untrack(() => void target.apply({ kind: "view", conversationId: snapshot.conversation_id,
       held: snapshot.held_prompts, pending: snapshot.pending_messages,
-      focusLens: prompt => heldPromptIsInLens(prompt, "focus", senderLabel) }));
+      shownInLenses: prompt => heldPromptLenses(prompt, senderLabel) }));
   });
   $effect(() => {
     const id = openedId;

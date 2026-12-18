@@ -247,14 +247,15 @@ export function read_turn(
   options: { stopped?: boolean } = {},
 ): ConversationViewTurn {
   const { key } = row;
-  const focus = lens === 'focus';
+  // Focus and Team draw a turn the same way: only Full folds its working messages.
+  const narrow = lens !== 'full';
   const is_stopped = !!options.stopped && row.ending_sequence === null;
   const ended = row.ending_sequence !== null;
   const ordinary_count = row.full_message_count - row.focus_message_count;
   const retained_ordinary =
     row.latest_full_message_sequence !== null &&
     row.latest_full_message_sequence !== row.latest_focus_message_sequence;
-  const last = focus ? row.latest_focus_message_sequence : row.latest_full_message_sequence;
+  const last = narrow ? row.latest_focus_message_sequence : row.latest_full_message_sequence;
   return {
     kind: 'turn',
     key,
@@ -265,11 +266,13 @@ export function read_turn(
     started_at_unix_milliseconds: row.started_at_milliseconds,
     ending: row.ending,
     duration_seconds: ended ? Math.max(0, row.ended_at! - row.created_at) : null,
-    // Tool activity stays visible in both lenses. Focus does not draw it inline, but its
+    // Tool activity stays visible in every lens. Focus does not draw it inline, but its
     // turn head counts it and opens onto it.
     tool_call_count: row.tool_call_count,
     folded_message_count:
-      !focus && (ended || is_stopped) ? Math.max(0, ordinary_count - Number(retained_ordinary)) : 0,
+      !narrow && (ended || is_stopped)
+        ? Math.max(0, ordinary_count - Number(retained_ordinary))
+        : 0,
     latest_message_key: last === null ? null : `e${last}`,
     is_latest: latest === key,
   };
@@ -410,6 +413,7 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
     all.findLast((row) => row.row_kind === 'prompt' || row.row_kind === 'agent_turn_started'),
     all.findLast((row) => event_has_rest_text(row.payload)),
     all.findLast((row) => row.effect.focus_visible && event_has_rest_text(row.payload)),
+    all.findLast((row) => row.effect.team_visible && event_has_rest_text(row.payload)),
     all.findLast((row) => row.row_kind !== 'token_usage'),
   ]);
   const rows = new Map<number, RowRecord>();

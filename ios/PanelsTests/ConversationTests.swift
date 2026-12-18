@@ -219,6 +219,14 @@ import UniformTypeIdentifiers
         reopened.selectConversation("first")
         reopened.restore(owner: .chief, api: api, recoverConversationID: false)
         XCTAssertEqual(reopened.lens, .full)
+
+        // A home that has not said it serves Team (an older home) is never asked for it.
+        XCTAssertEqual(reopened.lenses, [.focus, .full])
+        reopened.selectLens(.team)
+        let older = ConversationModel()
+        older.selectConversation("first")
+        older.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(older.lens, .focus)
     }
 
     func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {
@@ -600,11 +608,12 @@ import UniformTypeIdentifiers
         let service = ConversationStub(fate: "started")
         func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
             model.lens = lens
-            if lens == .focus { XCTAssertTrue(model.rows.isEmpty, "Full must not leak through while Focus loads") }
+            if lens != .full { XCTAssertTrue(model.rows.isEmpty, "A wider stop must not leak through while a narrower one loads") }
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 44]
+                "coverage": ["through_sequence": 44],
+                "supported_lenses": ["focus", "team", "full"]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
             model.beginTail()
@@ -614,6 +623,13 @@ import UniformTypeIdentifiers
         }
         _ = try await open(.full)
         XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
+        XCTAssertEqual(model.lenses, [.focus, .team, .full], "The snapshot names the stops the switch offers")
+        // Team keeps every row the server sends: messages between agents and this agent's proposals.
+        let team = try await open(.team)
+        XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key),
+                       team.page.items.filter { $0.kind == "row" }.map(\.key))
+        XCTAssertEqual(model.rows.filter { $0.body?.kind.hasPrefix("proposal_") == true }.map(\.text),
+                       ["Proposed What Changes", "Sent back Brief"])
         let focus = try await open(.focus)
         let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)

@@ -120,10 +120,11 @@ struct ConversationScreen: View {
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     // The lens is always in sight, as beside the desktop's message box: Focus
-                    // hides the agent's working replies, and the reader can see that it does.
+                    // hides the agent's working replies, Team adds what passed between agents,
+                    // and the reader can see which stop is on.
                     ToolbarItem(placement: .principal) {
                         Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                            ForEach(ConversationLens.allCases, id: \.self) { lens in
+                            ForEach(model.lenses, id: \.self) { lens in
                                 Text(lens.rawValue.capitalized).tag(lens)
                             }
                         }

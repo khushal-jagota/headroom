@@ -12,7 +12,7 @@
 
   let { opener, lens, conversationId }: { opener: ViewWorkerStepOpener; lens: ConversationLens; conversationId: string } = $props();
   let open = $state(false);
-  const decisions = $derived(lens === "focus" ? opener.decisions.filter(decision => decision.in_focus) : opener.decisions);
+  const decisions = $derived(lens !== "full" ? opener.decisions.filter(decision => decision.in_focus) : opener.decisions);
   const brief = $derived(opener.brief.trim());
   const preview = $derived(brief.split("\n", 1)[0] ?? "");
   const briefPieces = $derived<MessagePiece[]>([

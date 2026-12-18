@@ -60,9 +60,9 @@
       return steps;
   });
   const items = $derived.by(() => { const map = everyItem; return [...map.values()].filter(item => {
-      // Focus is focus: no step, no run and no count of them is drawn there. A subagent is
-      // not a step: it stands alone, outside every run, and Focus shows it.
-      if (reader.lens === 'focus' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
+      // Focus is focus, and so is Team: no step, no run and no count of them is drawn there. A
+      // subagent is not a step: it stands alone, outside every run, and both show it.
+      if (reader.lens !== 'full' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
       // The steps of a run of several are drawn in its row's card, not in the thread.
       if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key))) return false;
       if (reader.lens === 'full' || item.kind !== 'row' || item.fold_rule !== 'earlier_message' || item.turn_key === null)
@@ -162,7 +162,7 @@
   type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
   /** The record kinds drawn as one conversation item row (icon · label · preview). A message
    *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
-  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
   /** Whether a message row is the person's own: the same check that draws it as their bubble.
    *  A body too large to arrive with the page is taken to be theirs until it is read, as before.
    *  A refused, uncertain or discarded message can carry no sender; its label decides. */

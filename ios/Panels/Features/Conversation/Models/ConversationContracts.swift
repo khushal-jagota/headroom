@@ -1,12 +1,14 @@
 import Foundation
 
 // Subset of conversation/views/contracts.py, shared with the web projection.
-enum ConversationLens: String, CaseIterable, Sendable { case focus, full }
+enum ConversationLens: String, CaseIterable, Sendable { case focus, team, full }
 struct ConversationSnapshot: Codable, Sendable {
     let page: ConversationPage
     let status: ConversationStatus
     /// The tail's cursor: a following changes frame continues from this sequence.
     var coverage: ConversationCoverage? = nil
+    /// The stops this home serves. A home older than Team sends none: it serves Focus and Full.
+    var supportedLenses: [String]? = nil
 }
 struct ConversationCoverage: Codable, Equatable, Sendable { let throughSequence: Int }
 struct ConversationPage: Codable, Sendable {
@@ -153,6 +155,10 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replyText: String? = nil
     var noticeText: String? = nil
     var ticketId: String? = nil
+    /// A proposal this agent filed or decided: the Ticket's title, the field, approve or send_back.
+    var ticketTitle: String? = nil
+    var fieldLabel: String? = nil
+    var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
     var toolKind: String? = nil
@@ -257,6 +263,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
         case "command_reply": return replyText ?? ""
         case "system_notice": return noticeText ?? ""
         case "ticket_created": return title ?? ""
+        case "proposal_filed": return "Proposed " + (fieldLabel ?? "")
+        case "proposal_decided": return (decision == "approve" ? "Approved " : "Sent back ") + (fieldLabel ?? "")
         case "turn_stopped": return "Stopped without a recorded ending"
         case "turn_ended":
             if ending == "failed" { return errorSummary ?? "The turn failed." }

@@ -5,6 +5,7 @@
  * and backlog state agree after a durable write and reload. This bounded synthetic
  * proof uses the existing deterministic conversation adapter and no provider calls.
  */
+import { chooseLens } from './support/conversation.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -146,7 +147,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.reload();
   await expectLifecycleAction('Backlog ticket');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Close the conversation' }).click();

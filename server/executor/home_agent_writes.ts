@@ -44,6 +44,8 @@ import {
   ticket_created_event,
 } from '../tickets/routes.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { proposal_filed_event } from '../tickets/logic/proposal_events.ts';
+import type { ConversationEventPayload } from '../conversation/events.ts';
 import { ticket_json } from '../tickets/views.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
@@ -334,12 +336,20 @@ export class AgentWrites {
     };
     const options = { identity, published };
     const chat = context.conversationId;
+    // The chat keeps a row for a Ticket it created and a proposal it filed.
+    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
+      if (write.operation === 'ticket.create') return ticket_created_event(result);
+      return proposal_filed_event(
+        read_ticket(tx, result.id as string),
+        result.filed_stage as string,
+      );
+    };
     const receipt =
-      write.operation === 'ticket.create' &&
+      (write.operation === 'ticket.create' || write.operation === 'ticket.propose') &&
       chat !== null &&
       this.conversations.record_events_transaction
         ? await this.conversations.record_events_transaction(chat, (tx) => {
-            // A replayed submission is not fresh, so the chat records the Ticket once.
+            // A replayed submission is not fresh, so the chat records it once.
             const [receipt, fresh] = this.store.accept_in_transaction(
               tx,
               envelope,
@@ -349,7 +359,7 @@ export class AgentWrites {
             );
             return {
               value: receipt,
-              payloads: fresh ? [ticket_created_event(receipt.result as Json)] : [],
+              payloads: fresh ? [kept(tx, receipt.result as Json)] : [],
             };
           })
         : this.store.accept(envelope, mutate, now_ms(), options);
