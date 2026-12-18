@@ -661,7 +661,7 @@ test('an agent-started turn owns its work and keeps background task history', ()
 
 // Messages between agents and decisions follow their own Focus rules. No turn line moves:
 // a turn that only agents spoke in keeps its line, and a decision adds none.
-test('decisions split from their Worker brief, and every turn keeps its Focus line', () => {
+test('decisions split from their Worker brief, keep through storage, and every turn keeps its Focus line', () => {
   const chief = { kind: 'chief', id: 'chief' };
   const worker = { kind: 'ticket', id: 'w' };
   const image = {
@@ -771,11 +771,8 @@ test('decisions split from their Worker brief, and every turn keeps its Focus li
       },
     });
   });
-});
-
-// A steer whose delivery is uncertain is sent again later from its stored record. The record
-// must keep the opener's decisions, or the resent opener shows as a plain brief.
-test('an uncertain opener keeps its decisions through storage', () => {
+  // A steer whose delivery is uncertain is sent again later from its stored record. The
+  // record must keep the opener's decisions, or the resent opener shows as a plain brief.
   const values = { ...opener([decision(owner, 'Make it one line.')]), mode: 'steer' };
   for (const kind of ['prompt', 'prompt_delivery_uncertain'] as const) {
     const stored = conversation_event_payload_to_canonical_json(
