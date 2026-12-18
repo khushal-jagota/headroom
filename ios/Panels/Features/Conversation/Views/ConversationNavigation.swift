@@ -118,6 +118,7 @@ struct ConversationScreen: View {
             ConversationSurface(owner: owner, conversationID: conversationID, isPage: true, active: true, open: {},
                                 model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+                .modifier(ConversationBarWithoutEdge())
                 .toolbar {
                     // Focus, Team and Full are in ⋯. Team shows only when this home serves it.
                     ToolbarItem(placement: .topBarTrailing) {
@@ -145,6 +146,54 @@ struct ConversationScreen: View {
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+    }
+}
+
+/// The full conversation's top edge, as in iMessage: messages scroll under the bar and darken
+/// into the page colour, solid behind the status bar and clear just below the bar. The system bar
+/// draws no background, line or edge effect of its own here, so nothing else marks the edge.
+private struct ConversationTopFade<Content: View>: View {
+    @ViewBuilder let content: Content
+    /// How far below the bar, and below anything shown under it, the fade clears.
+    private static var tail: CGFloat { 32 }
+    /// The fade's top is the screen's top; its content starts under the bar.
+    @State private var aboveContent: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        let total = max(aboveContent + contentHeight, 1)
+        let tailStart = (total - Self.tail) / total
+        // Solid behind the status bar and the bar's buttons, and behind a machine label when one
+        // shows; it then clears over the tail, so messages darken away rather than stop at an edge.
+        let solidEnd = contentHeight > Self.tail + 0.5 ? tailStart : aboveContent * 0.6 / total
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, Self.tail)
+            .onGeometryChange(for: CGSize.self) { CGSize(width: $0.frame(in: .global).minY, height: $0.size.height) } action: {
+                aboveContent = max($0.width, 0); contentHeight = $0.height
+            }
+            .background(alignment: .bottom) {
+                LinearGradient(stops: [
+                    .init(color: PanelsTheme.surface, location: 0),
+                    .init(color: PanelsTheme.surface, location: solidEnd),
+                    .init(color: PanelsTheme.surface.opacity(solidEnd == tailStart ? 1 : 0.85), location: tailStart),
+                    .init(color: PanelsTheme.surface.opacity(0), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: total)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+/// The bar keeps only its buttons over the full conversation; the page draws its own top fade.
+private struct ConversationBarWithoutEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarBackground(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        }
     }
 }
 
@@ -306,18 +355,11 @@ private struct ConversationSurface: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             header
-            if isPage, TicketMachine.isExternal(model.machineLocale) {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
-                        PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                    }
-                }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
-            }
             if isPage {
+                // The thread runs to the top of the screen and darkens into the page there.
+                // A Ticket on another machine names it inside that fade, not in a strip above it.
                 ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered)
+                    .safeAreaInset(edge: .top, spacing: 0) { ConversationTopFade { machine } }
             }
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
@@ -331,6 +373,19 @@ private struct ConversationSurface: View {
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private var machine: some View {
+        if TicketMachine.isExternal(model.machineLocale) {
+            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
+                if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                    PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                    PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                }
+            }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                .padding(.horizontal, AgentPageLayout.gutter)
+        }
     }
 
     /// The docked line that opens the full conversation. The full page has no header row.
