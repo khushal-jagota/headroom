@@ -105,6 +105,7 @@ function project(
     labels?: DatasetReading['labels'];
     ranges?: ReadonlySet<'week' | 'month' | 'all'>;
     now?: number;
+    projects?: ReadonlyMap<string, { name: string; colour: number }>;
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -125,6 +126,7 @@ function project(
     first_date: options.first === null ? null : (options.first ?? '2026-10-28'),
     last_date: options.last ?? '2026-10-29',
     ranges: options.ranges,
+    projects: options.projects,
   });
 }
 const selected = (projection: CategoryChartProjection, id = 'all') =>
@@ -907,4 +909,47 @@ test('weekly report periods start on their own Wednesday, including the first Al
       expect(recent.summary.date).toBe('2026-10-14');
     }
   }
+});
+
+// Distinct risk: a chart split by project must paint each project in its own colour and name
+// it, matching codes by exact project id only; any other split, or a grouped bar, is unchanged.
+test('a chart split by project names and colours each project by exact id, other codes grey', () => {
+  const projects = new Map([
+    ['project_panels', { name: 'Panels', colour: 1 }],
+    ['project_wren', { name: 'Wren', colour: 9 }],
+  ]);
+  const by_project: Dataset = { ...dataset(), dimensions: [{ name: 'project', label: 'Project' }] };
+  const rows = ['project_panels', 'project_wren', 'panels', 'tools-repo'].map(
+    (code, index): DatasetRow => ({
+      dimensions: { project: code },
+      values: { n: index + 1, d: 1 },
+    }),
+  );
+  const chart = (group_by: string, stacked = true): ChartBlock => {
+    const base = dataset_chart();
+    return { ...base, stacked, binding: { ...base.binding!, group_by } } as ChartBlock;
+  };
+  const read = (block: ChartBlock, definition: Dataset) =>
+    project(block, [result('2026-10-29', rows)], { definition, projects });
+  const split = read(chart('project'), by_project);
+  expect(split.split_by_project).toBe(true);
+  expect(
+    selected(split, 'week').series.map((item) => [item.key, item.label, item.project_colour]),
+  ).toEqual([
+    ['category:"panels"', 'panels', null],
+    ['category:"project_panels"', 'Panels', 1],
+    ['category:"project_wren"', 'Wren', 9],
+    ['category:"tools-repo"', 'tools-repo', null],
+  ]);
+  // The same codes under another dimension name, or as a grouped bar, take no project colour.
+  const other: Dataset = { ...dataset(), dimensions: [{ name: 'repo', label: 'Repo' }] };
+  const renamed = rows.map((row) => ({ ...row, dimensions: { repo: row.dimensions.project! } }));
+  const plain = project(chart('repo'), [result('2026-10-29', renamed)], {
+    definition: other,
+    projects,
+  });
+  expect(plain.split_by_project).toBeUndefined();
+  expect(selected(plain, 'week').series.every((item) => !('project_colour' in item))).toBe(true);
+  const grouped = read(chart('project', false), by_project);
+  expect(grouped.split_by_project).toBeUndefined();
 });

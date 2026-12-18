@@ -98,8 +98,12 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
   intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
 - **Seam colour is the place's project.** A Manager's page takes its project's colour, a Ticket its
-  Manager's project, the Chief of Staff its own yellow, and Review the needs-you accent. Projects
-  take the seven `--seam-project-*` colours in the order they were made; the eighth starts again.
+  Manager's project, the Chief of Staff its own yellow, and Review the needs-you accent.
+- **A project has one colour everywhere.** The server numbers each project's colour: the next of
+  the sixteen `--seam-project-*` colours in the order projects were made, starting again only past
+  the last. The gutter, the sidebar mark and the charts all paint a mix of that one colour. A chart
+  split by project paints each part in its project's colour and needs no key; pressing a bar names
+  the parts.
 - **One solid colour.** The tint that stays (`--seam-tint`) and the glow round a hovered sidebar
   card (`--seam-hover-mix`) are each the colour mixed into the ground. A layer on top replaces the
   colour beneath it, so the frame never shows a muddy third colour.

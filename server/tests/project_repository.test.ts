@@ -4,7 +4,7 @@
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
-import { createProject, readProject, updateProject } from '../projects/data/index.ts';
+import { createProject, listProjects, readProject, updateProject } from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -42,6 +42,33 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   );
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
+});
+
+// Distinct risk: every screen paints the colour number the server reads out. It must follow the
+// order projects were made (ties by id), so adding or renaming one never moves another's colour,
+// and repeat only past the sixteenth.
+test('a project colour follows creation order, ties by id, never moves, and repeats past sixteen', () => {
+  const database = fixture();
+  // The fixture's own projects were made earlier and hold the first colours.
+  const earlier = database.read((sql) => listProjects(sql)).length;
+  const make = (name: string, at: number) =>
+    database.write((tx) => createProject(tx, { name, summary: '' }, at)).id;
+  // Made out of name order; two share a second, so their ids break the tie.
+  const names = ['Zulu', 'Bravo', 'Alpha', ...Array.from({ length: 14 }, (_, i) => `P${i + 10}`)];
+  const ids = names.map((name, index) => make(name, now + (index < 2 ? 0 : index)));
+  const colour = () =>
+    new Map(database.read((sql) => listProjects(sql)).map((p) => [p.id, p.colour]));
+  // project_bravo < project_zulu at the same second, so Bravo is first.
+  expect(ids.map((id) => colour().get(id))).toEqual(
+    [2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(
+      (place) => ((place + earlier - 1) % 16) + 1,
+    ),
+  );
+  const before = colour();
+  database.write((tx) => updateProject(tx, ids[2]!, { name: 'Aardvark' }, now + 100));
+  make('Late', now + 200);
+  for (const [id, value] of before) expect(colour().get(id)).toBe(value);
+  expect(database.read((sql) => readProject(sql, ids[0]!)).colour).toBe(before.get(ids[0]!));
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {

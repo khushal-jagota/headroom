@@ -59,6 +59,8 @@ export interface ChartSeries {
   dashed?: boolean;
   name: string;
   points: Array<ChartPoint>;
+  /** Read from a chart split by project (CategoryChartSeries.project_colour), never authored. */
+  project_colour?: number | null;
 }
 
 export interface ChartRange {
@@ -435,6 +437,11 @@ export interface CategoryChartSeries {
   label: string;
   points: Array<CategoryChartPoint>;
   summary: CategoryChartValue | null;
+  /**
+   * Set only on a chart split by project: the colour of the project whose id is this series'
+   * code (1 to 16, the project's own colour), or null when the code names no project.
+   */
+  project_colour?: number | null;
 }
 
 export interface CategoryPointSummary {
@@ -471,6 +478,11 @@ export interface CategoryChartProjection {
   ranges: Array<CategoryChartRange>;
   dataset_results: Array<DatasetResult>;
   measure_values: Array<MeasureValue>;
+  /**
+   * Present on a chart whose dataset is split by a dimension named `project` or `project_id`.
+   * Each series is then one project, painted in that project's colour, and needs no key.
+   */
+  split_by_project?: true;
 }
 
 export interface DatasetResult {

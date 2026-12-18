@@ -16,7 +16,13 @@ import {
   QueryIntegerError,
   scalarQueries,
 } from '../list_reads/http.ts';
-import { createProject, listProjects, readProject, updateProject } from './data/index.ts';
+import {
+  createProject,
+  listProjects,
+  PROJECTS_WITH_COLOURS,
+  readProject,
+  updateProject,
+} from './data/index.ts';
 import { bodyString, nullableString } from './logic/index.ts';
 import type { CreateProjectBody, UpdateProjectBody } from './contracts.ts';
 
@@ -53,8 +59,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           return { projects: listProjects(sql) };
         }
         const page = checkPage({ limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 });
-        const rows = sql.all<{ id: string; name: string }>(
-          'SELECT id, name FROM projects ORDER BY lower(name), id',
+        const rows = sql.all<{ id: string; name: string; colour: number }>(
+          `SELECT id, name, colour FROM (${PROJECTS_WITH_COLOURS}) ORDER BY lower(name), id`,
         );
         const projects = rows.slice(page.offset, page.offset + page.limit);
         return { projects, page: pageFacts(rows.length, projects.length, page) };

@@ -13,7 +13,8 @@ import { seriesColor } from './indicators';
 export const comparisonColor = seriesColor;
 
 Chart.register(...registerables);
-// Clip each stack as a whole, so even a thin or zero top segment leaves a round cap.
+// Clip each stack as a whole, so a stacked column reads as one bar: one outer shape, the corners
+// round only at its top, and its segments meet edge to edge.
 Chart.register({
   id: 'columnCaps',
   beforeDatasetDraw(chart, args) {
@@ -37,8 +38,10 @@ Chart.register({
     ctx.save(); ctx.beginPath();
     columns.forEach(c => {
       const up = c.zero - c.top, down = c.bottom - c.zero;
-      if (up > 0) { const r = Math.min(radius, c.width / 2, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
-      if (down > 0) { const r = Math.min(radius, c.width / 2, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
+      // One shape per column: the radius stays small beside the bar's width, so a narrow column
+      // never wears a round cap on a square pile.
+      if (up > 0) { const r = Math.min(radius, c.width / 4, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
+      if (down > 0) { const r = Math.min(radius, c.width / 4, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
     });
     ctx.clip();
   },
@@ -181,8 +184,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   // The key stands above the plot, under the title, so it is read before the bars and is
   // never the part a scrolled card leaves below the fold.
   return <>
-    {/* A stacked chart always names its parts. */}
-    {(showLegend || block.stacked) && <SeriesLegend series={entries} inset={legendInset} />}
+    {/* A stacked chart names its parts, unless they are projects: their colours name them. */}
+    {(showLegend || (block.stacked && !(projection?.kind === 'category' && projection.split_by_project))) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
     {/* A page chart's bars stand as tall as a line chart's plot and date axis together

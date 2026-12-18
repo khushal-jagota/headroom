@@ -28,6 +28,7 @@ import type { Dataset, DatasetReportsEvery } from '../datasets/contracts.ts';
 import { check_demand_count, chart_actual_value } from './logic/reading_assembly.ts';
 import { read_chart_evaluation } from './reading_assembly.ts';
 import { MAX_PROJECTED_CHART_DATES, MAX_DEMANDED_MEASURE_DATES } from './configuration.ts';
+import { PROJECTS_WITH_COLOURS } from '../projects/data/index.ts';
 export interface ReadOptions {
   first_date?: string | null;
   last_date?: string | null;
@@ -206,6 +207,13 @@ export function category_projections(
     for (const item of reading.sources) health.set(item.source_id, item);
   }
   const projections: Record<string, CategoryChartProjection> = Object.create(null);
+  const projects = new Map(
+    sql
+      .all<{ id: string; name: string; colour: number }>(
+        `SELECT id, name, colour FROM (${PROJECTS_WITH_COLOURS})`,
+      )
+      .map((item) => [item.id, { name: item.name, colour: item.colour }]),
+  );
   for (const [chart, earliest] of selected) {
     const binding = chart.binding!;
     if (binding.kind === 'dataset')
@@ -214,6 +222,7 @@ export function category_projections(
         earliest_date: earliest,
         ...options,
         ranges: only(options, chart),
+        projects,
       });
     else {
       const identifiers = new Set(binding.inputs.map((item) => item.measure_id));

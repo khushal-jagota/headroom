@@ -3,7 +3,7 @@ import koffi from 'koffi';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { CreateProjectBody, Project, UpdateProjectBody } from '../contracts.ts';
-import { projectIdForName, resolveProjectRepository } from '../logic/index.ts';
+import { PROJECT_COLOURS, projectIdForName, resolveProjectRepository } from '../logic/index.ts';
 
 const libc = koffi.load(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6');
 const passwordEntry = koffi.struct('CatalogPasswordEntry', {
@@ -26,11 +26,17 @@ function accountHome(name: string): string | undefined {
 
 const COLUMNS =
   'id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at';
+/**
+ * Every project with its colour: the next colour in the order projects were made (ties by
+ * id), so a new project never moves another's. Past the last colour the list starts again.
+ * Worked out on each read, so nothing is stored. Every screen paints this one number.
+ */
+export const PROJECTS_WITH_COLOURS = `SELECT ${COLUMNS}, (ROW_NUMBER() OVER (ORDER BY created_at, id) - 1) % ${PROJECT_COLOURS} + 1 AS colour FROM projects`;
 export function listProjects(sql: ReadSql): Project[] {
-  return sql.all<Project>(`SELECT ${COLUMNS} FROM projects ORDER BY lower(name), id`);
+  return sql.all<Project>(`SELECT * FROM (${PROJECTS_WITH_COLOURS}) ORDER BY lower(name), id`);
 }
 export function readProject(sql: ReadSql, id: string): Project {
-  const project = sql.get<Project>(`SELECT ${COLUMNS} FROM projects WHERE id = ?`, [id]);
+  const project = sql.get<Project>(`SELECT * FROM (${PROJECTS_WITH_COLOURS}) WHERE id = ?`, [id]);
   if (!project) throw new PlannerError('validation', 'invalid project_id', { project_id: id });
   return project;
 }

@@ -1,5 +1,8 @@
 import { PlannerError } from '../../core/contracts.ts';
 
+/** The number of project colours (--seam-project-1 to --seam-project-16 in assets/tokens.css). */
+export const PROJECT_COLOURS = 16;
+
 export function projectIdForName(name: string): string {
   const slug = name
     .trim()
