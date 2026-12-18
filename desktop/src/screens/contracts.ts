@@ -37,6 +37,8 @@ export type ScreenFailure =
   | { event: 'render-process-gone'; reason: string }
   | { event: 'timeout'; reason: 'panelsReady' };
 
+export type ScreenAction = 'select' | 'reload' | 'navigate';
+
 export interface ScreenPresentation {
   root: string;
   appSha: string | null;

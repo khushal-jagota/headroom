@@ -35,7 +35,7 @@ The server names the digest of its installed screens and serves that exact copy.
 
 The app keeps the current and previous copies, plus the bundled baseline. If new screens fail to start, the app rejects that copy and returns to the previous copy or baseline. The native menu can retry a rejected copy through the same verification and bridge gate. The baseline also supports first setup without a network connection. Old copies are removed after they are no longer needed. An older server gets a shell-owned “This server needs an update” page. Its update press uses the server API.
 
-After startup, the app records a workspace failure in its local log and reopens the last screen once with the same copy. If the renderer stops, the app uses a new one. If the workspace still fails to open, the app waits for Try again.
+After startup, the app records a workspace failure in its local log and reopens the last screen once with the same copy. If the renderer stops, the app uses a new one. If the workspace fails to open or fails again soon after it opens, the app waits for Try again.
 
 Screen trust stays with the selected server and its connection, as for the owner’s record and API access. A signed manifest is a later step if the native bridge gains more power. No release on GitHub is needed for screen delivery.
 

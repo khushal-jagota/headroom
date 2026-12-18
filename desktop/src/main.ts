@@ -18,8 +18,6 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron';
 import { join } from 'node:path';
-import { appendFileSync, mkdirSync } from 'node:fs';
-import type { ScreenFailure } from './screens/contracts';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
@@ -51,7 +49,8 @@ import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
-import { SCREEN_CHECK_INTERVAL_MS, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS } from './screens/configuration';
+import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
+import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // Tests give each run its own data folder, so runs share no stored address or window place.
@@ -122,7 +121,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   rememberWindowPlace(window);
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
-  observeScreenStart(window);
+  observeScreenStart(window, screens, app.getPath('logs'));
   sendWindowState(window);
   window.on('closed', () => {
     if (mainWindow === window) {
@@ -381,78 +380,6 @@ function answerBridgeCalls(): void {
   });
 }
 
-/** A passive marker proves that the main document mounted the screens, not just HTML. */
-function isScreensDocument(address: string): boolean {
-  if (!address) return false;
-  try {
-    const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
-  } catch { return false; }
-}
-
-// Keep native evidence even when the next document opens successfully.
-// Do not include the route, server address or artifact contents.
-function logScreenFailure(failure: ScreenFailure): void {
-  try {
-    const folder = app.getPath('logs');
-    mkdirSync(folder, { recursive: true });
-    const record = { at: new Date().toISOString(), ...failure, startupPending: screens.store.pending, reopening: screens.reopening };
-    appendFileSync(join(folder, 'screen-failures.jsonl'), JSON.stringify(record) + '\n');
-  } catch (error) {
-    console.warn('Desktop screen failure log:', error);
-  }
-}
-
-function observeScreenStart(window: BrowserWindow): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  let navigation = 0;
-  const clear = () => {
-    if (timer) clearTimeout(timer);
-    if (watchdog) clearTimeout(watchdog);
-    timer = undefined;
-    watchdog = undefined;
-    navigation++;
-  };
-  const failed = (failure: ScreenFailure) => {
-    clear();
-    logScreenFailure(failure);
-    screens.failed();
-  };
-  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
-    if (!mainFrame || inPlace) return;
-    clear();
-    if (!screens?.awaitingReady || !isScreensDocument(url)) return;
-    const token = navigation;
-    watchdog = setTimeout(() => {
-      if (token === navigation && screens.awaitingReady && !window.isDestroyed()) {
-        failed({ event: 'timeout', reason: 'panelsReady' });
-      }
-    }, SCREEN_START_TIMEOUT_MS);
-  });
-  window.webContents.on('did-finish-load', () => {
-    if (!screens?.awaitingReady || !isScreensDocument(window.webContents.getURL())) return;
-    const token = navigation;
-    const poll = async (): Promise<void> => {
-      if (window.isDestroyed() || token !== navigation || !screens.awaitingReady) return;
-      try {
-        const ready = await window.webContents.executeJavaScript('document.documentElement.dataset.panelsReady === "true"');
-        if (token !== navigation) return;
-        if (ready) { clear(); screens.ready(); return; }
-      } catch { /* A navigation can replace this document during the read. */ }
-      if (token === navigation) timer = setTimeout(() => { void poll(); }, SCREEN_READY_POLL_MS);
-    };
-    void poll();
-  });
-  window.webContents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
-    if (mainFrame && code !== -3 && isScreensDocument(url)) failed({ event: 'did-fail-load', code });
-  });
-  window.webContents.on('render-process-gone', (_event, details) => {
-    if (isScreensDocument(window.webContents.getURL())) failed({ event: 'render-process-gone', reason: details.reason });
-  });
-  window.on('closed', clear);
-}
-
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change Server…',
@@ -552,18 +479,18 @@ void app.whenReady().then(async () => {
       return forward(new Request(url, { signal }), url);
     },
     requireBridgeVersion: (required) => shellUpdates?.requireBridgeVersion(required) ?? Promise.resolve(required <= DESKTOP_BRIDGE_VERSION),
-    present: (value, reload) => {
+    present: (value, action) => {
       selectScreenPresentation(value);
       recoveryUrl = value.screenRecovery === 'workspace' ? SCREEN_RECOVERY_URL + '?workspace'
         : value.screenRecovery === 'update' ? SCREEN_RECOVERY_URL : null;
-      if (!reload || !mainWindow) return;
+      if (action === 'select' || !mainWindow) return;
       const window = mainWindow;
       const url = window.webContents.getURL();
       const host = new URL(url || ADDRESS_PAGE_URL).host;
       if (![SCREENS_HOST, SCREEN_RECOVERY_HOST].includes(host)) return;
       if (recoveryUrl) {
         openWindow(recoveryUrl);
-      } else if (host === SCREEN_RECOVERY_HOST || window.webContents.isCrashed() || (screens.reopening && url !== lastScreenUrl())) {
+      } else if (action === 'navigate' || host === SCREEN_RECOVERY_HOST || (screens.reopening && url !== lastScreenUrl())) {
         // Navigate back to the saved route. After an exit Electron starts a new renderer.
         openWindow(lastScreenUrl());
       } else {
