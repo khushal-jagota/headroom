@@ -12,11 +12,12 @@ enum ReviewActivityTone {
 
 /// The count rolls when it changes. Nothing else on the card moves.
 private struct RollingCount: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
     var body: some View {
         Text("\(count)")
             .contentTransition(.numericText(value: Double(count)))
-            .animation(.spring(duration: 0.42, bounce: 0.3), value: count)
+            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: count)
     }
 }
 

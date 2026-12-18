@@ -60,16 +60,32 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(sidebar.offset, width)
 
         sidebar.hide(reduceMotion: false)
-        // The first frame shows 0.2 s after the choice, longer than the whole 0.15 s close.
-        let late = CACurrentMediaTime() + 0.2
+        // The first frame arrives after an entire frame spring could have played.
+        let late = opened + 2
         sidebar.step(late, frame: frame)
         XCTAssertGreaterThan(sidebar.offset, width * 0.9, "A late first frame skipped the close to its end")
         sidebar.step(late + 0.075, frame: frame)
         XCTAssertGreaterThan(sidebar.offset, 0, "The close ended before its duration")
         XCTAssertLessThan(sidebar.offset, width, "The close did not move")
-        sidebar.step(late + 0.2, frame: frame)
+        sidebar.step(late + 1, frame: frame)
         XCTAssertEqual(sidebar.offset, 0)
         XCTAssertFalse(sidebar.shown, "The Sidebar stayed on screen after its close")
+    }
+
+    @MainActor func testClosingMidSlideCarriesTheOpeningSpeed() {
+        let sidebar = SidebarPresentation()
+        defer { sidebar.reset() }
+        let frame = 1.0 / 60
+        sidebar.show(width: width, reduceMotion: false)
+        sidebar.step(0, frame: frame)
+        sidebar.step(0.05, frame: frame)
+        let position = sidebar.offset
+        sidebar.hide(reduceMotion: false)
+        XCTAssertEqual(sidebar.offset, position)
+        sidebar.step(0.05 + frame, frame: frame)
+        XCTAssertGreaterThan(sidebar.offset, position, "The panel dropped its speed on reversal")
+        sidebar.step(1, frame: frame)
+        XCTAssertFalse(sidebar.shown)
     }
 
     // MARK: Card close

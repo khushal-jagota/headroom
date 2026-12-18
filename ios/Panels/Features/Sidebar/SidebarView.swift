@@ -91,7 +91,7 @@ struct SidebarView: View {
         // replaces another; the box follows with the same motion.
         .onChange(of: cardHeight) { _, height in
             guard drawer != nil else { return }
-            withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { boxHeight = height }
+            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = height }
         }
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
@@ -110,7 +110,7 @@ struct SidebarView: View {
             drawer = nil
             closes += 1
             let close = closes
-            withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion, completionCriteria: .logicallyComplete) {
+            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation, completionCriteria: .logicallyComplete) {
                 boxHeight = 0
             } completion: { if drawer == nil, closes == close { shown = nil } }
         } else {
@@ -118,7 +118,7 @@ struct SidebarView: View {
             // A card still in the box, open or closing, keeps its height until the new card
             // measures itself, so the box heads back to it; a new height then moves it on.
             if shown != nil {
-                withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { boxHeight = cardHeight }
+                withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = cardHeight }
             }
             shown = next
         }
@@ -297,8 +297,6 @@ private enum SidebarBottomMetrics {
     static let row: CGFloat = 44
     /// How deep the list's fade grows over its last stretch of travel.
     static let fade: CGFloat = 24
-    /// The desktop's slow motion: 240 ms on its ease.
-    static let motion = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.24)
 }
 
 /// Usage in the card above the row, as the desktop's card shows it: each account by its mark,
@@ -488,7 +486,7 @@ private struct UsageBarSweep: View {
         .opacity(reduceMotion ? 0 : 1)
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: 1.2).repeatForever(autoreverses: false)) { travelled = true }
+            withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { travelled = true }
         }
     }
 }

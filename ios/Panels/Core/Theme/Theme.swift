@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Mirrors assets/tokens.css. Typography uses Dynamic Type; motion never bounces.
+/// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
 enum PanelsTheme {
     static let surface = Color(hex: 0x151515)
     static let raised = Color(hex: 0x1c1c1c)
@@ -56,9 +56,6 @@ enum PanelsTheme {
             switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
         }
         enum Rail {
-            enum Motion {
-                static let space = 0.34
-            }
             static let inset: CGFloat = 8
             static let gap: CGFloat = 8
             static let padding: CGFloat = 4
@@ -106,10 +103,6 @@ enum PanelsTheme {
         static let ring: CGFloat = 12
         static let radius: CGFloat = 12
         static let innerRadius: CGFloat = 8
-        /// --cv-dur-expand with --cv-ease-out.
-        static let expandSeconds = 0.22
-        static let expand = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: expandSeconds)
-        static let fast = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.12)
     }
     static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
@@ -169,14 +162,6 @@ enum PanelsTheme {
     }
     enum Motion {
         static let loopSpin = 0.9
-        static let exit = 0.12
-        static let fast = 0.09
-        static let base = 0.15
-        static let slow = 0.24
-        static let enter = 0.32
-        static let fade = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: base)
-        static let entrance = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: enter)
-        static let disclosure = Animation.smooth(duration: slow, extraBounce: 0)
     }
 }
 
@@ -414,48 +399,8 @@ extension PanelsTheme {
         static let ringWidth: CGFloat = 12
         static let activeRingWidth: CGFloat = 16
         static let ringSize: CGFloat = 200
-        static let barDuration = 0.6
-        static let gaugeReveal = 0.768
-        static let lineReveal = 0.84
-        static let standardDuration = 0.24
-        static let instantDuration = 0.12
         static let checkedHold = 0.72
-        static let itemCollapse = 0.28
-        static let panelCollapse = 0.26
-        static let bodyCollapse = 0.32
-        static let completedCollapse = 0.24
-        static let summaryEnterDuration = 0.22
-        static let headingExitDuration = 0.15
-        static let countExitDuration = 0.14
-        static let chevronDuration = 0.15
-        static let smoothDuration = 0.4
-        static let pressDuration = 0.11
         static let tickDelay = 0.05
-        static let tickDuration = 0.15
-        /// Motion's `visualDuration` springs, written as the stiffness and damping Motion derives
-        /// from them (`motion-dom` spring generator): root = 2π / (visualDuration × 1.2).
-        static func visualSpring(_ visualDuration: Double, bounce: Double = 0) -> Animation {
-            let root = 2 * Double.pi / (visualDuration * 1.2)
-            return .interpolatingSpring(mass: 1, stiffness: root * root, damping: 2 * (1 - bounce) * root)
-        }
-        static let snappy = visualSpring(0.26)
-        static let smooth = visualSpring(smoothDuration)
-        static let morph = visualSpring(0.42)
-        /// A gauge's first fill: the smooth spring stretched to the reveal duration.
-        static let gaugeRevealSpring = visualSpring(gaugeReveal)
-        static let disclosure = Animation.interpolatingSpring(mass: 1, stiffness: 280, damping: 34)
-        static let standard = Animation.timingCurve(0.22, 1, 0.36, 1, duration: standardDuration)
-        /// Motion's tween default when a transition names only a duration.
-        static func easeInOut(_ duration: Double) -> Animation { .timingCurve(0.42, 0, 0.58, 1, duration: duration) }
-        static func standardEase(_ duration: Double) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: duration) }
-        static func enter(_ duration: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: duration) }
-        /// The app curve in assets/tokens.css (`--motion-ease`).
-        static func appEase(_ duration: Double) -> Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: duration) }
-        /// Svelte's `cubicOut`, used by the checklist's grow and fly transitions.
-        static func cubicOut(_ duration: Double) -> Animation { Animation(PageCubicOut(duration: duration)) }
-        /// Chart.js `easeInOutCubic`, the read-only bar chart's 0.6 s update.
-        static let bars = Animation(PageCubicInOut(duration: barDuration))
-        static let reveal = Animation.timingCurve(0.65, 0, 0.35, 1, duration: lineReveal)
         static func tone(_ name: String) -> Color {
             switch name { case "good": PanelsTheme.success; case "bad": PanelsTheme.error; case "attention": attention; case "info": PanelsTheme.accent; default: PanelsTheme.muted }
         }

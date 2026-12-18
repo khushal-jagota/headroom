@@ -196,14 +196,14 @@ struct PagePlot: View {
                 if keys.contains("target") {
                     let target = samples("target")
                     PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
-                        .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
+                        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
                         // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
-                        .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: active)
+                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -219,7 +219,7 @@ struct PagePlot: View {
     }
     private func reveal() {
         guard !revealed else { return }
-        withAnimation(reduceMotion ? nil : block.kind == "bar" ? PanelsTheme.PageKit.bars : PanelsTheme.PageKit.reveal) { revealed = true }
+        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { revealed = true }
     }
     private var grid: some View {
         GeometryReader { geometry in
@@ -288,7 +288,7 @@ struct PagePlot: View {
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
-                .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
+                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
                 .overlay {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
@@ -356,7 +356,7 @@ struct PagePlot: View {
     @ViewBuilder private var legendItems: some View {
         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
             Button {
-                withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.smooth) {
+                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
                     if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) }
                 }
             } label: {

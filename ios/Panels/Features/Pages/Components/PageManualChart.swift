@@ -73,10 +73,10 @@ struct PageManualChart: View {
         VStack(alignment: .leading, spacing: 0) {
             if supporting {
                 Button {
-                    withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.disclosure) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
+                    withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsTheme.PageKit.standard, value: preference.expanded) }
+                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsSpring.state.animation, value: preference.expanded) }
                         PageManualCounter(block: block, value: current, size: 28, unit: true).allowsHitTesting(false)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, current)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
@@ -194,7 +194,7 @@ struct PageManualFailure: View {
 }
 
 /// The web's manual daily bars (manual-measurements.tsx): bars against a scale from
-/// zero to the largest reading or target, each changing height and colour over 0.24 s.
+/// zero to the largest reading or target, with height and colour on the move spring.
 struct PageManualBars: View {
     let block: PageJSON
     let data: [PageChartDatum]
@@ -294,8 +294,8 @@ struct PageManualBars: View {
                     .opacity(1)
                     .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(PanelsTheme.text, lineWidth: 2).padding(-4) } }
                     .offset(y: -(min(0, value ?? 0) - minimum) / span * plot)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration), value: value)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration), value: span)
+                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: value)
+                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: span)
                 }.frame(height: plot).padding(.horizontal, 4)
                 Text(datum.id == today ? "Today" : PagePresentation.date(datum.id).split(separator: " ").last.map(String.init) ?? datum.label)
                     .font(.system(size: 11)).foregroundStyle(picked ? PanelsTheme.strong : PanelsTheme.faint).frame(height: 24)
@@ -328,7 +328,7 @@ struct PageManualBars: View {
 }
 
 /// The web's cumulative ring (GaugeVisual, `.radial`): the fill runs along the dial on
-/// the smooth spring, changing colour with it, around the inline value.
+/// the move spring, changing colour with it, around the inline value.
 private struct PageManualGauge: View {
     let block: PageJSON
     let editor: PageManualEditor
@@ -348,8 +348,8 @@ private struct PageManualGauge: View {
                 PageGaugeArcShape().trim(from: 0, to: max(0, min(1, fraction)))
                     .stroke(PageManualBars.toneColor(block, current, target), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                     .opacity(current == nil || target == nil || fraction <= 0 ? 0 : 1)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: fraction)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
+                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: fraction)
+                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
                 VStack(spacing: 4) {
                     Group {
                         if preview { PageManualCounter(block: block, value: current, size: 40) }

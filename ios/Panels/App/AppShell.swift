@@ -198,7 +198,8 @@ struct AppShell: View {
             // Building the page holds the main thread, so its reads start here, at the choice,
             // and the page switch waits until they are on their way.
             let opened = openReads(next)
-            if let close = SidebarCardClose.start(panelOffset: sidebar.offset, dim: sidebar.progress(width: sidebarWidth),
+            if let close = SidebarCardClose.start(panelOffset: sidebar.offset, velocity: sidebar.slideVelocity,
+                                                  dim: sidebar.progress(width: sidebarWidth),
                                                   ready: { opened.allSatisfy(\.started) },
                                                   switchPage: { if store.baseURL == server { arrive(); showDestination(next) } },
                                                   end: { opened.forEach { $0.release() }; arrivals -= 1; if arrivals == 0 { cardClose = nil } }) {

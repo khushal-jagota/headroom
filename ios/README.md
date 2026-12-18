@@ -453,6 +453,18 @@ For this delivery, all simulator testing and Gemini motion review were deferred.
 unit tests, and decoding eight read-only endpoint snapshots. No iOS interaction,
 motion, or physical haptic behavior is claimed as verified.
 
+## Motion
+
+The iPhone app, Share extension and Live Activity share the four springs in
+[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). SwiftUI takes the duration
+and bounce from [the web definitions](../web/src/lib/motion/springs.ts).
+The [motion test](../web/tests/motion.test.ts) checks both copies of each pair.
+UIKit takes its physical parameters from the same SwiftUI springs.
+
+Small changes use state. Content, charts, the composer and Review cards use move.
+The sidebar and its cards use frame. Only frame bounces. Broad fades use colour.
+Native navigation keeps its system transitions. Spinners keep their own rhythm.
+
 ## Sidebar
 
 The Sidebar slides over the current page. It opens from the Sidebar button at the
@@ -466,11 +478,11 @@ finger moves the panel 1:1, and past fully open it stretches with resistance. A
 mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
-continues at the finger's speed and stops without a bounce. The button, a tap and
-a choice use the 0.22 s open and 0.15 s close curves. Each motion starts its clock on
+continues at the finger's speed on the frame spring. The button, a tap and a
+choice use the same spring. Each motion starts its clock on
 its first drawn frame, so a late frame plays the whole motion and does not skip to its
 end. The panel stays on screen until it has slid away, and a finger can catch it on the
-way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15 s.
+way. With Reduce Motion, drags still follow the finger; other sidebar moves use a short fade.
 
 A choice that opens another page closes in a different way (`SidebarCardClose`). The
 offset engine draws on the main thread, and a new page holds the main thread while it
@@ -499,7 +511,7 @@ more of it is below. The row has two cards. The Review card reads "341 to review
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
 other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
 open one card above the row, as the desktop does: a full-width box grows upward to the card's
-height over 240 ms, the card rises with it from behind the row, and the list above gives it
+height on the frame spring, the card rises with it from behind the row, and the list above gives it
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
@@ -1038,7 +1050,7 @@ lines and keys at lit; while a column is held, that column at fill and the
 others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
-uses the web's own springs and curves. When the range changes, a line reshapes
+uses the shared springs. When the range changes, a line reshapes
 from what is on screen while its scale moves on the same spring. Numbers change
 with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.

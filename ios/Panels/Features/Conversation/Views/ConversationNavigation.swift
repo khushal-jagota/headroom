@@ -8,7 +8,6 @@ enum ConversationLayout {
     static let cardInset: CGFloat = 12
     static let restingHeight: CGFloat = 48
     static let cardHeight: CGFloat = 95
-    static let shapeMotion = Animation.timingCurve(0.2, 0.7, 0.5, 1, duration: 0.31)
     /// The docked status row. Its tap area also covers the space above and below it,
     /// from the dock's top line to the composer.
     static let lineHeight: CGFloat = 36
@@ -478,7 +477,7 @@ private struct ConversationSurface: View {
                             Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                         }
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
-                        .animation(reduceMotion ? nil : PanelsTheme.Motion.fade, value: model.hasUnread)
+                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
@@ -799,7 +798,7 @@ struct ConversationThread: View {
                                 if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
                             }
                             scrollPolicy.returnToLatest()
-                            withAnimation(reduceMotion ? nil : PanelsTheme.Motion.entrance, completionCriteria: .removed) {
+                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation, completionCriteria: .removed) {
                                 position.scrollTo(edge: .bottom)
                             } completion: {
                                 // Also handles Reduce Motion / a no-op scroll, which
@@ -831,7 +830,7 @@ struct ConversationThread: View {
                         .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : PanelsTheme.Motion.fade, value: scrollPolicy.showLatest)
+                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: scrollPolicy.showLatest)
             }
         }
         .reviewArtifactLinks(dock: .conversation(owner))

@@ -50,14 +50,15 @@ struct ConversationItemRow<Details: View>: View {
         }
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, isOpen && !nested ? 4 : 0)
-        .animation(reduceMotion ? nil : PanelsTheme.Item.expand, value: isOpen)
-        .onChange(of: open) { _, value in if value { drawn = true } }
-        // A closed card lets its details go once the close has played, so nothing inside keeps running.
-        .task(id: isOpen) {
-            guard !isOpen, drawn else { return }
-            if !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.Item.expandSeconds)) }
-            if !Task.isCancelled, !isOpen { drawn = false }
+        .transaction(value: isOpen) { transaction in
+            transaction.animation = reduceMotion ? nil : PanelsSpring.move.animation
+            if !isOpen, drawn {
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    if !open { drawn = false }
+                }
+            }
         }
+        .onChange(of: open) { _, value in if value { drawn = true } }
     }
 
     @ViewBuilder private var row: some View {

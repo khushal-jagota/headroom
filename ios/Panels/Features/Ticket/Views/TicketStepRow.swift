@@ -13,7 +13,7 @@ struct TicketStepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 guard complete else { return }
-                withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded.toggle() }
+                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
                     TicketStepMark(field: field.id, presentation: presentation)
