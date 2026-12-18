@@ -15,6 +15,7 @@
    *  primary action, in the product menu (the queued message's menu: a floating panel, pill
    *  rows, arrow keys, Escape back to the trigger). */
   import { tick } from "svelte";
+  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import ItemIcon from "./ItemIcon.svelte";
 
@@ -117,6 +118,7 @@
         aria-label={label}
         popover="manual"
         {@attach floatingPanel(trigger, "bottom-end")}
+        in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}
         data-conversation-message-menu
         onkeydown={moveMenuFocus}
         onfocusout={(event) => {
@@ -160,9 +162,7 @@
     background: var(--cv-surface);
     box-shadow: var(--cv-shadow-float);
     color: inherit;
-    animation: cv-message-menu-pop var(--cv-dur-base) var(--cv-ease-out);
   }
-  @keyframes cv-message-menu-pop { from { opacity: 0; transform: translateY(4px); } }
   .cv-message-menu-item {
     display: flex;
     align-items: center;
@@ -183,6 +183,6 @@
   .cv-message-menu-item.is-danger { color: var(--cv-failure-ink); }
   .cv-message-menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--cv-line); }
   @media (prefers-reduced-motion: reduce) {
-    .cv-message-menu, .cv-message-menu-more { animation: none; transition: none; }
+    .cv-message-menu-more { transition: none; }
   }
 </style>

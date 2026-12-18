@@ -1,15 +1,8 @@
 import { tick } from "svelte";
 import { refreshWorkspaceRailSignals, stabilizeWorkspaceRail, type WorkspaceRail } from "./workspaceRail";
 import type { ViewWindow } from "./navigation/contracts";
-
-// The approved Glide timing: distance changes duration, never the easing.
-export const RAIL_MOTION = {
-  moveMin: 360, moveMax: 560, space: 340,
-  fadeIn: 320, fadeDelay: 140, exit: 160,
-  ease: "cubic-bezier(.4,.02,.2,1)", enter: "cubic-bezier(.05,.7,.1,1)", leave: "cubic-bezier(.3,0,.8,.15)"
-};
-export const railMoveDuration = (distance: number) => Math.round(Math.max(RAIL_MOTION.moveMin,
-  Math.min(RAIL_MOTION.moveMax, 300 + Math.abs(distance) * .7)));
+import { blend, hold, isMoving, move, release } from "./motion/engine";
+import { MAKE_ROOM_MS, SPRINGS, type SpringName } from "./motion/springs";
 
 /** Rendered structure travels together, including independently discovered messages. */
 export type WorkspaceRailPresentation = {
@@ -69,47 +62,17 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (busy) root()?.setAttribute("data-rail-motion-busy", "");
     else root()?.removeAttribute("data-rail-motion-busy");
   }
-  const animations = new Set<Animation>();
-  const cardSizeCleanups = new Set<() => void>();
-  function clearCardSizes() {
-    for (const cleanup of cardSizeCleanups) cleanup();
-  }
-  function resizeCard(node: HTMLElement, from: number, to: number): Promise<void> {
-    const slot = node.parentElement;
-    if (!slot?.classList.contains("manager-card-slot") || reduced()) return Promise.resolve();
-    // The slot owns final layout space. Only the real border changes size, so
-    // neighboring FLIP travel does not also inherit an in-flow height animation.
-    slot.style.height = `${to}px`;
-    node.style.height = `${to}px`;
-    const cleanup = () => {
-      slot.style.removeProperty("height");
-      node.style.removeProperty("height");
-      cardSizeCleanups.delete(cleanup);
-    };
-    cardSizeCleanups.add(cleanup);
-    return animate(node, [{height:`${from}px`}, {height:`${to}px`}], RAIL_MOTION.space).finally(cleanup);
-  }
   let surfaces = new Map<HTMLElement, MotionSurface>();
   function measure() {
     const parts = snapshot(root());
     surfaces = new Map([...parts.values()].map((part) => [part.node, part.surface]));
     return parts;
   }
-  let media: MediaQueryList | null = null;
-  const motionPreferenceChanged = () => {
-    if (!media?.matches) return;
-    for (const animation of animations) animation.cancel();
-    clearCardSizes();
-  };
-  const reduced = () => {
-    if (!media) {
-      media = window.matchMedia("(prefers-reduced-motion: reduce)");
-      media.addEventListener("change", motionPreferenceChanged);
-    }
-    return media.matches;
-  };
-  function animate(node: HTMLElement, frames: Keyframe[], duration: number, delay = 0, travelling = false, easing = RAIL_MOTION.ease): Promise<void> {
-    if (reduced() || typeof node.animate !== "function") return Promise.resolve();
+  /** One rail part on a spring, from where it is now. While it moves it paints the surface it
+   *  had, so a row that travels between cards does not take on the colour of the card it
+   *  crosses. */
+  const springing = new Map<HTMLElement, number>();
+  function spring(node: HTMLElement, to: Parameters<typeof move>[1], name: SpringName, options: Parameters<typeof move>[3] = {}, travelling = false): Promise<void> {
     const surface = surfaces.get(node);
     if (surface) {
       node.style.setProperty("--rail-motion-background", surface.background);
@@ -118,82 +81,71 @@ export function createRailMotionController(root: () => HTMLElement | null,
     node.classList.add("rail-moving");
     const travellingCard = travelling ? node.closest<HTMLElement>(".manager-card") : null;
     if (travelling) { node.classList.add("rail-travelling"); travellingCard?.classList.add("rail-travelling-card"); }
-    const animation = node.animate(frames, { duration, delay, easing, fill: "backwards" });
-    animations.add(animation);
-    return animation.finished.catch(() => {}).then(() => {
-      animations.delete(animation);
-      if (!Array.from(animations).some((active) => (active.effect as KeyframeEffect)?.target === node)) {
-        node.classList.remove("rail-moving", "rail-travelling");
-        node.style.removeProperty("--rail-motion-background");
-        node.style.removeProperty("--rail-motion-surrounding");
-      }
-      if (travellingCard && !Array.from(animations).some((active) => {
-        const target = (active.effect as KeyframeEffect)?.target;
-        return target instanceof HTMLElement && target.classList.contains("rail-travelling") && travellingCard.contains(target);
-      })) travellingCard.classList.remove("rail-travelling-card");
+    const turn = (springing.get(node) ?? 0) + 1;
+    springing.set(node, turn);
+    return move(node, to, name, options).finished.then(() => {
+      if (springing.get(node) !== turn) return;
+      springing.delete(node);
+      node.classList.remove("rail-moving", "rail-travelling");
+      node.style.removeProperty("--rail-motion-background");
+      node.style.removeProperty("--rail-motion-surrounding");
+      if (travellingCard && !travellingCard.querySelector(".rail-travelling")) travellingCard.classList.remove("rail-travelling-card");
     });
   }
+  /** A new change never waits for the last one to end. Rows that leave fade first, while the
+   *  old space still exists. Then everything still moving is measured where it is, the new
+   *  structure is laid out, and each part springs from where it stood, keeping its speed. */
   async function drain(): Promise<void> {
     if (busy || holding() || disposed || !pending) return;
     busy = true;
-    const previous = read();
-    let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, previous.rail)}; pending = null;
-    const railRoot = root();
     markBusy();
+    let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, read().rail)}; pending = null;
     const beforeExit = measure();
-    // Exit while the old space still exists.
     const remaining = new Set<string>(["card:chief", "settled-section", ...next.rail.items.map((item) => `card:${item.id}`)]);
     for (const groups of [next.rail.chiefGroups, ...next.rail.items.map((item) => item.groups)])
       for (const group of groups) for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
-    await Promise.all(exits.map(([, part]) => animate(part.node, [{ opacity: 1 }, { opacity: 0 }], RAIL_MOTION.exit, 0, false, RAIL_MOTION.leave)));
+    for (const [, part] of exits) void spring(part.node, { opacity: 0 }, "state", { hold: true });
+    // Leaving rows have their beat. Either way a pointer that arrives now is honoured below.
+    if (exits.length) await new Promise((done) => setTimeout(done, SPRINGS.state.duration * 1000));
+    else await Promise.resolve();
     if (disposed) return;
-    // A pointer can arrive during an exit. Restore it, and defer the whole structure.
+    // A pointer can arrive during an exit: the leaving rows come back, and the structure waits.
     if (holding()) {
+      for (const [, part] of exits) void spring(part.node, { opacity: 1 }, "state");
       pending ??= next;
       present(signalsOnly(pending));
       busy = false;
       markBusy();
       return;
     }
-    // New input can supersede the destination while exits await their animations.
+    // New input can supersede the destination during the exits.
     const newest = pending as WorkspaceRailPresentation | null;
     if (newest) { next = {...newest, rail:stabilizeWorkspaceRail(newest.rail, read().rail)}; pending = null; }
-    // Exit fades preserve layout, but the user can scroll before they finish.
-    // Measure that newer viewport before publication so FLIP does not undo it.
+    // Where everything is on screen now, moves included; then the same nodes without their moves.
     const first = measure();
+    for (const part of first.values()) {
+      hold(part.node);
+      const slot = part.node.parentElement;
+      if (slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
+    }
     capturePageRestoration();
     present(next);
     await tick();
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
     const last = measure();
-    const plays: Promise<void>[] = [];
-    let distance = 0;
-    for (const [key, part] of last) {
-      if (key === "settled-section") continue;
-      const old = first.get(key);
-      if (old) distance = Math.max(distance, Math.abs(old.rect.top - part.rect.top));
-    }
+    // A part that left is gone from the page: end its spring, so nothing keeps it or its card's mark.
+    for (const part of first.values()) if (!part.node.isConnected) release(part.node);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
-    const rowArrival = [...last.keys()].some((key) => isRow(key) && !first.has(key));
-    const rowExit = [...first.keys()].some((key) => isRow(key) && !last.has(key));
-    const resizedCards = [...last].filter(([key, part]) => {
-      const old = first.get(key);
-      return key.startsWith("card:") && old?.node === part.node && Math.abs(old.rect.height - part.rect.height) > .5;
-    });
-    const duration = resizedCards.length || rowExit || rowArrival ? RAIL_MOTION.space : railMoveDuration(distance);
-    for (const [key, part] of resizedCards) plays.push(resizeCard(part.node, first.get(key)!.rect.height, part.rect.height));
     for (const [key, part] of last) {
       if (key === "settled-section") continue;
       const old = first.get(key);
       if (!old) {
-        plays.push(animate(part.node, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }],
-          RAIL_MOTION.fadeIn, isRow(key) ? RAIL_MOTION.fadeDelay : 0, false, RAIL_MOTION.enter));
+        void spring(part.node, { opacity: 1, y: 0 }, "move", { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 });
         continue;
       }
-      // Children inherit their card's displacement. Subtract it to avoid double motion.
       const oldParent = part.parent ? first.get(part.parent) : null;
       const newParent = part.parent ? last.get(part.parent) : null;
       const parentY = oldParent && newParent ? oldParent.rect.top - newParent.rect.top : 0;
@@ -201,19 +153,28 @@ export function createRailMotionController(root: () => HTMLElement | null,
       const y = old.rect.top - part.rect.top - parentY;
       const x = old.rect.left - part.rect.left - parentX;
       const travelling = key.startsWith("row:") && old.node.parentElement !== part.node.parentElement;
-      if (Math.abs(y) > .5 || Math.abs(x) > .5) plays.push(animate(part.node,
-        [{ transform: `translate(${x}px,${y}px)` }, { transform: "none" }], duration, 0, travelling));
-      if (key.startsWith("row:") && old.color !== part.color)
-        plays.push(animate(part.node, [{ color: old.color }, { color: part.color }], duration, 0, travelling));
+      const to: Parameters<typeof move>[1] = {};
+      if (Math.abs(y) > .5 || Math.abs(x) > .5 || isMoving(part.node)) Object.assign(to, { x: 0, y: 0, opacity: 1 });
+      if (key.startsWith("card:") && old.node === part.node && (Math.abs(old.rect.height - part.rect.height) > .5 || isMoving(part.node))) {
+        const slot = part.node.parentElement;
+        if (slot?.classList.contains("manager-card-slot")) slot.style.height = `${part.rect.height}px`;
+        to.height = part.rect.height;
+      }
+      if (Object.keys(to).length) {
+        const options = { from: { x, y, height: old.rect.height } };
+        // Cards are the sidebar's frame, the one place a little spring shows. Rows are content.
+        void spring(part.node, to, key.startsWith("card:") ? "frame" : "move", options, travelling).then(() => {
+          const slot = part.node.parentElement;
+          if (!springing.has(part.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
+        });
+      }
+      if (key.startsWith("row:") && old.color !== part.color) blend(part.node, [{ color: old.color }, { color: part.color }], "move");
       if (old.mark && part.mark && old.mark.join() !== part.mark.join()) {
         const mark = part.node.querySelector<HTMLElement>(".stage-mark--current-running");
         const colors = (value: string[]) => ({ borderTopColor:value[0], borderRightColor:value[1], borderBottomColor:value[2], borderLeftColor:value[3] });
-        if (mark) plays.push(animate(mark, [colors(old.mark), colors(part.mark)], duration));
+        if (mark) blend(mark, [colors(old.mark), colors(part.mark)], "move");
       }
     }
-    await Promise.all(plays);
-    // A parent and a card can receive their requested pages in one publication.
-    // Give the losing eligible card its own measured phase without waiting for data.
     if (deferredPageRestoration && !disposed) pending ??= read();
     busy = false;
     markBusy();
@@ -236,6 +197,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
       if (holding() && pending && !disposed) present(signalsOnly(pending));
       if (!holding()) void drain();
     },
-    dispose() { root()?.removeAttribute("data-rail-motion-busy"); disposed = true; pending = null; for (const animation of animations) animation.cancel(); animations.clear(); clearCardSizes(); surfaces.clear(); media?.removeEventListener("change", motionPreferenceChanged); }
+    dispose() { root()?.removeAttribute("data-rail-motion-busy"); disposed = true; pending = null; surfaces.clear(); }
   };
 }

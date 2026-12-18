@@ -5,6 +5,7 @@ import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
 import { buildWorkspaceRail, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
+import { SPRINGS } from "../src/lib/motion/springs";
 
 const quiet = {
   awaiting_reply: false, awaiting_answer: false, awaiting_approval: false,
@@ -147,7 +148,8 @@ describe("manager rail projection", () => {
 
   });
 
-  it("fades a leaving row on the exit beat, and never publishes a stale answer while it fades", async () => {
+  it("fades a leaving row on the state spring, and never publishes a stale answer while it fades", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
     let presented: WorkspaceRailPresentation = {rail:buildWorkspaceRail([card("departing"), card("leaving")]), settledOpen:false};
     const plays: {node:string; duration:number; finish:()=>void}[] = [];
     class Surface {
@@ -183,14 +185,14 @@ describe("manager rail projection", () => {
       motion.update({rail:buildWorkspaceRail([card("departing",{title:"Stale"})]),settledOpen:false});
       const exit=plays[0];
       expect(exit.node).toBe('row:leaving');
-      expect(exit.duration).toBe(160);
+      expect(exit.duration).toBeGreaterThan(0);
       motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent"})]),settledOpen:false});
-      exit.finish(); await flush();
+      await vi.advanceTimersByTimeAsync(SPRINGS.state.duration * 1000); await flush();
       expect(published).not.toContain('Stale');
       expect(presented.rail.chiefGroups[0].cards[0].title).toBe('Latest Agent');
       for(const play of plays.slice(1))play.finish();
       await flush();
-    } finally { motion.dispose(); vi.unstubAllGlobals(); }
+    } finally { motion.dispose(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
   it("preserves supplied active order, sorts Settled by update time, and keeps exact direct signals", () => {

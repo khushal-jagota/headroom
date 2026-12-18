@@ -106,9 +106,9 @@
   .rail-mark-icon--yours { color:var(--rail-mark-yours-shown, var(--accent-bright)); }
   .rail-mark-icon--errored { color:var(--accent-error); }
   .rail-mark-icon--agent { color:var(--rail-tone-label); }
-  /* The mark's name, after the pointer rests 300ms on the mark itself. It shows nothing while a
+  /* The mark's name, after the pointer rests --rail-mark-name-delay on the mark itself. It shows nothing while a
      Mac's activity is unknown, when the working mark is not drawn. */
   .rail-mark-name { position:absolute; right:-6px; bottom:calc(100% + 4px); z-index:5; white-space:nowrap; padding:4px 8px; border-radius:6px; background:var(--surface-raised); box-shadow:var(--rail-preview-shadow); color:var(--rail-tone-bright); font-size:12px; font-weight:var(--weight-body); line-height:16px; opacity:0; pointer-events:none; transition:opacity var(--motion-fast) var(--motion-ease); }
-  .rail-mark:hover .rail-mark-name { opacity:1; transition-delay:300ms; }
+  .rail-mark:hover .rail-mark-name { opacity:1; transition-delay:var(--rail-mark-name-delay); }
   .rail-mark:has(:global([data-machine-activity-unknown="true"])) .rail-mark-name { display:none; }
 </style>

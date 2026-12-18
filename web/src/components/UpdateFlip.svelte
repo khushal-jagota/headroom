@@ -41,7 +41,7 @@
 <style>
   .flip { display: block; position: relative; height: 1.1em; }
   .words { position: absolute; left: 0; top: 0; white-space: nowrap; }
-  .words[data-motion="in"] { animation: flip-in 520ms var(--motion-ease) both; }
+  .words[data-motion="in"] { animation: flip-in var(--spring-move-duration) var(--spring-ease) both; }
   .words[data-motion="leave"] { animation: flip-out var(--motion-enter) var(--motion-ease) both; }
   @keyframes flip-in { from { opacity: 0; transform: translateY(.32em); } }
   @keyframes flip-out { to { opacity: 0; transform: translateY(-.32em); } }

@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import "./pageKit/pageList.css";
   import StageMark from "./StageMark.svelte";
+  import { fold } from "../lib/motion/fold";
   import TicketFieldBody from "./TicketFieldBody.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import type { TicketFieldApproval } from "../lib/types";
@@ -55,7 +56,7 @@
     {@render proposal(heading, open, bodyId)}
   {:else}
     {@render heading()}
-    <div class="page-fold" class:open inert={!open} id={bodyId}>
+    <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open }}>
       <div>
         {#if current && work}
           {@render work()}

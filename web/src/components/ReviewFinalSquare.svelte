@@ -48,9 +48,9 @@
   /** Review's final page: an upright cut-out square of coloured card, in one of five designed
    *  spots, each visit the next. It drops a short way as the page lands. */
   import { onMount } from "svelte";
-  import { fade } from "svelte/transition";
+  import { move } from "../lib/motion/engine";
+  import { leave } from "../lib/motion/presence";
   import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
-  import { reducedMotion } from "../lib/stage/seams";
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
   import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
@@ -104,13 +104,11 @@
     square.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
     square.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
     // A short drop: 36px, landing without a bounce.
-    if (animate && !reducedMotion())
-      square.animate([{ transform: "translateY(-36px)", opacity: 0 }, { opacity: 1, offset: .3 }, { transform: "none", opacity: 1 }],
-        { duration: 420, delay: ARRIVAL_DELAY_MS, easing: "cubic-bezier(.5, 0, .25, 1)", fill: "backwards" });
+    if (animate) move(square, { y: 0, opacity: 1 }, "move", { from: { y: -36, opacity: 0 }, delay: ARRIVAL_DELAY_MS });
   });
 </script>
 
-<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square} out:fade={{ duration: reducedMotion() ? 0 : 150 }}
+<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square} out:leave={{ to: { opacity: 0 } }}
   style:--final-square-colour={`var(--final-square-${spot + 1})`}>
   <canvas bind:this={canvas} width={pixels} height={pixels}></canvas>
 </i>

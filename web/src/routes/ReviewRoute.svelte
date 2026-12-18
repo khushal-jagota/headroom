@@ -29,6 +29,7 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
@@ -104,7 +105,6 @@
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
-  let rootElement = $state<HTMLElement | null>(null);
   let deckItemElement = $state<HTMLElement | null>(null);
   let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
@@ -120,6 +120,15 @@
 
   function messagesOf(item: ReviewItem): ReviewMessageItem[] {
     return item.review_item_type === 'message' ? [item] : item.review_item_type === 'ticket' ? item.messages : [];
+  }
+
+  function readAhead(item: ReviewItem): Promise<unknown> {
+    const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
+    return Promise.allSettled([
+      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.reviewProposal(item.proposal))] : []),
+      ...messagesOf(item).map((message) => queryClient.fetchQuery(reviewMessages(message))),
+      ...(ask ? [queryClient.fetchQuery(reviewQuestion(ask))] : []),
+    ]);
   }
 
   function conversationsOf(item: ReviewItem | null): string[] {
@@ -230,7 +239,13 @@
       passKeys = next === 'skipped' ? new Set(fresh.cards.filter((card) => card.skipped).map((card) => card.key)) : new Set();
       skippedInVisit = {};
       const waiting = fresh.cards.filter((card) => (next === 'skipped' ? passKeys.has(card.key) : !card.skipped));
-      shown = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
+      const first = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
+      // Every later card is read while the card before it shows. The first one is read here, so
+      // it too arrives with what it shows and does not grow while it fades in.
+      const firstItem = first.kind === 'card' ? waiting.find((card) => card.key === first.key)?.item : undefined;
+      if (firstItem) await readAhead(firstItem);
+      if (selection !== selectedAt) return;
+      shown = first;
     } catch (error) {
       if (selection === selectedAt) returnError = error;
     } finally {
@@ -417,7 +432,7 @@
     if (!opened) return;
     void partsKey;
     void artifact.shown;
-    untrack(() => deck.beforeChange(rootElement, view, deckItemElement));
+    untrack(() => deck.beforeChange(view, deckItemElement));
   });
   let wasCovered = false;
   $effect.pre(() => {
@@ -583,7 +598,7 @@
   <ReviewProposalRead {proposal} />
 {/each}
 
-<div class="review-root" data-review-root bind:this={rootElement}>
+<div class="review-root" data-review-root>
   <div class="review-character" aria-hidden="true"
     style:--review-count-flash={light}
     style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>

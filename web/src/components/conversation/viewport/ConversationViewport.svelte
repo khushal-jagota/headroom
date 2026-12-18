@@ -512,11 +512,12 @@
    * `startOffset` starts it that far from where the thread is (a pinned send starts where the pin held it).
    * `current` lets a move that lost its owner stop writing; `afterFrame` runs after each write.
    */
-  async function move(thread: HTMLDivElement, destination: () => number, { duration = CONVERSATION_MOVE_MS, followsReplyLine = false, startOffset = 0, current = () => true, afterFrame }: { duration?: number; followsReplyLine?: boolean; startOffset?: number; current?: () => boolean; afterFrame?: () => void } = {}): Promise<boolean> {
+  async function move(thread: HTMLDivElement, destination: () => number, { followsReplyLine = false, startOffset = 0, current = () => true, afterFrame }: { followsReplyLine?: boolean; startOffset?: number; current?: () => boolean; afterFrame?: () => void } = {}): Promise<boolean> {
     const remaining = thread.scrollTop + startOffset - destination();
     if (!followsReplyLine) replyLineDue = -Infinity;
     if (Math.abs(remaining) < .5) { afterFrame?.(); return true; }
     const now = performance.now();
+    const duration = followsReplyLine ? REPLY_LINE_MOVE_MS : CONVERSATION_MOVE_MS;
     // Within one line's duration of the due time, this line continues the last one.
     const start = followsReplyLine && now - replyLineDue < duration ? replyLineDue : now;
     replyLineDue = followsReplyLine ? start + duration : -Infinity;
@@ -524,7 +525,7 @@
         if (!current()) return;
         moveTheThread(thread, destination() + remaining * (1 - fraction));
         afterFrame?.();
-      }, duration, undefined, true, start);
+      }, followsReplyLine ? REPLY_LINE_MOVE_MS : undefined, undefined, true, start);
     if (!completed) replyLineDue = -Infinity;
     return completed;
   }
@@ -841,7 +842,10 @@
    * the tail can grow once the thread is shown. A held body in view is asked for now, so it
    * parses or loads while the thread is still hidden instead of after its first frame. */
   function visibleTailReady(thread: HTMLDivElement): boolean {
-    const viewport = thread.getBoundingClientRect();
+    const box = thread.getBoundingClientRect();
+    // While the dock opens, the thread grows on toward the height it lands at, at most the
+    // screen. The tail is what it will show then, so nothing in it loads after the reveal.
+    const viewport = dockIsOpening(thread) ? { top: Math.min(box.top, box.bottom - window.innerHeight), bottom: box.bottom } : box;
     const roots = reader !== null
       ? [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
       : [...(contentElement?.querySelector<HTMLElement>(':scope > [data-conversation-transcript]')?.children ?? [])]
@@ -1128,7 +1132,7 @@
             const step = Math.min(distance, Number.isFinite(line) && line > 0 ? line : 24);
             const before = thread.scrollTop;
             // One line toward the newest line, never past it.
-            await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), before + step), { duration: REPLY_LINE_MOVE_MS, followsReplyLine: true });
+            await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), before + step), { followsReplyLine: true });
             const moved = Math.max(0, thread.scrollTop - before);
             liveArrivalPixels = moved < 0.5 ? 0 : Math.max(0, liveArrivalPixels - moved);
             const remaining = threadGeometry(thread, reservedSpaceElement).read(reservedSpacePixels).newestLineBottomPixels;

@@ -225,7 +225,7 @@
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .backend-output summary:hover { color:var(--tone-secondary); }
   .backend-codebox { margin:var(--space-2) 0 0; padding:var(--space-3); background:var(--surface-recessed); border-radius:var(--radius-md); font:var(--type-code)/1.6 var(--font-mono); color:var(--tone-primary); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .backend-skeleton { animation:backend-skeleton-in var(--skeleton-fade) ease-in-out var(--skeleton-delay) both; }
+  .backend-skeleton { animation:backend-skeleton-in var(--skeleton-fade) var(--spring-ease) var(--skeleton-delay) both; }
   .backend-skeleton-row { display:flex; flex-direction:column; justify-content:center; min-height:52px; }
   .backend-skeleton-description { height:8px; margin-top:var(--space-2); }
   @keyframes backend-skeleton-in { from { opacity:0; } to { opacity:1; } }
