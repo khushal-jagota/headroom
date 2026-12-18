@@ -116,7 +116,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   and so is a Ticket or card with no project. Review's base page keeps its steel blue.
 - **A project has one colour everywhere.** The server numbers each project's colour: the next of
   the thirteen numbered colours (`--colour-1-*` to `--colour-13-*`) in the order projects were
-  made, starting again only past the last. The server holds the list; `tokens.css` copies it, and a test checks the copy.
+  made, starting again only past the last. The server holds the list; `tokens.css` and the iPhone's theme copy it, and a test checks both copies.
   The gutter, the sidebar avatars and the charts all paint a step of that one colour. A chart split
   by project (stacked, grouped or lines) paints each part in its project's colour and needs no
   key; pressing a bar names the parts. While you point at a bar, it takes its fill step and the

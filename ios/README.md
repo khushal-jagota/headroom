@@ -1033,9 +1033,9 @@ headline once per readings and range, so a press or slide only redraws. Its
 popup fits its content and leaves out parts at 0. A stacked column is one bar:
 one outline, rounded only at its end, parts edge to edge. A chart split by
 project paints each project in its server colour (grey for other codes) and
-shows no legend. Its table still holds the sixteen colours from before colour
-steps; the web's `--colour-*` steps replaced them, and the iPhone
-follows in its own change. Rings retain the selected reading. Missing readings stay
+shows no legend. It draws the same colour steps as the web, in Display P3: bars,
+lines and keys at lit; while a column is held, that column at fill and the
+others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
 uses the web's own springs and curves. When the range changes, a line reshapes
