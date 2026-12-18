@@ -1,4 +1,8 @@
 import { mount } from "svelte";
+import { keepSpinnersInStep } from "./lib/spinnerClock";
+
+// Every spinner, in every entry below, turns in step (lib/spinnerClock.ts).
+keepSpinnersInStep(document);
 
 // Setup shares the screens build but never starts server queries or restores app data.
 if (location.protocol === "panels:" && location.host === "setup") {

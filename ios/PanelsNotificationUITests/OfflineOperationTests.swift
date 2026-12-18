@@ -40,9 +40,9 @@ final class OfflineOperationTests: XCTestCase {
         try await proof(base, "offline")
         input.tap(); input.typeText("Saved on the train")
         app.buttons["Send message"].tap()
-        XCTAssertTrue(element(app, containing: "Saved on the train").waitForExistence(timeout: 5))
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
+        XCTAssertTrue(transcriptMessage(app, "Saved on the train").waitForExistence(timeout: 5))
         // Capture the full conversation inside AppShell without changing its draft.
         let composer = app.otherElements["conversation-composer-region"]
         let conversationInput = composer.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
@@ -125,8 +125,8 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap(); input.typeText("Sent through a lost reply")
         app.buttons["Send message"].tap()
-        XCTAssertTrue(element(app, containing: "Sent through a lost reply").waitForExistence(timeout: 5))
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
+        XCTAssertTrue(transcriptMessage(app, "Sent through a lost reply").waitForExistence(timeout: 5))
         XCTAssertTrue(app.readableText("Agent update 2").waitForExistence(timeout: 15))
         app.backButton.tap()
         XCTAssertTrue(app.readableText("Chief of Staff").waitForExistence(timeout: 8))
@@ -235,6 +235,11 @@ final class OfflineOperationTests: XCTestCase {
     @MainActor private func proof(_ base: String, _ action: String) async throws {
         let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/" + action)!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+    @MainActor private func transcriptMessage(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.scrollViews["conversation-thread"].readableTexts.matching(
+            NSPredicate(format: "label == %@ OR value == %@", text, text)
+        ).firstMatch
     }
     @MainActor private func element(_ app: XCUIApplication, containing text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch

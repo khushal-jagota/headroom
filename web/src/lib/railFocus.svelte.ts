@@ -39,13 +39,15 @@ export function cycleRailFocus(): void {
 /** The Ticket groups Focus takes out of the sidebar. */
 export const FOCUS_HIDDEN_GROUPS: ReadonlySet<string> = new Set(["agent", "status_awaiting_approval"]);
 
-/** Focus keeps messages for the owner. Managers only hides every group. */
-export function focusVisibleGroups<T extends { key: string; cards: { conversation_signal?: { message_for_owner?: boolean } | null }[] }>(groups: T[], setting: RailFocusSetting): T[] {
+type FocusRow = { group?: string; conversation_signal?: { message_for_owner?: boolean } | null };
+/** Focus hides each row of those groups that has no message for the owner. Managers only hides
+ *  every row. The card's own mark groups decide only the order. */
+export function focusVisibleGroups<T extends { key: string; cards: FocusRow[] }>(groups: T[], setting: RailFocusSetting): T[] {
   if (setting === 0) return groups;
   if (setting === 2) return [];
   return groups.flatMap(group => {
-    if (!FOCUS_HIDDEN_GROUPS.has(group.key)) return [group];
-    const cards = group.cards.filter(card => card.conversation_signal?.message_for_owner === true);
+    const cards = group.cards.filter(card => !FOCUS_HIDDEN_GROUPS.has(card.group ?? "") || card.conversation_signal?.message_for_owner === true);
+    if (cards.length === group.cards.length) return [group];
     return cards.length ? [{ ...group, cards }] : [];
   });
 }

@@ -92,11 +92,13 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
     && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");
+  // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
+  const keepable = !path.startsWith("/api/credentials/");
   let retained: string | null = null;
   try {
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
-        retained ??= await retainRefusedWrite(input, init);
+        if (keepable) retained ??= await retainRefusedWrite(input, init);
         await waitForUpdateWrites(init.signal);
       }
       // Remove before dispatch: a network failure after this point has an uncertain outcome.
@@ -105,7 +107,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       const refusal = updateWrite ? await updateRefusal(response) : null;
       if (refusal === null) return response;
       noteUpdateRefusal(refusal);
-      retained = await retainRefusedWrite(input, init);
+      if (keepable) retained = await retainRefusedWrite(input, init);
       await waitForUpdateWrites(init.signal);
     }
   } catch (error) {

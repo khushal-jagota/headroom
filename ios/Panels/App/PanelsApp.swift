@@ -6,6 +6,8 @@ import SwiftUI
     @State private var store = AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
+    /// Conversation composers read whether the keyboard is up from their first frame.
+    init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
         WindowGroup {
             Group {

@@ -38,6 +38,11 @@ for key in ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable']:
 assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
 bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
+# macOS 26 and later draw the asset catalog's icon, named in CFBundleIconName.
+assert metadata.get('CFBundleIconName') == 'Panels', metadata.get('CFBundleIconName')
+bundle_catalog = app / 'Contents/Resources/Assets.car'
+assert bundle_catalog.is_file(), f'Missing asset catalog: {bundle_catalog}'
+assert sha256(bundle_catalog) == sha256(expected_icon.parent / 'Assets.car'), 'Signed asset catalog differs from committed one'
 
 # Launch only this app, with private state, and stop that exact process afterward.
 # A Chromium helper can finish writing after the parent exits. The hosted runner owns any remainder.
@@ -67,6 +72,7 @@ report = {
     'bundle': str(app),
     'identity': {key: metadata[key] for key in [
         'CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable', 'CFBundleIdentifier', 'CFBundleIconFile',
+        'CFBundleIconName',
     ]},
     'iconSha256': sha256(bundle_icon),
     'processExecutable': executable,

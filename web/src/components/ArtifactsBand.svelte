@@ -2,12 +2,12 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { jsonQuery } from '../lib/queryCatalogue';
   import PagedArtifacts from './PagedArtifacts.svelte';
-  import PageIcon from './pageKit/PageIcon.svelte';
+  import PageCardRow from './pageKit/PageCardRow.svelte';
   import type { ArtifactDirectoryPage, ArtifactOwnerKind } from '../lib/catalogs/artifacts';
 
   let { owner }: { owner: {kind:ArtifactOwnerKind;id:string} } = $props();
   let preview = $state<string | null>(null);
-  let open = $state(true);
+  let open = $state(false);
   const path = $derived(`/api/artifact-catalog/${owner.kind}/${encodeURIComponent(owner.id)}`);
   // Only watch one folder on a change check. A new inventory merits a fresh file count.
   const closed = createQuery(() => ({
@@ -19,6 +19,7 @@
     meta: {resourceBody:true, followsChangeStream:false}
   }));
   const count = $derived(summary.data?.files);
+  const truncated = $derived(summary.data?.truncated === true);
   let revision: string | undefined;
   function observeRoot(next: string) {
     if (revision !== undefined && revision !== next) void summary.refetch();
@@ -29,29 +30,18 @@
   });
 </script>
 
-<div class="page-list" data-artifacts-band>
-  <button type="button" class="page-line folder" aria-expanded={open} onclick={() => {
-    open = !open;
-    if (open) void summary.refetch();
-  }}>
-    <PageIcon name={open ? "folderOpen" : "folder"} />
-    <span class="page-name">Artifacts</span>
-    {#if count !== undefined && (count || !summary.data?.truncated)}
-      <span class="page-meta">{count}{summary.data?.truncated ? "+" : ""} {count === 1 && !summary.data?.truncated ? "file" : "files"}</span>
+<PageCardRow icon="folder" name="Artifacts" bind:open data-artifacts-band
+  meta={count !== undefined && (count || !truncated) ? `${count}${truncated ? "+" : ""} ${count === 1 && !truncated ? "file" : "files"}` : undefined}
+  onToggle={(opened) => { if (opened) void summary.refetch(); }}>
+  <nav aria-label="Artifacts" data-artifact-strip>
+    {#if count === 0 && !truncated}
+      <p class="page-meta empty">No artifacts yet.</p>
     {/if}
-  </button>
-  {#if open}
-    <nav aria-label="Artifacts" data-artifact-strip>
-      {#if count === 0 && !summary.data?.truncated}
-        <p class="page-meta empty">No artifacts yet.</p>
-      {/if}
-      <PagedArtifacts {owner} bind:preview {observeRoot} onFolderChange={() => void summary.refetch()} />
-    </nav>
-  {/if}
-</div>
+    <PagedArtifacts {owner} bind:preview {observeRoot} onFolderChange={() => void summary.refetch()} />
+  </nav>
+</PageCardRow>
 
 <style>
-  .page-line.folder { color:var(--rail-tone-title); }
   .empty { margin:0; padding:var(--cv-s2) var(--list-pad); }
   nav { padding-left:calc(var(--cv-mark-slot) + var(--cv-s2)); }
 </style>

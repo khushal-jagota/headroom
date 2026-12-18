@@ -11,7 +11,7 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect'].includes(scenario ?? ''))
+  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const bundle = '/Applications/Panels.app';
@@ -27,6 +27,8 @@ const lostReply = scenario === 'quit-late' || scenario === 'disconnect';
 const quit = scenario === 'quit' || lostReply;
 const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
+// The owner confirms on the iPhone. The Mac app sends no request and nobody presses on the Mac.
+const iphone = scenario === 'iphone';
 const archiveName = 'Panels-mac-arm64.zip';
 
 function release(build: 'a' | 'b' | 'c') {
@@ -54,14 +56,19 @@ if (scenario === 'failed-signature') {
   badRelease = { ...releases.c, archive, manifest };
 }
 
-let feed = combined ? releases.a : releases.b;
+let feed = combined || iphone ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 let offline = false;
 let missedPolls = 0;
 const runningVersions = new Set<string>();
 const machine = { machine_id: 'proof-machine', name: 'Proof machine', changed: true, target_build_id: 'proof-build' };
-const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: to, deadline_at: null, interruption: null };
+const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: to, deadline_at: null, interruption: null,
+  ...(iphone ? { confirmation: {
+    client: { kind: 'ios', device_id: 'proof-iphone', version: 'proof' }, mac: true,
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    machines: [{ machine_id: machine.machine_id, target_build_id: machine.target_build_id }], minimum_bridge_version: 3,
+  } } : {}) };
 const peer = createServer((request, response) => {
   const send = (value: object) => {
     response.setHeader('Content-Type', 'application/json');
@@ -86,7 +93,7 @@ const peer = createServer((request, response) => {
       }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
         // A server whose screen package cannot be read leaves the bundled sidebar in place.
-        screens: combined ? { sha256: 'f'.repeat(64) } : undefined,
+        screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
       break;
     }
@@ -227,91 +234,121 @@ try {
     log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
     assertStillA();
   }
-  if (combined) {
+  if (combined || iphone) {
     await page.routeWebSocket('**/api/live', socket => {
       socket.onMessage(message => {
         if (JSON.parse(String(message)).op === 'hello')
           socket.send(JSON.stringify({ kind: 'ready', sub: null, seq: 1, data: { heartbeat_ms: 60_000 } }));
       });
     });
+  }
+  if (iphone) {
+    await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
+    await page.reload();
+    await page.locator('html[data-panels-ready]').waitFor();
+    // An unsaved draft in this session. Session storage alone would lose it in the restart.
+    await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
+    assertStillA();
+    feed = releases.c;
+    stage = 'server';
+    log(`the iPhone confirmed ${to} and ${feed.version} is published`);
+    // While the server and machine update, the Mac app leaves the workspace alone. Two checks pass.
+    await delay(35_000);
+    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the server and machine.');
+    assertStillA();
+    stage = 'machine';
+    log('server completed, machine still updates');
+    await delay(20_000);
+    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the selected machine.');
+    stage = 'done';
+    log('machine completed selected build');
+    await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
+    await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
+    // The copy that outlives the session is on disk before the restart.
+    const indexed = join(resources, 'IndexedDB');
+    const kept = execFileSync('/usr/bin/grep', ['-rl', 'proof draft before the iPhone update', indexed], { encoding: 'utf8' });
+    log(`restart copy written: ${kept.trim()}`);
+  } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
   } else {
     await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
   }
-  assertStillA();
-  if (!late) feed = badRelease ?? releases.c;
-  log(`offered ${feed.version} while A remained open`);
-  await page.reload();
-  if (combined) {
-    await page.locator('html[data-panels-ready]').waitFor();
-    const cachedOffer = await page.evaluate(() =>
-      (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
-    assert.equal(cachedOffer, false);
-  }
-  // The sidebar card offers a server update. With no server offer, the shell's own page for an
-  // older server offers the Mac update.
-  const update = page.getByRole('button', { name: combined ? 'Update Panels' : 'Update', exact: true });
-  await update.waitFor({ timeout: 30_000 }).catch(async error => {
-    await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
-    log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
-      nodes.map(node => `${node.getAttribute('aria-hidden') ?? ''}|${(node as HTMLElement).innerText}`).join(' / '))}`);
-    throw error;
-  });
-  await update.click();
-  const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
-  await dialog.waitFor();
-  // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
-  if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
-  const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
-  if (late) assert.equal(await restart.count(), 0);
-  else await restart.waitFor();
-  await page.screenshot({ path: join(evidence, 'confirmation.png') });
-  await dialog.getByRole('button', { name: 'Update', exact: true }).click();
-  if (combined) {
-    await until(() => stage === 'server', 'server attempt');
+  if (!iphone) {
     assertStillA();
-    // The line under the headline counts from the press and names the step.
-    const line = page.locator('[data-update-cover] .now');
-    await line.waitFor();
-    const said = await line.innerText();
-    log(`step line: ${said.replace(/\s+/g, ' ')}`);
-    assert.match(said, /\d+:\d\d/);
-    await page.screenshot({ path: join(evidence, 'step-line.png') });
-    if (scenario === 'disconnect') {
-      await until(() => missedPolls > 0 || posts > 1, 'read-only recovery after a lost reply');
-      assert.equal(posts, 1, 'the dropped socket must not replay the accepted POST');
+    if (!late) feed = badRelease ?? releases.c;
+    log(`offered ${feed.version} while A remained open`);
+    await page.reload();
+    if (combined) {
+      await page.locator('html[data-panels-ready]').waitFor();
+      const cachedOffer = await page.evaluate(() =>
+        (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
+      assert.equal(cachedOffer, false);
     }
-    if (lostReply) await reopen();
-    stage = 'machine';
-    log('server completed, machine still updates');
-    await page.getByText('Updating machines', { exact: true }).waitFor();
-    if (scenario === 'quit') {
-      // A direct second launch bypasses Finder. It must exit before it can
-      // recover the same confirmation and compete for the native installer.
-      execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
-      const duplicate = spawn(executable, ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
-      await until(() => duplicate.exitCode !== null || duplicate.signalCode !== null, 'second process exit');
-      assert.equal(duplicate.exitCode, 0);
+    // The sidebar card offers a server update. With no server offer, the shell's own page for an
+    // older server offers the Mac update.
+    const update = page.getByRole('button', { name: combined ? 'Update Panels' : 'Update', exact: true });
+    await update.waitFor({ timeout: 30_000 }).catch(async error => {
+      await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
+      log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
+        nodes.map(node => `${node.getAttribute('aria-hidden') ?? ''}|${(node as HTMLElement).innerText}`).join(' / '))}`);
+      throw error;
+    });
+    await update.click();
+    const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
+    await dialog.waitFor();
+    // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
+    if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
+    const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
+    if (late) assert.equal(await restart.count(), 0);
+    else await restart.waitFor();
+    await page.screenshot({ path: join(evidence, 'confirmation.png') });
+    await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    if (combined) {
+      await until(() => stage === 'server', 'server attempt');
       assertStillA();
-      log('second process exited cleanly while the original kept the machine step');
-      await reopen();
-    } else await page.reload();
-    await page.getByText('Updating machines', { exact: true }).waitFor();
-    await page.screenshot({ path: join(evidence, 'machine-progress.png') });
-    assertStillA();
-    if (late) {
+      // The line under the headline counts from the press and names the step.
+      const line = page.locator('[data-update-cover] .now');
+      await line.waitFor();
+      const said = await line.innerText();
+      log(`step line: ${said.replace(/\s+/g, ' ')}`);
+      assert.match(said, /\d+:\d\d/);
+      await page.screenshot({ path: join(evidence, 'step-line.png') });
+      if (scenario === 'disconnect') {
+        await until(() => missedPolls > 0 || posts > 1, 'read-only recovery after a lost reply');
+        assert.equal(posts, 1, 'the dropped socket must not replay the accepted POST');
+      }
+      if (lostReply) await reopen();
+      stage = 'machine';
+      log('server completed, machine still updates');
+      await page.getByText('Updating machines', { exact: true }).waitFor();
+      if (scenario === 'quit') {
+        // A direct second launch bypasses Finder. It must exit before it can
+        // recover the same confirmation and compete for the native installer.
+        execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+        const duplicate = spawn(executable, ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
+        await until(() => duplicate.exitCode !== null || duplicate.signalCode !== null, 'second process exit');
+        assert.equal(duplicate.exitCode, 0);
+        assertStillA();
+        log('second process exited cleanly while the original kept the machine step');
+        await reopen();
+      } else await page.reload();
+      await page.getByText('Updating machines', { exact: true }).waitFor();
+      await page.screenshot({ path: join(evidence, 'machine-progress.png') });
+      assertStillA();
+      if (late) {
+        feed = releases.c;
+        log(`offered ${feed.version} after confirmation while the machine was still updating`);
+      }
+      stage = 'done';
+      log('machine completed selected build');
+    } else if (badRelease) {
+      await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 120_000 });
+      assertStillA();
+      log(`invalid signature kept ${installedVersion()} running and installed`);
+      await page.screenshot({ path: join(evidence, 'failed-verification.png') });
       feed = releases.c;
-      log(`offered ${feed.version} after confirmation while the machine was still updating`);
+      await page.getByRole('button', { name: 'Try again' }).click();
     }
-    stage = 'done';
-    log('machine completed selected build');
-  } else if (badRelease) {
-    await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 120_000 });
-    assertStillA();
-    log(`invalid signature kept ${installedVersion()} running and installed`);
-    await page.screenshot({ path: join(evidence, 'failed-verification.png') });
-    feed = releases.c;
-    await page.getByRole('button', { name: 'Try again' }).click();
   }
 
   await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);

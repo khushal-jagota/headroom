@@ -4,7 +4,7 @@ import {
   managerHeading,
   ticketFacts,
   ticketPageMark,
-  workspaceHeading
+  workspaceMark
 } from "./support/screenReadings";
 
 // Whether a worker has a Ticket has one answer, the server's group. These tests hold every
@@ -16,7 +16,8 @@ describe("a worker that holds the claim but is between turns", () => {
   const held = ticketFacts({ ticket_status: "agent_owned" });
 
   it("still reads as the agent's on every screen", () => {
-    expect(workspaceHeading(held)).toBe(WORKER_STATUS_LABEL);
+    // The sidebar row is idle: no mark, so nothing claims a turn that is not running.
+    expect(workspaceMark(held)).toBeNull();
     expect(managerHeading(held)).toBe(WORKER_STATUS_LABEL);
     expect(ticketPageMark(held)).toBe("current-running");
     expect(ticketStatusLabel(held.ticket_status)).toBe(WORKER_STATUS_LABEL);
@@ -28,7 +29,7 @@ describe("a worker that holds the claim but is between turns", () => {
 describe("a live turn with no claim behind it", () => {
   it("reads the same, so neither fact alone is the carrier", () => {
     const running = ticketFacts({ working: true });
-    expect(workspaceHeading(running)).toBe(WORKER_STATUS_LABEL);
+    expect(workspaceMark(running)).toBe("Working");
     expect(ticketPageMark(running)).toBe("current-running");
   });
 });
@@ -39,17 +40,19 @@ describe("a broken worker", () => {
   const broken = ticketFacts({ ticket_status: "agent_owned", last_turn_failed: true });
 
   it("is named before the work it holds", () => {
-    expect(workspaceHeading(broken)).toBe("Errored");
+    expect(workspaceMark(broken)).toBe("Errored");
     expect(managerHeading(broken)).toBe("Errored");
     expect(ticketPageMark(broken)).toBe("errored");
   });
 });
 
 describe("a proposal parked for an agent while its Worker's turn still runs", () => {
-  // The sidebar, the Manager page and the iPhone used to disagree here.
-  it("reads as awaiting the agent on every screen", () => {
+  // The Manager page and the iPhone used to disagree here. The sidebar names no group: its
+  // row shows the one mark that outranks the rest.
+  it("reads as awaiting the agent on every screen that names its group", () => {
     const parked = ticketFacts({ ticket_status: "awaiting_approval", ceiling_holder: { kind: "chief", id: "chief" }, working: true });
-    expect(workspaceHeading(parked)).toBe("Awaiting an agent's approval");
+    // The sidebar row shows its one mark: the running turn outranks the grey Review icon.
+    expect(workspaceMark(parked)).toBe("Working");
     expect(managerHeading(parked)).toBe("Awaiting an agent's approval");
     expect(ticketPageMark(parked)).toBe("current-awaiting-approval");
   });

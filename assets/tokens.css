@@ -41,7 +41,7 @@
 }
 
 /* Review's count of cards left: its ink is a registered colour, so its flash can ease from the
- * needs-you accent to grey (ReviewCount.svelte). */
+ * Chief’s Light step to Deep (ReviewCount.svelte). */
 @property --review-count-ink {
   syntax: "<color>";
   inherits: true;
@@ -263,7 +263,9 @@
   --motion-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
   /* Leaving ends faster than it starts: a card or layer going away. */
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  /* Looping animations (spinner, chat thinking dots) */
+  /* Looping animations (spinner, chat thinking dots). Every spinner turns once per
+   * --motion-loop-spin on the one panels-spin keyframes (app.css), and web/src/lib/spinnerClock.ts
+   * starts each one on the page's clock, so all of them point the same way at every moment. */
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
   --motion-enter: 320ms;
@@ -274,51 +276,110 @@
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
-  /* The seams. The tint that stays on the page you are on is one solid colour: the colour of
-   * what you look at (its project's, or the Chief's yellow with none) mixed --seam-tint into
-   * --stage-ground. A move crossfades from one tint to the next
-   * over --seam-crossfade and never pulses. A sidebar name's mark is mixed the same way: at
-   * --rail-mark-rest-mix at rest, and at --seam-hover-mix when its name is lit. Only Review pulses, in the
-   * colour of a card that lands after another card, up to --seam-pulse-peak, and its final page holds its blue at --seam-final-new while new cards
-   * wait and --seam-final-idle when nothing is new. Its blue comes in over --seam-final-enter and
-   * eases between those strengths over --seam-final-ease. */
-  --seam-tint: 24%;
-  --seam-hover-mix: 39%;
-  --rail-mark-rest-mix: 34%;
+  /* The seams take the deep colour of the Manager or Chief. Review's final page uses the Chief’s Lit step while new
+   * cards wait and its deep step when nothing is new. StageSeams.svelte is their one owner: every
+   * change crossfades over --seam-crossfade, and only a Review card that lands after another
+   * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
+   * and its lit step when the name is lit. */
   --seam-crossfade: 480ms;
-  --seam-pulse-peak: .45;
-  --seam-final-new: .75;
-  --seam-final-idle: .45;
-  --seam-final-enter: 120ms;
-  --seam-final-ease: 740ms;
-  /* Project colours. The server gives each project its number: the next of the sixteen in the
-   * order projects were made, starting the list again only past the last (server/projects).
-   * Every screen paints a project in a mix of its one colour: the gutter, the sidebar mark and
-   * the charts. The Chief of Staff keeps its yellow, and Review's base page uses the needs-you
-   * accent. Gold and yellow stay out of the project list (the Chief's), and so does teal (it read
-   * as green). The first seven keep the values they had when the list held seven. These copy
-   * the server's one list, PROJECT_COLOUR_VALUES in server/projects/logic/index.ts; a web test
-   * checks the copy. */
-  --seam-project-1: #e0266f; /* pink */
-  --seam-project-2: #c8102e; /* red */
-  --seam-project-3: #ff5a1f; /* orange */
-  --seam-project-4: #0f8a4b; /* green */
-  --seam-project-5: #0098c8; /* cyan */
-  --seam-project-6: #1f46e0; /* cobalt */
-  --seam-project-7: #6b2bd9; /* violet */
-  --seam-project-8: #72ad04; /* lime */
-  --seam-project-9: #bb12bc; /* magenta */
-  --seam-project-10: #f075aa; /* rose */
-  --seam-project-11: #75caf2; /* sky */
-  --seam-project-12: #911b6a; /* plum */
-  --seam-project-13: #ac89e8; /* lavender */
-  --seam-project-14: #b64e10; /* brick */
-  --seam-project-15: #3932a0; /* indigo */
-  --seam-project-16: #26652b; /* forest */
-  /* A part of a chart split by project whose code names no project. */
-  --seam-project-unmatched: #6f6f6f;
-  --seam-chief: #f5cc00;
-  --seam-review: var(--accent-bright);
+  /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
+   * gutter), rest (a small mark at rest), lit (a mark pointed at or open), fill
+   * (the swatch; a sidebar mark that needs you) and light (the felt highlights; that mark on a
+   * row or header pointed at or open). Blue and crimson keep their original hex
+   * gutters. Other steps use OKLCH. Each step is --colour-<name>-<step>. A colour
+   * belongs to no one kind of thing: what takes which colour is decided where it is used.
+   *
+   * The thirteen numbered families are available to Managers and the Chief. */
+  /* pink */
+  --colour-1-deep: oklch(0.264 0.0945 0.5);
+  --colour-1-rest: oklch(0.330 0.1210 1.6);
+  --colour-1-lit: oklch(0.410 0.1542 2.8);
+  --colour-1-fill: oklch(0.520 0.2006 4.0);
+  --colour-1-light: oklch(0.710 0.2102 6.0);
+  /* crimson */
+  --colour-2-deep: #370b12;
+  --colour-2-rest: oklch(0.330 0.1084 17.7);
+  --colour-2-lit: oklch(0.410 0.1465 20.0);
+  --colour-2-fill: oklch(0.520 0.2010 22.3);
+  --colour-2-light: oklch(0.710 0.1976 24.3);
+  /* orange */
+  --colour-3-deep: oklch(0.256 0.0696 49.0);
+  --colour-3-rest: oklch(0.330 0.0718 47.7);
+  --colour-3-lit: oklch(0.410 0.1008 46.3);
+  --colour-3-fill: oklch(0.520 0.1435 45.0);
+  --colour-3-light: oklch(0.710 0.1897 47.0);
+  /* viridian */
+  --colour-4-deep: oklch(0.240 0.0620 170.0);
+  --colour-4-rest: oklch(0.330 0.0679 172.0);
+  --colour-4-lit: oklch(0.410 0.0883 172.0);
+  --colour-4-fill: oklch(0.520 0.1169 172.0);
+  --colour-4-light: oklch(0.710 0.1563 174.0);
+  /* blue */
+  --colour-5-deep: #072b37;
+  --colour-5-rest: oklch(0.330 0.0609 226.4);
+  --colour-5-lit: oklch(0.410 0.0832 228.0);
+  --colour-5-fill: oklch(0.520 0.1156 229.6);
+  --colour-5-light: oklch(0.710 0.1612 231.6);
+  /* cobalt */
+  --colour-6-deep: oklch(0.255 0.1384 263.9);
+  --colour-6-rest: oklch(0.330 0.1820 265.2);
+  --colour-6-lit: oklch(0.410 0.2300 266.4);
+  --colour-6-fill: oklch(0.520 0.2432 267.7);
+  --colour-6-light: oklch(0.710 0.1388 269.7);
+  /* violet */
+  --colour-7-deep: oklch(0.250 0.1180 282.8);
+  --colour-7-rest: oklch(0.330 0.1595 283.5);
+  --colour-7-lit: oklch(0.410 0.2029 284.3);
+  --colour-7-fill: oklch(0.520 0.2564 285.0);
+  --colour-7-light: oklch(0.710 0.1477 287.0);
+  /* leaf */
+  --colour-8-deep: oklch(0.250 0.0858 128.0);
+  --colour-8-rest: oklch(0.330 0.0875 132.6);
+  --colour-8-lit: oklch(0.410 0.1215 137.3);
+  --colour-8-fill: oklch(0.520 0.1749 141.9);
+  --colour-8-light: oklch(0.710 0.2505 143.9);
+  /* magenta */
+  --colour-9-deep: oklch(0.273 0.1135 311.7);
+  --colour-9-rest: oklch(0.330 0.1403 313.8);
+  --colour-9-lit: oklch(0.410 0.1779 315.9);
+  --colour-9-fill: oklch(0.520 0.2303 318.0);
+  --colour-9-light: oklch(0.710 0.2316 320.0);
+  /* rose */
+  --colour-10-deep: oklch(0.238 0.0745 338.0);
+  --colour-10-rest: oklch(0.330 0.1132 340.7);
+  --colour-10-lit: oklch(0.410 0.1528 343.3);
+  --colour-10-fill: oklch(0.520 0.2092 346.0);
+  --colour-10-light: oklch(0.710 0.2486 348.0);
+  /* azure */
+  --colour-11-deep: oklch(0.248 0.0708 247.9);
+  --colour-11-rest: oklch(0.330 0.0807 248.2);
+  --colour-11-lit: oklch(0.410 0.1118 248.4);
+  --colour-11-fill: oklch(0.520 0.1567 248.7);
+  --colour-11-light: oklch(0.710 0.1443 250.7);
+  /* chocolate */
+  --colour-12-deep: oklch(0.230 0.0343 55.0);
+  --colour-12-rest: oklch(0.330 0.0390 55.0);
+  --colour-12-lit: oklch(0.410 0.0503 55.0);
+  --colour-12-fill: oklch(0.520 0.0661 55.0);
+  --colour-12-light: oklch(0.710 0.0882 57.0);
+  /* purple */
+  --colour-13-deep: oklch(0.242 0.0835 300.8);
+  --colour-13-rest: oklch(0.330 0.1274 301.2);
+  --colour-13-lit: oklch(0.410 0.1752 301.6);
+  --colour-13-fill: oklch(0.520 0.2438 302.0);
+  --colour-13-light: oklch(0.710 0.1741 304.0);
+  /* The Chief can also choose gold and steel. */
+  --colour-gold-deep: oklch(0.300 0.0499 86.0);
+  --colour-gold-rest: oklch(0.330 0.0586 86.7);
+  --colour-gold-lit: oklch(0.410 0.0775 87.3);
+  --colour-gold-fill: oklch(0.520 0.1044 88.0);
+  --colour-gold-light: oklch(0.710 0.1425 90.0);
+  /* Steel is the Chief’s default and the update screen’s fixed colour. */
+  --colour-steel-deep: oklch(0.264 0.0523 259.0);
+  --colour-steel-rest: oklch(0.330 0.0614 257.7);
+  --colour-steel-lit: oklch(0.410 0.0724 256.3);
+  --colour-steel-fill: oklch(0.520 0.0877 255.0);
+  --colour-steel-light: oklch(0.710 0.0662 257.0);
   /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
   --place-tile-review: #1f46e0;
   --place-tile-review-glyph: #f2b600;
@@ -336,33 +397,33 @@
   --focus-pulse-2-track: #0c7a44;
   --focus-pulse-2-knob: #f0418a;
   --focus-pulse-2-stop: rgb(240 65 138 / 62%);
-  /* Inline links in text: pink at rest, a cobalt block with white words on hover. */
-  --link-ink: #ff5fa2;
-  --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
+  /* Inline links in text: rose at rest, a cobalt block with white words on hover. */
+  --link-ink: #de90ab;
+  --link-underline: color-mix(in srgb, #de90ab 60%, transparent);
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
-  /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named
-   * for its control. At rest each control keeps its own look. */
-  --control-send-fill-hover: var(--seam-project-6); /* cobalt: a ready send arrow under the pointer */
-  --control-stop-fill-hover: var(--seam-project-1); /* pink: Stop */
-  --control-open-fill-hover: var(--seam-project-1); /* pink: the dock's Open and Close */
-  --control-sidebar-fill-hover: var(--seam-project-7); /* violet: show or hide the sidebar */
-  --control-decision-fill-hover: var(--seam-project-6); /* cobalt: Approve and Send it back */
+  /* Controls that take bright colours on hover (owner, 11 Dec). Like the places, the Focus switch
+   * and the links above, these are the bright set: outside the colour steps, one colour each.
+   * At rest each control keeps its own look. */
+  --control-send-fill-hover: #1f46e0; /* cobalt: a ready send arrow under the pointer */
+  --control-stop-fill-hover: #e0266f; /* pink: Stop */
+  --control-open-fill-hover: #e0266f; /* pink: the dock's Open and Close */
+  --control-sidebar-fill-hover: #6b2bd9; /* violet: show or hide the sidebar */
+  --control-decision-fill-hover: #1f46e0; /* cobalt: Approve and Send it back */
+  --control-approver-fill-hover: #1f46e0; /* cobalt: the approver key on a Ticket page's proposal stage */
   --control-lit-ink: #fff;
-  /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
-  --review-count-rest: #2a2a2a;
-  --review-count-flash: var(--accent-bright);
   /* The cut-out square on Review's final page: five designed spots, one colour each. */
   --final-square-1: #e3186a; /* pink, halfway up the left */
   --final-square-2: #1f3fd0; /* cobalt, high on the right */
   --final-square-3: #f2b705; /* gold, resting on the composer */
   --final-square-4: #0f6b3a; /* green, cut by the right edge */
   --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
-  /* The halftone dots in the bottom-right corner of Review's final page, behind the square. They
+  /* The halftone dots in the bottom-right corner of the update cover. They
    * sit on a 45° diamond lattice --final-dots-pitch px apart. A dot's radius is
    * --final-dots-radius px × f, and a dot under --final-dots-least px is not drawn.
    * f = max(0, 1 − d / R): d is the distance from the page's bottom-right corner, and
    * R = --final-dots-reach × min(width, --final-dots-reach-height × height). */
+  /* The update screen keeps the accent. Review supplies the Chief’s Light step. */
   --final-dots-colour: var(--accent-bright);
   --final-dots-alpha: .16;
   --final-dots-pitch: 7;
@@ -524,12 +585,11 @@
   --rail-pad: 10px;
   /* The rail stands on a 4px grid: every block, fill and line box below is a multiple of 4,
    * so every top lands on it. Size, weight and space make the hierarchy, in this order:
-   *   a Manager's header: the project eyebrow (12/500, line 16) directly over the name
-   *     (18/600, line 24), 4px inside its fill: 48px, 32px for the Chief (name alone);
-   *   12px clear, then its Tickets in headed groups: a heading in capitals, as staging (11/600,
-   *     line 16) 2px over its first row; rows tight, no gap, each 13.5/400 on a 20px line 2px
-   *     inside its fill (24px: tighter than staging's 27.5px row, by the owner's request);
-   *     12px between groups;
+   *   a Manager's header: the name (18/600, line 24) 8px inside a fill that runs the bubble's
+   *     full width and meets its top: 40px;
+   *   then its Tickets as one list, ordered by mark, with no headings: rows tight, no gap,
+   *     each 13.5/400 on a 20px line 2px inside its fill (24px: tighter than staging's 27.5px
+   *     row, by the owner's request);
    *   8px between Manager bubbles. */
   --rail-row-height: 24px;
   --rail-row-line: 20px;
@@ -540,13 +600,9 @@
    * split 5/3 for the same reason, its dot moving with its words. */
   --rail-row-pad-top: 2px;
   --rail-row-pad-bottom: 2px;
-  --rail-heading-nudge: 0px;
   --rail-heading-line: 16px;
-  --rail-head-pad: 4px;
+  --rail-head-pad: 8px;
   --rail-title-line: 24px;
-  --rail-header-clear: 12px;
-  --rail-group-gap: 12px;
-  --rail-heading-gap: 2px;
   --rail-block-gap: var(--rail-bubble-gap);
   /* Bubbles (this version): the column takes the page's colour and every Manager, the Chief
    * first, is a bubble in the old sidebar colour (#1b1b1b), 12px corners, 8px from the column's
@@ -563,13 +619,10 @@
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
    * title ends at one edge and every dot stands in one column. */
   --rail-mark-column: 16px;
-  /* A Manager's or the Chief's project mark, in line before its name: the name's capital height
-   * plus this much above and below, so it stays inside the 24px line. */
-  --rail-mark-over: 2px;
   /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
-  /* A group heading is a label to read, not a whisper: in capitals as staging (owner), 11/500
+  /* A heading in capitals (Usage, Settings) is a label to read, not a whisper: as staging (owner), 11/500
    * at 64% white, opened 0.06em as capitals need (600 made them the loudest texture). */
   --rail-heading-size: 11px;
   --rail-heading-weight: 500;
@@ -592,7 +645,7 @@
   --rail-tone-attention: var(--rail-tone-rest);
   /* Step up (owner): a Manager's name rests a step above the dim level, so it always leads its
    * rows; every Ticket row has one tone, a row that needs you no brighter than the rest (its
-   * group's heading and its mark say so). A Manager that needs you, and any hovered or open
+   * mark says so). A Manager that needs you, and any hovered or open
    * item, is full white. */
   --rail-tone-title: #c2c2c2;
   /* A Manager's name: the largest words in the rail. */
@@ -760,6 +813,11 @@
    [data-conversation-pane] block below holds the values that differ inside the conversation
    pane. Contrast is WCAG 2.x on each surface. */
 :root {
+  /* The Surface's corner, and the composer's height at rest: one line, 32px controls 4px
+     inside its 1px edge. Here, not in the composer's block, so that buttons beside a composer
+     outside the conversation pane (the Review decisions) read the same two values. */
+  --cv-surface-radius: 20px;
+  --cv-composer-rest-height: 42px;
   /* Surfaces: four levels plus one floating plane. A container never sits on its own level. */
   --cv-canvas: #121212;  /* page, transcript, header, dock; the command well inside an ask */
   --cv-well: #191919;    /* block shell: code, chart, tool detail, callout, task pill, segment track */
@@ -881,7 +939,6 @@
   --cv-dur-base: 180ms;
   --cv-dur-expand: 220ms;
   --cv-ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
-  --cv-spin: 1s;
   --cv-shimmer: 2s;
 }
 
@@ -912,7 +969,6 @@
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;       /* the person's message */
   --cv-surface-edge: #2a2a2a;
-  --cv-surface-radius: 20px;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
   --cv-media-edge: rgb(255 255 255 / 16%);

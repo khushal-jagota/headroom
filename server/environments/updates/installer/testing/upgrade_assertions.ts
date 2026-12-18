@@ -67,6 +67,98 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { simulator_public_key: null },
     };
   },
+  ts_20261227_project_colour(tx) {
+    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('orchid','Orchid',2,2)");
+    return {
+      read: (sql) =>
+        sql.all("SELECT id,name FROM projects WHERE id IN ('p','orchid') ORDER BY created_at"),
+      expected: [
+        { id: 'p', name: 'Garden' },
+        { id: 'orchid', name: 'Orchid' },
+      ],
+    };
+  },
+  ts_20261229_manager_colour(tx) {
+    // All pending steps share one before-image. Old homes predate the override column.
+    const overrides = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='colour_override'",
+    );
+    if (overrides) tx.run("UPDATE projects SET colour_override=16 WHERE id='p'");
+    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('z','Zinnia',3,3)");
+    tx.run("UPDATE managers SET project_id='z' WHERE title='birch'");
+    const defaults = tx.all<{ title: string; project_id: string }>(
+      'SELECT title,project_id FROM managers ORDER BY title',
+    );
+    const order = tx.all<{ id: string }>('SELECT id FROM projects ORDER BY created_at,id');
+    return {
+      read: (sql) => ({
+        managers: sql.all(
+          'SELECT title,project_id,colour_default,colour FROM managers ORDER BY title',
+        ),
+        override: sql.get(
+          "SELECT 1 FROM pragma_table_info('projects') WHERE name='colour_override'",
+        ),
+        chief: sql.get('SELECT 1 FROM chief_settings WHERE colour IS NOT NULL'),
+      }),
+      expected: {
+        managers: defaults.map((row) => ({
+          ...row,
+          colour_default:
+            'colour-' +
+            (overrides && row.project_id === 'p'
+              ? 3
+              : order.findIndex((p) => p.id === row.project_id) + 1),
+          colour: null,
+        })),
+        override: undefined,
+        chief: undefined,
+      },
+    };
+  },
+  ts_20261228_manager_avatar(tx) {
+    // Garden (created at 1) is already here. Birch and Meadow tie on time, so ID order decides.
+    const prefix = tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_id_replacements'")
+      ? 'm_'
+      : 'si_';
+    for (const [name, created_at] of [
+      ['orchard', 3],
+      ['meadow', 2],
+      ['birch', 2],
+    ] as const)
+      tx.run(
+        `INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at)
+        VALUES(?,?,'p','codex','model',?,?)`,
+        [prefix + name, name, created_at, created_at],
+      );
+    const manager = (id: string, character: string, eyes: string) => ({
+      id,
+      avatar_default_character: character,
+      avatar_default_eyes: eyes,
+      avatar_character: null,
+      avatar_eyes: null,
+    });
+    return {
+      read: (sql) => ({
+        managers: sql.all(
+          `SELECT id,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes
+          FROM managers ORDER BY created_at,id`,
+        ),
+        chief_choices: sql.get(
+          'SELECT count(*) AS n FROM chief_settings WHERE avatar_character IS NOT NULL OR avatar_eyes IS NOT NULL',
+        ),
+      }),
+      // The Chief's centurion and deadpan count as used, so no Manager starts with them.
+      expected: {
+        managers: [
+          manager('m_garden', 'wizard', 'round'),
+          manager('m_birch', 'toadstool', 'stern'),
+          manager('m_meadow', 'racer', 'worried'),
+          manager('m_orchard', 'diver', 'pips'),
+        ],
+        chief_choices: { n: 0 },
+      },
+    };
+  },
   ts_20261226_conversation_facts(tx) {
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at)
       VALUES('seedling','codex','garden','full',1,1)`);

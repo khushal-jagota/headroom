@@ -1,4 +1,4 @@
-import { ManagerDocumentResources } from '../managers/resource_versions.ts';
+import { AvatarResources, ManagerDocumentResources } from '../managers/resource_versions.ts';
 import { MeasureResources } from '../measures/resource_versions.ts';
 import { HeadlineResources } from '../pages/resource_versions.ts';
 import { ChiefResources } from '../worker_settings/resource_versions.ts';
@@ -20,6 +20,7 @@ export const providers: readonly ResourceProvider[] = [
   new ManagerDocumentResources(),
   new WorkMoveOperationResources(),
   new ProjectListResources(),
+  new AvatarResources(),
   new ReviewSkipResources(),
   new TicketListResources(),
 ];

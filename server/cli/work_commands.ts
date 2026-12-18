@@ -900,10 +900,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : v.field === 'default-branch'
               ? 'default_branch'
               : v.field;
-      const nullable =
-        v.field === 'folder-path' || v.field === 'repository-url' || v.field === 'default-branch';
+      const next = v.field === 'summary' ? (value ?? '') : value;
       data = await send(inv, 'PATCH', `/api/projects/${v.project_id}`, {
-        json_body: { [field]: nullable && value === null ? null : (value ?? '') },
+        json_body: { [field]: next },
       });
       return emit(data, as_json, `${scalar(data.id)} ${scalar(v.field)} set`);
     }

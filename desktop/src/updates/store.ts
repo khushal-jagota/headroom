@@ -8,6 +8,10 @@ function file(address: string | null): string {
   return `confirmed-update-${key}.json`;
 }
 
+function handledFile(address: string): string {
+  return `handled-update-${createHash('sha256').update(address).digest('hex')}.json`;
+}
+
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
@@ -26,6 +30,7 @@ function valid(record: ConfirmedUpdate): boolean {
     (server.receipt === null ? step === 'server' : text(server.receipt)) &&
     (server.deadline === null || (text(server.deadline) && Number.isFinite(Date.parse(server.deadline)))) &&
     (server.minimumBridge === undefined || (Number.isSafeInteger(server.minimumBridge) && server.minimumBridge >= 0)) &&
+    (server.expiresAt === undefined || (text(server.expiresAt) && Number.isFinite(Date.parse(server.expiresAt)))) &&
     Array.isArray(server.machines) && server.machines.every(row =>
       text(row?.machine_id) && (row.target_build_id === null || text(row.target_build_id)));
 }
@@ -37,4 +42,9 @@ export const updateStore: UpdateStore = {
   },
   save: record => writeJson(file(record.address), record),
   clear: address => removeJson(file(address)),
+  handled(address) {
+    const record = readJson<{ address?: unknown; attemptId?: unknown }>(handledFile(address));
+    return record?.address === address && text(record.attemptId) ? record.attemptId : null;
+  },
+  markHandled: (address, attemptId) => writeJson(handledFile(address), { address, attemptId }),
 };

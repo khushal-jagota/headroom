@@ -1,14 +1,17 @@
 /** Owner update actions use the same truthful principal as the other areas. */
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { list_client_versions } from '../../client_versions/data.ts';
 import { client_supported_now } from '../../client_versions/policy.ts';
+import { parse_client_identity } from '../../client_versions/identity.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import { UpdateConflict } from './attempts.ts';
 import { is_object } from './codec.ts';
 import type {
   ServerUpdateStep,
   UpdateAttempt,
+  UpdateConfirmation,
   UpdateAttemptView,
   UpdateInterruption,
 } from './contracts.ts';
@@ -17,6 +20,7 @@ import { update_card } from './logic/card.ts';
 
 export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
   return {
+    confirmation: confirmation(attempt.extra.confirmation),
     interruption: (attempt.extra.interruption as UpdateInterruption | undefined) ?? null,
     attempt_id: attempt.attempt_id,
     from_sha: attempt.from_sha,
@@ -31,6 +35,16 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
   };
 }
 
+/** A historical attempt has no confirmation, so no Mac app acts on it. */
+function confirmation(value: unknown): UpdateConfirmation | null {
+  if (!is_object(value) || value.mac !== true || typeof value.expires_at !== 'string') return null;
+  return value as unknown as UpdateConfirmation;
+}
+/** The header was checked before the route. It names the device and grants nothing. */
+function pressing_client(request: FastifyRequest): ClientIdentity | null {
+  const header = request.headers['x-panels-client'];
+  return header === undefined ? null : parse_client_identity([header].flat());
+}
 /**
  * The step comes from the record the attempt already keeps. Preparing checks the release and
  * copies the database. Installing freezes writes, so agents pause, until the installer stops
@@ -105,12 +119,12 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
     };
     app.post('/updates/install', async (request) => {
       const value = install_body(request.body);
-      return act(() => service.install(value.app_sha));
+      return act(() => service.install(value.app_sha, pressing_client(request)));
     });
     app.post<{ Params: { attempt_id: string } }>(
       '/updates/attempts/:attempt_id/retry',
       async (request) => {
-        return act(() => service.retry(request.params.attempt_id));
+        return act(() => service.retry(request.params.attempt_id, pressing_client(request)));
       },
     );
     app.post<{ Params: { attempt_id: string; machine_id: string } }>(

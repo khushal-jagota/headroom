@@ -3,10 +3,11 @@ import type {
   BoardManager,
 } from "./types";
 import {
-  workItemWorkGroups,
+  workItemTicketOrder,
   type WorkItemAttentionFacts,
   type WorkItemTicketFacts
 } from "./workItemPresentation";
+import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 
 
 /** Only fields the workspace presentation reads, independent of detail/config responses. */
@@ -22,10 +23,9 @@ export type WorkspaceRailManager = WorkspaceManager | WorkspaceSettledManager;
 export type WorkspaceChief = Pick<import('./types').ChiefManagementSettings,'label' | 'conversation_id'>
   & {awaiting_reply:boolean | null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>};
 
+/** The rows of one card that show the same mark. The sidebar draws no heading for it. */
 export type WorkspaceTicketGroup = {
-  key: string;
-  label: string;
-  defaultCollapsed: boolean;
+  key: RailMarkPlace;
   cards: WorkItemTicketFacts[];
 };
 
@@ -53,16 +53,16 @@ export type WorkspaceRail = {
   chiefGroups: WorkspaceTicketGroup[];
 };
 
-/** The sidebar and the Manager and Chief pages name a Ticket with no status "Other". */
+/** The Manager and Chief pages name a Ticket with no status "Other". */
 export const workspaceGroupLabel = (key: string, label: string): string => key === "empty" ? "Other" : label;
-/** The server decides each row's group and the rail's membership. */
+/** The server decides the rail's membership. The card orders its rows by the mark each row
+ *  shows, newest activity first within a mark. */
 export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]): WorkspaceTicketGroup[] {
-  return workItemWorkGroups(cards).map((group) => ({
-    key: group.key,
-    label: workspaceGroupLabel(group.key, group.label),
-    defaultCollapsed: group.quiet,
-    cards: group.tickets
-  }));
+  const sorted = [...cards].sort(workItemTicketOrder);
+  return RAIL_MARK_PLACES.flatMap((key) => {
+    const rows = sorted.filter((card) => railMarkPlace(card) === key);
+    return rows.length ? [{ key, cards: rows }] : [];
+  });
 }
 
 /** Keep survivors in their presented order, then append arrivals and re-entries. */

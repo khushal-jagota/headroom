@@ -322,7 +322,7 @@
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
-          <PageLine facts={[masthead.manager, mastheadTypeLabel]}
+          <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
             stateFact={section && !section.record.value.terminal && section.detail.is_backlogged ? "Backlogged" : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
@@ -410,7 +410,7 @@
                 onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
             {/each}
           </div>
-          <div class="worker-bands">
+          <div class="page-list worker-bands">
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
           </div>
         </div>
@@ -506,7 +506,5 @@
     .worker-ceiling-line :global([data-scope-ceiling]) { text-box:trim-both cap alphabetic; padding-block:var(--cv-s4); margin-block:calc(-1 * var(--cv-s4)); }
   }
   .worker-ceiling-line :global([data-scope-ceiling]:hover) { background-image:var(--interaction-hover); }
-  /* Steps and Artifacts are staging's two bands between hairlines: the label at the left in
-     Small print, its count at the right. */
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
 </style>
