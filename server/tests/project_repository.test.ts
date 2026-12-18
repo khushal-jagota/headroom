@@ -11,6 +11,7 @@ import {
   readProject,
   updateProject,
 } from '../projects/data/index.ts';
+import { projectColour, PROJECT_COLOURS } from '../projects/logic/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -77,7 +78,24 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   // as the last write (here, Late's) must still move it: the second alone does not.
   const kept = coloured.read((sql) => projectsRevision(sql));
   coloured.write((tx) => updateProject(tx, ids[1]!, { name: 'Bravo Two' }, now + 200));
-  expect(coloured.read((sql) => projectsRevision(sql))).not.toBe(kept);
+  const renamed = coloured.read(projectsRevision);
+  expect(renamed).not.toBe(kept);
+
+  // The chosen project keeps its place in the automatic sequence, even with a shared colour.
+  const automatic = colour();
+  const target = ids[1]!;
+  const shared = automatic.get(ids[0]!)!;
+  const choose = (value: number | null) =>
+    coloured.write((tx) => updateProject(tx, target, { colour: value }, now + 200));
+  expect(choose(shared).colour).toBe(shared);
+  expect(colour()).toEqual(new Map(automatic).set(target, shared));
+  expect(coloured.read(projectsRevision)).not.toBe(renamed);
+  choose(null);
+  expect(colour()).toEqual(automatic);
+  expect(coloured.read(projectsRevision)).toBe(renamed);
+
+  for (const invalid of [0, PROJECT_COLOURS + 1, 1.5, '1', '#e0266f', true])
+    expect(() => projectColour(invalid)).toThrow('colour must be an integer');
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {

@@ -160,6 +160,18 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
 test('CLI validates missing native values and skips an absent optional page continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   try {
+    // Project fields normally carry text. A colour must cross the wire as a number or null.
+    const colour = ['project', 'set', 'project_orchid', 'colour'];
+    await run([...colour, '--value', '6'], SERVER);
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'PATCH',
+      '/api/projects/project_orchid',
+      { json_body: { colour: 6 } },
+    ]);
+    await run([...colour, '--clear'], SERVER);
+    expect(request.mock.lastCall?.[3]?.json_body).toEqual({ colour: null });
+    expect((await run([...colour, '--value', '0x6'], SERVER)).exit_code).toBe(1);
+
     const missing = await run(
       ['project', 'create', '--name', 'Missing wire values', '--json'],
       SERVER,

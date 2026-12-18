@@ -37,8 +37,8 @@ describe('project colours', () => {
     // Seventeen projects through the server's own colour query: the seventeenth wraps to colour 1.
     const Database = (createRequire as (url: URL) => (name: string) => new (path: string) => SqliteDatabase)(new URL('server/package.json', root))('better-sqlite3');
     const database = new Database(':memory:');
-    database.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, summary TEXT, folder_path TEXT, repository_url TEXT, default_branch TEXT, created_at INTEGER, updated_at INTEGER)');
-    const insert = database.prepare('INSERT INTO projects VALUES (?, ?, \'\', NULL, NULL, NULL, ?, ?)');
+    database.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, summary TEXT, folder_path TEXT, repository_url TEXT, default_branch TEXT, created_at INTEGER, updated_at INTEGER, colour_override INTEGER)');
+    const insert = database.prepare('INSERT INTO projects VALUES (?, ?, \'\', NULL, NULL, NULL, ?, ?, NULL)');
     for (let place = 1; place <= 17; place++) insert.run(`project_p${place}`, `P${place}`, 1000 + place, 1000 + place);
     const projects = database.prepare(`SELECT id, name, colour FROM (${PROJECTS_WITH_COLOURS}) ORDER BY created_at`).all() as Array<{ id: string; name: string; colour: number }>;
     database.close();
