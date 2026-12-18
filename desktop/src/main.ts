@@ -90,10 +90,8 @@ const updateRun = desktopUpdateRun({
     Menu.setApplicationMenu(applicationMenu());
     // A restored failure does not poll the bridge. A superseded build must
     // release that window as soon as the server answers, too.
-    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL) {
-      if (updateRun.result()?.completedAt != null) updateDoneMark = true;
-      returnFromUpdate();
-    }
+    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL)
+      returnFromUpdate(updateRun.result()?.completedAt != null);
   },
 });
 
@@ -128,6 +126,8 @@ function createWindow(resume?: () => void): BrowserWindow {
     if (mainWindow === window) {
       mainWindow = null;
       showRestoredWindow = undefined;
+      // The picture belongs to this window's screen.
+      updateBackdrop = null;
     }
     shellUpdates?.windowChanged();
   });
@@ -195,11 +195,9 @@ async function openUpdatePage(): Promise<void> {
   openWindow(DESKTOP_UPDATE_URL);
 }
 
-/** A finished update hands back to the screens once, with Updated on their first paint. */
-let updateDoneMark = false;
-function afterUpdate(url: string): string {
-  if (!updateDoneMark) return url;
-  updateDoneMark = false;
+/** A finished update hands back to the screens, with Updated on their first paint. Only the
+ *  load that hands back carries the mark, so no later load can show Updated. */
+function withUpdatedMark(url: string): string {
   const next = new URL(url);
   next.searchParams.set('updated', app.getVersion());
   return next.href;
@@ -216,9 +214,9 @@ async function prepareScreenReplacement(): Promise<boolean> {
   }
 }
 
-function returnFromUpdate(): void {
+function returnFromUpdate(updated = false): void {
   updateBackdrop = null;
-  if (serverAddress()) void openScreensWindow(afterUpdate(lastScreenUrl()));
+  if (serverAddress()) void openScreensWindow(updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl());
   else openWindow(ADDRESS_PAGE_URL);
 }
 
@@ -231,12 +229,12 @@ async function openRoute(route: string): Promise<void> {
 }
 
 /** The last screen if the app holds a server. Otherwise ask where the server lives. */
-async function firstPage(): Promise<string> {
+async function firstPage(updated: boolean): Promise<string> {
   const stored = serverAddress();
   if (stored) {
     // A switch that stopped part way still leaves the old server's session to delete.
     await keepLastSessionFor(stored).catch(() => undefined);
-    return afterUpdate(lastScreenUrl());
+    return updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl();
   }
   return ADDRESS_PAGE_URL;
 }
@@ -557,10 +555,11 @@ void app.whenReady().then(async () => {
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   loadStoredServerAddress();
+  let reopenedUpdated = false;
   if (packagedMac) {
     updateRun.restore(app.getVersion());
     // The Mac app reopened on the version it installed: it opens on Updated.
-    if (updateRun.result()?.completedAt != null) updateDoneMark = true;
+    reopenedUpdated = updateRun.result()?.completedAt != null;
     shellUpdates = startShellUpdates(serverAddress, updateRun.current);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
@@ -600,7 +599,7 @@ void app.whenReady().then(async () => {
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
   await openFirstWindow(updateRun, openWindow, async () => {
-    const first = await firstPage();
+    const first = await firstPage(reopenedUpdated);
     await screens.connect();
     return first;
   });

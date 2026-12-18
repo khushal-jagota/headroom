@@ -81,7 +81,7 @@ A link pop-up names what the link opens. It says where the link opens when it le
 
 The Mac app checks the desktop release feed in the background. It checks again while a verified ZIP waits. It checks the ZIP checksum, the bundle version, and the same signing requirement as the running app. A newer ZIP replaces the waiting ZIP after those checks pass. The app gives macOS the exact verified ZIP only when it is ready to install.
 
-Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. When it opens from the workspace, the app keeps a still picture of the window, and the screen asks for confirmation over that picture. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
+Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. When it opens from the workspace, the app keeps a still picture of the window, and the screen asks for confirmation over that picture. Try again on the sidebar card opens the same screen, which retries the failed server update after the confirmation. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
 
 Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
 

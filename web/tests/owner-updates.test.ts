@@ -8,6 +8,7 @@ import { update_card } from "../../server/environments/updates/logic/card";
 import type { UpdateStatus, MachineUpdateState } from "../src/lib/updates/contracts";
 import { desktopUpdateCover } from "../src/desktop/updateCover";
 import { startingUpdateProgress, updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
+import { noteServerTime } from "../src/lib/serverClock";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
@@ -69,6 +70,15 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");
     const late = updateCoverView({ ...lost, status: active, now: 5000 });
     expect(late).toMatchObject({ phase: "late", lead: "Taking longer than usual.", step: "waiting" });
+    // The time counts on this device's clock: from the press here, or from the server's start
+    // corrected by the server's own time. A device a minute behind still counts from the start.
+    const restarting = at("updating", { attempt: { ...attempt, state: "installing", step: "restarting", started_at: new Date(100_000).toISOString() } });
+    expect(updateCoverView({ ...cover, status: restarting, pressedAt: 7 })?.startedAt).toBe(7);
+    noteServerTime(160_000, "heartbeat", 100_000);
+    expect(updateCoverView({ ...cover, status: restarting })?.startedAt).toBe(40_000);
+    noteServerTime(100_000, "header", 100_000);
+    expect(updateCoverView({ ...cover, status: restarting })?.startedAt).toBe(40_000);
+    noteServerTime(100_000, "heartbeat", 100_000);
     expect(updateCoverView({ ...lost, status: active, pause: "move" })).toBeNull();
     expect(updateCoverView({ ...lost, status })).toBeNull();
     const recovered = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });

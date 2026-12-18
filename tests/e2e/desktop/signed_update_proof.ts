@@ -251,6 +251,8 @@ try {
   await page.getByRole('button', { name: 'Update Panels', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
+  // The confirm stands over a picture of the screen that was pressed, so nothing else changed.
+  assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
   const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
   if (late) assert.equal(await restart.count(), 0);
   else await restart.waitFor();
@@ -259,6 +261,13 @@ try {
   if (combined) {
     await until(() => stage === 'server', 'server attempt');
     assertStillA();
+    // The line under the headline counts from the press and names the step.
+    const line = page.locator('[data-update-cover] .now');
+    await line.waitFor();
+    const said = await line.innerText();
+    log(`step line: ${said.replace(/\s+/g, ' ')}`);
+    assert.match(said, /\d+:\d\d/);
+    await page.screenshot({ path: join(evidence, 'step-line.png') });
     if (scenario === 'disconnect') {
       await until(() => missedPolls > 0 || posts > 1, 'read-only recovery after a lost reply');
       assert.equal(posts, 1, 'the dropped socket must not replay the accepted POST');
@@ -297,6 +306,17 @@ try {
   }
 
   await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);
+  // macOS relaunches C with no debugging port, so the screen is the record of its first paint:
+  // Updated with C's version, then the workspace with the Updated card.
+  for (let shot = 0; shot < 16; shot++) {
+    try {
+      execFileSync('/usr/sbin/screencapture', ['-x', join(evidence, `relaunch-${String(shot).padStart(2, '0')}.png`)]);
+    } catch (error) {
+      log(`screen capture failed: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
   assert.equal(installedVersion(), releases.c.version);
   assert(!readdirSync(resources).some(name => name.startsWith('confirmed-update-') && name.endsWith('.json')),
     'The installed app must clear the completed confirmation.');

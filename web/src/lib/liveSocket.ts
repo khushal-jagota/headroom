@@ -1,3 +1,4 @@
+import { noteServerTime } from "./serverClock";
 import { writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
@@ -386,6 +387,7 @@ function receive(own: WebSocket, raw: unknown): void {
       if (handlers !== null) for (const listener of [...connectedListeners]) listener();
       handlers?.ready();
     } else if (envelope.kind === "response") answerLiveRequest(envelope.data as LiveResponse);
+    else if (envelope.kind === "heartbeat" && typeof envelope.data === "string") noteServerTime(Date.parse(envelope.data), "heartbeat");
     else if (envelope.kind === "change") handlers?.change();
     return;
   }

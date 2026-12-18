@@ -36,7 +36,7 @@
   }
 
   onMount(() => {
-    void Promise.resolve(bridge.desktopUpdatePage?.())
+    void Promise.resolve(bridge.desktopUpdatePage?.() ?? null)
       .then(page => { if (page) { backdrop = page.backdrop; version = page.version; } }).catch(() => {})
       .then(() => action("open")).then(async () => {
         if (!restored && !error) return;

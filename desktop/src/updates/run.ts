@@ -273,12 +273,16 @@ export function desktopUpdateRun({
       if (signal.aborted || run || request !== offerRequest) return;
       status = serverCheck.status === 'fulfilled' ? serverCheck.value : null;
       const mac = macCheck.status === 'rejected' ? 'check_failed' : macCheck.value ? 'available' : 'current';
-      const withServer = !!status?.available && status.allowed_actions.includes('update');
+      const offered = !!status?.available && status.allowed_actions.includes('update');
+      // Try again on the sidebar card opens this page too. It retries the failed server update.
+      const serverRetry = !offered && status?.attempt?.state === 'failed' &&
+        status.allowed_actions.includes('retry') && status.writes_admitted;
+      const withServer = offered || serverRetry;
       const warning = [
         api && !withServer ? serverUpdateNotice(serverCheck) : null,
         mac === 'check_failed' ? macCheckError : null,
       ].filter(Boolean).join(' ');
-      if (withServer || mac === 'available') show({ phase: 'offer', status, withServer, mac, warning: warning || null });
+      if (withServer || mac === 'available') show({ phase: 'offer', status, withServer, mac, warning: warning || null, serverRetry });
       else if (warning) show({ phase: 'check_issue', status, detail: warning, retry: mac === 'check_failed' });
       else show({ phase: 'unavailable', status: null });
     },
@@ -287,6 +291,23 @@ export function desktopUpdateRun({
       // The offer is a fresh answer from the server.
       serverAnswers = true;
       const selected = view.withServer ? view.status : null;
+      const failed = view.serverRetry ? selected?.attempt ?? null : null;
+      if (failed) {
+        // The failed attempt is the one to retry. followServer sends the retry for exactly it.
+        run = {
+          version: 1, savedAt: Date.now(), address: address(), retryStep: 'server', step: 'server', macTarget: null, failure: null,
+          server: {
+            from: failed.from_sha, to: failed.to_sha, priorAttempt: failed.attempt_id, receipt: null, deadline: null,
+            machines: (selected!.machines ?? []).filter(machine => machine.attempt_id === failed.attempt_id && machine.changed &&
+              machine.state !== 'unavailable').map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
+            minimumBridge: selected!.available?.app_sha === failed.to_sha
+              ? selected!.available.compatibility?.desktop_shell.minimum_bridge_version : undefined,
+          },
+        };
+        changed();
+        void begin(run, 'retry');
+        return;
+      }
       run = {
         version: 1, savedAt: Date.now(), address: address(), retryStep: null, step: selected ? 'server' : 'mac', macTarget: null, failure: null,
         server: selected ? {

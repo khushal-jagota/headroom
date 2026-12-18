@@ -88,9 +88,9 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         static let legacy = Self(
             confirm: .init(title: "Update Panels?", lead: "Panels restarts and can't be used until it's back.",
                            interruption: "Running agents stop, then pick up again.", cancel: "Cancel", action: "Update"),
-            updating: .init(title: "Updating Panels", lead: "Panels reopens by itself when it's done."),
-            late: .init(title: "Panels isn't back yet", lead: "It's taking longer than usual. Panels reopens by itself when it's back."),
-            failed: .init(title: "The update didn't install", restored: "Panels is back on the version you had.",
+            updating: .init(title: "Updating Panels.", lead: "It reopens by itself."),
+            late: .init(title: "Updating Panels.", lead: "Taking longer than usual."),
+            failed: .init(title: "Not updated.", restored: "Panels is back as it was.",
                           retry: "Try again", continue: "Continue", card: "Update didn't install", row: "Didn't install"),
             current: "Panels is up to date",
             phone: .init(update: "Update Panels", behind: "Update this app in TestFlight first.", testflight: "Open TestFlight"))

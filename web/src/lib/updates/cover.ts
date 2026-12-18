@@ -1,3 +1,4 @@
+import { onDeviceClock } from "../serverClock";
 import type { ConnectionStatus } from "../../lib/liveSocket";
 import type { ServerUpdateStep } from "../../../../server/environments/updates/view_contracts";
 import { UPDATE_DONE_HOLD_MS } from "./config";
@@ -90,7 +91,7 @@ export function stepWhileAway(last: UpdateStep | null | undefined): UpdateStep {
 }
 
 export function updateCoverView({
-  status, connection, starting, accepted, pause, behind, session, now,
+  status, connection, starting, accepted, pause, behind, session, now, pressedAt = null,
 }: {
   status: UpdateStatus | undefined;
   connection: ConnectionStatus;
@@ -100,6 +101,8 @@ export function updateCoverView({
   behind: boolean;
   session: UpdateSession;
   now: number;
+  /** When this device pressed, on its own clock. */
+  pressedAt?: number | null;
 }): UpdateCoverView | null {
   if (pause === "move") return null;
   const words = updateWords(status);
@@ -135,8 +138,11 @@ export function updateCoverView({
   const named = running && !reconnecting ? attempt.step ?? null : null;
   const step = named ?? (reconnecting || !status || progress?.step === "pausing" || progress?.step === "restarting"
     ? stepWhileAway(progress?.step) : progress?.step ?? null);
-  const startedAt = (running ? Date.parse(attempt.started_at ?? "") : NaN) ||
-    Date.parse(accepted?.started_at ?? "") || progress?.startedAt || now;
+  // The time counts on this device's clock: from the press here, or from the server's start,
+  // corrected by how far the server's clock is from this one.
+  const serverStart = Date.parse((running ? attempt.started_at : null) ?? accepted?.started_at ?? "");
+  const startedAt = progress?.startedAt ?? pressedAt ??
+    (Number.isFinite(serverStart) ? onDeviceClock(serverStart) : now);
   if (!status && progress?.view.phase === phase) return { ...progress.view, step, startedAt };
   return { phase, ...words[phase], step, startedAt };
 }

@@ -24,7 +24,7 @@
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
-  import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting } from "./lib/updates/api";
+  import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
   import { mutateJson } from "./lib/mutate";
@@ -112,7 +112,7 @@
   const cover = $derived(updateCoverView({
     status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
     accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
-    session: updateSession, now: updateClock,
+    session: updateSession, now: updateClock, pressedAt: $updatePressedAt,
   }));
   const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
   $effect(() => {
@@ -143,29 +143,38 @@
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
-  async function openUpdate(): Promise<void> {
+  /** A shell from this version on keeps a picture of the screen for the confirm, and its update
+   *  page can retry a failed update. Older shells lack the call. */
+  const shellKeepsPicture = () =>
+    typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
+  /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
+  async function openUpdatePage(): Promise<boolean> {
     const bridge = desktopBridge();
     const nativeUpdate = await (bridge?.supportsDesktopUpdate?.() ?? bridge?.macUpdateAvailable?.())?.catch(() => false);
-    if (nativeUpdate) {
-      // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
-      // the picture. An older shell expects them saved before the page leaves.
-      if (!bridge?.desktopUpdatePage && await window.__panelsPrepareScreenReplacement?.() === false) {
-        updateError = "Panels could not save the current screen for the update. Try again.";
-        return;
-      }
-      location.assign("panels://update/");
-    } else if (updates.data) {
-      confirmAction = "install";
-      void confirmDialog.open(updates.data);
+    if (!nativeUpdate) return false;
+    // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
+    // the picture. An older shell expects them saved before the page leaves.
+    if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
+      updateError = "Panels could not save the current screen for the update. Try again.";
+      return true;
     }
+    location.assign("panels://update/");
+    return true;
   }
-  /** Install opens the confirm. So does Try again on the card, and it then retries. */
+  async function openUpdate(): Promise<void> {
+    if (await openUpdatePage() || !updates.data) return;
+    confirmAction = "install";
+    void confirmDialog.open(updates.data);
+  }
+  /** Install opens the confirm. So does Try again on the card, and it then retries. In the Mac
+   *  app the update page confirms it, when the shell's update page can retry a failed update. */
   let confirmAction: "install" | "retry" = "install";
-  function retryFromCard(action: "retry" | "retry_machines"): void {
-    if (action === "retry" && updates.data) {
-      confirmAction = "retry";
-      void confirmDialog.open(updates.data);
-    } else void runUpdate(action);
+  async function retryFromCard(action: "retry" | "retry_machines"): Promise<void> {
+    if (action !== "retry") return void runUpdate(action);
+    if (shellKeepsPicture() && await openUpdatePage()) return;
+    if (!updates.data) return;
+    confirmAction = "retry";
+    void confirmDialog.open(updates.data);
   }
   // The Mac app's own version, for the Updated card. A browser has none to name.
   let desktopVersion = $state<string | null>(null);

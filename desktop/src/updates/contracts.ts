@@ -13,7 +13,11 @@ export interface VerifiedDesktopUpdate {
 export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
 
 export type DesktopUpdateView =
-  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null }
+  | {
+    phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null;
+    /** The server part tries the failed server update again instead of installing an offer. */
+    serverRetry: boolean;
+  }
   | { phase: 'check_issue'; status: DesktopServerStatus | null; detail: string; retry: boolean }
   | {
     phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines';
