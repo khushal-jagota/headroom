@@ -106,9 +106,8 @@ if UPD and verb == "restart" and rest == ["--no-block", UPD] and UPD in units:
     env_args = [f"{k}={v}" for k, v in env.items()]
     run_unit = f"panels-rehearsal-{os.path.basename(R)}-installer.service"
     subprocess.run(["/usr/bin/systemctl", "--user", "reset-failed", run_unit], env=REAL_ENV, capture_output=True)
-    p = subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", f"--unit={run_unit}", "--description=Panels rehearsal installer",
-                        "-p", "ProtectHome=read-only", "-p", f"ReadWritePaths={R}", "-p", "SuccessExitStatus=2",
-                        "/usr/bin/env", "-i", *[a.replace("$", "$$") for a in env_args], *[a.replace("$", "$$") for a in argv]], env=REAL_ENV, capture_output=True, text=True)
-    log(f"installer unit {run_unit} for {UPD}: {p.returncode} argv={argv[:6]} env_keys={sorted(env)} {p.stderr.strip()[-300:]}")
+    runner = ["python3", "-I", f"{H}/isolated_unit.py", R, "installer"]
+    p = subprocess.run([*runner, "/usr/bin/env", "-i", *[a.replace("$", "$$") for a in env_args], *[a.replace("$", "$$") for a in argv]], env=REAL_ENV, capture_output=True, text=True)
+    log(f"installer unit {run_unit} for {UPD}: {p.returncode}")
     sys.exit(p.returncode)
 refuse("not a copy unit or verb")
