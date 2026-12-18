@@ -10,7 +10,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
 import { desktopIdentityHeaders } from './client_identity';
 import { DESKTOP_UPDATE_HOST } from './updates/configuration';
-import type { ScreenPresentation } from './screens/controller';
+import type { ScreenPresentation } from './screens/contracts';
 
 // Node gives a URL of a custom scheme the origin "null", so pages are told apart by host.
 export const SCREENS_HOST = 'app';
@@ -22,7 +22,7 @@ export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
 /** The packed bundle: `web/dist`, `assets` and `static`, and the address page. */
 export const PACKED = join(__dirname, 'packed');
-let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: false };
+let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
 export function selectScreenPresentation(value: ScreenPresentation): void { presentation = value; }
 
 const MIME: Record<string, string> = {

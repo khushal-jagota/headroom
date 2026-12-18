@@ -111,17 +111,48 @@ test('activation waits for the bridge and a window, binds the release, and never
   assert.equal(host.store.current.appSha, 'release-b');
   host.controller.failed();
   assert.equal(host.store.current.appSha, 'release-a');
-  assert.equal(host.controller.recovery, true);
-  assert.equal(host.presentations.at(-1).value.screenRecovery, true);
+  assert.equal(host.controller.recovery, 'update');
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'update');
   const before = host.calls.length;
   await host.controller.check();
   assert.equal(host.calls.length, before);
   assert.equal(host.store.current.appSha, 'release-a');
   await host.controller.retry();
   assert.equal(host.store.current.appSha, 'release-b');
-  assert.equal(host.controller.recovery, false);
-  assert.equal(host.presentations.at(-1).value.screenRecovery, false);
+  assert.equal(host.controller.recovery, null);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, null);
   assert.equal(host.store.pending, true);
+});
+// Startup rollback cannot prove that a verified workspace survives a late
+// version check, or that another failure waits for an explicit retry.
+test('runtime recovery keeps the active copy and waits for manual retry after one attempt', async t => {
+  const host = controller(t);
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  const active = host.store.current;
+  host.sha('release-b');
+  const probe = host.controller.check();
+  host.controller.failed();
+  await probe;
+  assert.equal(host.controller.awaitingReady, true);
+  assert.equal(host.presentations.at(-1).value.screenRecovery, null);
+  assert.equal(host.presentations.at(-1).reload, true);
+  assert.equal(host.store.pending, false);
+  host.controller.failed();
+  assert.equal(host.presentations.at(-1).value.screenRecovery, 'workspace');
+  const count = host.presentations.length;
+  await host.controller.check();
+  host.controller.failed();
+  assert.equal(host.presentations.length, count);
+  await host.controller.retry();
+  assert.equal(host.controller.awaitingReady, true);
+  assert.equal(host.store.current, active);
+  assert.equal(host.store.rejected, null);
+  host.controller.ready();
+  assert.equal(host.controller.awaitingReady, false);
+  await host.controller.check();
+  assert.equal(host.store.current.appSha, 'release-b');
 });
 // The store rollback test does not prove that a new controller blocks rejected screens.
 // Reuse its native host and prove the persisted recovery state without an Electron host.
@@ -146,8 +177,8 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   });
   await restarted.connect();
   assert.equal(first.store.rejected, first.copy.digest);
-  assert.equal(restarted.recovery, true);
-  assert.equal(presentations.at(-1).screenRecovery, true);
+  assert.equal(restarted.recovery, 'update');
+  assert.equal(presentations.at(-1).screenRecovery, 'update');
   // A rollback or server change between handoff and confirmation must release the old renderer.
   const changed = controller(t, {
     prepareActivation: async () => { changed.sha('release-after-handoff'); return true; },

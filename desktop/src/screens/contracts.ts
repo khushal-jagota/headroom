@@ -31,3 +31,15 @@ export interface ScreenMeta {
   screens: ScreenDescriptor | null;
   waiting_screens: ScreenDescriptor | null;
 }
+
+export type ScreenFailure =
+  | { event: 'did-fail-load'; code: number }
+  | { event: 'render-process-gone'; reason: string }
+  | { event: 'timeout'; reason: 'panelsReady' };
+
+export interface ScreenPresentation {
+  root: string;
+  appSha: string | null;
+  serverUpdate: boolean;
+  screenRecovery: 'update' | 'workspace' | null;
+}
