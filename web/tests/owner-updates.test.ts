@@ -82,7 +82,11 @@ describe("the update cover and sidebar", () => {
     const complete = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
     const working = at("up_to_date", { ...complete, machines: [machine("Desk", "waiting")] });
     const pending = updateSuccess(working, null, null, 60_000);
-    expect(updatePresentation({ ...base, status: working, success: pending, now: 60_000 }).state).toBe("done");
+    expect(pending?.currentAt).toBeNull();
+    expect(updatePresentation({ ...base, status: working, success: pending, now: 60_000 }).state).toBeNull();
+    const native = { attemptId: attempt.attempt_id, completedAt: 80_000 };
+    expect(updateSuccess(complete, null, null, 81_000, false, native)?.currentAt).toBe(80_000);
+    expect(updateSuccess(complete, null, null, 81_000, false, { ...native, completedAt: null })).toBeNull();
     const current = updateSuccess(complete, structuredClone(pending), null, 61_000);
     const nextRead = updateSuccess(complete, structuredClone(current), null, 62_000);
     const expires = 61_000 + UPDATE_CONFIRMATION_MS;

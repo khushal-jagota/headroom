@@ -19,7 +19,7 @@
 </script>
 
 {#if view}
-  <dialog class="cover" data-update-cover data-update-phase={view.phase}
+  <dialog class="cover" class:boot data-update-cover data-update-phase={view.phase}
     aria-label={view.title} bind:this={panel} oncancel={(event) => event.preventDefault()}
     in:fade={{ duration: boot || reducedMotion() ? 0 : 260 }}
     out:fade={{ duration: boot || reducedMotion() ? 0 : 260 }}
@@ -51,9 +51,10 @@
 
 <style>
   .cover { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: var(--surface-1); color: var(--text-default); outline: none; }
-  .cover::backdrop { background: transparent; pointer-events: none; }
+  .cover::backdrop { background: var(--surface-1); }
+  .boot .message { animation: none; }
   .scroll { position: absolute; inset: 0; display: flex; justify-content: center; overflow: auto; }
-  :global(:root[data-desktop-window]) .cover { top: var(--window-top-row); height: calc(100dvh - var(--window-top-row)); }
+  :global(:root[data-desktop-window]) .scroll { top: var(--window-top-row); }
   .drag { display: none; }
   :global(:root[data-desktop-window]) .drag { display: block; position: fixed; inset: 0 0 auto; height: var(--window-top-row); -webkit-app-region: drag; }
   .column { width: min(var(--desktop-update-width), calc(100% - 2 * var(--space-6))); padding: clamp(40px, 16dvh, 120px) 0 var(--space-6); }

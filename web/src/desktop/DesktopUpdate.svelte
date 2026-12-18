@@ -10,6 +10,7 @@
   const bridge = desktopBridge();
   let confirmation: UpdateConfirm;
   let native = $state.raw<DesktopUpdateView>();
+  let restored = $state(false);
   let error = $state<string | null>(null);
   let cover = $derived.by((): UpdateCoverView | null => {
     const words = updateWords(native?.status ?? undefined);
@@ -46,7 +47,11 @@
 
   async function action(name: Parameters<typeof bridge.desktopUpdate>[0]): Promise<void> {
     try {
-      native = await bridge.desktopUpdate(name);
+      const next = await bridge.desktopUpdate(name);
+      // Keep the last step on screen while the shell prepares the workspace.
+      if (next.phase === "done" || name === "dismiss") return;
+      if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
+      native = next;
       error = null;
       if (native.phase === "offer") {
         await tick();
@@ -59,7 +64,12 @@
   }
 
   onMount(() => {
-    void action("open");
+    void action("open").then(async () => {
+      if (!restored && !error) return;
+      // Let the saved step paint in the hidden window before native recovery starts.
+      await tick();
+      requestAnimationFrame(() => requestAnimationFrame(() => void action("ready")));
+    });
     const timer = window.setInterval(() => {
       if (native?.phase === "running" || native?.phase === "late") void action("status");
     }, 750);
@@ -70,4 +80,4 @@
 <UpdateConfirm bind:this={confirmation} mac={native?.phase === "offer" && native.mac === "available"}
   checkWarning={native?.phase === "offer" ? native.warning : null}
   onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />
-<UpdateCover view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />
+<UpdateCover boot={restored || !native} view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />

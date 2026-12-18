@@ -71,6 +71,7 @@ const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;
+let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
@@ -116,8 +117,13 @@ function createWindow(): BrowserWindow {
     },
   });
   shellUpdates?.windowChanged();
-  if (maximized) window.maximize();
-  window.once('ready-to-show', () => window.show());
+  const show = () => {
+    if (maximized) window.maximize();
+    window.show();
+  };
+  // Electron can paint the empty document before the bundled page mounts.
+  if (startingFirstWindow && updateRun.current()) showRestoredWindow = show;
+  else window.once('ready-to-show', show);
   rememberWindowPlace(window);
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
@@ -317,6 +323,8 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
+  ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
+    fromAppOrAddressPage(event) ? updateRun.result() : null);
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
@@ -326,6 +334,13 @@ function answerBridgeCalls(): void {
       throw new Error('Only the bundled update page can control Mac updates.');
     switch (action) {
       case 'open': await updateRun.loadOffer(); break;
+      case 'ready':
+        if (showRestoredWindow) {
+          showRestoredWindow();
+          showRestoredWindow = undefined;
+          updateRun.resume();
+        }
+        break;
       case 'status': break;
       case 'confirm': updateRun.confirm(); break;
       case 'retry': await updateRun.retry(); break;
@@ -508,7 +523,6 @@ void app.whenReady().then(async () => {
   if (packagedMac) {
     updateRun.restore(app.getVersion());
     shellUpdates = startShellUpdates(serverAddress, updateRun.current);
-    updateRun.resume();
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
@@ -546,9 +560,11 @@ void app.whenReady().then(async () => {
   });
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
+  const restored = updateRun.current();
+  if (restored) openWindow(DESKTOP_UPDATE_URL);
   const first = await firstPage();
   await screens.connect();
-  openWindow(updateRun.current() ? DESKTOP_UPDATE_URL : first);
+  if (!restored) openWindow(first);
   startingFirstWindow = false;
   screenInterval = setInterval(() => { void screens.check(); }, SCREEN_CHECK_INTERVAL_MS);
   screenInterval.unref();

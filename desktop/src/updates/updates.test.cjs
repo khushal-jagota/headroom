@@ -359,6 +359,8 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
         }
         if (mac === 'current') {
           assert.equal(run.view().phase, 'done');
+          assert.equal(run.result().attemptId, receipt.attempt_id);
+          assert.ok(Number.isFinite(run.result().completedAt));
           assert.equal(harness.restarts(), 0);
         } else {
           assert.deepEqual(harness.requests.map(candidate => candidate.version), ['0.0.3']);
@@ -472,9 +474,11 @@ test('quit before receipt, machine retry and Mac handoff survive separate launch
   run.stop();
   run = launch('0.0.9');
   assert.match(run.view().detail, /0\.0\.9 instead of 0\.0\.10/);
+  assert.equal(run.result(), null);
   assert.equal(run.view().retry, true);
   run.stop();
   run = launch('0.0.10');
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: Date.now() });
   assert.equal(run.current(), false);
   assert.equal(store.load(home), null);
 });
@@ -583,6 +587,7 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
   assert.match(run.view().detail, /selected machines/);
   assert.equal(run.view().retry, true);
   assert.equal(run.dismiss(), true);
+  assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: null });
 });
 
 test('only install uses Node fetch and a disconnect after headers counts as a lost reply', async t => {
