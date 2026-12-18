@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CategoryChartProjection, CategoryChartRange, CategoryChartSummary, CategoryChartValue, ChartBlock } from '../src/lib/pageKit/contracts';
 import { allocationData, chartData, chartHeadline, chartTone, chosenRange, comparisonText, formatAxisTick, hasCountAxis, rangeChoices, selectedSeries } from '../src/lib/charts/presentation';
-import { AllocationCard, ProgressCard, TimeBudgetCard } from '../src/lib/charts/components/indicators';
+import { AllocationCard, ProgressCard, TimeBudgetCard, seriesColor } from '../src/lib/charts/components/indicators';
+import { resolveTokens } from '../src/lib/charts/components/bar-chart';
 import { ChartView } from '../src/lib/charts/ChartView';
 
 const chart: ChartBlock = {
@@ -62,6 +63,19 @@ describe('category chart projection adapters', () => {
     const ranged = { ...source, ranges: [week, dateRange] };
     expect(chartHeadline(chart, chartData(chart, [], 'week', ranged), null, ranged, 'week').value).toBe(0.62);
     expect(chartHeadline(chart, chartData(chart, [], 'week', ranged), 'removed-key', ranged, 'week').value).toBe(0.62);
+  });
+
+  // Distinct risk: a chart split by project draws on a canvas, which cannot read CSS variables. The
+  // colour must pass from the projection to a series and resolve to a real value; a project colour
+  // token once failed to resolve and every project painted black.
+  it('paints a chart split by project in each project colour, and other codes grey', () => {
+    const split = { ...projection({ ...dateRange, series: [
+      { ...dateRange.series[0], key: 'category:"project_atlas"', label: 'Atlas', project_colour: 12 },
+      { ...dateRange.series[1], key: 'category:"tools-repo"', label: 'tools-repo', project_colour: null },
+    ] }), split_by_project: true as const };
+    const tokens: Record<string, string> = { '--seam-project-12': '#911b6a', '--seam-project-unmatched': '#6f6f6f' };
+    const colours = selectedSeries({ ...chart, kind: 'bar', stacked: true }, 'all', split).map((item, index) => resolveTokens(seriesColor(item, index), (name) => tokens[name]));
+    expect(colours).toEqual(['#911b6a', '#6f6f6f']);
   });
 
   it('keeps category codes as opaque inspection keys even when they resemble dates or reserved series', () => {

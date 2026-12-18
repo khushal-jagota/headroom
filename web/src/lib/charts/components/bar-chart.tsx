@@ -12,6 +12,12 @@ import { seriesColor } from './indicators';
 
 export const comparisonColor = seriesColor;
 
+/** A canvas cannot read CSS variables, so each `var(--token)` becomes the token's value. Token
+ *  names can hold digits, as the project colours do (`--seam-project-12`). */
+export function resolveTokens(css: string, value: (token: string) => string): string {
+  return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
+}
+
 Chart.register(...registerables);
 // Clip each stack as a whole, so a stacked column reads as one bar: one outer shape, the corners
 // round only at its top, and its segments meet edge to edge.
@@ -87,7 +93,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   useEffect(() => {
     if (!ref.current) return;
     const tokens = getComputedStyle(ref.current), color = (token: string) => tokens.getPropertyValue(token).trim();
-    const resolve = (css: string) => css.replace(/var\((--[a-z-]+)\)/g, (_, name: string) => color(name));
+    const resolve = (css: string) => resolveTokens(css, color);
     // A chat snapshot (the one bar chart with its own key) reads its axes a step larger and
     // brighter: it stands alone in a conversation, with no page around it to carry the scale.
     const axis = { color: (showLegend && color('--chart-axis')) || color('--chart-muted'), font: showLegend ? { size: 13, lineHeight: 16 / 13 } : { size: 11 } }; // v10 (9): a chat snapshot's axis labels 13/16
