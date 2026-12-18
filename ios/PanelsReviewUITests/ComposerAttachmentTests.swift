@@ -18,7 +18,7 @@ final class ComposerAttachmentTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         line.tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         let input = app.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
         let composer = app.otherElements["conversation-composer-region"]
         let tiles = composer.descendants(matching: .any).matching(identifier: "conversation-attachment")

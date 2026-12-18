@@ -54,6 +54,7 @@ export interface GroupRecord {
 export interface Candidate {
   kind: 'row' | 'turn' | 'work_group';
   changes_focus: boolean;
+  changes_team: boolean;
   key: string;
   sequence: number;
   slot: number;
@@ -130,6 +131,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     candidates.push({
       kind: 'row',
       changes_focus: true,
+      changes_team: true,
       key: 'e' + tool.sequence,
       sequence: tool.sequence,
       slot: 1,
@@ -230,6 +232,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     candidates.push({
       kind: 'row',
       changes_focus: effect.focus_visible || row_kind === 'tool_call',
+      changes_team: effect.team_visible || row_kind === 'tool_call',
       key: `e${sequence}`,
       sequence,
       slot: row_kind === 'tool_call' ? 1 : 0,
@@ -241,6 +244,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     candidates.push({
       kind: 'turn',
       changes_focus: true,
+      changes_team: true,
       key: turn.key,
       sequence: turn.source_sequence,
       slot: 1,
@@ -251,6 +255,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     candidates.push({
       kind: 'work_group',
       changes_focus: true,
+      changes_team: true,
       key: g.key,
       sequence: g.source_sequence,
       slot: 0,
@@ -269,6 +274,17 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     compact: events.some((e) => e.skipped_calls),
     repair,
   };
+}
+
+/** Whether a lens shows this row on its own, outside a run of calls. */
+export function shown_in(effect: EventEffect, lens: ConversationViewLens): boolean {
+  if (lens === 'full') return true;
+  return lens === 'team' ? effect.team_visible : effect.focus_visible;
+}
+/** Whether a lens hears a change to this member. Full hears every change. */
+export function changes_lens(candidate: Candidate, lens: ConversationViewLens): boolean {
+  if (lens === 'full') return true;
+  return lens === 'team' ? candidate.changes_team : candidate.changes_focus;
 }
 
 // Pages and live changes must admit exactly the same members.
@@ -296,7 +312,7 @@ export function belongs(
       !row.effect.focus_visible &&
       item.sequence !== s.turn?.latest_full_message_sequence
     );
-  if (!row.work_group_key) return full || row.effect.focus_visible;
+  if (!row.work_group_key) return shown_in(row.effect, lens);
   const group = s.groups.get(row.work_group_key)!;
   return (
     full &&

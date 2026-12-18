@@ -3,9 +3,14 @@ import type { ConversationActivity } from "../../../../../server/conversation/ac
 export const VIEW_PROTOCOL_VERSION = 1;
 export const VIEW_PROJECTION_VERSION = 8;
 
-export type ConversationViewLens = "focus" | "full";
+/** How much of a conversation to read. Team is Focus with the messages between agents and the
+ *  proposals and decisions that this agent made. */
+export type ConversationViewLens = "focus" | "team" | "full";
 
-export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "turn_ended" | "turn_stopped";
+/** Every lens this home reads. A snapshot names them, so a client offers only those. */
+export const CONVERSATION_VIEW_LENSES: readonly ConversationViewLens[] = ["focus", "team", "full"];
+
+export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "proposal_filed" | "proposal_decided" | "turn_ended" | "turn_stopped";
 
 export type AskDeadReason = "turn_ended" | "no_ending_recorded";
 
@@ -243,6 +248,25 @@ export interface TicketCreatedRowBody {
   title: string;
 }
 
+/** This agent filed a proposal: "Proposal filed · What Changes" on a Ticket. */
+export interface ProposalFiledRowBody {
+  kind: "proposal_filed";
+  ticket_id: string;
+  /** The Ticket's title when the proposal was filed. */
+  ticket_title: string;
+  field_label: string;
+}
+
+/** This agent approved or sent back a proposal on a Ticket. */
+export interface ProposalDecidedRowBody {
+  kind: "proposal_decided";
+  ticket_id: string;
+  /** The Ticket's title when the decision was made. */
+  ticket_title: string;
+  field_label: string;
+  decision: "approve" | "send_back";
+}
+
 export interface SystemNoticeRowBody {
   kind: "system_notice";
   notice_text: string;
@@ -302,7 +326,7 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
-export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody;
+export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody | ProposalFiledRowBody | ProposalDecidedRowBody;
 
 export interface ViewBodyReference {
   body_id: string;
@@ -505,6 +529,8 @@ export interface ConversationViewSnapshot {
   page: ConversationViewPage;
   coverage: ViewCoverage;
   status: ConversationViewStatus;
+  /** The lenses this home reads. An older home omits it and reads Focus and Full. */
+  supported_lenses?: Array<ConversationViewLens>;
 }
 
 export interface ViewRetainedRange {

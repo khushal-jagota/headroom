@@ -127,13 +127,13 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: preview, in: app)
         dismissKeyboard(in: app)
         conversationRow.tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
         let message = readable("Plain update 59", in: app)
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         // At the end of this transcript the bar can cover part of update 59 even
         // when XCTest reports it as hittable. Bring its selection handles clear.
-        let bar = app.segmentedControls["conversation-lens"]
+        let bar = app.buttons["conversation-actions"]
         if message.frame.minY < bar.frame.maxY + 32 {
             let thread = app.scrollViews["conversation-thread"]
             let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.35))

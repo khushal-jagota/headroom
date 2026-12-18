@@ -20,6 +20,7 @@
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
   import SystemLine from "./SystemLine.svelte";
   import TicketCreatedRow from "./TicketCreatedRow.svelte";
+  import ProposalRow from "./ProposalRow.svelte";
   import ConversationItem from "./items/ConversationItem.svelte";
   import AskItem from "./items/AskItem.svelte";
   import MessageSentItem from "./items/MessageSentItem.svelte";
@@ -235,6 +236,9 @@
         data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
+    {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}
+      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel}
+        decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->

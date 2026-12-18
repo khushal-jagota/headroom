@@ -1,25 +1,21 @@
 <script lang="ts">
-  /** Focus and Full: two named choices rather than one control whose label is the state it is
-   *  in, so which lens you are in and which you can move to are both on the screen. F moves
-   *  between them (ConversationPane). */
-  import type { ConversationLens } from "../../lib/conversation/lens";
+  /** Focus, Team and Full on the sidebar's three-stop switch: Focus at the left, Full at the
+   *  right. F moves one stop right, and Focus after Full (ConversationPane). */
+  import ThreeStopSwitch from "../ThreeStopSwitch.svelte";
+  import { CONVERSATION_LENS_NAMES, CONVERSATION_LENSES, type ConversationLens } from "../../lib/conversation/lens";
   let { lens = $bindable("focus") }: { lens?: ConversationLens } = $props();
+  const names = CONVERSATION_LENSES.map(each => CONVERSATION_LENS_NAMES[each]) as [string, string, string];
+  const stop = $derived(Math.max(0, CONVERSATION_LENSES.indexOf(lens)) as 0 | 1 | 2);
 </script>
 
-<div class="cv-segmented" role="group" aria-label="How much of the conversation to show (F)" data-conversation-lens-group>
-  <button type="button" class="cv-segment" data-conversation-lens-choice="focus" aria-pressed={lens === "focus"}
-    title="What is said to you (F)" onclick={() => (lens = "focus")}>Focus</button>
-  <button type="button" class="cv-segment" data-conversation-lens-choice="full" aria-pressed={lens === "full"}
-    title="Also the work as it happens (F)" onclick={() => (lens = "full")}>Full</button>
-</div>
+<span class="cv-lens-switch">
+  <ThreeStopSwitch setting={stop} {names} label="How much of the conversation to show" shortcut="lens"
+    named select={choice => (lens = CONVERSATION_LENSES[choice])}
+    data-conversation-lens-switch={lens} />
+</span>
 
 <style>
-  /* A quiet track with the shown lens filled: 28 tall, its segments 24, radius 8 and 6. */
-  .cv-segmented { display:inline-flex; flex:none; gap:2px; padding:2px; border-radius:var(--cv-r-md); background:var(--cv-surface); }
-  .cv-segment { height:24px; padding:0 10px; border:0; border-radius:6px; background:transparent; color:#d0d0d0;
-    font:var(--cv-weight-body) 12.5px/24px var(--cv-font); cursor:pointer;
-    transition:color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out); }
-  .cv-segment:hover { background:#242424; color:var(--cv-ink); }
-  .cv-segment[aria-pressed="true"], .cv-segment[aria-pressed="true"]:hover { background:#3a3a3a; color:#ffffff; font-weight:var(--cv-weight-label); }
-  .cv-segment:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:var(--cv-focus-offset); }
+  /* The conversation's header places the switch itself. */
+  .cv-lens-switch { display:inline-flex; flex:none; }
+  .cv-lens-switch :global(.focus-switch) { margin:0; }
 </style>

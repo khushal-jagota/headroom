@@ -39,6 +39,8 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  proposal_filed: 'proposal_filed',
+  proposal_decided: 'proposal_decided',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -702,6 +704,39 @@ export class TicketCreatedEventPayload {
   }
 }
 
+/** The agent in this chat filed a proposal on a Ticket. Names are the ones at filing. */
+export class ProposalFiledEventPayload {
+  readonly kind = ConversationEventKind.proposal_filed;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+  }
+}
+
+/** The agent in this chat approved or sent back a proposal on a Ticket. */
+export class ProposalDecidedEventPayload {
+  readonly kind = ConversationEventKind.proposal_decided;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  readonly decision: 'approve' | 'send_back';
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    decision: 'approve' | 'send_back';
+  }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+    this.decision = values.decision;
+  }
+}
+
 export class CredentialRequestEventPayload {
   readonly kind = ConversationEventKind.credential_request;
   readonly request: CredentialRequestRowBody;
@@ -760,6 +795,8 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | ProposalFiledEventPayload
+  | ProposalDecidedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =

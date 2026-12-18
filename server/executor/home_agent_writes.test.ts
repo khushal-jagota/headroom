@@ -21,6 +21,7 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
+import { read_ticket } from '../tickets/data/index.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
@@ -705,17 +706,15 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   }
 });
 
-// Risk: an agent on a joined machine creates a Ticket through the transactional inbox, not the
-// route. Its chat must record the Ticket once, also when the machine sends the item again.
-test('a queued Ticket creation records the Ticket once in the chat that asked', async () => {
-  const w = world({ kind: 'chief', id: 'chief' });
-  w.database.write((tx) => {
-    tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']);
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      'chief_of_staff',
-      w.child.conversation_id,
-    ]);
-  });
+// Risk: an agent on a joined machine creates a Ticket or files its proposal through the
+// transactional inbox, not the route. Its chat must record each once, also when the machine
+// sends the item again. Team shows the proposal only from this row.
+test('a queued Ticket creation and proposal each record once in the chat that asked', async () => {
+  const w = world({ kind: 'ticket', id: '' });
+  w.database.write((tx) =>
+    tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']),
+  );
+  const ticket_id = w.owner.id;
   const f = core_setup({ restart_of: w.database });
   await f.start();
   await f.core.start_conversation(
@@ -725,11 +724,25 @@ test('a queued Ticket creation records the Ticket once in the chat that asked', 
       workspace_folder: '/workspace',
     }),
   );
+  w.database.write((tx) =>
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [w.child.conversation_id, ticket_id]),
+  );
   w.writes.conversations = f.core;
-  const item = w.envelope(1, 'ticket.create', {
-    body: { title: 'From a joined machine', brief: 'Brief', worker_type: 'coding' },
+  const ticket = w.database.read((sql) => read_ticket(sql, ticket_id));
+  const field = ticket.workflow.stages.find((stage) => stage.id === ticket.stage)!.gating_field;
+  const creation = w.envelope(1, 'ticket.create', {
+    body: {
+      title: 'From a joined machine',
+      brief: 'Brief',
+      worker_type: 'coding',
+      ceiling_holder: { kind: 'owner', id: 'owner' },
+    },
   });
+  const item = w.envelope(2, 'ticket.propose', { ticket_id, body: { body: 'The plan' } });
   try {
+    const created = await w.send(creation);
+    expect(created.disposition).toBe('accepted');
+    expect(await w.send(creation)).toEqual(created);
     const receipt = await w.send(item);
     expect(receipt.disposition).toBe('accepted');
     expect(await w.send(item)).toEqual(receipt);
@@ -737,8 +750,14 @@ test('a queued Ticket creation records the Ticket once in the chat that asked', 
       [
         expect.objectContaining({
           kind: 'ticket_created',
-          ticket_id: (receipt.result as { id: string }).id,
+          ticket_id: (created.result as { id: string }).id,
         }),
+        {
+          kind: 'proposal_filed',
+          ticket_id,
+          ticket_title: ticket.title,
+          field_label: ticket.workflow.fields.find((each) => each.id === field)!.label,
+        },
       ],
     );
   } finally {

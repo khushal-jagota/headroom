@@ -136,13 +136,13 @@ final class ReviewMessagesTests: XCTestCase {
         capture(app, "chief-parent-focused-before-chat")
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
-        XCTAssertTrue(app.segmentedControls["conversation-lens"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         // Prior parent focus alone caused restoration. Do not focus the child here.
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The parent must release focus before the push")
         back.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         capture(app, "chief-parent-return-before-focus-check")
-        XCTAssertFalse(app.segmentedControls["conversation-lens"].exists)
+        XCTAssertFalse(app.buttons["conversation-actions"].exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Back must not restore the retained parent's keyboard")
         XCTAssertTrue(line.isHittable)
         XCTAssertEqual(parentInput.value as? String, "Retain Chief draft without focus")

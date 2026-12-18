@@ -10,6 +10,8 @@ export type LookupKind =
 export interface EventEffect {
   row_kind: ViewRowKind | null;
   focus_visible: boolean;
+  /** Team shows everything Focus shows, and more. */
+  team_visible: boolean;
   lookup_kind: LookupKind | null;
   lookup_id: string | null;
   settlement: boolean;

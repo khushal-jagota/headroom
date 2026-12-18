@@ -219,6 +219,26 @@ import UniformTypeIdentifiers
         reopened.selectConversation("first")
         reopened.restore(owner: .chief, api: api, recoverConversationID: false)
         XCTAssertEqual(reopened.lens, .full)
+
+        // A home that has not said it serves Team (an older home) is never asked for it.
+        XCTAssertEqual(reopened.lenses, [.focus, .full])
+        reopened.selectLens(.team)
+        let older = ConversationModel()
+        older.selectConversation("first")
+        older.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(older.lens, .focus)
+
+        // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
+        let served = "panels.conversation.lenses.\(LocalStore.server(api.baseURL))"
+        UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
+        let rolledBack = ConversationModel()
+        rolledBack.selectConversation("first")
+        rolledBack.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(rolledBack.lens, .team)
+        rolledBack.reportReadFailure(APIError(status: 422, message: "invalid lens"))
+        XCTAssertEqual(rolledBack.lens, .focus)
+        XCTAssertEqual(rolledBack.lenses, [.focus, .full])
+        XCTAssertNil(UserDefaults.standard.object(forKey: served))
     }
 
     func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {
@@ -600,11 +620,12 @@ import UniformTypeIdentifiers
         let service = ConversationStub(fate: "started")
         func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
             model.lens = lens
-            if lens == .focus { XCTAssertTrue(model.rows.isEmpty, "Full must not leak through while Focus loads") }
+            if lens != .full { XCTAssertTrue(model.rows.isEmpty, "A wider stop must not leak through while a narrower one loads") }
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 44]
+                "coverage": ["through_sequence": 44],
+                "supported_lenses": ["focus", "team", "full"]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
             model.beginTail()
@@ -614,6 +635,13 @@ import UniformTypeIdentifiers
         }
         _ = try await open(.full)
         XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
+        XCTAssertEqual(model.lenses, [.focus, .team, .full], "The snapshot names the stops the switch offers")
+        // Team keeps every row the server sends: messages between agents and this agent's proposals.
+        let team = try await open(.team)
+        XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key),
+                       team.page.items.filter { $0.kind == "row" }.map(\.key))
+        XCTAssertEqual(model.rows.filter { $0.body?.kind.hasPrefix("proposal_") == true }.map(\.text),
+                       ["Proposed What Changes", "Sent back Brief"])
         let focus = try await open(.focus)
         let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)
@@ -686,7 +714,7 @@ import UniformTypeIdentifiers
                 XCTAssertEqual(held.map(\.text), ["Plain words", "Words and a file"])
             }
         }
-        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 6)
+        XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 3 * ConversationLens.allCases.count)
         // A shape this build does not know costs its own row only.
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))

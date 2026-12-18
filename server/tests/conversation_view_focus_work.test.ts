@@ -283,9 +283,10 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
 
 // The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
 // pinned here, at the rule, rather than through each lens.
-test('Focus seeks in both directions match a full walk of the visibility fixtures', () => {
+// Each case is [kind, payload, subagent, Focus shows it, Team shows it].
+test('Focus and Team seeks in both directions match a full walk of the visibility fixtures', () => {
   const chief = { kind: 'chief', id: 'chief' };
-  const cases: [ConversationEventKind, object, boolean, boolean][] = [
+  const cases: [ConversationEventKind, object, boolean, boolean, boolean?][] = [
     ['command_reply', { reply_text: 'Compacted.' }, false, true],
     [
       'prompt',
@@ -297,6 +298,7 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
       },
       false,
       false,
+      true,
     ],
     // Worker step openers: Focus shows the owner's decisions with a note, and no brief.
     ['prompt', opener([decision(owner, 'Make it one line.')]), false, true],
@@ -319,6 +321,26 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
       },
       false,
       false,
+      true,
+    ],
+    [
+      'proposal_filed',
+      { ticket_id: 't_demo', ticket_title: 'Shorter header', field_label: 'Brief' },
+      false,
+      false,
+      true,
+    ],
+    [
+      'proposal_decided',
+      {
+        ticket_id: 't_demo',
+        ticket_title: 'Shorter header',
+        field_label: 'Wireframe',
+        decision: 'approve',
+      },
+      false,
+      false,
+      true,
     ],
     ['safety_check_refused', { tool_call_id: 't', tool_name: 'Bash', reason: null }, false, true],
     ['background_task_started', { task_id: 'b', task_description: 'Watch' }, false, true],
@@ -356,10 +378,13 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
       true,
     ],
   ];
-  for (const [kind, values, subagent, shown] of cases) {
+  // Team is Focus plus what agents said to each other and what this agent decided. A decision
+  // it received, in a Worker step opener, keeps Focus's rule.
+  for (const [kind, values, subagent, shown, team = shown] of cases) {
     const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
     expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
-    expect([kind, event_effect(payload, subagent).focus_visible]).toEqual([kind, shown]);
+    const effect = event_effect(payload, subagent);
+    expect([kind, effect.focus_visible, effect.team_visible]).toEqual([kind, shown, team]);
   }
   // Put each kind beyond two silent batches. A shortcut that drops a newly
   // visible kind must disagree with the unfiltered walk in both directions.
@@ -373,21 +398,22 @@ test('Focus seeks in both directions match a full walk of the visibility fixture
     isolated.push(event, ...gap);
   projected(isolated, 'claude').read((sql) => {
     const view = new Selection(sql, 'c');
-    for (const older of [true, false]) {
-      const walk = (seek: boolean) => {
-        const keys: string[] = [];
-        for (const segment of view.segments(
-          older ? view.latest : 1,
-          older,
-          seek ? 'focus' : undefined,
-        ))
-          for (const item of segment.candidates)
-            if (belongs(segment, item, 'focus', { kind: 'timeline', key: null }, false))
-              keys.push(item.key);
-        return keys;
-      };
-      expect(walk(true)).toEqual(walk(false));
-    }
+    for (const lens of ['focus', 'team'] as const)
+      for (const older of [true, false]) {
+        const walk = (seek: boolean) => {
+          const keys: string[] = [];
+          for (const segment of view.segments(
+            older ? view.latest : 1,
+            older,
+            seek ? lens : undefined,
+          ))
+            for (const item of segment.candidates)
+              if (belongs(segment, item, lens, { kind: 'timeline', key: null }, false))
+                keys.push(item.key);
+          return keys;
+        };
+        expect(walk(true)).toEqual(walk(false));
+      }
   });
 });
 
@@ -820,13 +846,31 @@ test('decisions split from their Worker brief, keep through storage, and every t
     ended,
   ]);
   database.read((sql) => {
-    const keys = (lens: 'focus' | 'full') =>
+    const keys = (lens: 'focus' | 'team' | 'full') =>
       read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'work_group' ? [] : [item.key],
       );
     // The first turn keeps its line in Focus, though its rows leave. The decision row shows
     // without a line, as its turn showed none before.
     expect(keys('focus')).toEqual(['turn:e1', 'e4']);
+    // Team brings the agents' messages back, keeps every turn line where Focus has it, and
+    // shows a received decision as Focus does. Its live changes admit the same rows.
+    expect(keys('team')).toEqual(['e1', 'turn:e1', 'e2', 'e4']);
+    const changed = conversation_view_changes(
+      sql,
+      'c',
+      'team',
+      0,
+      [
+        {
+          scope: { kind: 'timeline', key: null },
+          first: { sequence: 0, slot: 0 },
+          last: { sequence: 7, slot: 1 },
+        },
+      ],
+      { stopped_without_ending: false } as Parameters<typeof conversation_view_changes>[5],
+    )!;
+    expect(changed.scope_changes[0].item_keys.sort()).toEqual(keys('team').sort());
     expect(keys('full')).toEqual([
       'e1',
       'turn:e1',

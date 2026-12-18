@@ -152,6 +152,31 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return false;
   }
 }
+/** A message from another agent: a Ticket, a Manager or the Chief. Panels' own prompts have no sender. */
+function from_agent(payload: { sender: Principal | null }) {
+  return payload.sender !== null && payload.sender.kind !== 'owner';
+}
+/**
+ * Whether Team shows this event. Team is Focus with the messages between this agent and other
+ * agents, and the proposals and decisions this agent made. Decisions it received keep Focus's rule.
+ */
+export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
+  switch (payload.kind) {
+    case 'prompt':
+      if (is_worker_step_opener(payload)) return in_focus(payload);
+      return from_owner(payload) || from_agent(payload);
+    case 'prompt_delivery_refused':
+    case 'prompt_delivery_uncertain':
+    case 'prompt_discarded':
+      return from_owner(payload) || from_agent(payload);
+    case 'message_to_agent':
+    case 'proposal_filed':
+    case 'proposal_decided':
+      return true;
+    default:
+      return in_focus(payload, subagent);
+  }
+}
 /**
  * Whether a turn's opening row lets Focus show the turn and its "Worked for" line. This is
  * the rule Focus used for opening rows before agent messages and decisions had their own
@@ -404,6 +429,21 @@ export function row_body(
       return { kind: 'system_notice', notice_text: source.notice_text };
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
+    case 'proposal_filed':
+      return {
+        kind: source.kind,
+        ticket_id: source.ticket_id,
+        ticket_title: source.ticket_title,
+        field_label: source.field_label,
+      };
+    case 'proposal_decided':
+      return {
+        kind: source.kind,
+        ticket_id: source.ticket_id,
+        ticket_title: source.ticket_title,
+        field_label: source.field_label,
+        decision: source.decision,
+      };
     case 'turn_ended':
       return {
         kind: 'turn_ended',

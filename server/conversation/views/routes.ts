@@ -13,7 +13,11 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
-import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts.ts';
+import {
+  CONVERSATION_VIEW_LENSES,
+  VIEW_PROJECTION_VERSION,
+  VIEW_PROTOCOL_VERSION,
+} from './contracts.ts';
 import type {
   ConversationViewItem,
   ConversationViewLens,
@@ -33,7 +37,7 @@ import type {
   ViewTailDelta,
 } from './contracts.ts';
 import { Selection, message_sequence } from './data/selection.ts';
-import { belongs as in_scope, type Segment } from './logic/layout.ts';
+import { belongs as in_scope, changes_lens, type Segment } from './logic/layout.ts';
 import { read_status } from './status.ts';
 import {
   ViewBodyChanged,
@@ -117,7 +121,7 @@ function cursor(value: unknown): value is ViewPageCursor {
   return (
     object(value) &&
     integer_field(value, 'projection_version') &&
-    (value.lens === 'focus' || value.lens === 'full') &&
+    CONVERSATION_VIEW_LENSES.includes(value.lens as ConversationViewLens) &&
     scope(value.scope) &&
     order(value.order)
   );
@@ -189,10 +193,10 @@ function bounded(raw: string | undefined, limit: number): string | undefined {
 }
 function lens(query: Record<string, string>): ConversationViewLens {
   const result = query.lens ?? 'focus';
-  if (result !== 'focus' && result !== 'full') {
+  if (!CONVERSATION_VIEW_LENSES.includes(result as ConversationViewLens)) {
     fail(422, 'invalid lens');
   }
-  return result;
+  return result as ConversationViewLens;
 }
 function transcript(query: Record<string, string>): boolean {
   if (query.transcript === undefined) {
@@ -313,7 +317,12 @@ export async function conversation_view_snapshot(
     const page = transcript
       ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending }, view)
       : empty_page(conversation_id, lens);
-    return { page, coverage: { through_sequence: view.latest }, status };
+    return {
+      page,
+      coverage: { through_sequence: view.latest },
+      status,
+      supported_lenses: [...CONVERSATION_VIEW_LENSES],
+    };
   });
 }
 export function conversation_view_changes(
@@ -363,7 +372,7 @@ export function conversation_view_changes(
         )
       )
         continue;
-      if (lens === 'focus' && !changed.changes_focus) continue;
+      if (!changes_lens(changed, lens)) continue;
       if (++count > SUBSCRIBER_CHANGE_LIMIT) return null;
       if (changed.removed) {
         removed.push(changed.key);

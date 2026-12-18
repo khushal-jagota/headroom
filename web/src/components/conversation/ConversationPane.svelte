@@ -28,6 +28,7 @@
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
     conversationThreadItemsForLens,
+    nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
   import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
@@ -431,7 +432,7 @@
   $effect(() => registerShortcut({
     id: "lens",
     available: () => conversationState !== "rest" && paneOnScreen(),
-    run: () => { lens = lens === "focus" ? "full" : "focus"; },
+    run: () => { lens = nextConversationLens(lens); },
   }));
 
   function onWindowKeydown(event: KeyboardEvent): void {
