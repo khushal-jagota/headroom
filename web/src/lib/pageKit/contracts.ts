@@ -441,7 +441,7 @@ export interface CategoryChartSeries {
   summary: CategoryChartValue | null;
   /**
    * Set only on a chart split by project: the colour of the project whose id is this series'
-   * code (1 to 16, the project's own colour), or null when the code names no project.
+   * code (1 to 13, the project's own colour), or null when the code names no project.
    */
   project_colour?: number | null;
 }

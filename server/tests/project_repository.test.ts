@@ -52,21 +52,26 @@ test('Project stores repository_url and default_branch with branch-requires-url 
 
   // The colour rule, in a fresh home. Distinct risk: every screen paints the colour number the
   // server reads out. It must follow the order projects were made (ties by id), so adding or
-  // renaming one never moves another's colour, and repeat only past the sixteenth.
+  // renaming one never moves another's colour, and repeat only past the last of PROJECT_COLOURS.
   const coloured = fixture();
   // The fixture's own projects were made earlier and hold the first colours.
   const earlier = coloured.read((sql) => listProjects(sql)).length;
   const make = (name: string, at: number) =>
     coloured.write((tx) => createProject(tx, { name, summary: '' }, at)).id;
   // Made out of name order; two share a second, so their ids break the tie.
-  const names = ['Zulu', 'Bravo', 'Alpha', ...Array.from({ length: 14 }, (_, i) => `P${i + 10}`)];
+  const names = [
+    'Zulu',
+    'Bravo',
+    'Alpha',
+    ...Array.from({ length: PROJECT_COLOURS - 2 }, (_, i) => `P${i + 10}`),
+  ];
   const ids = names.map((name, index) => make(name, now + (index < 2 ? 0 : index)));
   const colour = () =>
     new Map(coloured.read((sql) => listProjects(sql)).map((p) => [p.id, p.colour]));
   // project_bravo < project_zulu at the same second, so Bravo is first.
   expect(ids.map((id) => colour().get(id))).toEqual(
-    [2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(
-      (place) => ((place + earlier - 1) % 16) + 1,
+    [2, 1, ...Array.from({ length: PROJECT_COLOURS - 1 }, (_, i) => i + 3)].map(
+      (place) => ((place + earlier - 1) % PROJECT_COLOURS) + 1,
     ),
   );
   const before = colour();
@@ -93,6 +98,13 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   choose(null);
   expect(colour()).toEqual(automatic);
   expect(coloured.read(projectsRevision)).toBe(renamed);
+  // A colour chosen when the list held sixteen keeps a colour the list has: it wraps round the
+  // list as the automatic count does, and the stored choice itself is left alone.
+  coloured.write((tx) =>
+    tx.run('UPDATE projects SET colour_override = ? WHERE id = ?', [PROJECT_COLOURS + 2, target]),
+  );
+  expect(colour().get(target)).toBe(2);
+  choose(null);
 
   for (const invalid of [0, PROJECT_COLOURS + 1, 1.5, '1', '#e0266f', true])
     expect(() => projectColour(invalid)).toThrow('colour must be an integer');

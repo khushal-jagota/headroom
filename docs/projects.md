@@ -6,7 +6,7 @@ A Project is a named catalog entry that classifies work and points at a folder. 
 
 A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
-The server assigns colours in creation order and repeats the palette after 16 Projects. The [owner and Chief](authority.md) can choose a palette colour or clear the choice to restore the automatic colour. Projects can share a colour. A choice never changes another Project’s colour.
+The server assigns colours in creation order and repeats the palette after 13 Projects. A colour chosen when the palette was longer wraps round it the same way. The [owner and Chief](authority.md) can choose a palette colour or clear the choice to restore the automatic colour. Projects can share a colour. A choice never changes another Project’s colour.
 
 The web and iPhone use the same palette as the server. New Projects, names and colours reach open sidebars, gutters and charts through the usual Project refresh.
 
