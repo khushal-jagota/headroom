@@ -110,22 +110,6 @@ final class TextSelectionTests: XCTestCase {
         // The existing conversation row must still open on one ordinary tap.
         let conversationRow = app.buttons["conversation-line"]
         XCTAssertTrue(conversationRow.waitForExistence(timeout: 5))
-        // VoiceOver announces the control name before the preview. Copy supplies the preview alone.
-        let label = conversationRow.label
-        let prefix = "Conversation. "
-        XCTAssertTrue(label.hasPrefix(prefix))
-        let preview = String(label.dropFirst(prefix.count))
-        XCTAssertFalse(preview.isEmpty)
-        conversationRow.press(forDuration: 1.1)
-        let controlCopy = systemAction("Copy", in: app)
-        XCTAssertTrue(controlCopy.waitForExistence(timeout: 3), "The control must expose its own native Copy menu")
-        capture(app, "conversation-row-native-copy-menu")
-        controlCopy.tap()
-        XCTAssertTrue(title.exists, "Copy from the row must not navigate")
-        paste(into: note, expected: preview, in: app)
-        capture(app, "conversation-row-name-copied-without-navigation")
-        clear(note, expected: preview, in: app)
-        dismissKeyboard(in: app)
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")

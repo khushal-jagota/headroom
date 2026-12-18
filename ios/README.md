@@ -593,7 +593,10 @@ pass, and do not establish physical-device haptics or frame-rate performance.
 
 ## Native conversation
 
-Chief, Orchestrator and Ticket share a latest-message line and a composer. Tapping
+Chief, Orchestrator and Ticket share a docked status line and a composer. The line
+shows the spinner while the agent works, the status words, and "New ›" while a message
+waits, or only a chevron. It shows no message preview. The docked composer sits 16 pt
+above the bottom of the screen and 8 pt above the keyboard. Tapping
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
 Team and Full are in ⋯, and Team shows only when the home serves it. The docked composer exists only while its page is the top page, so
@@ -827,8 +830,8 @@ Failed refreshes keep the last content visible, including an empty result, with 
 finishes. Artifact previews also retain their downloaded document after a failed reload.
 
 The conversation dock takes a Ticket's machine from the page's Ticket or the row that
-opened it. Until it has read the status and the machine, its activity line is blank at
-its full two-line height. It says "Current activity is unknown" only after a failed read,
+opened it. Until it has read the status and the machine, its status line is blank at
+its full height. It says "Current activity is unknown" only after a failed read,
 while the server is unreachable, for a machine out of contact, or when no status has
 arrived after two seconds. The conversation shows "Loading messages" only after a
 second; a failed read says so at once.
@@ -846,7 +849,7 @@ fixture, with each read delayed 150 ms. `SystemScreenTests` checks when the dock
 Rows share one activity mark: an unread dot takes precedence over
 the fixed-size working spinner, matching the web. They never appear together. Reduce Motion substitutes a static
 working mark. Page titles carry no activity mark, as on the web. The conversation dock shows
-working and unread, and while the agent works it shows the unread dot beside its spinner.
+working with its spinner and unread with "New ›", together while the agent works.
 The Chief has no eyebrow or reserved eyebrow height; its header uses its natural
 content height, as do orchestrator headers.
 

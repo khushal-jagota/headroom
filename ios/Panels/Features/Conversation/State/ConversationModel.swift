@@ -994,20 +994,6 @@ import UniformTypeIdentifiers
         guard let row = latestMessage else { return "Conversation" }
         return row.previewText
     }
-    /// The closed dock follows compact status facts without admitting transcript rows.
-    var compactPreview: String {
-        if let latest = latestMessage, latest.item == nil, latest.own { return latest.previewText }
-        guard let status, status.authority == "current" else { return latestMessage?.previewText ?? "Conversation" }
-        if let happened = status.rest.latestHappened,
-           ["prompt", "agent_message", "streaming_agent_message"].contains(happened.kind),
-           let excerpt = happened.excerpt {
-            let sender = happened.kind == "prompt" ? happened.senderLabel ?? "You" : nil
-            let label = sender.map { ["owner", "You"].contains($0) ? "You" : $0 }
-            return label.map { $0 + ": " + excerpt } ?? excerpt
-        }
-        return status.rest.latestOwnerMessagePreview ?? latestMessage?.previewText ?? "Conversation"
-    }
-
     /// Held prompts whose rows have arrived: the server's queue has moved on.
     var deliveredHeldPromptCount: Int {
         let received = Set(items.compactMap(\.senderMessageId))
