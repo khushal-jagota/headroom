@@ -19,6 +19,7 @@ const bridge: PanelsBridge = {
   macUpdateAvailable: () => call('macUpdateAvailable'),
   supportsDesktopUpdate: () => call('supportsDesktopUpdate'),
   desktopUpdateResult: () => call('desktopUpdateResult'),
+  desktopUpdatePage: () => call('desktopUpdatePage'),
   desktopUpdate: (action) => call('desktopUpdate', action),
   retryScreens: () => call('retryScreens'),
   localServerAddress: () => call('localServerAddress'),

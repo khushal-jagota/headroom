@@ -7,10 +7,12 @@
   import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
   import { reducedMotion } from "../lib/stage/seams";
 
-  let { animate }: { animate: boolean } = $props();
+  /** `reach` scales the field's size and `faint` halves its strength: the update take-over grows
+   *  the field with its progress and drops it when the update fails. */
+  let { animate, reach: scale = 1, faint = false }: { animate: boolean; reach?: number; faint?: boolean } = $props();
   let canvas = $state<HTMLCanvasElement | null>(null);
 
-  function draw(target: HTMLCanvasElement) {
+  function draw(target: HTMLCanvasElement, scaleReach: number, weak: boolean) {
     const width = target.clientWidth, height = target.clientHeight;
     const scale = Math.min(2, window.devicePixelRatio || 1);
     target.width = Math.round(width * scale);
@@ -21,11 +23,11 @@
     const pitch = token("--final-dots-pitch"), radius = token("--final-dots-radius"), least = token("--final-dots-least");
     if (pitch <= 0) return;
     // f = max(0, 1 − d / R): d from the bottom-right corner, R a share of the box's shorter reach.
-    const reach = token("--final-dots-reach") * Math.min(width, token("--final-dots-reach-height") * height);
+    const reach = scaleReach * token("--final-dots-reach") * Math.min(width, token("--final-dots-reach-height") * height);
     const row = pitch / Math.SQRT2;
     context.scale(scale, scale);
     context.fillStyle = style.color;
-    context.globalAlpha = token("--final-dots-alpha");
+    context.globalAlpha = token("--final-dots-alpha") * (weak ? 0.5 : 1);
     context.beginPath();
     for (let index = 0; index * row < height + pitch; index++) {
       const y = index * row, offset = index % 2 ? pitch / 2 : 0;
@@ -42,12 +44,16 @@
   onMount(() => {
     if (!canvas) return;
     const target = canvas;
-    const resize = new ResizeObserver(() => draw(target));
+    const resize = new ResizeObserver(() => draw(target, scale, faint));
     resize.observe(target);
     // The dots arrive with the page: a fade in after the deck lands.
     if (animate && !reducedMotion())
       target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
     return () => resize.disconnect();
+  });
+  $effect(() => {
+    const size = scale, weak = faint;
+    if (canvas && canvas.clientWidth) draw(canvas, size, weak);
   });
 </script>
 

@@ -15,7 +15,13 @@ export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
 export type DesktopUpdateView =
   | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer; warning: string | null }
   | { phase: 'check_issue'; status: DesktopServerStatus | null; detail: string; retry: boolean }
-  | { phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines' }
+  | {
+    phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines';
+    /** When the owner pressed Update or Try again. The take-over counts from here. */
+    startedAt: number;
+    /** False while the server does not answer, and after a relaunch until it first answers. */
+    serverAnswers: boolean;
+  }
   | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; mac: boolean }
   | { phase: 'done'; status: DesktopServerStatus | null }
   | { phase: 'unavailable'; status: null };

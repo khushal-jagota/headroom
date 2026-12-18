@@ -26,6 +26,7 @@ export function desktopUpdateRun({
   let run: ConfirmedUpdate | null = null;
   let result: { address: string | null; value: DesktopUpdateResult } | null = null;
   let offerRequest = 0;
+  let serverAnswers = false;
   let operation = new AbortController();
 
   function show(next: DesktopUpdateView): void {
@@ -36,7 +37,7 @@ export function desktopUpdateRun({
     if (record.failure) {
       show({ ...record.failure, status });
     } else {
-      show({ phase: 'running', step: record.step, status });
+      show({ phase: 'running', step: record.step, status, startedAt: record.savedAt, serverAnswers });
     }
   }
 
@@ -80,6 +81,7 @@ export function desktopUpdateRun({
       return;
     }
     run = record;
+    serverAnswers = false;
     if (record.macTarget && !record.failure) {
       fail(record, `The Mac app restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
     } else progress(record);
@@ -93,10 +95,13 @@ export function desktopUpdateRun({
       try {
         const current = await api.status(signal);
         signal.throwIfAborted();
+        serverAnswers = true;
         return current;
       } catch (error) {
         if (!(error instanceof UpdateConnectionError) || Date.now() >= timeout) throw error;
-        if (Date.now() >= deadline && view.phase === 'running') show({ ...view, phase: 'late' });
+        serverAnswers = false;
+        if (view.phase === 'running' || view.phase === 'late')
+          show({ ...view, phase: Date.now() >= deadline ? 'late' : view.phase, serverAnswers });
         await delay(signal);
       }
     }
@@ -279,6 +284,8 @@ export function desktopUpdateRun({
     },
     confirm: () => {
       if (view.phase !== 'offer' || run) return;
+      // The offer is a fresh answer from the server.
+      serverAnswers = true;
       const selected = view.withServer ? view.status : null;
       run = {
         version: 1, savedAt: Date.now(), address: address(), retryStep: null, step: selected ? 'server' : 'mac', macTarget: null, failure: null,

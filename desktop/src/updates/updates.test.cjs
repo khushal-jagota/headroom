@@ -440,7 +440,7 @@ test('a restored step opens before the workspace connects and appears before rec
   page.window.emit('ready-to-show');
   assert.deepEqual(page.events, ['panels://update/', 'connect']);
   await page.run.loadOffer();
-  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null });
+  assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null, startedAt: page.run.view().startedAt, serverAnswers: false });
   page.ready();
   await page.connected();
   t.mock.timers.runAll();
@@ -512,7 +512,8 @@ test('quit before receipt, machine retry and Mac handoff survive separate launch
   run.stop();
   run = launch();
   assert.equal(run.current(), true);
-  assert.deepEqual(run.view(), { phase: 'running', step: 'server', status: null });
+  // A relaunch waits for the server before it names a step.
+  assert.deepEqual(run.view(), { phase: 'running', step: 'server', status: null, startedAt: run.view().startedAt, serverAnswers: false });
   status = { app_sha: 'next', writes_admitted: true, attempt: receipt, machines: [machine] };
   run.resume();
   await settle();
@@ -640,7 +641,7 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
     }) }),
   });
   run.restore('0.0.1');
-  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null });
+  assert.deepEqual(run.view(), { phase: 'running', step: 'machines', status: null, startedAt: run.view().startedAt, serverAnswers: false });
   run.resume();
   await settle();
   assert.match(run.view().detail, /selected machines/);

@@ -522,8 +522,8 @@
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
   .resizing { user-select:none; cursor:col-resize; }
-  /* The update card, when there is one: the list's own 8px stands above it, its margin below. */
-  .rail-status { flex:none; padding:0 var(--rail-edge); }
+  /* The update card, when there is one: the stage cards' inset at the sides, its margin below. */
+  .rail-status { flex:none; padding:0 var(--stage-gap); }
   .settled-item + .settled-item { margin-top:var(--rail-row-gap); }
   .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-row:hover { color:var(--rail-tone-bright); }

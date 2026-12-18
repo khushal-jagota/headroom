@@ -324,9 +324,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     phase = 'checking the rollback dialog';
     const retryReadinessStarted = performance.now();
     await page.goto(url);
-    const rollbackHeading = "The update didn't install";
+    const rollbackHeading = 'Not updated.';
     const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
-    await recoveryDialog.getByRole('heading', { name: rollbackHeading, exact: true }).waitFor();
+    // The heading holds the headline and its second line.
+    await recoveryDialog.getByRole('heading', { name: /^Not updated\./ }).waitFor();
     await page.screenshot({
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',

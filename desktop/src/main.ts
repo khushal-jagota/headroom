@@ -90,8 +90,10 @@ const updateRun = desktopUpdateRun({
     Menu.setApplicationMenu(applicationMenu());
     // A restored failure does not poll the bridge. A superseded build must
     // release that window as soon as the server answers, too.
-    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL)
+    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL) {
+      if (updateRun.result()?.completedAt != null) updateDoneMark = true;
       returnFromUpdate();
+    }
   },
 });
 
@@ -168,6 +170,41 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
   } finally { preparingScreens--; }
 }
 
+/** The screen the person left, as a still picture. The update page shows its confirm over it, so
+ *  pressing Update changes nothing on screen until the person confirms. The picture comes first:
+ *  saving the screens for replacement puts a pause over them. */
+let updateBackdrop: string | null = null;
+
+async function openUpdatePage(): Promise<void> {
+  updateBackdrop = null;
+  const window = mainWindow;
+  if (window && !window.isDestroyed() && isScreensDocument(window.webContents.getURL())) {
+    try {
+      const picture = await window.webContents.capturePage();
+      updateBackdrop = picture.isEmpty() ? null : `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
+    } catch (error) { console.warn('Desktop update backdrop:', error); }
+  }
+  if (!await prepareScreenReplacement()) {
+    updateBackdrop = null;
+    void dialog.showMessageBox({
+      type: 'warning',
+      message: 'Panels could not save the current screen for the update. Try again.',
+    });
+    return;
+  }
+  openWindow(DESKTOP_UPDATE_URL);
+}
+
+/** A finished update hands back to the screens once, with Updated on their first paint. */
+let updateDoneMark = false;
+function afterUpdate(url: string): string {
+  if (!updateDoneMark) return url;
+  updateDoneMark = false;
+  const next = new URL(url);
+  next.searchParams.set('updated', app.getVersion());
+  return next.href;
+}
+
 async function prepareScreenReplacement(): Promise<boolean> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return true;
@@ -180,7 +217,8 @@ async function prepareScreenReplacement(): Promise<boolean> {
 }
 
 function returnFromUpdate(): void {
-  if (serverAddress()) void openScreensWindow(lastScreenUrl());
+  updateBackdrop = null;
+  if (serverAddress()) void openScreensWindow(afterUpdate(lastScreenUrl()));
   else openWindow(ADDRESS_PAGE_URL);
 }
 
@@ -198,7 +236,7 @@ async function firstPage(): Promise<string> {
   if (stored) {
     // A switch that stopped part way still leaves the old server's session to delete.
     await keepLastSessionFor(stored).catch(() => undefined);
-    return lastScreenUrl();
+    return afterUpdate(lastScreenUrl());
   }
   return ADDRESS_PAGE_URL;
 }
@@ -229,6 +267,12 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
   });
   window.webContents.on('will-navigate', (event, url) => {
     const target = new URL(url);
+    // Update from the screens: keep a picture of them for the confirm to stand over.
+    if (target.href === DESKTOP_UPDATE_URL && isScreensDocument(window.webContents.getURL())) {
+      event.preventDefault();
+      void openUpdatePage();
+      return;
+    }
     if (target.protocol === 'panels:' && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
     event.preventDefault();
     openLink(window, url);
@@ -313,6 +357,15 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
   return url.protocol === 'panels:' && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
 }
 
+function assertUpdatePage(event: IpcMainInvokeEvent): void {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
+    throw new Error('Only the bundled update page can control Mac updates.');
+  const url = new URL(frame.url);
+  if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
+    throw new Error('Only the bundled update page can control Mac updates.');
+}
+
 function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('macUpdateAvailable'), (event) => {
     if (!fromAppOrAddressPage(event)) return false;
@@ -322,13 +375,12 @@ function answerBridgeCalls(): void {
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
   ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
     fromAppOrAddressPage(event) ? updateRun.result() : null);
+  ipcMain.handle(bridgeChannel('desktopUpdatePage'), (event) => {
+    assertUpdatePage(event);
+    return { backdrop: updateBackdrop, version: app.getVersion() };
+  });
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
-    const frame = event.senderFrame;
-    if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
-      throw new Error('Only the bundled update page can control Mac updates.');
-    const url = new URL(frame.url);
-    if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
-      throw new Error('Only the bundled update page can control Mac updates.');
+    assertUpdatePage(event);
     switch (action) {
       case 'open': await updateRun.loadOffer(); break;
       case 'ready': showRestoredWindow?.(); break;
@@ -442,13 +494,7 @@ function applicationMenu(): Menu {
     label: 'Check for Updates…',
     visible: shellUpdates !== undefined,
     enabled: !updateRun.current(),
-    click: async () => {
-      if (await prepareScreenReplacement()) openWindow(DESKTOP_UPDATE_URL);
-      else void dialog.showMessageBox({
-        type: 'warning',
-        message: 'Panels could not save the current screen for the update. Try again.',
-      });
-    },
+    click: () => { void openUpdatePage(); },
   };
   const retryScreens: MenuItemConstructorOptions = {
     label: 'Try Screens Again',
@@ -513,6 +559,8 @@ void app.whenReady().then(async () => {
   loadStoredServerAddress();
   if (packagedMac) {
     updateRun.restore(app.getVersion());
+    // The Mac app reopened on the version it installed: it opens on Updated.
+    if (updateRun.result()?.completedAt != null) updateDoneMark = true;
     shellUpdates = startShellUpdates(serverAddress, updateRun.current);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {

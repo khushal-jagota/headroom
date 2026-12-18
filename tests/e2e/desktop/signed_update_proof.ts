@@ -219,8 +219,9 @@ try {
       const restored = await page.evaluate(() =>
         (window as unknown as { panels: { desktopUpdate(action: 'status'): Promise<unknown> } }).panels.desktopUpdate('status'));
       log(`offline view: ${JSON.stringify(restored)}`);
-      assert.deepEqual(restored, { phase: 'running', status: null, step: 'server' });
-      await page.getByText('Updating the server', { exact: true }).waitFor();
+      const { startedAt: _started, ...shown } = restored as { startedAt?: number };
+      assert.deepEqual(shown, { phase: 'running', status: null, step: 'server', serverAnswers: false });
+      await page.getByText('Waiting for the server', { exact: true }).waitFor();
       offline = false;
     }
     log(`reopened A after full exit of PID ${original}, new PID ${app.pid}`);
@@ -247,7 +248,7 @@ try {
       (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
     assert.equal(cachedOffer, false);
   }
-  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.getByRole('button', { name: 'Update Panels', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
   const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
@@ -265,7 +266,7 @@ try {
     if (lostReply) await reopen();
     stage = 'machine';
     log('server completed, machine still updates');
-    await page.getByText('Waiting for machine updates').waitFor();
+    await page.getByText('Updating machines', { exact: true }).waitFor();
     if (scenario === 'quit') {
       // A direct second launch bypasses Finder. It must exit before it can
       // recover the same confirmation and compete for the native installer.
@@ -277,7 +278,7 @@ try {
       log('second process exited cleanly while the original kept the machine step');
       await reopen();
     } else await page.reload();
-    await page.getByText('Waiting for machine updates').waitFor();
+    await page.getByText('Updating machines', { exact: true }).waitFor();
     await page.screenshot({ path: join(evidence, 'machine-progress.png') });
     assertStillA();
     if (late) {
