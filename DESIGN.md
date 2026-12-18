@@ -1,7 +1,8 @@
 # DESIGN.md — the planner's visual language
 
 The *values* live in `assets/tokens.css` (the only place a colour, radius, spacing step,
-duration, or type size is written — never hardcode one). This file is the *how*: the
+or type size is written — never hardcode one). The pace of every move is written once, as four
+springs in `web/src/lib/motion/springs.ts`, and a script copies them into `tokens.css`. This file is the *how*: the
 principles those tokens serve. Warm near-black surfaces, one accent — the soft steel
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
@@ -120,7 +121,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
 - **Every change crossfades.** A new colour or strength is drawn underneath and the old one fades
-  off the top over `--seam-crossfade`, never darker or brighter on the way. The first paint and
+  off the top on the colour spring, never darker or brighter on the way. The first paint and
   reduced motion show at once.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
@@ -140,6 +141,30 @@ character lives in the frame (the seams, the dark ground between the panels) and
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve and Send it back cobalt. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
+
+## Motion
+
+Every move in the app runs on one of four springs, owned by `web/src/lib/motion`. A spring has
+a duration (how long the move feels) and a bounce (how far it overshoots).
+
+| Spring | Duration | Bounce | For |
+|---|---|---|---|
+| state | 0.18 s | 0 | a small change in place: a menu, a count, a row that fades out |
+| move | 0.32 s | 0 | content that moves or changes size: cards, rows, sheets, the composer, Review |
+| frame | 0.40 s | 0.12 | the sidebar and its cards |
+| colour | 0.50 s | 0 | colour over a large area: the gutter |
+
+- **One owner.** A caller says where a thing goes and names a spring. It never writes a duration
+  or a curve. CSS moves (hover, colour, the sidebar) use `--spring-*` tokens made from the same
+  springs. A web test refuses a timing written anywhere else.
+- **Content never bounces.** Only the frame, the sidebar around the work, has a little spring.
+- **A move can change its mind.** A new target starts from where the thing is and how fast it
+  moves, so a move stopped or turned halfway never jumps and never stops dead.
+- **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a spring. Moves use
+  transform and opacity where they can, so they run on the compositor at the display's rate.
+- **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
+  spinner, keep theirs (`--motion-loop-*`).
+- **Reduced motion** puts every move at its end at once. Review keeps its short fade.
 
 ## Applied so far
 

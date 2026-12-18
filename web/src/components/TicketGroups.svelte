@@ -5,7 +5,7 @@
      draws no wrapper, so each group stays a direct child of its host. */
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
+  import { springProgress } from "../lib/motion/springs";
   import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -29,7 +29,7 @@
   function groupSlide(node: HTMLElement) {
     const duration = focusSlideMs();
     if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
-    return slide(node, { duration, easing: cubicOut });
+    return slide(node, { duration, easing: springProgress("move").easing });
   }
   const inputs = new Map<string, ReturnType<typeof createRailPreviewInput>>();
   function input(ticket: WorkItemTicketFacts) {

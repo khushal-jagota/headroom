@@ -34,7 +34,7 @@
   /* The card: the list's bubbles' colour, the gap from the window's top and left, as wide as the
      list's bubbles. With the sidebar away it narrows to the sidebar button and its fill goes. */
   .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail);
-    transition:width var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
+    transition:width var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
   /* The sidebar button: the glyph alone at rest, a fill under the pointer. Its glyph stands on
      the cards' one text edge, or after the window buttons. */

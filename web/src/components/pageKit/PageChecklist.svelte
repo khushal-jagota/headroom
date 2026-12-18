@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack, getContext } from "svelte";
-  import { cubicOut } from "svelte/easing";
-  import { fly } from "svelte/transition";
+  import { arrive, leave } from "../../lib/motion/presence";
+  import { springProgress } from "../../lib/motion/springs";
   import type { ChecklistBlock } from "../../lib/pageKit";
   import ChecklistSummary from "./ChecklistSummary.svelte";
   import ChecklistDeadline from "./ChecklistDeadline.svelte";
@@ -180,12 +180,13 @@
     return steps.map((step) => step.id).filter((id) => ids.includes(id));
   }
 
-  function grow(node: HTMLElement, { duration = 320 }: { duration?: number } = {}) {
+  /** A step, its panel or the completed list opens to its height and closes to nothing on the
+   *  move spring. With reduced motion it only fades. */
+  function grow(node: HTMLElement) {
     const height = node.scrollHeight;
     const quiet = reduced;
     return {
-      duration: quiet ? 150 : duration,
-      easing: cubicOut,
+      ...springProgress(quiet ? "state" : "move"),
       css: (t: number) => (quiet ? `opacity:${t}` : `height:${t * height}px;opacity:${t};overflow:hidden`)
     };
   }
@@ -271,7 +272,7 @@
       <div class="body-inner">
         <ul class="list" aria-label="Open items" use:keys>
           {#each openSteps as step (step.id)}
-            <li class="step" class:current={expanded === step.id} class:struck={done.includes(step.id)} data-step={step.id} transition:grow={{ duration: 280 }}>
+            <li class="step" class:current={expanded === step.id} class:struck={done.includes(step.id)} data-step={step.id} transition:grow>
               <div class="step-inner">
                 <button type="button" class="check" data-check disabled={writing} role="checkbox" aria-checked={done.includes(step.id)} aria-labelledby="{uid}-{step.id}-title" onclick={() => done.includes(step.id) ? uncheck(step.id, false) : check(step.id)}>
                   <span class="check-visual" aria-hidden="true">
@@ -287,7 +288,7 @@
                     <ChecklistDeadline blockId={block.id} item={step.item} disabled={writing}/>
                   </div>
                   {#if expanded === step.id}
-                    <div id="{uid}-{step.id}-panel" class="step-panel" role="region" aria-labelledby="{uid}-{step.id}-title" transition:grow={{ duration: 260 }}>
+                    <div id="{uid}-{step.id}-panel" class="step-panel" role="region" aria-labelledby="{uid}-{step.id}-title" transition:grow>
                       {#if step.detail?.trim() || (step.blocked && !done.includes(step.id)) || step.action?.trim()}
                         <div class="step-panel-inner">
                           {#if step.detail?.trim()}<div class="detail">{step.detail}</div>{/if}
@@ -311,13 +312,13 @@
           <div class="group" transition:grow>
             <button type="button" class="group-toggle" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
               <span class="sr">{completedSteps.length} completed</span>
-              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:fly={{ y: reduced ? 0 : 8, duration: reduced ? 150 : 220 }} out:fly={{ y: reduced ? 0 : -8, duration: reduced ? 100 : 140 }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
+              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, spring: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
               <svg class="chevron" class:turned={!groupOpen} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
             </button>
             {#if groupOpen}
-              <ul id="{uid}-completed" class="list" aria-label="Completed items" transition:grow={{ duration: 260 }}>
+              <ul id="{uid}-completed" class="list" aria-label="Completed items" transition:grow>
                 {#each completedSteps as step (step.id)}
-                  <li class="step struck" transition:grow={{ duration: 240 }}>
+                  <li class="step struck" transition:grow>
                     <div class="step-inner">
                       <button type="button" class="check" data-check disabled={writing} role="checkbox" aria-checked="true" aria-labelledby="{uid}-{step.id}-done" onclick={() => uncheck(step.id, true)}>
                         <span class="check-visual" aria-hidden="true">
@@ -408,7 +409,7 @@
     border: 1.5px solid var(--tone-secondary);
     border-radius: var(--radius-pill);
     background: transparent;
-    transition: transform 110ms var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+    transition: transform var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
   }
   .check:active .check-visual { transform: scale(0.92); }
   .check[aria-checked="true"] .check-visual { border-color: var(--accent-done); }
@@ -432,7 +433,7 @@
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
     opacity: 0;
-    transition: stroke-dashoffset var(--motion-base) var(--motion-ease) 50ms, opacity var(--motion-fast) linear 50ms;
+    transition: stroke-dashoffset var(--motion-base) var(--motion-ease), opacity var(--motion-fast) linear;
   }
   .check[aria-checked="true"] .check-mark path { stroke-dashoffset: 0; opacity: 1; }
   .step-main { display: grid; min-width: 0; }

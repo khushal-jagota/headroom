@@ -260,7 +260,6 @@ strong {
 @media (prefers-reduced-motion:reduce) {
   .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
-@keyframes shell-panel-in { from { opacity:0; transform:translateY(var(--space-2)); } to { opacity:1; transform:none; } }
 .compact-bar { display:none; }
 .compact-status { display:none; }
 .destination-pane { display:flex; flex-direction:column; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; }
@@ -279,7 +278,7 @@ strong {
   .bar-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
   .bar-item .count-badge { position:static; box-shadow:none; }
   .bar-caret { color:var(--text-faintest); font-size:var(--type-small); }
-  .destination-sheet { animation:shell-panel-in var(--motion-base) var(--motion-ease); position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
+  .destination-sheet { position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
   .sheet-grab { display:block; }
   .sheet-group { padding:var(--space-2) var(--space-2) var(--space-1); color:var(--text-faintest); font-size:var(--type-xs); letter-spacing:var(--tracking-label); text-transform:uppercase; }
   .sheet-item { display:flex; align-items:center; gap:var(--space-3); width:100%; padding:var(--space-3) var(--space-2); border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); font:inherit; font-size:var(--type-md); text-align:left; cursor:pointer; text-decoration:none; }
@@ -291,7 +290,6 @@ strong {
      stands directly above the keyboard, never with the bar between them. */
   .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) :is(.compact-bar, .compact-status) { display:none; }
 }
-@media(prefers-reduced-motion:reduce) { .fb-pop,.destination-sheet { animation:none; } }
 
 .ticket-row-backlog { margin-left: auto; padding-left: var(--space-2); color: var(--text-faintest); font-size: var(--type-sm); }
 
@@ -3255,7 +3253,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-row--title{height:34.72px}
 
 /* 4 — only the placeholder has an entrance. Ready content appears immediately. */
-.skeleton[data-entering]{animation:skeleton-in calc(var(--skeleton-fade) * .6) ease-in-out}
+.skeleton[data-entering]{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
 
 /* 5 — an inline wait: a hole one or two lines tall inside something already drawn.
@@ -3305,11 +3303,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
    minimum, with the skeleton and the artifact as layers inside it. */
 .skeleton-region[data-shape="frame"]{min-height:18rem}
 .skeleton-region[data-shape="frame"] > .skeleton-content{position:absolute;inset:0;overflow:hidden;
-  opacity:1;transition:opacity var(--skeleton-fade) ease-in-out}
+  opacity:1;transition:opacity var(--skeleton-fade) var(--spring-ease)}
 .skeleton-region[data-shape="frame"][data-active] > .skeleton-content{opacity:0;pointer-events:none}
 .skeleton-region[data-shape="frame"] .file-preview-frame{height:100%;min-height:0}
 /* No bottom fade: this shape ends at the box, rather than suggesting more below it. */
-.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) ease-in-out;
+.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) var(--spring-ease);
   mask-image:none;-webkit-mask-image:none}
 @starting-style{.skeleton--frame{opacity:0}}
 .skeleton--frame.skeleton--leaving{opacity:0}
@@ -3648,7 +3646,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* A status mark fades in when it appears. */
 @keyframes cv-status-icon-in { from { opacity: 0; } }
 [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) {
-  animation: cv-status-icon-in var(--cv-dur-status-icon) ease-out;
+  animation: cv-status-icon-in var(--cv-dur-status-icon) var(--spring-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) { animation: none; }
@@ -3667,10 +3665,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-lg);
   background: var(--cv-float);
   box-shadow: var(--cv-shadow-float);
-  animation: cv-pop-in var(--cv-dur-base) var(--cv-ease-out);
 }
-@keyframes cv-pop-in { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .chat-overflow-menu { animation: none; } }
 /* On a floating plane the control fill (hover, the active row) is a light wash over the
  * float, so it still steps up from a surface that is itself lighter than the raised plane. */
 .chat-overflow-menu,

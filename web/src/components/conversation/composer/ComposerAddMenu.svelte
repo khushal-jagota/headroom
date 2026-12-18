@@ -1,5 +1,6 @@
 <script lang="ts">
   import { floatingPanel } from "../../../lib/floatingPanel";
+  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
 
   let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onCommand }: {
     open?: boolean;
@@ -31,7 +32,7 @@
     </svg>
   </button>
   {#if open}
-    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")}>
+    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")} in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}>
       <button
         type="button"
         class="chat-add-item"
@@ -81,11 +82,6 @@
     border: 1px solid var(--cv-surface-edge);
     border-radius: var(--cv-surface-radius);
     box-shadow: var(--cv-shadow-float);
-    animation: chat-pop-in var(--cv-dur-base) var(--cv-ease-out);
-  }
-  @keyframes chat-pop-in {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: none; }
   }
   .chat-add-item {
     display: flex;
@@ -127,5 +123,4 @@
     font-variant-numeric: tabular-nums;
     color: var(--cv-t3);
   }
-  @media (prefers-reduced-motion: reduce) { .chat-add-menu { animation: none; } }
 </style>

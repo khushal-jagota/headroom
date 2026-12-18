@@ -62,12 +62,16 @@ export function pulseTiming(element: Element = document.documentElement): PulseT
   return { ...timing, total: timing.in + timing.hold + timing.out };
 }
 
+/** How the one pulse goes: the curve of its out. The pulse is its own beat, not a move, so it
+ *  keeps its own curve here rather than a spring. */
+export const PULSE_OUT_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
+
 /** The one pulse's opacity keyframes: up to its peak over its in, held, then down over its out. */
 export function pulseKeyframes(timing: PulseTiming, peak: number): Keyframe[] {
   return [
     { opacity: 0, easing: "ease-out" },
     { opacity: peak, offset: timing.in / timing.total, easing: "linear" },
-    { opacity: peak, offset: (timing.in + timing.hold) / timing.total, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
+    { opacity: peak, offset: (timing.in + timing.hold) / timing.total, easing: PULSE_OUT_EASING },
     { opacity: 0 },
   ];
 }

@@ -5,7 +5,7 @@
   import { untrack } from "svelte";
   import { ARRIVAL_DELAY_MS, readDeckTokens } from "../lib/review/deckMotion";
   import { move } from "../lib/motion/engine";
-  import { pulseTiming, reducedMotion } from "../lib/stage/seams";
+  import { PULSE_OUT_EASING, pulseTiming, reducedMotion } from "../lib/stage/seams";
 
   let { left, view }: {
     /** Cards left in this pass, the shown one included; null on the final page. */
@@ -46,7 +46,7 @@
     const rest = style.getPropertyValue("--review-count-rest").trim();
     digit.animate([
       { "--review-count-ink": flash },
-      { "--review-count-ink": flash, offset: (timing.in + timing.hold) / timing.total, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
+      { "--review-count-ink": flash, offset: (timing.in + timing.hold) / timing.total, easing: PULSE_OUT_EASING },
       { "--review-count-ink": rest },
     ], { duration: timing.total, delay: ARRIVAL_DELAY_MS, fill: "backwards" });
   }

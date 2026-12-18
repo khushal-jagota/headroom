@@ -40,7 +40,7 @@ function epsilon(property: Property): number {
 
 /** The time every sample is taken at: the frame the browser is drawing. */
 function now(): number {
-  const time = document.timeline?.currentTime;
+  const time = typeof document === "undefined" ? null : document.timeline?.currentTime;
   return typeof time === "number" ? time : performance.now();
 }
 

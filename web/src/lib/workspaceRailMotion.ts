@@ -111,7 +111,9 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
     for (const [, part] of exits) void spring(part.node, { opacity: 0 }, "state", { hold: true });
+    // Leaving rows have their beat. Either way a pointer that arrives now is honoured below.
     if (exits.length) await new Promise((done) => setTimeout(done, SPRINGS.state.duration * 1000));
+    else await Promise.resolve();
     if (disposed) return;
     // A pointer can arrive during an exit: the leaving rows come back, and the structure waits.
     if (holding()) {

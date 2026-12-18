@@ -10,6 +10,7 @@
   import type { UpdateStatus } from "../lib/updates/contracts";
   import { machineFailureCard, updateCard, type UpdateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import { isMoving, move, release } from "../lib/motion/engine";
+  import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { SPRINGS, springProgress } from "../lib/motion/springs";
 
   let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
@@ -31,7 +32,10 @@
   async function openReachDialog(): Promise<void> {
     reachFailed = false;
     serverAddress = await desktopBridge().storedServerAddress() ?? "";
-    if (!reachDialog?.open) reachDialog?.showModal();
+    if (reachDialog) openDialog(reachDialog, { away: POP_AWAY });
+  }
+  function closeReachDialog(): void {
+    if (reachDialog) void closeDialog(reachDialog, { away: POP_AWAY });
   }
 
   async function retryServer(): Promise<void> {
@@ -44,12 +48,12 @@
       }
       retryChangeStream();
       void refreshScreen();
-      reachDialog?.close();
+      closeReachDialog();
     } finally { checking = false; }
   }
 
   $effect(() => {
-    if (connectionState === "connected") reachDialog?.close();
+    if (connectionState === "connected") closeReachDialog();
   });
 
   // The desktop app opens with the last session's data. Until the server replaces it on
@@ -245,7 +249,8 @@
 
 {#if desktop}
   <dialog bind:this={reachDialog} aria-labelledby={reachTitle} data-desktop-connection-dialog
-    onclick={(event) => { if (event.target === reachDialog) reachDialog?.close(); }}>
+    oncancel={(event) => { event.preventDefault(); closeReachDialog(); }}
+    onclick={(event) => { if (event.target === reachDialog) closeReachDialog(); }}>
     <div class="reach-dialog">
       <h2 id={reachTitle}>Can't reach the server</h2>
       <p>{serverAddress}</p>
@@ -262,7 +267,6 @@
 
 <style>
   dialog { width: min(var(--desktop-dialog-width), calc(100% - var(--space-5))); margin: auto; padding: 0; border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-default); box-shadow: var(--shadow-float); }
-  dialog[open] { animation: reach-in var(--motion-slow) var(--motion-ease); }
   dialog::backdrop { background: var(--scrim); }
   .reach-dialog { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   .reach-dialog h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--text-strong); margin: 0; }
@@ -271,8 +275,7 @@
   .reach-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
   .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: reach-spin var(--motion-loop-spin) linear infinite; }
   @keyframes reach-spin { to { transform: rotate(360deg); } }
-  @keyframes reach-in { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { dialog[open], .reach-spinner { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
   /* The slot is the sidebar's frame and opens on the frame spring. The card is content: it
      arrives on the move spring once the slot has begun to open, and leaves on the state spring. */

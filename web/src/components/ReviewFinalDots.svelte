@@ -3,9 +3,9 @@
    *  square. The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
    *  the bottom-right corner. The values are the --final-dots-* tokens in tokens.css. */
   import { onMount } from "svelte";
-  import { fade } from "svelte/transition";
+  import { move } from "../lib/motion/engine";
+  import { leave } from "../lib/motion/presence";
   import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
-  import { reducedMotion } from "../lib/stage/seams";
 
   /** `reach` scales the field's size and `faint` halves its strength: the update take-over grows
    *  the field with its progress and drops it when the update fails. */
@@ -47,8 +47,7 @@
     const resize = new ResizeObserver(() => draw(target, scale, faint));
     resize.observe(target);
     // The dots arrive with the page: a fade in after the deck lands.
-    if (animate && !reducedMotion())
-      target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
+    if (animate) move(target, { opacity: 1 }, "move", { from: { opacity: 0 }, delay: ARRIVAL_DELAY_MS });
     return () => resize.disconnect();
   });
   $effect(() => {
@@ -57,7 +56,7 @@
   });
 </script>
 
-<canvas class="final-dots" aria-hidden="true" data-final-dots bind:this={canvas} out:fade={{ duration: reducedMotion() ? 0 : 150 }}></canvas>
+<canvas class="final-dots" aria-hidden="true" data-final-dots bind:this={canvas} out:leave={{ to: { opacity: 0 } }}></canvas>
 
 <style>
   .final-dots { position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; color:var(--final-dots-colour); }

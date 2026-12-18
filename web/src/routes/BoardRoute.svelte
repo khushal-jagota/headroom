@@ -522,7 +522,7 @@
     .approved-rail-shell { background:var(--stage-ground); }
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
-    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
+    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--spring-frame-duration) var(--spring-frame-easing); }
   }
   .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
@@ -589,10 +589,10 @@
      cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
      card re-wraps while it closes. */
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--motion-slow) var(--motion-ease); }
+    .workspace-rail { width:var(--rail-width); transition:width var(--spring-frame-duration) var(--spring-frame-easing); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
-    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
+    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--spring-frame-duration) var(--spring-frame-easing); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--spring-frame-duration) var(--spring-frame-easing), visibility 0s linear var(--spring-frame-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }

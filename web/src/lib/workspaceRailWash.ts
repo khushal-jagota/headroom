@@ -108,7 +108,7 @@ export function workspaceRailWash(root: HTMLElement) {
   }
   function fadeIn(part: Layer, box: Box, duration: number) {
     hide(part);draw(part,box);part.node.hidden=false;
-    if (!media.matches) part.fade=part.node.animate([{opacity:0},{opacity:1}],{duration,easing:'ease'});
+    if (!media.matches) part.fade=part.node.animate([{opacity:0},{opacity:1}],{duration,easing:css('--motion-move')});
   }
   function fadeOut(part: Layer, target: HTMLElement, duration: number) {
     if (part.node.hidden) return;
@@ -117,7 +117,7 @@ export function workspaceRailWash(root: HTMLElement) {
       for (const key of properties) ghost.style[key]=getComputedStyle(part.node)[key];
       ghost.classList.add('rail-wash--leaving');
       part.node.after(ghost);
-      const animation=ghost.animate([{opacity:getComputedStyle(part.node).opacity},{opacity:0}],{duration,easing:'ease'});
+      const animation=ghost.animate([{opacity:getComputedStyle(part.node).opacity},{opacity:0}],{duration,easing:css('--motion-move')});
       ghosts.set(ghost,{target,animation});
       animation.onfinish=()=>{ghost.remove();ghosts.delete(ghost);};
     }

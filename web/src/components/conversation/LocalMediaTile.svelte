@@ -51,7 +51,7 @@
     display: block;
     block-size: 100%;
     background: rgb(255 255 255 / 90%);
-    transition: inline-size 120ms linear;
+    transition: inline-size var(--motion-fast) linear;
   }
   @media (prefers-reduced-motion: reduce) { .local-media-progress > span { transition: none; } }
 </style>

@@ -51,7 +51,7 @@
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   /* With the sidebar hidden (BoardRoute) the bubble does what the top card does: its fill
      narrows into the sidebar button and fades, and what it holds fades out. */
-  .manager-card::before { transition:right var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
+  .manager-card::before { transition:right var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-slow) var(--motion-ease); }
   :global(.board-workspace-shell--rail-hidden) .manager-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; }
   /* The words leave before the narrowing fill reaches them, and return once it has opened. */
   .manager-card > :global(*) { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
@@ -66,7 +66,7 @@
      keeps 6px more than the fills' 4px inset. */
   /* Animate only the setting's share of the bottom padding. */
   @property --rail-focus-ticket-padding { syntax:"<length>"; inherits:false; initial-value:6px; }
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + var(--rail-ticket-padding, 0px)); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--motion-slow) var(--motion-ease); }
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + var(--rail-ticket-padding, 0px)); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--spring-frame-duration) var(--spring-frame-easing); }
   .manager-card.managers-only { --rail-focus-ticket-padding:0px; }
   .identity { position:relative; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; padding:var(--rail-head-pad) var(--rail-pad); border-radius:var(--radius-md); cursor:pointer; }
   /* The name alone: the fill's 4px, the 24px line, 4px again, so one line is 32px. With no
