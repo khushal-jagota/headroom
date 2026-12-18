@@ -1,35 +1,34 @@
 import SwiftUI
 
 /// The slide-over Sidebar: Chief and the active Managers, then the bottom row as on the
-/// desktop: the Review card, and a card with Settled, Usage and Settings. Each of those
-/// opens its own card above the row. Cards carry no ticket rows.
+/// desktop: the Review card, and a card with Settled, Usage and Settings. Settled and Usage
+/// each open their own card above the row; Settings opens the Settings page. Cards carry no
+/// ticket rows.
 struct SidebarView: View {
     let current: AppDestination
     let reviewBadge: Int
-    /// The Settings place on screen, or nil away from Settings.
-    let settingsPlace: SettingsPlace?
     let select: (AppDestination) -> Void
-    let openSettings: (SettingsPlace) -> Void
+    /// Opens the Settings page itself.
+    let openSettings: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var headlinesHandle: ResourceHandle<HeadlinesResponse>?
-    /// The card open above the bottom row. One at a time; the Sidebar opens on a Settings
-    /// page with the Settings card open, as the desktop keeps it while Settings is on screen.
+    /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
+    /// What the box holds: the open card, or the one closing, so it closes with its content.
+    @State private var shown: SidebarDrawer?
+    /// The shown card's own height, and the box's, which moves to it as the desktop's does.
+    @State private var cardHeight: CGFloat = 0
+    @State private var boxHeight: CGFloat = 0
+    /// Counts closes, so only the latest close empties the box when it ends.
+    @State private var closes = 0
     @State private var settledBusy: String?
     @State private var settledError: String?
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
     private var headlines: [HolderHeadline] { headlinesHandle?.value?.headlines ?? [] }
-
-    init(current: AppDestination, reviewBadge: Int, settingsPlace: SettingsPlace?,
-         select: @escaping (AppDestination) -> Void, openSettings: @escaping (SettingsPlace) -> Void) {
-        self.current = current; self.reviewBadge = reviewBadge; self.settingsPlace = settingsPlace
-        self.select = select; self.openSettings = openSettings
-        _drawer = State(initialValue: settingsPlace != nil ? .settings : nil)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,15 +58,20 @@ struct SidebarView: View {
                 }
             }
             VStack(spacing: 0) {
-                // The card opens upward from the row: it rises out from behind the row's top
-                // edge as its box grows, and the list above gives it room.
+                // As on the desktop, the card opens upward from the row: the full-width box grows
+                // to the card's height, the card rises out from behind the row's top edge with
+                // it, and the list above gives it room. Nothing fades or grows sideways.
                 VStack(spacing: 0) {
-                    if let drawer {
-                        drawerCard(drawer)
-                            .padding(.bottom, PanelsTheme.Web.Rail.gap)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if let shown {
+                        drawerCard(shown).padding(.bottom, PanelsTheme.Web.Rail.gap)
                     }
-                }.clipped()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                .frame(maxWidth: .infinity, minHeight: boxHeight, maxHeight: boxHeight, alignment: .top)
+                .clipped()
+                .allowsHitTesting(drawer != nil)
+                .accessibilityHidden(drawer == nil)
                 bottomRow
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
@@ -83,18 +87,41 @@ struct SidebarView: View {
             await headlines.refresh()
             do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
         }
+        // A card's content can change its height while it is open, as rows arrive or one card
+        // replaces another; the box follows with the same motion.
+        .onChange(of: cardHeight) { _, height in
+            guard drawer != nil else { return }
+            withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { boxHeight = height }
+        }
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
         .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
-        .onChange(of: store.baseURL) { _, _ in drawer = nil; settledError = nil }
+        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0; settledError = nil }
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
     private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30) }
 
+    /// The same icon closes its card; another icon puts its card in the box at once, and the
+    /// box moves to its height. The card measures itself before the box opens to it.
     private func toggle(_ next: SidebarDrawer) {
-        withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { drawer = drawer == next ? nil : next }
+        if drawer == next {
+            drawer = nil
+            closes += 1
+            let close = closes
+            withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion, completionCriteria: .logicallyComplete) {
+                boxHeight = 0
+            } completion: { if drawer == nil, closes == close { shown = nil } }
+        } else {
+            drawer = next
+            // A card still in the box, open or closing, keeps its height until the new card
+            // measures itself, so the box heads back to it; a new height then moves it on.
+            if shown != nil {
+                withAnimation(reduceMotion ? nil : SidebarBottomMetrics.motion) { boxHeight = cardHeight }
+            }
+            shown = next
+        }
     }
 
     // MARK: The bottom row
@@ -106,7 +133,12 @@ struct SidebarView: View {
                 placeButton(.settled, label: "Settled", identifier: "sidebar-settled") { Image(systemName: "archivebox") }
                 // No system symbol has the desktop's thin bars, so Usage draws them.
                 placeButton(.usage, label: "Usage", identifier: "sidebar-usage") { UsageBarsGlyph().frame(width: 22, height: 22) }
-                placeButton(.settings, label: "Settings", identifier: "sidebar-settings") { Image(systemName: "slider.horizontal.3") }
+                // Settings is a place, not a card: it opens the Settings page, as Review does.
+                Button { openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)) }
+                    .buttonStyle(SidebarPlaceStyle(open: current == .settings))
+                    .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("sidebar-settings")
+                    .accessibilityAddTraits(current == .settings ? .isSelected : [])
             }
             .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         }
@@ -172,10 +204,6 @@ struct SidebarView: View {
                     .scrollBounceBehavior(.basedOnSize)
             case .usage:
                 SidebarUsageCard(contentLimit: cardContentLimit)
-            case .settings:
-                ScrollView { settingsRows }
-                    .frame(maxHeight: cardContentLimit).fixedSize(horizontal: false, vertical: true)
-                    .scrollBounceBehavior(.basedOnSize)
             }
         }
         .padding(6)
@@ -216,35 +244,6 @@ struct SidebarView: View {
             .frame(minHeight: 44)
     }
 
-    /// The places the iPhone's Settings holds, in the desktop's groups, each under its heading.
-    private var settingsRows: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(SettingsPlace.groups, id: \.title) { group in
-                Text(group.title.uppercased())
-                    .panelsScaledFont(size: 11, weight: .medium).tracking(0.66)
-                    .foregroundStyle(PanelsTheme.Web.tertiary)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-                    .padding(.top, PanelsTheme.Space.sm).padding(.bottom, 3)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(group.places) { settingsRow($0) }
-            }
-        }
-    }
-
-    private func settingsRow(_ place: SettingsPlace) -> some View {
-        let marked = settingsPlace == place
-        return Button { openSettings(place) } label: {
-            Text(place.title).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 44)
-                .background(marked ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(SidebarButtonStyle(resting: marked ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary))
-        .panelsScaledFont(size: PanelsTheme.Web.rowSize)
-        .accessibilityIdentifier("sidebar-settings-\(place.rawValue)")
-        .accessibilityAddTraits(marked ? .isSelected : [])
-    }
-
     private func drawerHeading<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack {
             Text(title)
@@ -269,57 +268,7 @@ struct SidebarView: View {
 }
 
 /// The card that the bottom row's icons open above it.
-enum SidebarDrawer: Equatable { case settled, usage, settings }
-
-/// The places of the iPhone's Settings that the Sidebar's Settings card lists: the Settings
-/// page's three tabs, then the pages under it.
-enum SettingsPlace: String, CaseIterable, Identifiable {
-    case notifications, config, scheduled, usage, updates, diagnostics
-    var id: Self { self }
-    /// The desktop's Settings groups, with only the places the iPhone has.
-    static let groups: [(title: String, places: [SettingsPlace])] = [
-        ("Panels", [.notifications]),
-        ("Agents", [.config, .scheduled]),
-        ("System", [.usage, .updates, .diagnostics])
-    ]
-    var title: String {
-        switch self {
-        case .notifications: "Notifications"
-        case .config: "Config"
-        case .scheduled: "Scheduled"
-        case .usage: "Usage"
-        case .updates: "Updates"
-        case .diagnostics: "Diagnostics"
-        }
-    }
-    /// The Settings page's tab this place shows, for the three tabs.
-    var tab: String? {
-        switch self {
-        case .notifications: "Notifications"
-        case .config: "Config"
-        case .scheduled: "Scheduled"
-        default: nil
-        }
-    }
-    /// The page under Settings this place opens.
-    var route: AppRoute? {
-        switch self {
-        case .usage: .usage
-        case .updates: .updates
-        case .diagnostics: .vps
-        default: nil
-        }
-    }
-    /// The place a Settings path shows: its first page under Settings, else the page's tab.
-    static func shown(tab: String, path: [AppRoute]) -> SettingsPlace {
-        switch path.first {
-        case .usage?: return .usage
-        case .updates?: return .updates
-        case .vps?: return .diagnostics
-        default: return allCases.first { $0.tab == tab } ?? .config
-        }
-    }
-}
+enum SidebarDrawer: Equatable { case settled, usage }
 
 /// The desktop's Usage icon: three thin bars over a base line, on its 24-unit grid.
 private struct UsageBarsGlyph: View {
@@ -352,8 +301,11 @@ private enum SidebarBottomMetrics {
     static let motion = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.24)
 }
 
-/// Usage in the card above the row: each account's limits, with the one refresh in its
-/// heading. It reads the same server reading as the Usage page, only while it is open.
+/// Usage in the card above the row, as the desktop's card shows it: each account by its mark,
+/// provider and email, a failure on its own line, then its limits, the model's own under the
+/// model's heading. Each limit is one line: its name, a bar of what is left, and the time
+/// until it resets. The one refresh sits in the heading. It reads the same server reading as
+/// the Usage page, only while it is open.
 private struct SidebarUsageCard: View {
     let contentLimit: CGFloat
     @Environment(AppStore.self) private var store
@@ -361,6 +313,7 @@ private struct SidebarUsageCard: View {
     @State private var refreshError: String?
     /// Each press asks for one refresh. The refresh runs in the card's task, so it ends with the card.
     @State private var refreshRequest = 0
+    @Environment(\.displayScale) private var displayScale
     private var resource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
     private var busy: Bool { refreshing || resource.value?.refresh.running == true }
 
@@ -383,22 +336,23 @@ private struct SidebarUsageCard: View {
             .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
             .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
             ScrollView {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let refreshError { note(refreshError) }
                     if let accounts = resource.value {
-                        ForEach(accounts.accounts) { account in
-                            UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                               color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
-                                               updated: false, now: now, compact: true)
+                        ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
+                            if index > 0 { Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale).padding(.vertical, PanelsTheme.Space.sm) }
+                            SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                                color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                                now: now)
                         }
                         if accounts.accounts.isEmpty { note("No account reports limits yet.") }
                     } else if resource.error != nil {
                         note("Could not read limits.")
                     } else {
-                        note("Reading…")
+                        note("Reading limits…")
                     }
                 }
-                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.xs)
+                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
             }
             .frame(maxHeight: contentLimit).fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
@@ -426,6 +380,108 @@ private struct SidebarUsageCard: View {
         await resource.refresh()
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
         refreshError = failure ?? resource.error
+    }
+}
+
+/// One account in the Sidebar's Usage card, laid out as the desktop's.
+private struct SidebarUsageAccount: View {
+    let account: UsageAccounts.Account
+    let backend: String
+    let color: Color
+    let now: Date
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                ConversationBackendMark(backend: account.backendKey)
+                Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
+                    .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
+                if let label = account.accountLabel {
+                    Text(label).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                        .lineLimit(1).truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            if !account.checking, let failure = UsagePresentation.failureNote(account, now: now) {
+                Text(failure).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if account.observedAt == nil || account.windows.isEmpty {
+                Text(account.checking ? "Reading…" : "No figures yet.")
+                    .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .frame(minHeight: 24)
+            } else {
+                ForEach(UsagePresentation.windowGroups(account.windows), id: \.modelScope) { group in
+                    if let scope = group.modelScope {
+                        Text(scope.uppercased())
+                            .panelsScaledFont(size: 11, weight: .medium).tracking(0.66)
+                            .foregroundStyle(PanelsTheme.Web.tertiary)
+                            .padding(.top, PanelsTheme.Space.sm).padding(.bottom, 2)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    ForEach(group.rows, id: \.window.id) { row in limit(row.window, label: row.label) }
+                }
+            }
+        }
+    }
+
+    private func limit(_ window: UsageAccounts.Window, label: String) -> some View {
+        let left = window.displayedPercentLeft
+        let reset = UsagePresentation.resetsIn(window.resetsAt, now: now)
+        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let name = Text(label).foregroundStyle(PanelsTheme.Web.secondary).lineLimit(1).fixedSize()
+            .frame(minWidth: 58, alignment: .leading)
+        let bar = Capsule().fill(PanelsTheme.Web.recessed).frame(height: 4)
+            .overlay(alignment: .leading) {
+                GeometryReader { track in
+                    Capsule().fill(spent ? PanelsTheme.Web.error : color)
+                        .frame(width: track.size.width * Double(left) / 100)
+                        .opacity(account.checking ? 0 : 1)
+                }
+            }
+            .overlay { if account.checking { UsageBarSweep() } }
+            .clipShape(Capsule())
+            .frame(minWidth: 24)
+        let time = Text(reset ?? "—")
+            .fontWeight(reset == nil ? .regular : .medium).monospacedDigit()
+            .foregroundStyle(account.checking ? PanelsTheme.Web.tertiary : spent ? PanelsTheme.Web.error
+                             : reset == nil ? PanelsTheme.Web.tertiary : PanelsTheme.Web.strong)
+            .lineLimit(1).fixedSize()
+        return Group {
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the bar takes its own line under the name and the time.
+                VStack(spacing: PanelsTheme.Space.xs) {
+                    HStack { name; Spacer(minLength: PanelsTheme.Space.sm); time }
+                    bar
+                }.padding(.vertical, 2)
+            } else {
+                HStack(spacing: 10) { name; bar; time.frame(minWidth: 62, alignment: .trailing) }
+            }
+        }
+        .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+        .frame(minHeight: 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(window.label)
+        .accessibilityValue(reset.map { "\(left)% left, resets in \($0)" } ?? "\(left)% left")
+    }
+}
+
+/// The desktop's reading sweep: a soft light that crosses an empty bar while its account is checked.
+private struct UsageBarSweep: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var travelled = false
+    var body: some View {
+        GeometryReader { track in
+            LinearGradient(colors: [.clear, .white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: track.size.width * 0.36)
+                .offset(x: travelled ? track.size.width * 1.0 : -track.size.width * 0.36)
+        }
+        .opacity(reduceMotion ? 0 : 1)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: 1.2).repeatForever(autoreverses: false)) { travelled = true }
+        }
     }
 }
 

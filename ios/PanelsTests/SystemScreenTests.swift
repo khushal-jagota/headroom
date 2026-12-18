@@ -123,6 +123,10 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertNil(claude.windows[1].remainingPercent)
         XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))
+        // The Sidebar card's model heading, and the row label without the model's name.
+        let groups = UsagePresentation.windowGroups(claude.windows)
+        XCTAssertEqual(groups.map(\.modelScope), [nil, "Fable"])
+        XCTAssertEqual(groups.flatMap { $0.rows.map(\.label) }, ["7 days", "7 days"])
         XCTAssertNil(UsagePresentation.failureNote(claude, now: now))
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")

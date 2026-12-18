@@ -214,12 +214,10 @@ struct UsageLedgerAccount: View {
     let color: Color
     let updated: Bool
     let now: Date
-    /// The Sidebar's Usage card sets its text one step smaller, as the desktop card is.
-    var compact = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var titleFont: Font { compact ? .subheadline.weight(.semibold) : .body.weight(.semibold) }
-    private var rowFont: Font { compact ? .footnote : .subheadline }
-    private var noteFont: Font { compact ? .caption : .footnote }
+    private let titleFont: Font = .body.weight(.semibold)
+    private let rowFont: Font = .subheadline
+    private let noteFont: Font = .footnote
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
