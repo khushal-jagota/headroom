@@ -76,6 +76,20 @@ final class ConversationLatestTests: XCTestCase {
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
         try await proof(base, "stop")
+
+        // A step opened at the very bottom grows below it. Following must not push it up.
+        try await proof(base, "expanding")
+        let step = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Checked the newest step'")).firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1))
+        let place = step.frame.minY
+        try await proof(base, "start/open-at-latest")
+        step.tap()
+        let output = app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'output line 1' OR value CONTAINS 'output line 1'")).firstMatch
+        XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
+        try await Task.sleep(for: .seconds(1)) // The opening animation lands.
+        if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
+        try await proof(base, "stop")
     }
 
     /// Keep the last complete sample inside the deadline. Vision can take longer
