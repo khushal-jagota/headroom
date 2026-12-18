@@ -6,6 +6,7 @@ import { ensureDebug } from "./lib/debug";
 import { mount, tick, unmount } from "svelte";
 import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
+import { managerView, ticketView } from "./lib/pageReads";
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
@@ -25,6 +26,9 @@ const whenIdle = (work: () => void) => {
   if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 2000 }); else setTimeout(work, 1000);
 };
 whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
+// The Ticket and Manager pages load their code once the first screen has drawn, so the first one
+// opened in a session draws at the click, not after its code arrives.
+whenIdle(() => { void ticketView().catch(() => undefined); void managerView().catch(() => undefined); });
 void drivers.then(() => whenIdle(() => {
   for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;
 }));

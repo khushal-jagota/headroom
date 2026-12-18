@@ -76,7 +76,8 @@
   let screenElement=$state<HTMLElement | null>(null);
   let currentView=$derived(navigation.selectors.effective);
   let currentMasthead=$derived(currentView ? navigation.presentationFor(currentView).ticketMastheadsById.get(stableId) : undefined);
-  let heldMasthead=$state.raw<NavigationTicketMasthead | undefined>(undefined);
+  // Held from the first render, so the page draws its title in its first frame.
+  let heldMasthead=$state.raw<NavigationTicketMasthead | undefined>(untrack(() => currentMasthead));
   $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
   let masthead=$derived(heldMasthead ? {...heldMasthead,
     conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
