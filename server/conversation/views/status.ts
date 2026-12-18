@@ -16,7 +16,7 @@ import type {
 } from './contracts.ts';
 import { diagnostics_expired } from './omissions.ts';
 import { Selection } from './data/selection.ts';
-import { shown_in, type RowRecord, type Segment } from './logic/layout.ts';
+import { shown_in, turn_drawn_in, type RowRecord, type Segment } from './logic/layout.ts';
 import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
@@ -141,7 +141,7 @@ function background_work(
       end === null
         ? null
         : Math.max(0, Math.floor((end * 1000 - turn.started_at_milliseconds) / 1000)),
-    hidden_in_focus: !turn.focus_head,
+    hidden_in_focus: !turn_drawn_in(segment, 'focus'),
   };
 }
 

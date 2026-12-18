@@ -40,10 +40,10 @@ function page(scope: ViewHistoryScope, items: ConversationViewItem[]): Conversat
   };
 }
 
-function draw(options: { expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
+function draw(options: { later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
   const expanded = new Set(options.expanded ? ["turn:turn:e1"] : []);
   const pages = [
-    page({ kind: "timeline", key: null }, [turn(options.settled ?? true)]),
+    page({ kind: "timeline", key: null }, [turn(options.settled ?? true), ...options.later ? [{ ...turn(true), key: "turn:e9", order: { sequence: 9, slot: 1 }, duration_seconds: 60 }] : []]),
     page({ kind: "turn", key: "turn:e1" }, [options.summary ? { ...group, call_summary: options.summary } : group]),
     ...options.calls === false ? [] : [page({ kind: "work_group", key: "work:e2" }, [tool(3, "npm run check", options.failed ? "failed" : "completed"), tool(4, "git status", options.running ? "running" : "completed")])]
   ];
@@ -86,6 +86,15 @@ describe("Focus is focus: no tool activity at all", () => {
       }
       const held = draw({ expanded: false, lens, status: { activity: "background", rest: { background_work: { key: "turn:e1" } } } as Partial<ConversationViewStatus> });
       expect(held).not.toContain("data-conversation-turn");
+    }
+  });
+
+  // Risk: a later turn's gap opens under an earlier turn whose background work still runs,
+  // with no line to say why. That turn counts there until its work ends.
+  it("ends an earlier turn whose background work still runs with its counting line", () => {
+    for (const lens of ["focus", "full"] as const) {
+      const html = draw({ expanded: false, lens, later: true, status: { activity: "background", rest: { background_work: { key: "turn:e1", duration_seconds: null } } } as Partial<ConversationViewStatus> });
+      expect([...html.matchAll(/data-conversation-turn-label="?"?[^>]*>([^<]*)</g)].map(m => m[1])).toEqual(["Working", "Worked for 1m"]);
     }
   });
 });
