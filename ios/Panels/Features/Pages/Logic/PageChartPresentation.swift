@@ -9,8 +9,8 @@ struct PageChartDatum: Equatable, Identifiable, Sendable {
     var comparison: Bool? = nil
     var observation: PageJSON = .null
     var evidence: PageJSON = .null
-    /// A grouped bar of a chart split by project: `project-N`, or `project-unmatched`.
-    var color: String? = nil
+    /// A grouped bar of a chart split by project: its place among the bars, which picks its series colour.
+    var seriesSlot: Int? = nil
 }
 
 struct PageChartHeadline: Equatable, Sendable {
@@ -157,12 +157,9 @@ enum PageChartPresentation {
     static func validNumber(_ value: PageJSON) -> Double? { value["status"].text == "value" ? value["value"].number : nil }
     static func selectedSeries(_ block: PageJSON, range: String, projection: PageJSON = .null) -> [PageJSON] {
         if !block["binding"].isNull {
-            // A chart split by project paints each series in its project's colour (the server's number), others grey.
-            let byProject = projection["split_by_project"].bool == true
+            // Series carry no colour: each takes the shared series colours in order, a chart split by project too.
             return categoryRange(projection, range)["series"].array.map { series in
-                var item: [String: PageJSON] = ["key": series["key"], "name": series["label"], "points": .array(series["points"].array.map { .object(["label": $0["label"], "value": validNumber($0["actual"]).map(PageJSON.number) ?? .null]) })]
-                if byProject { item["color"] = .string(series["project_colour"].number.map { "project-\(Int($0))" } ?? "project-unmatched") }
-                return .object(item)
+                .object(["key": series["key"], "name": series["label"], "points": .array(series["points"].array.map { .object(["label": $0["label"], "value": validNumber($0["actual"]).map(PageJSON.number) ?? .null]) })])
             }
         }
         let selected = block["ranges"].array.first { $0.id == range }
@@ -190,7 +187,7 @@ enum PageChartPresentation {
         var data: [PageChartDatum] = []
         if !block["binding"].isNull {
             let selected = categoryRange(projection, range)
-            // Grouped bars split by project: each bar is one project, in that project's colour.
+            // Grouped bars split by project: each bar is one project, in the shared series colours by bar order.
             let projectBars = projection["split_by_project"].bool == true && selected["axis"].text == "category"
             for series in selected["series"].array {
                 for point in series["points"].array {
@@ -198,7 +195,7 @@ enum PageChartPresentation {
                     let index: Int
                     if let found = data.firstIndex(where: { $0.id == key }) { index = found }
                     else { index = data.count; data.append(.init(id: key, label: selected["axis"].text == "date" ? periodLabel(selected.id, point["date"].string) : point["label"].text)) }
-                    if projectBars { data[index].color = point["project_colour"].number.map { "project-\(Int($0))" } ?? "project-unmatched" }
+                    if projectBars { data[index].seriesSlot = index }
                     data[index].values[series["key"].text] = validNumber(point["actual"])
                     if let summary = selected["point_summaries"].array.first(where: { $0["key"].text == key })?["summary"] {
                         data[index].values["target"] = validNumber(summary["comparison"])

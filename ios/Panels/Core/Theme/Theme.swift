@@ -185,7 +185,7 @@ struct ColourSteps {
 extension Color {
     /// A CSS colour: `#rrggbb` (sRGB) or `oklch(L C H)`, which becomes Display P3 as CSS Color 4
     /// converts it (OKLab, then XYZ D65, then linear P3, then the sRGB curve P3 shares). Every
-    /// project colour step lies inside P3, so nothing is clipped.
+    /// Manager colour step lies inside P3, so nothing is clipped.
     init(css: String) {
         if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) { self.init(hex: hex); return }
         let parts = css.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
@@ -357,7 +357,7 @@ extension PanelsTheme {
         /// its five steps (DESIGN.md, "Colour steps"): deep, rest, lit, fill and light. Written as the
         /// tokens write them and drawn in Display P3, as the web draws them.
         /// web/tests/manager-colours.test.ts checks the copy.
-        static let projectColours: [ColourSteps] = [
+        static let managerColours: [ColourSteps] = [
             ColourSteps("oklch(0.264 0.0945 0.5)", "oklch(0.330 0.1210 1.6)", "oklch(0.410 0.1542 2.8)", "oklch(0.520 0.2006 4.0)", "oklch(0.710 0.2102 6.0)"), // pink
             ColourSteps("#370b12", "oklch(0.330 0.1084 17.7)", "oklch(0.410 0.1465 20.0)", "oklch(0.520 0.2010 22.3)", "oklch(0.710 0.1976 24.3)"), // crimson
             ColourSteps("oklch(0.256 0.0696 49.0)", "oklch(0.330 0.0718 47.7)", "oklch(0.410 0.1008 46.3)", "oklch(0.520 0.1435 45.0)", "oklch(0.710 0.1897 47.0)"), // orange
@@ -377,21 +377,9 @@ extension PanelsTheme {
         static let gold = ColourSteps("oklch(0.300 0.0499 86.0)", "oklch(0.330 0.0586 86.7)", "oklch(0.410 0.0775 87.3)", "oklch(0.520 0.1044 88.0)", "oklch(0.710 0.1425 90.0)")
         static let steel = ColourSteps("oklch(0.264 0.0523 259.0)", "oklch(0.330 0.0614 257.7)", "oklch(0.410 0.0724 256.3)", "oklch(0.520 0.0877 255.0)", "oklch(0.710 0.0662 257.0)")
         /// Every avatar colour, in the order of AVATAR_COLOURS in server/managers/logic/avatar.ts.
-        static let avatarColours = projectColours + [gold, steel]
-        /// A part of a chart split by project whose code is no project's id: grey, on the same steps
-        /// (PROJECT_UNMATCHED_COLOUR_STEPS).
-        static let unmatchedProject = ColourSteps("oklch(0.250 0 0)", "oklch(0.330 0 0)", "oklch(0.410 0 0)", "oklch(0.520 0 0)", "oklch(0.710 0 0)")
-        /// The colour of a part of a chart split by project, named `project-N` or `project-unmatched`;
-        /// nil for any other name. A number past the last colour starts the list again.
-        static func projectColour(_ name: String?) -> ColourSteps? {
-            guard let name, name.hasPrefix("project-") else { return nil }
-            guard let number = Int(name.dropFirst("project-".count)), number > 0 else { return unmatchedProject }
-            return projectColours[(number - 1) % projectColours.count]
-        }
-        /// A series colour by name: a palette hue, or a project's colour at `step` for a chart split by
-        /// project. Its bars, lines and keys are lit; a held column is fill and the others deep.
-        static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false, step: ColourStep = .lit) -> Color {
-            if let project = projectColour(name) { return project[step] }
+        static let avatarColours = managerColours + [gold, steel]
+        /// A series colour by name, or by its place in the palette when it has none. The palette repeats after ten.
+        static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
             let hue = name == "blue-muted" ? "orange" : name == "blue-dark" ? "teal" : name
             let slot = hue.flatMap { seriesNames.firstIndex(of: $0) } ?? index % palette.count
             return palette[slot]
