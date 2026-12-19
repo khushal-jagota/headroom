@@ -10,7 +10,7 @@ export type RailMark = { kind: RailMarkKind; name: string; place: RailMarkPlace 
  * The card's order. Rows that show the same mark stand together. The dot comes in two places:
  * an approval that has an unread message first, then every other dot. Idle rows come last.
  */
-export const RAIL_MARK_PLACES = ["review", "approval_message", "dot", "paired", "errored", "working", "agent_review", "idle"] as const;
+export const RAIL_MARK_PLACES = ["review", "approval_message", "dot", "paired", "errored", "agent_review", "working", "idle"] as const;
 export type RailMarkPlace = (typeof RAIL_MARK_PLACES)[number];
 
 /**

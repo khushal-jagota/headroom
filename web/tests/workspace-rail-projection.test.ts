@@ -69,7 +69,7 @@ describe("manager rail projection", () => {
     expect(buildWorkspaceRail(rows).chiefGroups.map((group) => [group.key, group.cards.map((row) => row.id)])).toEqual([
       ["review", ["approval-new", "approval"]], ["approval_message", ["approval-message"]],
       ["dot", ["working-message", "answer-old"]], ["paired", ["paired"]], ["errored", ["error"]],
-      ["working", ["working", "parked-working"]], ["agent_review", ["agent-review"]], ["idle", ["idle"]]]);
+      ["agent_review", ["agent-review"]], ["working", ["working", "parked-working"]], ["idle", ["idle"]]]);
   });
 
   it("keeps original records and moves a row when its mark changes", () => {
