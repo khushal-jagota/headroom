@@ -12,7 +12,7 @@ final class ShareViewController: UIViewController {
         let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
-        let sheet = ShareSheetView(model: model, speech: ConversationSpeech()) { [weak self] in
+        let sheet = ShareSheetView(model: model) { [weak self] in
             ShareFiles.clear()
             self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
         }

@@ -4,8 +4,6 @@
 <key>CFBundleDisplayName</key><string>Panels</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
-<key>NSMicrophoneUsageDescription</key><string>Panels uses the microphone to turn what you say into the note.</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>Panels turns what you say into the note on this iPhone.</string>
 <key>PanelsKeychainGroup</key><string>$(AppIdentifierPrefix)$(PANELS_APP_BUNDLE_IDENTIFIER)</string>
 <key>NSExtension</key>
 <dict>

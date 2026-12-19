@@ -1147,7 +1147,7 @@ Panels is in the iPhone share sheet. From another app, share a link, up to ten
 photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
-and the active (not settled) Managers below it, and a dock with a note, a mic and one
+and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
 The sheet draws every item at once and prepares them behind it. Send works from the first
@@ -1157,10 +1157,7 @@ defaults, shows it at once and refreshes it in the background, so a slow or unre
 never holds Send. A link's title comes from the host app, or from a short metadata fetch
 that Send never waits for.
 
-The mic builds the conversation composer's recorder (`ConversationSpeech`, on-device
-speech) into the extension, and the words join the note. Apple's old guidance says that
-extensions cannot record, so this is unproven on a device. A refused permission, an error
-or silent audio shows one plain line; the note, the items and Send are unaffected.
+Use keyboard dictation to speak a note.
 
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
