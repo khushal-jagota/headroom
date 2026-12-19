@@ -25,7 +25,7 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let title: String
     let recap: String
     let recapPreview: String
-    let stage: String
+    var stage: String
     let ticketStatus: String
     /// Where the server placed the Ticket.
     var group: String?
@@ -35,8 +35,8 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let hasPendingProposal: Bool
     let awaitingReply: Bool
     let awaitingAnswer: Bool
-    let awaitingApproval: Bool
-    let awaitingAgentApproval: Bool
+    var awaitingApproval: Bool
+    var awaitingAgentApproval: Bool
     var agentState: String
     let assigned: Bool
     let activityAt: Double?
