@@ -12,9 +12,9 @@
 /** A colour's steps, darkest first (DESIGN.md, "Colour steps"). Each is a token: --<colour>-<step>. */
 export type ColourStep = "deep" | "rest" | "lit" | "fill" | "light";
 
-/** One step of a colour, as CSS. */
+/** One step of a colour, as CSS. The light theme gives its own step (assets/tokens.css, "Light"). */
 export function colourStep(colour: string, step: ColourStep): string {
-  return `var(--${colour}-${step})`;
+  return `var(--light-theme-${colour}-${step}, var(--${colour}-${step}))`;
 }
 
 /** The step Review's pulse rises to as a card lands, from the card's deep step and back. */

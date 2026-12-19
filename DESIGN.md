@@ -7,6 +7,15 @@ principles those tokens serve. Warm near-black surfaces, one accent — the soft
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
 
+**Two themes.** Dark is the default look; the one light theme is warm paper in the spirit of Claude's
+light mode (owner, 19 Dec), with no variants. `tokens.css` gives every colour token its dark value in
+`:root` and its light value under `:root[data-theme="light"]`; a token that reads the same on both
+grounds (the bright set, chart series, media overlays) is written once. Lifts, tracks and hairlines
+over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper. On paper the colour
+steps turn round: deep is a pale wash of the fill, light is darker than the fill, and the fill is shared.
+Pages take a step through `colourStep`, which reads the light step first. The Felt 2 avatars always use
+the dark steps and fixed ink, so a character looks the same on either ground.
+
 Distilled from `tokens.css`, `PRINCIPLES.md`, and the Vylo conversation reference (no-divider fades,
 bubble-less assistant, recessed composer).
 

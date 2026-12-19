@@ -111,7 +111,7 @@
   .is-spent .usage-card-fill { background:var(--accent-error); }
   .is-reading b { color:var(--tone-tertiary); }
   .is-reading .usage-card-fill { opacity:0; }
-  .is-reading .usage-card-meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(255 255 255 / 16%), transparent); animation:usage-card-sweep 1.2s var(--motion-ease) infinite; }
+  .is-reading .usage-card-meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(var(--lift-rgb) / 16%), transparent); animation:usage-card-sweep 1.2s var(--motion-ease) infinite; }
   @keyframes usage-card-sweep { from { transform:translateX(-100%); } to { transform:translateX(280%); } }
   .usage-card-note { margin:0; padding:2px var(--rail-pad) var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   .usage-card-account .usage-card-note { padding:0; line-height:24px; }

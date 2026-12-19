@@ -85,6 +85,11 @@
   --desktop-status-dot-size: 7px;
   --desktop-status-dot-ring: 2px;
 
+  /* The Felt 2 avatars' pupils and sparkle. They are painted on the felt, not on the page, so
+   * they are the same in both themes. */
+  --felt-ink: #090909;
+  --felt-ivory: #ececec;
+
   /* Machine identity colors stay separate from action and attention. */
   --machine-jade: #83b7a7;
   --machine-orchid: #bd99bf;
@@ -933,6 +938,22 @@
   --cv-transcript-pad-top: 28px;
   --cv-transcript-pad-bottom: 32px;
   /* The system line: Inter 13/20, its ink, its actions, and the one failure red. */
+  /* The colour a surface lifts towards: white on the dark ground, warm ink on paper. Lifts,
+     tracks and hairlines over any surface are this colour at an alpha. */
+  --lift-rgb: 255 255 255;
+  /* The send and Stop round buttons, a key's own-answer well and its edges, a disabled icon. */
+  --cv-send-fill: #f2f2f2;
+  --cv-send-fill-hover: #ffffff;
+  --cv-send-ink: #121212;
+  --cv-ask-well: #141414;
+  --cv-ask-edge: #333333;
+  --cv-disabled-ink: #7a7a7a;
+  /* The bright band that sweeps across a waiting line, and the placeholder shimmer. */
+  --cv-shimmer-peak: #fafafa;
+  --shimmer-base: #1d1d1d;
+  --shimmer-peak: #393939;
+  /* A dialog's shadow: the command menu and the shortcut sheet. */
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 50%);
   --cv-system-ink: #8f8f8f;
   --cv-system-action-ink: #d0d0d0;
   --cv-failure-ink: #ff8f85;
@@ -996,4 +1017,245 @@
   --cv-data-2: #e0b36b;
 
   --cv-dur-status-icon: var(--spring-state-duration);
+}
+
+/* === Light =================================================================================
+   The one light theme (owner, 19 Dec: "sort of like how Claude's light mode is", warm and soft,
+   no variants). lib/appearance.svelte.ts sets data-theme on <html>: System follows the device,
+   Light and Dark hold. Each token below takes its light value here; every token not named keeps
+   its dark value, because it reads the same on both grounds (the bright set, chart series,
+   media overlays, spacing, type and motion). */
+:root { color-scheme: dark; }
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces: a warm paper page on a slightly darker warm ground. Menus and the composer are
+     white, the one raised plane. */
+  --stage-ground: #e9e6dd;
+  --surface-1: #faf9f6;
+  --surface-2: #f2f0ea;
+  --surface-recessed: #f0eee7;
+  --surface-rail: #f3f1eb;
+  --surface-code: rgb(40 32 20 / 5%);
+  --surface-raised: #ffffff;
+  --surface-hover: #ebe8e0;
+  --surface-input-hover: #e3dfd5;
+  --surface-selected: #e2ded4;
+  --border-raised: rgb(40 32 20 / 10%);
+  --surface-input: #edeae2;
+  --surface-ink: #1f1e1c;
+  --interaction-hover: linear-gradient(rgb(40 32 20 / 5%), rgb(40 32 20 / 5%));
+  --scrim: rgb(40 34 26 / 28%);
+  --link-artifact: #3d5a9e;
+
+  /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
+  --tone-strong: #1f1e1c;
+  --tone-primary: #34322e;
+  --tone-secondary: #625e57;
+  --tone-tertiary: #716c64;
+  --tone-faint: #a29d93;
+
+  /* The accent ("needs you") and the status marks, deep enough to read on paper. */
+  --accent-bright: #4c67a6;
+  --accent-surface: #e3e8f3;
+  --accent-badge: rgb(76 103 166 / 14%);
+  --error-surface: #f6e2df;
+  --accent-text: #2b4177;
+  --accent-attention: #9a6410;
+  --accent-done: #4f7d34;
+  --accent-error: #b2483f;
+  --accent-needs-me: #1f1e1c;
+
+  /* Charts: cards, grid and tracks on paper. The series keep their dark-theme hues. */
+  --chart-surface: #f2f0ea;
+  --chart-surface-raised: #ebe8e0;
+  --chart-surface-muted: #f3f1eb;
+  --chart-grid: rgb(40 32 20 / 10%);
+  --chart-grid-faint: rgb(40 32 20 / 6%);
+  --chart-border-strong: rgb(40 32 20 / 16%);
+  --chart-reference: #8a857b;
+  --chart-sample-control: #e6e3da;
+  --chart-meter-track: #e6e3da;
+  --chart-budget-track: #d5d1c6;
+  --chart-budget-remaining: #aea89c;
+
+  /* Links in text: a deeper rose at rest. The cobalt hover block keeps white words. */
+  --link-ink: #b03a68;
+  --link-underline: color-mix(in srgb, #b03a68 45%, transparent);
+
+  --skeleton-line: rgb(40 32 20 / 6%);
+  --skeleton-block: rgb(40 32 20 / 4%);
+  --border-color: rgb(40 32 20 / 10%);
+  --border-hover: rgb(40 32 20 / 16%);
+  --shadow-float: 0 4px 16px rgb(40 32 20 / 10%), 0 1px 2px rgb(40 32 20 / 6%);
+  --setup-inset-shadow: inset 0 1px 3px rgb(40 32 20 / 14%);
+  --desktop-icon-ring: inset 0 0 0 1px rgb(40 32 20 / 8%);
+  --desktop-icon-shadow: 0 8px 24px rgb(40 32 20 / 14%);
+
+  /* Controls: primary is still inverse, now dark on paper; a hover still adds one step. */
+  --state-step: rgb(40 32 20 / 6%);
+  --button-primary-fill: rgb(31 30 28 / 92%);
+  --button-primary-fill-hover: rgb(31 30 28 / 100%);
+  --button-primary-ink: #faf9f6;
+
+  /* The sidebar and the page system. */
+  --wash-context: rgb(40 32 20 / 3%);
+  --rail-tone-bright: #1f1e1c;
+  --rail-tone-rest: #6f6a62;
+  --rail-tone-title: #45423c;
+  --rail-tone-label: #716c64;
+  --rail-preview-shadow: 0 0 0 1px rgb(40 32 20 / 8%), 0 6px 16px rgb(40 32 20 / 10%);
+  --rail-preview-surface: #ffffff;
+  --rail-preview-well: var(--surface-2);
+  --page-card-wash: rgb(40 32 20 / 4%);
+  --page-ring-fill: #2a2825;
+  --page-ring-track: rgb(40 32 20 / 12%);
+  --composer-quiet-tone: #716c64;
+
+  /* Colour steps on paper. The page takes a step through colourStep (lib/stage/seams.ts), which
+     reads --light-theme-<colour>-<step> here before the dark step. The order turns round: deep
+     (the frame) is a pale wash of the fill, rest and lit come up towards it, and light, the step
+     that stands out most, goes darker than the fill. The fill is shared by both themes. The Felt 2
+     avatars read the dark steps in both themes: the felt is an object, the same on any ground. */
+  --light-step-paper: #fbf9f4;
+  --light-step-shade: #15120e;
+  --light-step-deep: 22%;
+  --light-step-rest: 46%;
+  --light-step-lit: 70%;
+  --light-step-light: 78%;
+  --light-theme-colour-1-deep: color-mix(in oklab, var(--colour-1-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-1-rest: color-mix(in oklab, var(--colour-1-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-1-lit: color-mix(in oklab, var(--colour-1-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-1-light: color-mix(in oklab, var(--colour-1-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-2-deep: color-mix(in oklab, var(--colour-2-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-2-rest: color-mix(in oklab, var(--colour-2-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-2-lit: color-mix(in oklab, var(--colour-2-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-2-light: color-mix(in oklab, var(--colour-2-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-3-deep: color-mix(in oklab, var(--colour-3-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-3-rest: color-mix(in oklab, var(--colour-3-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-3-lit: color-mix(in oklab, var(--colour-3-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-3-light: color-mix(in oklab, var(--colour-3-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-4-deep: color-mix(in oklab, var(--colour-4-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-4-rest: color-mix(in oklab, var(--colour-4-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-4-lit: color-mix(in oklab, var(--colour-4-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-4-light: color-mix(in oklab, var(--colour-4-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-5-deep: color-mix(in oklab, var(--colour-5-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-5-rest: color-mix(in oklab, var(--colour-5-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-5-lit: color-mix(in oklab, var(--colour-5-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-5-light: color-mix(in oklab, var(--colour-5-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-6-rest: color-mix(in oklab, var(--colour-6-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-6-lit: color-mix(in oklab, var(--colour-6-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-6-light: color-mix(in oklab, var(--colour-6-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-7-deep: color-mix(in oklab, var(--colour-7-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-7-rest: color-mix(in oklab, var(--colour-7-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-7-lit: color-mix(in oklab, var(--colour-7-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-7-light: color-mix(in oklab, var(--colour-7-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-8-deep: color-mix(in oklab, var(--colour-8-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-8-rest: color-mix(in oklab, var(--colour-8-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-8-lit: color-mix(in oklab, var(--colour-8-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-8-light: color-mix(in oklab, var(--colour-8-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-9-rest: color-mix(in oklab, var(--colour-9-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-9-lit: color-mix(in oklab, var(--colour-9-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-9-light: color-mix(in oklab, var(--colour-9-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-10-deep: color-mix(in oklab, var(--colour-10-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-10-rest: color-mix(in oklab, var(--colour-10-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-10-lit: color-mix(in oklab, var(--colour-10-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-10-light: color-mix(in oklab, var(--colour-10-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-11-deep: color-mix(in oklab, var(--colour-11-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-11-rest: color-mix(in oklab, var(--colour-11-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-11-lit: color-mix(in oklab, var(--colour-11-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-11-light: color-mix(in oklab, var(--colour-11-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-12-deep: color-mix(in oklab, var(--colour-12-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-12-rest: color-mix(in oklab, var(--colour-12-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-12-lit: color-mix(in oklab, var(--colour-12-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-12-light: color-mix(in oklab, var(--colour-12-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-13-deep: color-mix(in oklab, var(--colour-13-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-13-rest: color-mix(in oklab, var(--colour-13-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-13-lit: color-mix(in oklab, var(--colour-13-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-13-light: color-mix(in oklab, var(--colour-13-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-gold-deep: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-gold-rest: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-gold-lit: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-gold-light: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-steel-deep: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-steel-rest: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-rest), var(--light-step-paper));
+  --light-theme-colour-steel-lit: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-lit), var(--light-step-paper));
+  --light-theme-colour-steel-light: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-light), var(--light-step-shade));
+
+  /* The conversation system. */
+  --cv-canvas: #faf9f6;
+  --cv-well: #f2f0ea;
+  --cv-raised: #ffffff;
+  --cv-control: #ebe8e0;
+  --cv-control-hover: #e3dfd5;
+  --cv-float: #ffffff;
+  --cv-line: rgb(40 32 20 / 9%);
+  --cv-line-strong: rgb(40 32 20 / 15%);
+  --cv-shadow-float: 0 12px 32px rgb(40 32 20 / 12%), 0 1px 3px rgb(40 32 20 / 8%);
+  --cv-t1: #1f1e1c;
+  --cv-t2: #34322e;
+  --cv-t3: #625e57;
+  --cv-placeholder: #8a857b;
+  --cv-accent: #3d5a9e;
+  --cv-accent-wash: rgb(61 90 158 / 10%);
+  --cv-accent-line: rgb(61 90 158 / 40%);
+  --cv-danger: #b2483f;
+  --cv-caution: #956212;
+  --cv-primary-fill: #1f1e1c;
+  --cv-primary-ink: #faf9f6;
+  --cv-link-underline: rgb(40 32 20 / 30%);
+  --cv-chart-grid: rgb(40 32 20 / 8%);
+  --cv-code-ink: #2f2d29;
+  --cv-syntax-keyword: #7444b8;
+  --cv-syntax-string: #44772b;
+  --cv-syntax-number: #a4560c;
+  --cv-syntax-type: #2a6a96;
+  --cv-syntax-comment: #857f74;
+  --cv-system-ink: #716c64;
+  --cv-system-action-ink: #34322e;
+  --cv-failure-ink: #b8382c;
+  --lift-rgb: 40 32 20;
+  --cv-send-fill: #1f1e1c;
+  --cv-send-fill-hover: #000000;
+  --cv-send-ink: #faf9f6;
+  --cv-ask-well: #ffffff;
+  --cv-ask-edge: #d5d1c6;
+  --cv-disabled-ink: #a29d93;
+  --cv-shimmer-peak: #b5b0a6;
+  --shimmer-base: #efece5;
+  --shimmer-peak: #e0dcd2;
+  --shadow-dialog: 0 24px 64px rgb(40 32 20 / 18%), 0 0 0 1px rgb(40 32 20 / 6%);
+}
+/* The softer cobalt and magenta of the gutter belong to the dark ground. */
+:root[data-theme="light"] :is([data-stage-seams], [data-review-count]) {
+  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
+  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
+}
+:root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer]) {
+  --cv-accent: #3d5a9e;
+  --cv-accent-wash: rgb(61 90 158 / 10%);
+  --cv-accent-line: rgb(61 90 158 / 40%);
+  --cv-danger: #b2483f;
+  --cv-t3: #625e57;
+  --cv-placeholder: #8a857b;
+  --cv-ink: #1f1e1c;
+  --cv-hover-ink: #000000;
+  --cv-quiet-ink: #57534c;
+  --cv-narration-ink: #55514a;
+  --cv-narration-code-ink: #3a3732;
+  --cv-narration-compact-ink: #5c5850;
+  --cv-list-marker: #8a857b;
+  --cv-inline-code-surface: #ebe8e0;
+  --cv-inline-code-ink: #2f2d29;
+  --cv-surface: #ffffff;
+  --cv-bubble: #edeae2;
+  --cv-surface-edge: #e2ded4;
+  --cv-code-surface: #f2f0ea;
+  --cv-control-edge: #d5d1c6;
+  --cv-media-edge: rgb(40 32 20 / 14%);
+  --cv-spinner-track: #d5d1c6;
+  --cv-data-1: #3d5a9e;
+  --cv-data-2: #b07a1f;
 }

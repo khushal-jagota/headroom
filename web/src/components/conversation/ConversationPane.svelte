@@ -883,7 +883,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: transparent;
-    color: #d0d0d0;
+    color: var(--cv-system-action-ink);
     font: var(--cv-weight-label) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
     cursor: pointer;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);

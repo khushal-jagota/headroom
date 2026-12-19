@@ -612,8 +612,8 @@
   }
   :global(:is(.c2-composer, .chat-box) .cv-btn--small) { height: 28px; padding: 0 10px; }
   /* The conversation's one primary style (app.css, .cv-button--primary). */
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: #f2f2f2; color: #121212; }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: #ffffff; }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-send-fill); color: var(--cv-send-ink); }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--cv-send-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--ghost) { background: transparent; color: var(--cv-t2); }
@@ -673,7 +673,7 @@
   .chat-voice-failed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cv-danger); }
   /* Transcribing is the one moving word: a slow light passing along it. */
   .chat-voice-shimmer {
-    background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, #fafafa 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
+    background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, var(--cv-shimmer-peak) 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
     background-size: 200% 100%;
     -webkit-background-clip: text;
             background-clip: text;
@@ -759,7 +759,7 @@
   .chat-box > .chat-ask :global(.cv-ask-body) { padding: var(--cv-s4) var(--cv-s2) 0; }
   .chat-box > .chat-ask :global(.cv-ask-footer) { padding: var(--cv-s3) var(--cv-s2) 0; }
   .chat-box.has-ask > .chat-foot :global([data-conversation-model-picker]) { display: none; }
-  /* The ask's own-answer line is one well (#141414, radius 20, at least 40 high) that reads as
+  /* The ask's own-answer line is one well (--cv-ask-well, radius 20, at least 40 high) that reads as
      an input: the draft, the microphone and the round send share its fill, joined edge to
      edge, each drawing its share of the well's 1px edge and the last piece closing it. The send
      slot gives its pieces to the line (display: contents) so they sit inside the well; the
@@ -776,21 +776,21 @@
     margin-inline-start: var(--cv-s2);
     padding-inline: var(--cv-s3) var(--cv-s2);
     border-radius: 20px 0 0 20px;
-    background: #141414;
-    box-shadow: inset 1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset 1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
+  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic) {
     align-self: stretch;
     width: 32px;
     height: auto;
     min-height: 40px;
     border-radius: 0;
-    background: #141414;
-    box-shadow: inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
-  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: #141414; color: var(--cv-t1); }
+  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge); }
+  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: var(--cv-ask-well); color: var(--cv-t1); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send),
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send:hover:not(:disabled)) {
     align-self: stretch;
@@ -800,11 +800,11 @@
     margin: 0 var(--cv-s2) 0 0;
     padding: 0 var(--cv-s1) 0 0;
     border-radius: 0 20px 20px 0;
-    background: #141414;
-    box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
   /* Grown to two rows, the draft itself is the well and the send stands on its own. */
-  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: #141414; box-shadow: inset 0 0 0 1px #333; }
+  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: var(--cv-ask-well); box-shadow: inset 0 0 0 1px var(--cv-ask-edge); }
   .chat-box.has-ask:not(.is-compact) :global(.chat-ask-send) { background: none; }
   /* The ask's send round: the composer's send, with nothing to send a quiet control fill. */
   :global(.chat-ask-send-round) {
@@ -814,10 +814,10 @@
     height: 32px;
     border-radius: 50%;
     background: var(--cv-control);
-    color: #9a9a9a;
+    color: var(--composer-quiet-tone);
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global(.chat-ask-send.on .chat-ask-send-round) { background: #f2f2f2; color: #121212; }
+  :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
