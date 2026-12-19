@@ -487,13 +487,15 @@ export function _apply_decision(
         );
   const stored = _ticket_row(tx, t.id);
   tx.run(
-    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
       o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
       codec.replace_declared_approvals(stored.field_approvals, d.field_approvals, field_ids(t)),
       codec.proposal_to_json(d.pending_proposal),
       Number(!!o.newly_filed_proposal && d.pending_proposal !== null),
+      d.stage,
+      d.stage === 'done' ? now : null,
       d.stage,
       d.ceiling,
       principal_to_json(d.ceiling_holder),

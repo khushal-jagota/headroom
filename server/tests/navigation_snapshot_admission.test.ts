@@ -5,7 +5,7 @@ import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
-import { advance, create, fixture, manager, now, propose } from './ticket_fixture.ts';
+import { accept, advance, create, edit, fixture, manager, now, propose } from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { set_manager_settled } from '../managers/data.ts';
@@ -649,6 +649,22 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     );
     f.database.write((tx) => write_review_skips(tx, []));
     expect(f.database.read(read_review_skips)).toEqual([]);
+
+    // A one-row Done window must select the last completion before it cuts the page.
+    const later = advance(
+      f.database,
+      create(f.database, { title: 'Zulu', now: now + 1 }),
+      'needs_consequences',
+    );
+    const pending = propose(f.database, later, 'Finished', now + 2);
+    accept(f.database, pending, 'consequences', null, OWNER, now + 3);
+    edit(f.database, blocker, { recap: 'Later edit' }, OWNER, now + 4);
+    windows.splice(0, windows.length, {
+      ...window(chief, 'children', 'all'),
+      child_filter: 'done',
+      limit: 1,
+    });
+    expect(await memberships()).toMatchObject([{ total: 2, members: [{ id: later.id }] }]);
   } finally {
     await f.app.close();
     f.navigation.close();
