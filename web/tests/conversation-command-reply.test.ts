@@ -59,6 +59,7 @@ it("draws a system notice as a Model row of its own identity", () => {
   }).body;
   expect(html).toContain('data-conversation-row="system_notice"');
   expect(html).toContain(">Model</span>");
+  expect(html).not.toContain("aria-expanded");
   expect(html).toContain("Automatic compaction did not finish.\nRun /compact before you continue.");
 });
 
@@ -178,7 +179,7 @@ describe("structured answer attachment", () => {
   });
 });
 
-it("draws safety refusals as Safety check blocked rows, opening to a reason only when available", () => {
+it("draws safety refusals as Safety check blocked rows, with any reason visible immediately", () => {
   const rows = [
     rowForBody({ key: "a", source_sequence: 1, created_at: 1 }, { kind: "safety_check_refused", tool_call_id: "a", tool_name: "Bash", reason: "Blocked by classifier" }),
     rowForBody({ key: "b", source_sequence: 2, created_at: 2 }, { kind: "safety_check_refused", tool_call_id: "b", tool_name: "Read", reason: null }),
@@ -189,5 +190,5 @@ it("draws safety refusals as Safety check blocked rows, opening to a reason only
   } }).body;
   expect(html.match(/>Safety check blocked<\/span>/g)).toHaveLength(2);
   expect(html).toContain("Blocked by classifier");
-  expect(html.match(/aria-expanded/g)).toHaveLength(1);
+  expect(html).not.toContain("aria-expanded");
 });

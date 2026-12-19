@@ -1,6 +1,6 @@
 <script lang="ts">
   /** A message this agent sent another agent through Panels: "Message sent · to <name>". When
-   *  Panels could not deliver it, the row ends "Failed" and the card says why in plain words. */
+   *  Panels could not deliver it, the row ends "Failed" and the note says why in plain words. */
   import AgentMessageItem from "./AgentMessageItem.svelte";
   import { messageNotDelivered, refusalSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
   import type { PromptDeliveryRefusalReason } from "../../../lib/conversation/wire";

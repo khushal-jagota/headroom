@@ -174,6 +174,8 @@ The collapsed phone dock requests status only. The full conversation acquires tr
 
 ## Agent text
 
+On web and iPhone, conversation items show their text below the label. This includes messages between agents, decision notes, notices, answers, and the purpose of a key request. Commands, tool output, and Worker briefs still open on demand.
+
 An agent's words are read the way the agent laid them out, not as strict Markdown. A line that ends a sentence starts a new paragraph, and any other line keeps its own row. A numbered list keeps its first number, starts under a label whatever that number is, holds the bullets written right under an item, and ends at a line back at the margin. A link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it in Panels. A bare file path becomes a plain link in its line that opens the file, never a preview. A Ticket id becomes a link to its Ticket, and a link to a file on another computer reads as the file's name. Text still arriving shows as it will once whole: in its final colour, with half-written bold, code, links and table rows held until they are complete. In Full, a message to the owner keeps its full colour, and only the agent's other words step back as narration. A person's own messages, pages and artifacts keep strict Markdown. Copy gives the words as the agent wrote them. Chat text stays on the app's type scale. Words read in the app's body tone on the web and the iPhone, headings take one size a step brighter, and code takes the code size. On the iPhone, headings are one point over the words, code is a step under them, and turn, tool and status lines are footnote size.
 
 ## Charts in messages

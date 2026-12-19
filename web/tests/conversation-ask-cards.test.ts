@@ -96,7 +96,9 @@ describe("the permission ask in the thread", () => {
     expect(live).toContain("is-waiting");
     expect(live).toContain(">Needs your permission<");
     expect(live).not.toContain("<button");
-    const answered = render(AskItem, { props: { conversationId: "c", row: permissionRow } }).body;
+    const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
+    // The command stays closed, but the delivery note must precede its hidden region.
+    expect(answered.split(" inert")[0]).toContain("Answer saved at home");
     expect(answered).toMatch(/data-conversation-ask-state="answered"/);
     expect(answered).toContain(`>${ask.title}<`);
     expect(answered).toMatch(/<button type="button" class="cv-item-row[^"]*" aria-expanded="false"/);
@@ -203,6 +205,7 @@ describe("the credential request", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toContain("Sentry API key");
     expect(body).toContain(request.use);
+    expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
     expect(body).toContain("Key name");
     expect(body).toContain("How to get a key");
     expect(body).not.toMatch(/>\?<\/button>/);
