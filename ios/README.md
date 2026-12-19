@@ -502,6 +502,8 @@ when the close ends (`AfterSidebarClose`) with their data or saved copy. A choic
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
+led by its 40 pt Felt 2 avatar (`Features/Avatars`, still images painted from the web's
+artwork) and
 with its project eyebrow, its page headline's status tag ("Off track", "At risk"
 or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Cards carry no
 ticket rows or machine marks. Tickets stay reachable from the Chief and Manager pages and from Review.
@@ -515,7 +517,7 @@ height on the frame spring, the card rises with it from behind the row, and the 
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
-Settled lists the settled Managers; each row has Reopen, which uses the existing Manager
+Settled lists the settled Managers, each with its 32 pt avatar; each row has Reopen, which uses the existing Manager
 endpoint, and stays visible because a phone has no hover. Usage shows what the desktop's card
 shows, laid out the same way: each account's mark, provider and email, a refresh failure on its
 own line, then one line for each limit, with its name, a bar of what is left and the time until

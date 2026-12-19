@@ -4,6 +4,7 @@ import UIKit
 struct TicketView: View {
     let ticketID: String
     @Environment(AppStore.self) private var store
+    @Environment(\.openRoute) private var openRoute
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
     private var detail: TicketDetail? { resource.value?.detail }
     private var manifestResource: ResourceHandle<TicketWorkerTypes>? {
@@ -43,7 +44,7 @@ struct TicketView: View {
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     // The row that opened the page already names it; the rest arrives together.
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                        mastheadHead(managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
+                        mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
                     }
                 }
             }.frame(maxWidth: 720, alignment: .leading)
@@ -107,7 +108,7 @@ struct TicketView: View {
 
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            mastheadHead(managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
+            mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
             if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
             if let reason = detail.workerErrorReason {
                 Text(reason).textSelection(.enabled).foregroundStyle(.red)
@@ -129,10 +130,19 @@ struct TicketView: View {
     }
 
     /// The masthead's first lines, which the opening row already knows.
-    @ViewBuilder private func mastheadHead(managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
-        Text(managerTitle ?? "Chief of Staff").textSelection(.enabled)
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
-            .foregroundStyle(PanelsTheme.Web.tertiary)
+    @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
+        // The owner's 20-point avatar leads its name, which opens its page, as on the web.
+        Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
+            HStack(spacing: 6) {
+                FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
+                Text(managerTitle ?? "Chief of Staff").lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+        .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+        .foregroundStyle(PanelsTheme.Web.tertiary)
+        .accessibilityLabel("Open \(managerTitle ?? "Chief of Staff")")
+        .accessibilityIdentifier("ticket-owner")
         PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
