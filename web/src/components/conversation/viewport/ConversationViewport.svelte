@@ -318,7 +318,6 @@
   function onTextPresentation(event: Event): void {
     const { token, phase, before, after } = (event as CustomEvent<{token:object;phase:'before'|'after';before:number;after:number}>).detail;
     if (phase === 'before') {
-      navigationPending = false;
       const target = event.target as HTMLElement;
       const messageKey = target.closest<HTMLElement>('[data-conversation-view-key]')?.dataset.conversationViewKey ?? target.closest<HTMLElement>('[data-conversation-source-key]')?.dataset.conversationSourceKey ?? null;
       const stream = target.closest<HTMLElement>('.c2-streaming');
@@ -457,6 +456,7 @@
     if (threadElement) conversationMotion(threadElement).cancel(positionMotion);
   }
   function supersedeRestorationWithAcceptedSend(): void {
+    navigationPending = false;
     if (latestIntent !== null) {
       latestIntent.controller?.abort();
       latestIntent = null;
@@ -471,6 +471,14 @@
     cancelTextRestoration();
     viewAnchor = null;
   }
+
+  function clearArrivalTravel(): void {
+    liveArrivalPixels = 0;
+    streamWrites.clear();
+    arrivingMessages.clear();
+    pendingFullMessageKey = null;
+  }
+
   function holdReaderPosition(thread: HTMLDivElement): void {
     if (answerRoomMessageId !== null) retainedTopInset = Number.parseFloat(getComputedStyle(thread).paddingTop) || SENT_MESSAGE_TOP_GAP_PIXELS;
     answerRoomMessageId = null;
@@ -485,17 +493,15 @@
     if (!thread) return;
     // A gesture stops motion immediately. A wheel or End at the bottom can produce
     // no scroll at all, so keep the current target until the reader actually moves.
+    // Several wheel events can precede one scroll. Keep its starting position.
+    if (!navigationPending) rememberNavigationPosition(thread);
     navigationPending = true;
-    rememberNavigationPosition(thread);
     const interruptedPlacement = latestPending || sentMessageToPlace !== null;
     latestIntent?.controller?.abort();
     gestureGeneration += 1;
     cancelLatestRecovery();
     cancelTextRestoration();
-    liveArrivalPixels = 0;
-    streamWrites.clear();
-    arrivingMessages.clear();
-    pendingFullMessageKey = null;
+    clearArrivalTravel();
     recoveryToPlace = null;
     if (placement) placement.cancelled = true;
     placement = null;
@@ -681,11 +687,16 @@
     if (!geometry.hasShape()) return;
     // Native anchoring can scroll after content grows, before ResizeObserver updates
     // the cached last-line position. Read current geometry before deciding to follow.
-    // A native resize can dispatch scroll before ResizeObserver. A changed shape
-    // cannot spend the preceding gesture's admission evidence.
+    // A live update can arrive between input and scroll. Only a change in
+    // geometry can turn that scroll into a layout correction. A text update
+    // with the same height must leave the gesture intact.
     if (thread.clientHeight !== navigationHeight || Math.abs(geometry.baseHeight() - navigationBase) > .01) navigationPending = false;
     const travel = navigationPending ? thread.scrollTop - navigationTop : 0;
-    if (Math.abs(travel) >= .5 && !manualReader) holdReaderPosition(thread);
+    if (Math.abs(travel) >= .5 && !manualReader) {
+      // Discard any arrivals between the gesture and the first scroll as well.
+      clearArrivalTravel();
+      holdReaderPosition(thread);
+    }
     // A shorter thread or the loss of answer room can put the reader at the
     // bottom without a downward scroll. Neither resumes automatic travel.
     const returning = travel >= .5 && reservedSpacePixels === 0;
@@ -724,6 +735,7 @@
   }
 
   async function jumpToTheNewestLine(button: HTMLButtonElement | null, cause: LatestPlacementIntent<ConversationViewReader>['cause'] = 'latest', attempt: number | null = null): Promise<void> {
+    navigationPending = false;
     latestIntent?.controller?.abort();
     retirementOwner = null;
     cancelLatestRecovery();
@@ -743,10 +755,7 @@
       entryPresentationPending = false;
     }
     heldSent = null;
-    liveArrivalPixels = 0;
-    arrivingMessages.clear();
-    pendingFullMessageKey = null;
-    streamWrites.clear();
+    clearArrivalTravel();
     if (newestPlacementMessageId !== null) settledMessageIds.add(newestPlacementMessageId);
     if (sentMessageToPlace !== null) settledMessageIds.add(sentMessageToPlace);
     if (placement) placement.cancelled = true;
@@ -1318,7 +1327,6 @@
     threadElement;
     untrack(() => {
       const thread = threadElement;
-      navigationPending = false;
       if (hasUnplacedAcceptedSend()) supersedeRestorationWithAcceptedSend();
       if (!manualReader && thread !== null && canMeasure() && !opening() && !(latestPending && latestIntent?.cause === 'restoration-fallback') && heldSent === null && streamWrites.size === 0 && liveArrivalPixels === 0 && !conversationMotion(thread).active(positionMotion)) {
         // Measured before the write, unless only the layout has moved the newest line
@@ -1398,7 +1406,6 @@
       requestReconciliation();
     });
     const acceptanceObserver = new MutationObserver(() => {
-      navigationPending = false;
       if (hasUnplacedAcceptedSend()) supersedeRestorationWithAcceptedSend();
       place(thread);
       requestReconciliation();

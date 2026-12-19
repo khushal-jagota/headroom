@@ -14,7 +14,7 @@
  */
 import { keepHttpRequests } from './support/live_socket.ts';
 import { writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { bindConversation, captureSuccess, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
 import { chooseLens, createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 
@@ -364,7 +364,21 @@ test('Latest goes down to the newest line in one move, draining the answer room'
       new Promise((_, fail) => setTimeout(() => fail(new Error('The wheel did not settle.')), 5_000)),
     ]));
   }
+  const offsetInThread = (row: Locator) => row.evaluate(node =>
+    node.getBoundingClientRect().top - node.closest('[data-conversation-thread]')!.getBoundingClientRect().top);
+
+  // The reader can move up while the sent message still has space below it.
+  // A shorter window removes more of that space without moving the message.
+  await wheel(-120);
+  const sent = thread.getByText('One more thing.', { exact: true });
+  const held = await offsetInThread(sent);
+  const remaining = await room();
+  expect(remaining).toBeGreaterThan(80);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(room).toBeLessThan(remaining - 60);
+  expect(Math.abs(await offsetInThread(sent) - held)).toBeLessThanOrEqual(2);
   await wheel(-2500);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('[data-conversation-jump]').click();
   await page.evaluate(() => {
     const frames: { scrollTop: number; max: number }[] = [];
@@ -419,9 +433,9 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   await news({ kind: 'AgentMessageDelta', text_delta: middle });
   await expect(live).toContainText(middle.trim(), { timeout: WAIT_MS });
   await settleAnimations(page);
-  const offset = await thread.locator(`[data-conversation-view-key="${older.key}"]`).evaluate(row =>
-    row.getBoundingClientRect().top - row.closest('[data-conversation-thread]')!.getBoundingClientRect().top);
+  const offset = await offsetInThread(thread.locator(`[data-conversation-view-key="${older.key}"]`));
   expect(Math.abs(offset - older.offset)).toBeLessThanOrEqual(2);
+  await captureSuccess(page, 'latest-older.png');
 
   await wheel(2500);
   await atBottom();
