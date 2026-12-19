@@ -20,6 +20,13 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Check approval for test limits
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -27,16 +34,15 @@ jobs:
         run: |
           npm ci --prefix server
           npm ci --prefix web
+      - name: Count web tests before the suite
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: node scripts/check-test-inventory.mjs --list web
       - name: Check frontend tools
         run: |
           scripts/dev npm --prefix web run check
           scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
       - name: Check web test ceiling
         if: github.event_name == 'pull_request'
-        env:
-          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
-        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA" --vitest web "$RUNNER_TEMP/web-vitest.json"
+        run: node scripts/check-test-inventory.mjs --vitest web "$RUNNER_TEMP/web-vitest.json"
       - name: Check script types
         run: node server/node_modules/typescript/bin/tsc --noEmit -p scripts/tsconfig.json

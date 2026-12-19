@@ -8,12 +8,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const requireServer = createRequire(new URL('../server/package.json', import.meta.url));
 const { parse } = requireServer('yaml');
 const inventoryPath = 'scripts/test-inventory.json';
-const approvedHead = process.env.PANELS_TEST_CEILING_APPROVED_HEAD;
-const ceilingIncreaseApproved = Boolean(approvedHead && approvedHead === process.env.PANELS_HEAD_SHA);
-
-function git(args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-}
 
 function swiftSources(path) {
   if (!statSync(path).isDirectory()) return path.endsWith('.swift') ? [path] : [];
@@ -54,13 +48,10 @@ function playwrightCases(config) {
   return report.suites.flatMap((suite) => collect(suite, []));
 }
 
-function ceilingErrors(count, limit, baseLimit) {
+function ceilingErrors(count, limit) {
   const errors = [];
   if (!Number.isSafeInteger(limit) || limit < 0) errors.push('Limit must be a nonnegative integer.');
   if (count > limit) errors.push(`${count} cases exceed the limit of ${limit}.`);
-  if (baseLimit !== undefined && limit > baseLimit && !ceilingIncreaseApproved) {
-    errors.push(`The limit increased from ${baseLimit} to ${limit}. Raising it needs separate Chief approval.`);
-  }
   return errors;
 }
 
@@ -73,10 +64,10 @@ function reportSuite(name, count, limit, errors) {
   }
 }
 
-function checkSuite(name, discovered, inventory, baseLimit) {
+function checkSuite(name, discovered, inventory) {
   const { limit, cases } = inventory;
   const found = new Set(discovered);
-  const errors = ceilingErrors(found.size, limit, baseLimit);
+  const errors = ceilingErrors(found.size, limit);
   if (found.size !== discovered.length) errors.push('Duplicate discovered case names.');
   for (const id of found) {
     if (typeof cases[id] !== 'string' || cases[id].trim() === '') {
@@ -89,37 +80,54 @@ function checkSuite(name, discovered, inventory, baseLimit) {
   reportSuite(name, found.size, limit, errors);
 }
 
-function checkVitest(name, path, limit, baseLimit) {
+function checkVitest(name, path, limit) {
   const { numTotalTests, success } = JSON.parse(readFileSync(path, 'utf8'));
   if (success !== true || !Number.isSafeInteger(numTotalTests) || numTotalTests < 1) {
     throw new Error(`${name}: expected a successful Vitest report with at least one runtime case.`);
   }
-  reportSuite(name, numTotalTests, limit, ceilingErrors(numTotalTests, limit, baseLimit));
+  reportSuite(name, numTotalTests, limit, ceilingErrors(numTotalTests, limit));
 }
 
-const args = process.argv.slice(2);
-const hasBase = args[0] === '--base';
-const base = hasBase ? args.splice(0, 2)[1] : undefined;
-const [mode, suite, report] = args;
-const validMode = args.length === 0 ||
-  (args.length === 3 && mode === '--vitest' && ['server', 'web'].includes(suite) && report);
-if ((hasBase && !base) || !validMode) {
-  console.error('Usage: node scripts/check-test-inventory.mjs [--base <commit>] [--vitest <server|web> <report>]');
-  process.exitCode = 1;
-} else {
+async function countVitestCases(suite) {
+  // Vitest list omits skipped cases. The final JSON report counts them.
+  process.chdir(join(root, suite));
+  const requireSuite = createRequire(join(process.cwd(), 'package.json'));
+  const { createVitest } = await import(requireSuite.resolve('vitest/node'));
+  const context = await createVitest('test', { watch: false, run: true });
   try {
-    const inventory = JSON.parse(readFileSync(join(root, inventoryPath), 'utf8'));
-    const baseInventory = base && git(['ls-tree', '--name-only', base, '--', inventoryPath])
-      ? JSON.parse(git(['show', `${base}:${inventoryPath}`])) : {};
-    if (mode === '--vitest') {
-      checkVitest(suite, report, inventory[suite].limit, baseInventory[suite]?.limit);
-    } else {
-      checkSuite('iphone', iphoneCases(), inventory.iphone, baseInventory.iphone?.limit);
-      checkSuite('chromium', playwrightCases('playwright.config.ts'), inventory.chromium, baseInventory.chromium?.limit);
-      checkSuite('electron', playwrightCases('desktop.config.ts'), inventory.electron, baseInventory.electron?.limit);
+    const { testModules, unhandledErrors } = await context.collect();
+    if (unhandledErrors.length) throw unhandledErrors[0];
+    let count = 0;
+    for (const file of testModules) {
+      for (const group of [file, ...file.children.allSuites()]) {
+        const [error] = group.errors();
+        if (error) throw error;
+      }
+      count += Array.from(file.children.allTests()).length;
     }
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
+    if (!count) throw new Error(suite + ': expected Vitest cases.');
+    return count;
+  } finally {
+    await context.close();
   }
+}
+
+const [mode, suite, report, ...extra] = process.argv.slice(2);
+const inventory = JSON.parse(readFileSync(join(root, inventoryPath), 'utf8'));
+if (!mode) {
+  checkSuite('iphone', iphoneCases(), inventory.iphone);
+  checkSuite('chromium', playwrightCases('playwright.config.ts'), inventory.chromium);
+  checkSuite('electron', playwrightCases('desktop.config.ts'), inventory.electron);
+} else if (['server', 'web'].includes(suite) && extra.length === 0) {
+  const { limit } = inventory[suite];
+  if (mode === '--vitest' && report) {
+    checkVitest(suite, report, limit);
+  } else if (mode === '--list' && !report) {
+    const count = await countVitestCases(suite);
+    reportSuite(suite, count, limit, ceilingErrors(count, limit));
+  } else {
+    throw new Error('Expected --list <suite> or --vitest <suite> <report>.');
+  }
+} else {
+  throw new Error('Expected server or web suite.');
 }

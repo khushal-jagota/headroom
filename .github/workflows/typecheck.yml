@@ -23,9 +23,17 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Check approval for test limits
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Check release approval rules
+        run: node --test scripts/check-test-limits.test.mjs
       - name: Record merged source
         env:
           PANELS_MERGED_SHA: ${{ github.sha }}
@@ -44,11 +52,7 @@ jobs:
           npm ci --prefix web
           npm ci --prefix tests/e2e
       - name: Check screen and browser test inventory
-        env:
-          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
-        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA"
+        run: node scripts/check-test-inventory.mjs
       - name: Check server types
         run: npm --prefix server run check
       - name: Check browser app types

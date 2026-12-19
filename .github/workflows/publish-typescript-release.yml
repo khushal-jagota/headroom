@@ -20,7 +20,37 @@ defaults:
     shell: bash
 
 jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check approval for test limits
+        if: github.event_name == 'pull_request'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-limits.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: '22'
+      - name: Count tests before qualification
+        if: github.event_name == 'pull_request'
+        run: |
+          npm ci --prefix server
+          npm ci --prefix web
+          npm ci --prefix tests/e2e
+          node scripts/check-test-inventory.mjs
+          node scripts/check-test-inventory.mjs --list web
+          node scripts/check-test-inventory.mjs --list server
+
   linux:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -91,6 +121,7 @@ jobs:
           retention-days: 30
 
   linux-executor:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -151,6 +182,7 @@ jobs:
           compression-level: 0
 
   mac:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: macos-15
     timeout-minutes: 30
@@ -379,9 +411,11 @@ jobs:
       machine_artifact_id: ${{ needs.mac.outputs.artifact_id }}
 
   server-suite:
+    needs: inventory
     uses: ./.github/workflows/typescript-backend-server.yml
 
   web-suite:
+    needs: inventory
     uses: ./.github/workflows/development-tools.yml
 
   mac-machine-suite:
@@ -398,7 +432,7 @@ jobs:
 
   release-gate:
     name: Release qualification
-    needs: [linux, mac, linux-executor, machine-compatibility, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-machine-suite, first-install]
+    needs: [inventory, linux, mac, linux-executor, machine-compatibility, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-machine-suite, first-install]
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:

@@ -24,6 +24,13 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
           fetch-depth: 0
+      - name: Check approval for test limits
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: ${{ matrix.node }}
@@ -36,6 +43,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
       - run: scripts/dev npm --prefix server ci
+      - name: Count server tests before the suite
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: node scripts/check-test-inventory.mjs --list server
       - name: Check new native-style violations
         if: matrix.node == '22'
         env:
@@ -64,11 +74,7 @@ jobs:
           node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
       - name: Check server test ceiling
         if: github.event_name == 'pull_request'
-        env:
-          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
-        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA" --vitest server "$RUNNER_TEMP/server-vitest.json"
+        run: node scripts/check-test-inventory.mjs --vitest server "$RUNNER_TEMP/server-vitest.json"
       - name: Prepare the disposable native home service manager
         if: matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
