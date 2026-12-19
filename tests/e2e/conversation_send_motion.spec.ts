@@ -15,8 +15,8 @@
 import { keepHttpRequests } from './support/live_socket.ts';
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { bindConversation, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
-import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
+import { bindConversation, captureSuccess, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
+import { chooseLens, createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 
 /** How far the thread stands above its end. */
 function belowTheView(page: Page): Promise<number> {
@@ -331,6 +331,7 @@ test('a send from a dock that was never opened starts at the newest line', async
 test('Latest goes down to the newest line in one move, draining the answer room', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
   const id = 'send-motion-latest';
+  await context.addInitScript(id => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Latest' });
   for (let turn = 1; turn <= 6; turn++) {
     if (turn > 1) await post(signalServer, `/api/tickets/${ticket}/conversation/send`, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
@@ -350,17 +351,20 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   await expect.poll(room, { timeout: WAIT_MS }).toBeGreaterThan(100);
   // The send has slid into place once it stands at the thread's end, above its room.
   await expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(1);
-  await page.locator('[data-conversation-thread]').hover();
-  // The wheel's scroll has ended when the thread says so.
-  await page.evaluate(() => {
-    (window as any).__wheelScrolled = new Promise<void>((done) =>
-      document.querySelector('[data-conversation-thread]')!.addEventListener('scrollend', () => done(), { once: true }));
-  });
-  await page.mouse.wheel(0, -2500);
-  await page.evaluate(() => Promise.race([
-    (window as any).__wheelScrolled,
-    new Promise((_, fail) => setTimeout(() => fail(new Error('The wheel scroll did not end.')), 5_000)),
-  ]));
+  const thread = page.locator('[data-conversation-thread]');
+  // A wheel at the limit has no scrollend. Wait for the wheel itself in that case.
+  async function wheel(delta: number, event: 'scrollend' | 'wheel' = 'scrollend') {
+    await thread.hover();
+    await thread.evaluate((element, event) => {
+      (window as any).__wheelDone = new Promise<void>(done => element.addEventListener(event, () => done(), { once: true }));
+    }, event);
+    await page.mouse.wheel(0, delta);
+    await page.evaluate(() => Promise.race([
+      (window as any).__wheelDone,
+      new Promise((_, fail) => setTimeout(() => fail(new Error('The wheel did not settle.')), 5_000)),
+    ]));
+  }
+  await wheel(-2500);
   await page.locator('[data-conversation-jump]').click();
   await page.evaluate(() => {
     const frames: { scrollTop: number; max: number }[] = [];
@@ -386,6 +390,70 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   expect(frames.at(-1)!.max - frames.at(-1)!.scrollTop).toBeLessThanOrEqual(2);
   expect(await room()).toBeLessThanOrEqual(1);
   await expect(page.locator('[data-conversation-jump]')).toHaveCount(0);
+
+  // Latest and a manual return must both follow subsequent output. Only a browser
+  // can deliver the extra wheel or End at the limit without a corresponding scroll.
+  const atBottom = () => expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(2);
+  const news = (...events: object[]) => post(signalServer, `/api/test/signals/${id}/backend-news`, { events });
+  const reply = async (text: string) => {
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Latest', text });
+    await expect(thread.locator('[data-conversation-to-owner]').last()).toContainText(text, { timeout: WAIT_MS });
+    await atBottom();
+  };
+  await expect(page.locator('[data-conversation-lens-switch]').first()).toHaveAttribute('data-conversation-lens-switch', 'full');
+  const live = thread.locator('[data-conversation-row="streaming"]');
+  const start = 'I will check the trail map first.';
+  await news({ kind: 'AgentMessageDelta', text_delta: start });
+  await expect(live).toContainText(start, { timeout: WAIT_MS });
+  await atBottom();
+
+  await wheel(-650);
+  await expect(page.locator('[data-conversation-jump]')).toBeVisible();
+  const older = await thread.evaluate(element => {
+    const top = element.getBoundingClientRect().top;
+    const row = [...element.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
+      .find(node => node.getBoundingClientRect().bottom > top + 32)!;
+    return { key: row.dataset.conversationViewKey, offset: row.getBoundingClientRect().top - top };
+  });
+  const middle = ' The north trail runs past the lake. It continues along the ridge and through the forest to the east.';
+  await news({ kind: 'AgentMessageDelta', text_delta: middle });
+  await expect(live).toContainText(middle.trim(), { timeout: WAIT_MS });
+  await settleAnimations(page);
+  const offset = await thread.locator(`[data-conversation-view-key="${older.key}"]`).evaluate(row =>
+    row.getBoundingClientRect().top - row.closest('[data-conversation-thread]')!.getBoundingClientRect().top);
+  expect(Math.abs(offset - older.offset)).toBeLessThanOrEqual(2);
+
+  await wheel(2500);
+  await atBottom();
+  await wheel(120, 'wheel');
+  const end = ' The trail passes a small pond before the first turn. A wooden sign points north at the fork. '
+    + 'Beyond the sign, the path follows a stone wall up the hill. The lookout offers a view across the valley. '
+    + 'From the lookout, the path drops to a stream and crosses a wooden bridge. The trail ends here.';
+  await news({ kind: 'AgentMessageDelta', text_delta: end });
+  await expect(live).toContainText('The trail ends here.', { timeout: WAIT_MS });
+  await atBottom();
+  await captureSuccess(page, 'latest-wheel.png');
+
+  await thread.press('End');
+  await news(
+    { kind: 'AgentMessageCompleted', text: start + middle + end },
+    { kind: 'tool_call_started', tool_call_id: 'trail-map', title: 'Read trail map', tool_kind: 'read', detail: 'map.txt' },
+    { kind: 'tool_call_finished', tool_call_id: 'trail-map', tool_call_status: 'completed', detail: 'Trail map checked.' },
+  );
+  await expect(thread.locator('[data-conversation-tool="trail-map"]')).toBeVisible({ timeout: WAIT_MS });
+  await atBottom();
+  await reply('The north trail is open. The bridge is the last crossing.');
+  await captureSuccess(page, 'latest-full.png');
+
+  await chooseLens(page, 'focus');
+  await expect(thread.locator('[data-conversation-tool="trail-map"]')).toHaveCount(0);
+  await atBottom();
+  await wheel(-650);
+  await wheel(2500);
+  await atBottom();
+  await thread.press('End');
+  await reply('The south trail is shorter. It starts at the same bridge.');
+  await captureSuccess(page, 'latest-focus.png');
 });
 
 /**

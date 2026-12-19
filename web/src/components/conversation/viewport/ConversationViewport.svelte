@@ -471,17 +471,27 @@
     cancelTextRestoration();
     viewAnchor = null;
   }
-  function stopAutomaticTravel(): void {
-    if (threadElement && answerRoomMessageId !== null) retainedTopInset = Number.parseFloat(getComputedStyle(threadElement).paddingTop) || SENT_MESSAGE_TOP_GAP_PIXELS;
+  function holdReaderPosition(thread: HTMLDivElement): void {
+    if (answerRoomMessageId !== null) retainedTopInset = Number.parseFloat(getComputedStyle(thread).paddingTop) || SENT_MESSAGE_TOP_GAP_PIXELS;
     answerRoomMessageId = null;
+    heldSent = null;
     manualReader = true;
-    navigationPending = true;
     retirementOwner = {};
+    withTheNewestLineBeforeTheWrite = false;
+  }
+
+  function stopAutomaticTravel(): void {
+    const thread = threadElement;
+    if (!thread) return;
+    // A gesture stops motion immediately. A wheel or End at the bottom can produce
+    // no scroll at all, so keep the current target until the reader actually moves.
+    navigationPending = true;
+    rememberNavigationPosition(thread);
+    const interruptedPlacement = latestPending || sentMessageToPlace !== null;
     latestIntent?.controller?.abort();
     gestureGeneration += 1;
     cancelLatestRecovery();
     cancelTextRestoration();
-    heldSent = null;
     liveArrivalPixels = 0;
     streamWrites.clear();
     arrivingMessages.clear();
@@ -489,7 +499,6 @@
     recoveryToPlace = null;
     if (placement) placement.cancelled = true;
     placement = null;
-    // The reader moved the thread, so wherever it stands now is its place.
     setThreadPlacedState('placed');
     resetEntryWait();
     pendingPresentationTarget = null;
@@ -498,9 +507,12 @@
     newestPlacementMessageId = null;
     latestIntent = null;
     latestPending = false;
-    if (threadElement) conversationMotion(threadElement).cancel(positionMotion);
-    withTheNewestLineBeforeTheWrite = false;
-    if (threadElement) { retireReplySpace(threadElement); rememberNavigationPosition(threadElement); }
+    conversationMotion(thread).cancel(positionMotion);
+    // An unfinished jump or send must not start again on the next layout pass.
+    if (interruptedPlacement) {
+      holdReaderPosition(thread);
+      retireReplySpace(thread);
+    }
   }
   // When the previous reply line was due to finish. Each line ends on the first frame
   // at or after its due time, so a line that started then would lose that wait,
@@ -672,10 +684,14 @@
     // A native resize can dispatch scroll before ResizeObserver. A changed shape
     // cannot spend the preceding gesture's admission evidence.
     if (thread.clientHeight !== navigationHeight || Math.abs(geometry.baseHeight() - navigationBase) > .01) navigationPending = false;
-    const readerMoved = navigationPending && Math.abs(thread.scrollTop - navigationTop) >= .5;
+    const travel = navigationPending ? thread.scrollTop - navigationTop : 0;
+    if (Math.abs(travel) >= .5 && !manualReader) holdReaderPosition(thread);
+    // A shorter thread or the loss of answer room can put the reader at the
+    // bottom without a downward scroll. Neither resumes automatic travel.
+    const returning = travel >= .5 && reservedSpacePixels === 0;
     if (manualReader) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
-    if (readerMoved && manualReader && reservedSpacePixels === 0 && actualNewestIsHeld()
+    if (returning && manualReader && actualNewestIsHeld()
       && Math.abs(thread.scrollTop - Math.max(0, geometry.newestLineScrollTop(newestLineBottomPixels))) <= 1) {
       manualReader = false;
       retirementOwner = null;
