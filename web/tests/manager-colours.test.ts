@@ -19,8 +19,10 @@ describe('Manager and chart palettes', () => {
     const theme = readFileSync(new URL('../../ios/Panels/Core/Theme/Theme.swift', import.meta.url), 'utf8') as string;
     expect(JSON.parse(theme.match(/static let seriesNames = (\[.*\])/)?.[1] ?? '[]')).toEqual(LINE_PALETTE);
     // The iPhone paints avatars from its own copy of each avatar colour's steps, in AVATAR_COLOURS order.
+    // Avatars take the root steps (the first definition), not the gutter's softer overrides.
+    const rootToken = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1] ?? 'missing';
     const copies = [...theme.matchAll(/ColourSteps\(("[^\n]*")\)/g)].map(line => [...line[1].matchAll(/"([^"]+)"/g)].map(step => step[1]));
-    expect(copies.slice(0, AVATAR_COLOURS.length)).toEqual(AVATAR_COLOURS.map(colour => ['deep','rest','lit','fill','light'].map(step => token(`--${colour}-${step}`))));
+    expect(copies.slice(0, AVATAR_COLOURS.length)).toEqual(AVATAR_COLOURS.map(colour => ['deep','rest','lit','fill','light'].map(step => rootToken(`--${colour}-${step}`))));
     const reading: CategoryChartValue = { status: 'value', value: 1, numerator: null, denominator: null, partial: false, missing_dates: [], reasons: [] };
     const parts = [{code:'project_b', label:'Birch'}, {code:'project_a', label:'Apple'}, {code:'tools', label:'tools'}];
     const range = (axis: 'date' | 'category'): CategoryChartRange => ({
