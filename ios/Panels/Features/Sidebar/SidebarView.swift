@@ -98,7 +98,7 @@ struct SidebarView: View {
         return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
             Text(title)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, look: look, signal: signal))
+        .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
         .accessibilityLabel(title)
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
@@ -523,6 +523,7 @@ private struct SidebarTitleBounds: PreferenceKey {
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let title: String
     let look: AvatarLook?
     let signal: ConversationSignal?
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
@@ -536,7 +537,16 @@ private struct SidebarPortraitStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
-        let stacked = width - 2 * Rail.inset < inlineWidth
+        let narrow = width <= 306
+        let size: CGFloat = narrow ? 88 : 104
+        let cardWidth = width - 2 * Rail.inset
+        // Reserve the portrait, insets, gap and signal before testing whole words.
+        let nameWidth = cardWidth - size - 24 - Rail.gap - 16
+        let font = UIFont.systemFont(ofSize: titleSize, weight: .semibold)
+        let stacked = cardWidth < inlineWidth || title.split(whereSeparator: \.isWhitespace).contains { word in
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: -0.014 * titleSize]
+            return (String(word) as NSString).size(withAttributes: attributes).width > nameWidth
+        }
         let name = configuration.label
             .font(.system(size: titleSize, weight: .semibold))
             .tracking(-0.014 * titleSize)
@@ -559,8 +569,6 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }.padding(12)
             } else {
                 // The shell offers 85% of the window, so a 360 pt phone gives the panel 306 pt.
-                let narrow = width <= 306
-                let size: CGFloat = narrow ? 88 : 104
                 HStack(spacing: Rail.gap) {
                     name
                     mark

@@ -90,7 +90,7 @@
   .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
   .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--spring-state-duration) var(--spring-ease)}
   .lit :global(.rail-avatar) {opacity:1}
-  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:anywhere;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
+  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
   /* On narrow cards, pass around the portrait before the name moves underneath it. */
   .item-name:global([data-bend]) {
     --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);

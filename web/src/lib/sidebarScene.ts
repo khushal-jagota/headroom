@@ -6,7 +6,7 @@ export function printScene(art: HTMLElement, character: AvatarCharacter | undefi
   art.style.setProperty("--grain", `url("${grain}")`);
   function draw() {
     const w = art.clientWidth, h = art.clientHeight;
-    art.innerHTML = character && w && h ? scene(w, h, character) : "";
+    art.innerHTML = character && w && h ? scene(w, h, character, !!art.closest("[data-stacked]")) : "";
   }
 
   const size = new ResizeObserver(draw);

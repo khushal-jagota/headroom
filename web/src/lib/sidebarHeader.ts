@@ -39,9 +39,16 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     width = header.clientWidth;
     if (!width) return;
     const portrait = header.querySelector<HTMLElement>(".rail-avatar");
-    const stack = large && marked && width < 240;
     const small = width <= 290;
-    const size = !large ? 52 : stack ? 72 : small ? 88 : 104;
+    const inlineSize = small ? 88 : 104;
+    let stack = large && marked && width < 240;
+    if (large && marked && !stack) {
+      // min-content excludes emergency breaks, so the longest word sets the width.
+      name.style.width = "min-content";
+      stack = name.offsetWidth > width - inlineSize - 12 - 36;
+    }
+    header.toggleAttribute("data-stacked", stack);
+    const size = !large ? 52 : stack ? 72 : inlineSize;
     const x = !marked ? 0 : stack ? 12 : large ? size + 12 : 72;
     const available = width - (marked ? 0 : 12);
     const compactWidth = available - 72 - 30;
