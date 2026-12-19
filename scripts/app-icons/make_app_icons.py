@@ -1,6 +1,7 @@
 """Make every Panels app icon file from one master picture.
 
-Usage: python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
+Usage: python3 scripts/app-icons/make_app_icons.py side-glance-edge
+       python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
        python3 scripts/app-icons/make_app_icons.py emerald-drape-17
 
 The masters are the 1024px pictures beside this script. They stay out of
@@ -34,9 +35,11 @@ LANCZOS = Image.Resampling.LANCZOS
 # dark and tinted icons and a padded maskable web icon. `small_crop` is the
 # square that the 16px and 32px favicons show, so the face stays readable.
 # `felt` is a figure-free strip of background, mirrored to pad the maskable icon.
+HELMET = {"background": (252, 203, 4), "felt": (0, 0, 120, 400), "small_crop": (112, 0, 912, 800)}
 ICONS = {
-    "deadpan-helmet-22": {"background": (252, 203, 4), "felt": (0, 0, 120, 400), "small_crop": (112, 0, 912, 800)},
-    "emerald-drape-17": {"background": None, "small_crop": (128, 0, 896, 768)},
+    "side-glance-edge": {"file": "side-glance-edge.png", **HELMET},
+    "deadpan-helmet-22": {"file": "deadpan-helmet-22.jpg", **HELMET},
+    "emerald-drape-17": {"file": "emerald-drape-17.jpg", "background": None, "small_crop": (128, 0, 896, 768)},
 }
 
 
@@ -178,7 +181,7 @@ def app_icon_set(has_variants):
 
 def main(name):
     config = ICONS[name]
-    with Image.open(MASTERS / f"{name}.jpg") as source:
+    with Image.open(MASTERS / config["file"]) as source:
         art = source.convert("RGB")
     assert art.size == (CANVAS, CANVAS), art.size
     figure = cut_out(art, config["background"]) if config["background"] else None
