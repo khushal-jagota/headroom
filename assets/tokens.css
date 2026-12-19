@@ -256,19 +256,31 @@
   --radius-xl: 24px;
   --radius-pill: 999px;
 
-  /* Motion durations — entrances ease out, nothing bounces */
+  /* Motion. Every move runs on one of four springs (web/src/lib/motion/springs.ts): state, move,
+   * frame and colour. Script moves run on the motion engine; CSS moves take the same springs from
+   * the tokens below, each a duration and a curve. Content never bounces; only the frame does. */
+  /* springs: begin (written by web/scripts/write-spring-tokens.ts) */
+  --spring-state-duration: 246ms;
+  --spring-move-duration: 433ms;
+  --spring-frame-duration: 496ms;
+  --spring-frame-easing: linear(0, 0.026, 0.089, 0.174, 0.269, 0.365, 0.459, 0.545, 0.624, 0.693, 0.752, 0.803, 0.845, 0.88, 0.908, 0.931, 0.949, 0.963, 0.974, 0.982, 0.989, 0.993, 0.996, 0.998, 1, 1, 1.001, 1.001, 1.001, 1.001, 1.001, 1, 1);
+  --spring-colour-duration: 675ms;
+  --spring-make-room: 144ms;
+  --spring-ease: linear(0, 0.005, 0.017, 0.036, 0.06, 0.088, 0.119, 0.153, 0.188, 0.223, 0.26, 0.296, 0.332, 0.368, 0.402, 0.436, 0.469, 0.5, 0.531, 0.56, 0.588, 0.614, 0.639, 0.663, 0.686, 0.707, 0.727, 0.746, 0.764, 0.781, 0.796, 0.811, 0.825, 0.837, 0.849, 0.861, 0.871, 0.881, 0.89, 0.898, 0.906, 0.913, 0.92, 0.926, 0.932, 0.938, 0.943, 0.947, 0.951, 0.955, 0.959, 0.962, 0.966, 0.968, 0.971, 0.974, 0.976, 0.978, 0.98, 0.982, 0.983, 0.985, 0.986, 0.987, 0.989, 0.99, 0.991, 0.992, 0.993, 0.993, 0.994, 0.995, 0.995, 0.996, 0.996, 0.997, 0.997, 0.998, 0.998, 0.998, 0.999, 0.999, 0.999, 0.999, 1, 1, 1);
+  /* springs: end */
+  /* CSS's names for the springs. A hover or a press answers at once (--motion-fast); a small
+   * change of state takes the state spring; a move or a change of size takes the move spring. */
   --motion-fast: 90ms;
-  --motion-base: 150ms;
-  --motion-slow: 240ms;
-  --motion-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
-  /* Leaving ends faster than it starts: a card or layer going away. */
-  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  /* Looping animations (spinner, chat thinking dots). Every spinner turns once per
+  --motion-base: var(--spring-state-duration);
+  --motion-slow: var(--spring-move-duration);
+  --motion-enter: var(--spring-move-duration);
+  --motion-ease: var(--spring-ease);
+  --motion-ease-exit: var(--spring-ease);
+  /* Looping animations (spinner, chat thinking dots): not moves, so not springs. Every spinner turns once per
    * --motion-loop-spin on the one panels-spin keyframes (app.css), and web/src/lib/spinnerClock.ts
    * starts each one on the page's clock, so all of them point the same way at every moment. */
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
-  --motion-enter: 320ms;
 
   /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
    * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams, Review's
@@ -281,7 +293,7 @@
    * change crossfades over --seam-crossfade, and only a Review card that lands after another
    * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
    * and its lit step when the name is lit. */
-  --seam-crossfade: 480ms;
+  --seam-crossfade: var(--spring-colour-duration);
   /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
    * gutter), rest (a small mark at rest), lit (a mark pointed at or open), fill
    * (the swatch; a sidebar mark that needs you) and light (the felt highlights; that mark on a
@@ -438,8 +450,12 @@
   /* Skeleton fills and the shared swap duration. */
   --skeleton-line:rgba(255,255,255,.045);
   --skeleton-block:rgba(255,255,255,.028);
-  --skeleton-fade:300ms;
-  --skeleton-delay:200ms;
+  --skeleton-fade:var(--spring-state-duration);
+  /* No placeholder for a wait under a second: the content comes whole when it is read (owner, 18 Dec:
+     "why do we have placeholder for things that update in a third of a second"). The iPhone waits
+     the same second. One that draws stays for --skeleton-hold, so it never flashes. */
+  --skeleton-delay:1000ms;
+  --skeleton-hold:400ms;
 
   /* Spacing scale */
   --credential-request-width: 380px;
@@ -542,6 +558,13 @@
   /* Inline code in text: Small mono on a 7% lift, 4px radius, 1px 2px padding. */
   --code-pad-y: 1px;
   --code-pad-x: 2px;
+}
+
+/* Only the gutter uses softer cobalt and magenta. Avatar details and Review counts
+ * keep the original deep steps outside this layer. */
+[data-stage-seams] {
+  --colour-6-deep: oklch(0.255 0.0850 263.9);
+  --colour-9-deep: oklch(0.273 0.0760 311.7);
 }
 
 /* Touch screens get 16px chat inputs: anything smaller has iOS Safari zoom the
@@ -658,6 +681,8 @@
   --rail-float-surface: var(--surface-raised);
   /* A hover preview floats over cards of nearly its own tone: a hairline of light defines its edge
    * and a short, soft shadow lifts it, instead of a broad dark one (round 16). */
+  /* A sidebar mark names itself after the pointer rests this long on it (WorkerRow). */
+  --rail-mark-name-delay: 300ms;
   --rail-preview-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 4px 12px rgb(0 0 0 / 22%);
   /* The hover previews (a Manager's, a Ticket's): the icon bar's tooltips stay on the raised
    * plane, as they open over the dock's bubble. Owner: a preview is the sidebar's own colour
@@ -667,8 +692,8 @@
   --rail-preview-width: 340px;
   --rail-preview-pad: 16px;
   --rail-preview-recap-size: 13px;
-  --motion-wash: 200ms;
-  --motion-move: cubic-bezier(.45, 0, .55, 1);
+  --motion-wash: var(--spring-state-duration);
+  --motion-move: var(--spring-ease);
 }
 
 /* In the desktop app on a Mac the sidebar button stands after the window buttons; in full
@@ -935,10 +960,10 @@
   --cv-focus-offset: 2px;
 
   /* Motion */
-  --cv-dur-fast: 120ms;
-  --cv-dur-base: 180ms;
-  --cv-dur-expand: 220ms;
-  --cv-ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --cv-dur-fast: var(--motion-fast);
+  --cv-dur-base: var(--spring-state-duration);
+  --cv-dur-expand: var(--spring-move-duration);
+  --cv-ease-out: var(--spring-ease);
   --cv-shimmer: 2s;
 }
 
@@ -978,5 +1003,5 @@
   --cv-data-1: #bccbf0;
   --cv-data-2: #e0b36b;
 
-  --cv-dur-status-icon: 150ms;
+  --cv-dur-status-icon: var(--spring-state-duration);
 }

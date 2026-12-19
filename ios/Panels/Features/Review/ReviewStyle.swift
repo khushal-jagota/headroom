@@ -4,12 +4,7 @@ enum ReviewStyle {
     static let gutter: CGFloat = 20
     static let actionHeight: CGFloat = 46
     static let contentFadeHeight: CGFloat = 22
-    static let enter = 0.32
-    static let fadeOut = PanelsTheme.Motion.exit
-    static let fadeIn = 0.20
-    static let swipeOut = 0.15
     static let swipeFraction: CGFloat = 0.30
-    static var entrance: Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: enter) }
 }
 
 /// Review's two button tiers, equal width in a row: the quiet secondary fill, and the

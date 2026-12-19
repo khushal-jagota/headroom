@@ -12,6 +12,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
+  import { closeDialog, dropDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
@@ -29,16 +30,23 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
+  /** The menu stays on screen while it leaves, so it can turn back if it is opened again. */
+  let closing = $state(false);
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-      query = "";
-      cursor = 0;
-      dialog.showModal();
+    const sheet = dialog;
+    if (open && (!sheet.open || closing)) {
+      if (!sheet.open) {
+        returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+        query = "";
+        cursor = 0;
+      }
+      closing = false;
+      openDialog(sheet);
       void tick().then(() => field?.focus());
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!open && sheet.open && !closing) {
+      closing = true;
+      void closeDialog(sheet).then((closed) => { if (closed) closing = false; });
     }
   });
 
@@ -55,7 +63,7 @@
   }
 
   const groups = $derived.by((): [string, Row[]][] => {
-    if (!open) return [];
+    if (!open && !closing) return [];
     const presentation = navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective) : null;
     const waiting = presentation?.globalCounts?.review ?? 0;
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
@@ -100,8 +108,12 @@
     returnFocus = null;
   }
 
+  /** A command takes over the screen, so the menu goes at once: the page and the focus must be
+   *  free for the command now, and a modal that is still leaving keeps the page inert. */
   function run(row: Row | undefined): void {
     if (!row) return;
+    if (dialog) dropDialog(dialog);
+    closing = false;
     close();
     row.run();
   }
@@ -126,7 +138,7 @@
 <dialog class="command-menu" bind:this={dialog} aria-label="Commands" data-command-menu
   oncancel={(event) => { event.preventDefault(); close(); }}
   onclick={(event) => { if (event.target === dialog) close(); }}>
-  {#if open}
+  {#if open || closing}
     <input bind:this={field} class="command-search" placeholder="Search pages and commands…" autocomplete="off" spellcheck="false"
       role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={rows.length ? `command-row-${at}` : undefined}
       bind:value={query} oninput={() => (cursor = 0)} onkeydown={onKeydown} data-command-search />
@@ -154,9 +166,7 @@
   /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
     background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:hidden; }
-  .command-menu[open] { animation:command-rise var(--motion-base) var(--motion-ease); }
   .command-menu::backdrop { background:var(--scrim); }
-  @keyframes command-rise { from { opacity:0; transform:translateY(-6px) scale(.985); } }
   .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-bottom:var(--border-hairline) solid var(--border-color); border-radius:0; outline:0;
     background:none; color:var(--tone-strong); font:15px var(--font-ui); }
   .command-search::placeholder { color:var(--tone-tertiary); }
@@ -168,5 +178,4 @@
   .command-row small { max-width:45%; overflow:hidden; color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; text-overflow:ellipsis; }
   .command-row.current { background:var(--surface-hover); color:var(--tone-strong); }
   .command-none { padding:14px 12px; color:var(--tone-tertiary); font-size:var(--type-row); }
-  @media (prefers-reduced-motion: reduce) { .command-menu[open] { animation:none; } }
 </style>

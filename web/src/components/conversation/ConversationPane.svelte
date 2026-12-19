@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { arrive, leave } from "../../lib/motion/presence";
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
@@ -531,7 +532,7 @@
         </svg>
       </button>
       {#if menuOpen}
-        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")}>
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, spring: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}

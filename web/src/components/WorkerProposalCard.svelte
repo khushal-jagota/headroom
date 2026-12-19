@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import Button from "./Button.svelte";
+  import { fold } from "../lib/motion/fold";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
@@ -282,7 +283,7 @@
   </div>
   {/if}
   {#if step}
-    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId}>
+    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId} use:fold={{ open: step.open }}>
       <div><div class="step-content">{@render content()}{@render notices()}</div></div>
     </div>
   {:else}
@@ -335,7 +336,7 @@
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
-  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash .9s ease-in-out; outline-offset:2px; }
+  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash calc(var(--pulse-in) + var(--pulse-hold) + var(--pulse-out)) ease-in-out; outline-offset:2px; }
   @keyframes decision-flash {
     0%, 100% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 0%, transparent); }
     50% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); }

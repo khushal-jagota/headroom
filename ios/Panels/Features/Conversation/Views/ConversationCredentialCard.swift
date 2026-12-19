@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// key with Save and Decline, and a settled one is one quiet line with its delivery.
 /// Typed values stay in the screen's memory-only drafts (CredentialRequestDrafts).
 struct ConversationCredentialCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: ConversationBody
     let drafts: CredentialRequestDrafts
     let readOnly: Bool
@@ -348,7 +349,7 @@ extension ConversationCredentialCard {
                             Text("How to get a key")
                             ConversationItemIcon(mark: .icon(.chevron), size: 14)
                                 .rotationEffect(.degrees(draft.helpOpen ? 90 : 0))
-                                .animation(PanelsTheme.Item.expand, value: draft.helpOpen)
+                                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: draft.helpOpen)
                         }
                         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
                         .foregroundStyle(PanelsTheme.Item.quiet).frame(minHeight: 44).contentShape(Rectangle())

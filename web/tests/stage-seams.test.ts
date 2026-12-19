@@ -6,7 +6,7 @@ describe("the seams of a Ticket or a Review card", () => {
   it("follow the assigned avatar through preview and cancellation, and wait for its read", () => {
     const avatar = { character: "wizard", eyes: "round" } as const;
     const base = { avatar, avatar_default: avatar, colour_default: "colour-1" } as const;
-    const data = { managers: [{ ...base, id: "m", colour: "colour-2" as const }], chief: { ...base, colour: "colour-9" as const } };
+    const data = { managers: [{ ...base, id: "m", settled: true, colour: "colour-2" as const }], chief: { ...base, colour: "colour-9" as const } };
     const owner = { kind: "manager", id: "m" } as const;
     expect(seamColourOf("m", undefined)).toBeNull();
     setDraft(owner, { avatar, colour: "colour-6" });

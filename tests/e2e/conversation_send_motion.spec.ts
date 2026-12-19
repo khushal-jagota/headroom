@@ -117,7 +117,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
     sentTop: frame.count > all[0].count ? frame.lastTop : NaN,
   }));
   expect(frames.length).toBeGreaterThan(10);
-  // The first sample with the new row can already include part of the 240 ms slide.
+  // The first sample with the new row can already include part of the slide.
   // Cap the allowance at a quarter of the slide so a long gap cannot hide a jump.
   const [beforeSend, firstSent] = frames;
   const slideDistance = beforeSend.previousTop - frames.at(-1)!.previousTop;
@@ -260,14 +260,14 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
   // On screen, the message holds near the bottom while the pane opens, then slides up. It never
   // moves down after it first shows, except for the few pixels that the sent message's own top
   // inset adds in the first frame of the slide (4 px measured).
-  // The slide is a move over 240 ms, so a slow frame moves it further. A step is judged against
-  // the time it covers: at most 1.5 times the speed of the whole slide. The longer of the last two
-  // frame times counts, because the page's own move and this reader can run in either order within
-  // a frame. A slide that jumped in one frame would be many times that speed. (Over 16 runs, the
-  // fastest step was 1.02 times the speed of the whole slide, whatever the frame times.)
+  // The slide runs on the move spring (0.32 s, no bounce), so a slow frame moves it further. A
+  // step is judged against the time it covers: at most 1.5 times the spring's top speed, which is
+  // the whole distance times ω/e per second, ω = 2π/0.32 s. The longer of the last two frame times
+  // counts, because the page's own move and this reader can run in either order within a frame.
+  // A slide that jumped in one frame would be many times that speed.
   // While a just-opened thread is too short for the message, the message also goes up with the
   // thread's top edge, which starts faster than the slide. Such a step is no longer than the edge's.
-  const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 240;
+  const slideSpeed = ((frames[0].top - frames.at(-1)!.top) * (2 * Math.PI / 0.32)) / Math.E / 1000;
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
     if (index < 2) continue;

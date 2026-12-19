@@ -13,6 +13,7 @@
  */
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
+import { SPRINGS, cssSpring } from "./motion/springs";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
@@ -139,14 +140,6 @@ function fileOpacityNow(fade: ViewerFade): number {
   return fadeOpacity(fade.from, fade.to, timing?.progress ?? (fade.animation.playState === "finished" ? 1 : 0));
 }
 
-function motionToken(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
-
-function durationMs(value: string): number {
-  return (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
-}
-
 type DocumentWithTransitions = Document & {
   startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> };
 };
@@ -173,10 +166,8 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const transition = page.startViewTransition(() => flushSync(update));
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
-    const duration = durationMs(direction === "in" ? motionToken("--motion-slow", "240ms") : motionToken("--motion-base", "150ms"));
-    const easing = direction === "in"
-      ? motionToken("--motion-ease", "cubic-bezier(0.2, 0.7, 0.3, 1)")
-      : motionToken("--motion-ease-exit", "cubic-bezier(0.4, 0, 1, 1)");
+    // The file comes in on the move spring and goes on the state spring.
+    const { milliseconds: duration, easing } = cssSpring(SPRINGS[direction === "in" ? "move" : "state"]);
     fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
       duration, easing, fill: "both",
       pseudoElement: direction === "in" ? "::view-transition-new(root)" : "::view-transition-old(root)"

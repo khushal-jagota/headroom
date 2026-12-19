@@ -4,7 +4,8 @@
    *  pulse (lib/stage/seams.ts). Hidden from assistive technology: the top line says the same. */
   import { untrack } from "svelte";
   import { ARRIVAL_DELAY_MS, readDeckTokens } from "../lib/review/deckMotion";
-  import { pulseTiming, reducedMotion } from "../lib/stage/seams";
+  import { move } from "../lib/motion/engine";
+  import { PULSE_OUT_EASING, pulseTiming, reducedMotion } from "../lib/stage/seams";
 
   let { left, view }: {
     /** Cards left in this pass, the shown one included; null on the final page. */
@@ -23,15 +24,12 @@
     const current = box.querySelector<HTMLElement>(".review-count-digit:not([data-leaving])");
     if (current && count !== null && current.textContent === String(count) && !moved) return;
     const motion = moved && !reducedMotion();
-    const style = getComputedStyle(box);
     const tokens = readDeckTokens(box);
     if (current) {
       if (!motion) current.remove();
       else {
         current.dataset.leaving = "";
-        current.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${-tokens.distance}px)` }],
-          { duration: tokens.exit, easing: style.getPropertyValue("--motion-ease-exit").trim(), fill: "forwards" })
-          .finished.then(() => current.remove(), () => current.remove());
+        void move(current, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).finished.then(() => current.remove());
       }
     }
     if (count === null) return;
@@ -40,15 +38,14 @@
     digit.textContent = String(count);
     box.append(digit);
     if (!motion) return;
-    digit.animate([{ opacity: 0, transform: `translateX(${tokens.distance}px)` }, { opacity: 1, transform: "none" }],
-      { duration: tokens.enter, delay: ARRIVAL_DELAY_MS, easing: style.getPropertyValue("--motion-ease").trim(), fill: "backwards" });
+    move(digit, { x: 0, opacity: 1 }, "move", { from: { x: tokens.distance, opacity: 0 }, delay: ARRIVAL_DELAY_MS });
     // Born in Light, held for the pulse's in and hold, then to rest over its out.
     const timing = pulseTiming(box);
     const flash = "var(--review-count-flash)";
     const rest = "var(--review-count-rest)";
     digit.animate([
       { "--review-count-ink": flash },
-      { "--review-count-ink": flash, offset: (timing.in + timing.hold) / timing.total, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
+      { "--review-count-ink": flash, offset: (timing.in + timing.hold) / timing.total, easing: PULSE_OUT_EASING },
       { "--review-count-ink": rest },
     ], { duration: timing.total, delay: ARRIVAL_DELAY_MS, fill: "backwards" });
   }

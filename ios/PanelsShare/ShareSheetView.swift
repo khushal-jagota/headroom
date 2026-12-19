@@ -28,6 +28,7 @@ private extension Color {
 }
 
 struct ShareSheetView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: ShareModel
     let speech: ConversationSpeech
     let cancel: () -> Void
@@ -305,7 +306,7 @@ struct ShareSheetView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: 24)
-            .animation(.linear(duration: 0.12), value: speech.level)
+            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: speech.level)
             .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
             if speech.recording, let start = speech.startedAt {
                 Text(start, style: .timer).monospacedDigit().font(.system(size: 14)).foregroundStyle(Palette.text)

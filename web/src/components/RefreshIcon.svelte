@@ -8,5 +8,5 @@
 <style>
   .refresh-icon { flex:none; display:block; }
   .spinning { animation:panels-spin var(--motion-loop-spin) linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .spinning { animation-duration:2.4s; } }
+  @media (prefers-reduced-motion: reduce) { .spinning { animation-duration:calc(var(--motion-loop-spin) * 3); } }
 </style>

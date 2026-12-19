@@ -27,7 +27,7 @@
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { cachedImport } from "../lib/lazyViews";
+  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
@@ -63,6 +63,10 @@
     if (!context) throw new Error("Workspace requires the application navigation owner");
     return context;
   })();
+  // Windows read ahead for a page with a Tickets card go once its card asks for them
+  // (ManagerChildren). A Ticket page has no card, so they go once it shows.
+  const shownPage = $derived(pageOf(address));
+  $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
   // Chief recap is dedicated content outside navigation records, so the popover
   // reads it from the same settings query the Chief conversation pane already uses.
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -81,9 +85,11 @@
 
   let opening = $derived(whatTheAddressOpens(address));
   let managerId=$derived(opening.openManagerId);
+  // One import each (lib/pageReads). A page that opens another Ticket or Manager draws from the
+  // module already loaded: a fresh import() waits for the browser before it resolves.
   const selectedPaneModule = $derived.by(() => {
-    if (opening.markedTicketId) return cachedImport("./TicketRoute.svelte", () => import("./TicketRoute.svelte"));
-    if (managerId) return cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
+    if (opening.markedTicketId) return ticketView();
+    if (managerId) return managerView();
     return null;
   });
   // A link of the shape #/workspace/<id> is read as a Ticket, and a manager id of
@@ -194,8 +200,24 @@
       railHiddenBefore = hidden;
     });
   });
+  // A sidebar turned around halfway cancels the first move and starts the second at once.
+  // The move ends only when no grid track transition still runs.
   function railMoved(event: TransitionEvent): void {
-    if (event.target === shellElement && event.propertyName === "grid-template-columns") railMoving = false;
+    const shell = event.currentTarget as HTMLElement;
+    if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
+    railMoving = shell.getAnimations().some((animation) => animation instanceof CSSTransition
+      && animation.transitionProperty === "grid-template-columns" && animation.playState === "running");
+  }
+  // A page draws its body once it has what it reads (lib/pageReads). Start the reads when the
+  // pointer or the focus reaches a link to it, so a click usually finds the page whole.
+  function readPageAhead(event: Event): void {
+    const target = event.target as Element;
+    const ticketId = target.closest?.<HTMLElement>("a[data-ticket-id]")?.dataset.ticketId;
+    const head = target.closest?.(".item-head");
+    const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
+    const opening = { view: address.view, openManagerId: ticketId ? null : managerId ?? null, markedManagerId: null,
+      markedTicketId: ticketId ?? null, chiefMarked: !ticketId && head?.hasAttribute("data-chief-destination") === true };
+    if (opening.markedTicketId || opening.openManagerId || opening.chiefMarked) readPage(opening, navigation);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -261,15 +283,23 @@
     if (restoringFocus) return;
     hover.enter(value, immediate);
   }
-  function dismissHover(): void {
+  /** `chosen`: a press on the row chose its page, so the preview goes in the same frame and does
+   *  not fade over the page change. */
+  function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
+    if (!chosen) return;
+    hoverInstant = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
   }
   onMount(() => {
     railWidth = readRailWidth(preferenceStorage());
     const outside = (event: PointerEvent) => {
       // A touch hold keeps every row preview after the finger lifts, so a press outside
-      // the preview and its row is what dismisses it.
-      if (hoverVisible && !hoverElement?.contains(event.target as Node) && !hoverTarget?.contains(event.target as Node)) dismissHover();
+      // the preview and its row is what dismisses it. A mouse press on the row's link chooses
+      // its page, so the preview leaves at once and does not stand over the page change.
+      const target = event.target as Node;
+      const choosing = event.pointerType === "mouse" && hoverTarget?.contains(target) && (target as Element).closest?.("a[href]") !== null;
+      if (hoverVisible && !hoverElement?.contains(target) && (!hoverTarget?.contains(target) || choosing)) dismissHover(Boolean(choosing));
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !hoverVisible || event.defaultPrevented) return;
@@ -398,7 +428,9 @@
 </script>
 
 <svelte:window onpointerdowncapture={pressOutsideRowMenu} />
-<section class="board-screen" data-screen="workspace">
+<!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead}>
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
@@ -462,7 +494,7 @@
           <LazyRegion promise={selectedPaneModule} shape="document" layout="fill">
           {#if opening.markedTicketId}
             {#key opening.markedTicketId}
-              {#await import("./TicketRoute.svelte") then view}
+              {#await ticketView() then view}
 <view.default
                 id={opening.markedTicketId}
                 requestedConversationId={address.selectedConversationId ?? null}
@@ -475,7 +507,7 @@
             {/key}
           {:else if itemPane && managerId}
             {#key managerId}
-              {#await import("../components/ManagerWorkspace.svelte") then view}
+              {#await managerView() then view}
 <view.default
                 itemId={managerId}
                 requestedConversationId={address.selectedConversationId ?? null}
@@ -516,7 +548,10 @@
     .approved-rail-shell { background:var(--stage-ground); }
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
-    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
+    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--spring-frame-duration) var(--spring-frame-easing); }
+    /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
+       in the top layer, above both. */
+    .board-workspace-right { z-index:2; }
   }
   .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
@@ -578,15 +613,14 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   /* The whole sidebar moves as its top card does, on the same curve. Resized, the column eases
      to its new width and everything in it lays out against that moving edge, while the page
-     follows the grip at once. Hidden, nothing slides away: each card narrows into the sidebar
-     button and its fill fades, as the top card's does, while what it holds fades out (the
-     cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
-     card re-wraps while it closes. */
+     follows the grip at once. Hidden, the page slides over the sidebar, and shown, it slides off
+     it: the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
+     shows on top of the page. Only the top card narrows into the sidebar button. */
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--motion-slow) var(--motion-ease); }
+    .workspace-rail { width:var(--rail-width); transition:width var(--spring-frame-duration) var(--spring-frame-easing); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
-    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
+    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--spring-frame-duration) var(--spring-frame-easing); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--spring-frame-duration) var(--spring-frame-easing), visibility 0s linear var(--spring-frame-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }

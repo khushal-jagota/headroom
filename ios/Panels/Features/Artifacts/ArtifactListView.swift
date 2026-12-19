@@ -120,7 +120,7 @@ private struct ArtifactFolderSection: View {
             if loading && entries.isEmpty { RingSpinner("Loading folder…").listRowBackground(Color.clear) }
             if search.isEmpty && total > visible.count {
                 Button("\(total - visible.count) more") {
-                    withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded = true }
+                    withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded = true }
                     if entries.count < total { Task { await load(more: true) } }
                 }.disabled(loading).listRowBackground(Color.clear)
                     .accessibilityLabel("Show \(total - visible.count) more files in \(folder.label)")

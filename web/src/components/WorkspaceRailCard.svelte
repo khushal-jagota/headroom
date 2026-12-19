@@ -62,13 +62,8 @@
      so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
-  /* With the sidebar hidden (BoardRoute) the bubble does what the top card does: its fill
-     narrows into the sidebar button and fades, and what it holds fades out. */
-  .manager-card::before { transition:right var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
-  :global(.board-workspace-shell--rail-hidden) .manager-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; }
-  /* The words leave before the narrowing fill reaches them, and return once it has opened. */
-  .manager-card > :global(*) { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-  :global(.board-workspace-shell--rail-hidden) .manager-card > :global(*) { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
+  /* With the sidebar hidden (BoardRoute) the bubble stays as it is, and the page slides over it. */
+  .manager-card::before { transition:background-color var(--motion-slow) var(--motion-ease); }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
   /* Every Manager, the Chief included, is one block with the same parts in the same order:
      its header (one fill for the avatar and name), then its Tickets as one list ordered by mark.
@@ -78,7 +73,7 @@
   /* The bubble holds its last row about 14px from its bottom edge (owner): the fills' 4px inset
      plus 6px. A card with no rows ends at its header. Animate that padding as Focus changes. */
   @property --rail-focus-ticket-padding { syntax:"<length>"; inherits:false; initial-value:10px; }
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-focus-ticket-padding); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--motion-slow) var(--motion-ease); }
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-focus-ticket-padding); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--spring-frame-duration) var(--spring-frame-easing); }
   .manager-card.bare { --rail-focus-ticket-padding:0px; }
   .identity { position:relative; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; margin:0 calc(-1 * var(--rail-bubble-pad)); padding:var(--rail-head-pad) calc(var(--rail-bubble-pad) + var(--rail-pad)); border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); cursor:pointer; }
   .manager-card.bare .identity { border-radius:var(--rail-bubble-radius); }

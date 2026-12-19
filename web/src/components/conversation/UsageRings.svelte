@@ -120,7 +120,7 @@
   .usage-ring.absent .usage-ring-percent { color: var(--text-faintest); }
   .usage-ring.spent .usage-ring-percent { color: var(--accent-error); }
   /* An answer draws the arc once at its value. While checked, the track breathes. */
-  .usage-ring-arc { animation: usage-ring-appear .35s var(--motion-ease); }
+  .usage-ring-arc { animation: usage-ring-appear var(--spring-move-duration) var(--spring-ease); }
   @keyframes usage-ring-appear { from { opacity: 0; } }
   .usage-ring.checking circle { animation: usage-ring-pulse 1.2s ease-in-out infinite; }
   @keyframes usage-ring-pulse { 50% { opacity: .45; } }

@@ -1,7 +1,8 @@
 # DESIGN.md — the planner's visual language
 
 The *values* live in `assets/tokens.css` (the only place a colour, radius, spacing step,
-duration, or type size is written — never hardcode one). This file is the *how*: the
+or type size is written — never hardcode one). The pace of every move is written once, as four
+springs in `web/src/lib/motion/springs.ts`, and a script copies them into `tokens.css`. This file is the *how*: the
 principles those tokens serve. Warm near-black surfaces, one accent — the soft steel
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
@@ -118,7 +119,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   below.
 - **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
   The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
-  The gutter uses the deep step. StageSeams handles each change, including the preview in the avatar editor.
+  The gutter uses the deep step with lower chroma for cobalt and magenta only. StageSeams handles each change, including the preview in the avatar editor.
 - **The editor starts with Colour.** The 13 numbered colours appear in seven columns above Character and Eyes.
   The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
@@ -137,7 +138,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
 - **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
-  off the top over `--seam-crossfade`, never darker or brighter on the way. The first paint and
+  off the top on the colour spring, never darker or brighter on the way. The first paint and
   reduced motion show at once.
 - **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
@@ -147,7 +148,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   after the base page, or one reached from another page, only crossfades. The count of cards left
   flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
-  Each visit advances the square through five positions and the portrait through the Manager roster independently.
+  Each visit advances the square through five positions. Portraits cycle independently through active Managers in sidebar order.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
@@ -157,6 +158,37 @@ character lives in the frame (the seams, the dark ground between the panels) and
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve and Send it back cobalt. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
+
+## Motion
+
+Every move in the app runs on one of four springs, owned by `web/src/lib/motion`. A spring has
+a duration (how long the move feels) and a bounce (how far it overshoots).
+
+| Spring | Duration | Bounce | For |
+|---|---|---|---|
+| state | 0.18 s | 0 | a small change in place: a menu, a count, a row that fades out |
+| move | 0.32 s | 0 | content that moves or changes size: cards, rows, sheets, the composer, Review |
+| frame | 0.40 s | 0.12 | the sidebar and its cards |
+| colour | 0.50 s | 0 | colour over a large area: the gutter |
+
+- **One owner.** A caller says where a thing goes and names a spring. It never writes a duration
+  or a curve. CSS moves (hover, colour, the sidebar) use `--spring-*` tokens made from the same
+  springs. A web test refuses a timing written anywhere else.
+- **Content never bounces.** Only the frame, the sidebar around the work, has a little spring.
+- **A move can change its mind.** A new target starts from where the thing is and how fast it
+  moves, so a move stopped or turned halfway never jumps and never stops dead.
+- **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a spring. Moves use
+  transform and opacity where they can, so they run on the compositor at the display's rate.
+- **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
+  size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
+  fold only grows. What stands under a card that cannot know its size yet waits unseen.
+- **A page comes at the click.** It draws its line, title and composer at once from what the
+  sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
+  came after the page drew. A wait under a second shows no placeholder. A placeholder that does
+  show stays at least 400 ms, so it never flashes.
+- **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
+  spinner, keep theirs (`--motion-loop-*`).
+- **Reduced motion** puts every move at its end at once. Review keeps its short fade.
 
 ## Applied so far
 

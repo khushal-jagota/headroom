@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
+import { chromium, expect } from 'playwright/test';
 import { DEFAULT_BACKEND_PEER_REPLY } from './smoke/codex_peer.ts';
 import { create_environment, reserve_loopback_base } from './smoke/environment.ts';
 import { seed_populated_fixture } from './smoke/seed.ts';
@@ -216,11 +216,28 @@ async function web() {
     const errors: string[] = [];
     page.on('pageerror', (error: Error) => errors.push(error.message));
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    await page
+    const portrait = page
       .locator('[data-manager] .identity')
       .getByRole('link', { name: 'Alpha 2', exact: true })
-      .filter({ visible: true, has: page.locator('[data-project-mark]:visible') })
-      .waitFor({ timeout: 30_000 });
+      .filter({ visible: true })
+      .locator('canvas[data-felt="mini"]:visible');
+    await expect
+      .poll(
+        () =>
+          portrait.evaluateAll((canvases: HTMLCanvasElement[]) => {
+            if (canvases.length !== 1) return false;
+            const [canvas] = canvases;
+            const pixels = canvas
+              .getContext('2d')!
+              .getImageData(0, 0, canvas.width, canvas.height).data;
+            for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+              if (pixels[alpha] > 40) return true;
+            }
+            return false;
+          }),
+        { timeout: 30_000, message: 'Alpha 2 must show a painted mini portrait' },
+      )
+      .toBe(true);
     await page.screenshot({
       path: join(root, 'evidence/workspace.png'),
       fullPage: true,
