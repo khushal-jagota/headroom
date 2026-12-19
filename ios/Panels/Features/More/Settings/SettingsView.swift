@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
     private var section: String { store.settingsTab }
     @State private var notificationEditor = NotificationPreferenceEditor()
@@ -26,6 +27,13 @@ struct SettingsView: View {
     var body: some View {
         List {
             SettingsPlaces()
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(PanelsAppearance.allCases, id: \.self) { choice in
+                        Text(choice.rawValue.capitalized).tag(choice)
+                    }
+                }.accessibleSegmentedPicker()
+            }.listRowBackground(PanelsTheme.raised)
             Section {
                 Picker("Settings", selection: Binding(get: { store.settingsTab }, set: { store.settingsTab = $0 })) {
                     Text("Config").tag("Config")
@@ -230,6 +238,7 @@ private struct SettingsSwitchDetail: View {
 }
 
 private struct SettingsAgentDetail: View {
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
     let title: String
     let configuration: EmployeeConfiguration

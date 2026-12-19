@@ -328,7 +328,7 @@ extension ConversationCredentialCard {
                     if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                         Link("\(current.provider ?? "Provider") guide", destination: link)
                             .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
-                            .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(Color(hex: 0xd9d9d9))
+                            .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.keyText)
                     }
                 }
             }
@@ -384,7 +384,7 @@ extension ConversationCredentialCard {
     private func threadField<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
-                .foregroundStyle(Color(hex: 0xd9d9d9)).accessibilityHidden(true)
+                .foregroundStyle(PanelsTheme.Item.keyText).accessibilityHidden(true)
             content()
         }
     }
@@ -416,7 +416,7 @@ private struct ThreadInput: ViewModifier {
         content
             .padding(.leading, 12).padding(.trailing, 4)
             .frame(minHeight: 44)
-            .background(Color(hex: 0x121212), in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+            .background(PanelsTheme.Item.keyWell, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
     }
 }
 
@@ -430,8 +430,8 @@ private struct ThreadKeyButtonStyle: ButtonStyle {
             .lineLimit(1)
             .padding(.horizontal, 14)
             .frame(minHeight: 32)
-            .foregroundStyle(primary ? Color(hex: 0x141414) : Color(hex: 0xd9d9d9))
-            .background(primary ? Color(hex: 0xededed) : PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+            .foregroundStyle(primary ? PanelsTheme.Item.primaryInk : PanelsTheme.Item.keyText)
+            .background(primary ? PanelsTheme.Item.primaryFill : PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
             .frame(minHeight: 44)
             .contentShape(Rectangle())

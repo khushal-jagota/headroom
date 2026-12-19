@@ -69,6 +69,9 @@ final class RingSpinnerUIView: UIView {
             shape.lineWidth = ticket ? 1.5 : PanelsTheme.Spinner.stroke
             layer.addSublayer(shape)
         }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RingSpinnerUIView, _) in
+            view.updateColors()
+        }
         updateColors()
     }
 
@@ -86,8 +89,10 @@ final class RingSpinnerUIView: UIView {
     override func didMoveToWindow() { super.didMoveToWindow(); updateAnimation() }
 
     private func updateColors() {
-        track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).cgColor : tintColor.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
-        arc.strokeColor = tintColor.cgColor
+        let color = tintColor.resolvedColor(with: traitCollection)
+        track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).resolvedColor(with: traitCollection).cgColor
+            : color.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
+        arc.strokeColor = color.cgColor
     }
 
     private func updateAnimation() {

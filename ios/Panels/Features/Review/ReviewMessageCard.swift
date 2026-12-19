@@ -27,7 +27,7 @@ struct ReviewMessageCard: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Message").textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         ForEach(decision.events) { event in
-                            if event.id != decision.events.first?.id { Rectangle().fill(Color.white.opacity(0.14)).frame(width: 32, height: 1) }
+                            if event.id != decision.events.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
                             ReviewMessageContent(pieces: event.payload.pieces, conversationID: item.conversationId ?? "", dock: .reviewMessage(itemID: item.id))
                                 .accessibilityIdentifier("review.message.\(event.sequence)")
                         }

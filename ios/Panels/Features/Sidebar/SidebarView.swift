@@ -352,7 +352,7 @@ private struct SidebarUsageCard: View {
                             // The driver's colour, as the desktop's card takes it; a source no driver
                             // names takes the desktop's neutral grey.
                             SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: Color(hex: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
+                                                color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
                                                 now: now)
                         }
                         if accounts.accounts.isEmpty { note("No account reports limits yet.") }
@@ -405,7 +405,7 @@ private struct SidebarUsageAccount: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PanelsTheme.Space.sm) {
                 // The desktop shows the driver's own icon, drawn in the driver's colour (Claude
-                // orange, Codex white); the bundled marks are single-colour, so they take it.
+                // orange, Codex monochrome); the bundled marks are single-colour, so they take it.
                 ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
                 Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
@@ -485,7 +485,7 @@ private struct UsageBarSweep: View {
     @State private var travelled = false
     var body: some View {
         GeometryReader { track in
-            LinearGradient(colors: [.clear, .white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, PanelsTheme.lift.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(width: track.size.width * 0.36)
                 .offset(x: travelled ? track.size.width * 1.0 : -track.size.width * 0.36)
         }
@@ -522,9 +522,10 @@ private struct SidebarPortraitStyle: ButtonStyle {
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
+    @Environment(\.colorScheme) private var scheme
     private var colours: ColourSteps {
-        guard let look else { return PanelsTheme.PageKit.steel }
-        return PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look.colour)]
+        let palette = scheme == .light ? PanelsTheme.PageKit.paperColours : PanelsTheme.PageKit.avatarColours
+        return palette[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -564,7 +565,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }
             }
         }
-        .background { SidebarScene(owner: owner, colours: colours) }
+        .background { SidebarScene(owner: owner, colours: colours, light: scheme == .light).id(scheme) }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
         .modifier(SidebarPressReport(pressed: configuration.isPressed))

@@ -120,7 +120,7 @@ struct ConversationComposer: View {
             }
             .frame(minHeight: card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
         }
-        .background(PanelsTheme.surface, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
+        .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
         .overlay(RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.border))
         .overlay {
             if dropTargeted { RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.accent, lineWidth: 2) }

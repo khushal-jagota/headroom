@@ -196,7 +196,6 @@ struct ConversationMediaViewer: View {
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }
         }
-        .preferredColorScheme(.dark)
         .task {
             do {
                 let original = try await load()

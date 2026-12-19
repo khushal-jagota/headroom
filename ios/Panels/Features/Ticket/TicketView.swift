@@ -181,7 +181,7 @@ struct TicketView: View {
             }
             workerSetup(presentation)
         }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+            .background(PanelsTheme.lift.opacity(0.045), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         }
     }
 

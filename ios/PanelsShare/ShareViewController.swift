@@ -6,6 +6,12 @@ import UIKit
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        // The extension owns this controller. Its host app keeps its own appearance.
+        overrideUserInterfaceStyle = switch PanelsAppearance.shared {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
         let inputs = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let providers = inputs.flatMap { $0.attachments ?? [] }
         // A host app can name what it shares; a link uses that as its title.

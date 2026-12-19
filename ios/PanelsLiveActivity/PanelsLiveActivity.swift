@@ -10,7 +10,6 @@ struct ReviewLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ReviewActivityAttributes.self) { context in
             ReviewLockScreenView(state: context.state)
-                .activityBackgroundTint(ReviewActivityTone.card)
                 .widgetURL(ReviewActivityAttributes.reviewURL)
         } dynamicIsland: { context in
             DynamicIsland {

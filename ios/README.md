@@ -152,6 +152,16 @@ composer versions still match the cleared versions. Newer edits stay intact. An 
 retry gets a new message identity and clears only the exact restored draft it retries.
 The server's limits and retention policy do not change.
 
+## Appearance
+
+Settings → Appearance offers System, Light and Dark. System follows iOS, even while the app is open.
+The phone keeps this choice across launches and shares it with the share sheet.
+The Lock Screen card follows iOS. The Dynamic Island keeps light text on black.
+
+The app and share sheet use the same warm paper and ink as the web.
+The sidebar scene uses the Manager’s color steps for the current appearance.
+Felt 2 portraits keep their original colors and eyes in both modes.
+
 ## Typography
 
 Shared text roles in `Core/Theme/Theme.swift` follow the mobile web's weights.
@@ -506,9 +516,9 @@ screen, and every choice with Reduce Motion, closes with the offset engine.
 
 The Chief comes first, then active Managers in their saved order. Each card shows
 the holder’s Felt 2 portrait and full name over the same scene as on desktop.
-The rich palette stays fixed through a press or selection.
+Each theme keeps the rich palette through a press or selection.
 The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
-`SidebarScene` runs the generator off the main thread and caches the print at the card’s size. At large text sizes the name
+`SidebarScene` runs the generator off the main thread and caches the print by size and appearance. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
@@ -624,8 +634,8 @@ pass the keyboard to the composer that arrives, so the keyboard stays still. Tap
 the line pushes the full conversation onto the current destination's page path
 (`AppRoute.conversation`), with the native back button and a ⋯ menu in the bar; Focus,
 Team and Full are in ⋯, and Team shows only when the home serves it. The bar draws no background,
-line or edge effect there. Messages scroll under it and darken into the page colour, as in iMessage;
-on a Ticket that runs on another machine they darken under its machine label. The docked composer exists only while its page is the top page, so
+line or edge effect there. Messages scroll under it and fade into the page color, as in iMessage.
+On a Ticket that runs on another machine, they fade under its machine label. The docked composer exists only while its page is the top page, so
 an open conversation never has a second composer under it. Back or an edge swipe
 returns to the same page and scroll position; completed
 navigation gives light haptic feedback. Both composers share the same draft and
@@ -772,8 +782,7 @@ join a running turn, so a message queues.
 The detail-page scenario reuses that host and the existing Ticket/Orchestrator
 fixtures to check native push, edge swipe and Back, retained drafts and restored
 page scroll positions. It also checks that the back button and ⋯ menu are in the
-bar, no title shows, and the lens changes through ⋯. Ticket and Orchestrator run with both light and dark system appearances;
-Panels retains its existing dark palette. The runner restores the previous system
+bar, no title shows, and the lens changes through ⋯. Ticket and Orchestrator run with both light and dark system appearances. The runner restores the previous system
 appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server
 or browser host.
@@ -1147,7 +1156,7 @@ belongs on the device checklist.
 ## Share into Panels
 
 Panels is in the iPhone share sheet. From another app, share a link, up to ten
-photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
 and the active (not settled) Managers below it, and a dock with a note and one

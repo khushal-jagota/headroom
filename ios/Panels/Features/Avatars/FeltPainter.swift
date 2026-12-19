@@ -87,7 +87,7 @@ final class FeltPainter: @unchecked Sendable {
     /// Each colour's five steps (deep, rest, lit, fill, light) as sRGB bytes, as the web samples
     /// them from assets/tokens.css through an sRGB canvas: clipped to sRGB, then rounded.
     private static let shades: [[[Double]]] = AvatarPalette.avatarColours.map { $0.css.map(sRGBBytes) }
-    // --stage-ground, --tone-strong and the cream of the eyes.
+    // --felt-ink, --felt-ivory and the cream of the eyes.
     private static let ink = CGColor(srgbRed: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
     private static let ivory = CGColor(srgbRed: 236 / 255, green: 236 / 255, blue: 236 / 255, alpha: 1)
     private static let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)

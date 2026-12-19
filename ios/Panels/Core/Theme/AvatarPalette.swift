@@ -12,6 +12,24 @@ struct ColourSteps {
         (self.deep, self.rest, self.lit, self.fill, self.light) = (Color(css: deep), Color(css: rest), Color(css: lit), Color(css: fill), Color(css: light))
         css = [deep, rest, lit, fill, light]
     }
+    /// Page colors only. FeltPainter always reads the original steps.
+    /// The light steps mix the fill in OKLab, as in assets/tokens.css.
+    var onPaper: Self {
+        let fill = css[3]
+        let parts = fill.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
+        let hue = parts[2] * .pi / 180
+        // #fbf9f4 and #15120e in OKLab.
+        let paper = (0.98226833, 0.00016466, 0.00694484)
+        let shade = (0.18432014, 0.00240036, 0.00898766)
+        func mix(_ weight: Double, with base: (Double, Double, Double)) -> String {
+            let l = parts[0] * weight + base.0 * (1 - weight)
+            let a = parts[1] * cos(hue) * weight + base.1 * (1 - weight)
+            let b = parts[1] * sin(hue) * weight + base.2 * (1 - weight)
+            return "oklch(\(l) \(hypot(a, b)) \(atan2(b, a) * 180 / .pi))"
+        }
+        return Self(mix(0.22, with: paper), mix(0.46, with: paper), mix(0.70, with: paper), fill, mix(0.78, with: shade))
+    }
+
     subscript(step: ColourStep) -> Color {
         switch step { case .deep: deep; case .rest: rest; case .lit: lit; case .fill: fill; case .light: light }
     }

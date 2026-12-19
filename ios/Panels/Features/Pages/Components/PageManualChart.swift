@@ -314,7 +314,7 @@ struct PageManualBars: View {
         .padding(.vertical, 10).padding(.horizontal, 12)
         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.border))
-        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
+        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
     private func row(_ label: String, _ value: String, _ color: Color, dashed: Bool) -> some View {

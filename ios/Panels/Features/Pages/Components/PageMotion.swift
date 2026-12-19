@@ -52,7 +52,7 @@ struct PageRangeSwitch: View {
             }
         }
         .padding(4).background(PanelsTheme.PageKit.range, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.024)))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PanelsTheme.lift.opacity(0.024)))
         .accessibilityElement(children: .contain).accessibilityLabel("Time range")
     }
 }

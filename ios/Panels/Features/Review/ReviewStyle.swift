@@ -8,7 +8,7 @@ enum ReviewStyle {
 }
 
 /// Review's two button tiers, equal width in a row: the quiet secondary fill, and the
-/// accent fill with dark ink for the one action that moves work forward.
+/// accent fill with inverse ink for the one action that moves work forward.
 struct ReviewButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var isEnabled
@@ -129,7 +129,7 @@ struct DecisionProposalCard: View {
                 Button(action: onReviewer) {
                     HStack(spacing: 4) { Text(reviewer); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                        .background(PanelsTheme.lift.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
                         .frame(minHeight: 32)
                 }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
                     .systemCopyText(reviewer)

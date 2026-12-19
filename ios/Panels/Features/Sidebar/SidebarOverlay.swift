@@ -246,8 +246,9 @@ import UIKit
         })
         panel.frame = frame
         // The same shadow as the live panel. A SwiftUI shadow radius is twice a layer's.
-        panel.layer.shadowColor = UIColor.black.cgColor
-        panel.layer.shadowOpacity = Float(0.65 * dim)
+        let traits = window.rootViewController?.traitCollection ?? window.traitCollection
+        panel.layer.shadowColor = UIColor(PanelsTheme.Web.sidebarShadow).resolvedColor(with: traits).cgColor
+        panel.layer.shadowOpacity = Float(dim)
         panel.layer.shadowRadius = 10.5
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
         panel.accessibilityElementsHidden = true
@@ -270,12 +271,13 @@ import UIKit
         // Its colour fades, not its alpha: a view takes touches by its final values, and
         // a shade that stays opaque to touches keeps a quick second tap off the page below.
         let shade = UIView(frame: window.bounds)
-        shade.backgroundColor = .black.withAlphaComponent(0.55 * dim)
+        let scrim = UIColor(PanelsTheme.Web.sidebarShade).resolvedColor(with: traits)
+        shade.backgroundColor = scrim.withAlphaComponent(scrim.cgColor.alpha * dim)
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
         close.views.append(shade)
         let fade = PanelsSpring.frame.animator()
-        fade.addAnimations { shade.backgroundColor = .black.withAlphaComponent(0) }
+        fade.addAnimations { shade.backgroundColor = scrim.withAlphaComponent(0) }
         fade.startAnimation()
         close.animators.append(fade)
         // A display link pauses in the background, and an animation can stop there without
@@ -465,7 +467,7 @@ struct SidebarOverlay: View {
     var body: some View {
         let shown = presentation.progress(width: width)
         ZStack(alignment: .leading) {
-            Color.black.opacity(0.55 * shown).ignoresSafeArea()
+            PanelsTheme.Web.sidebarShade.opacity(shown).ignoresSafeArea()
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
@@ -473,7 +475,7 @@ struct SidebarOverlay: View {
                 .frame(width: width)
                 // The colour reaches past the leading edge, so a stretched panel leaves no gap.
                 .background(PanelsTheme.Web.surface.padding(.leading, -SidebarMotion.stretchLimit).ignoresSafeArea())
-                .shadow(color: .black.opacity(0.65 * shown), radius: 21, x: 18)
+                .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
                 .offset(x: presentation.offset - width)
         }
         .opacity(presentation.opacity)

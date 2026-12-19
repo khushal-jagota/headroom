@@ -100,7 +100,6 @@ import UIKit
             hiddenWindows = scene.windows.map { ($0, $0.accessibilityElementsHidden) }
             for (window, _) in hiddenWindows { window.accessibilityElementsHidden = true }
             let hosting = UIHostingController(rootView: root)
-            hosting.overrideUserInterfaceStyle = .dark
             hosting.view.accessibilityViewIsModal = true
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert + 1
@@ -154,6 +153,7 @@ import UIKit
 }
 
 private struct ServerConnectionCoverRoot: View {
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     let store: AppStore
     let updateRequired: Bool
     let update: PanelsUpdateCover?
@@ -171,7 +171,7 @@ private struct ServerConnectionCoverRoot: View {
                             MoreUnavailableText(text: "Your drafts and pending messages stay on this device.", secondary: true)
                         } actions: {
                             Link("Open TestFlight", destination: URL(string: "itms-beta://")!)
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                         }
                         .accessibilityIdentifier("ios-update-required")
                     } else if let update {
@@ -188,7 +188,7 @@ private struct ServerConnectionCoverRoot: View {
         }
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearance.scheme)
     }
 }
 
@@ -206,13 +206,13 @@ private struct HomeCompatibilityCover: View {
                 if let status = store.updateStatus, status.isOffered, store.updateConnected {
                     if status.phoneIsBehind(Int(NativeBuildGate.build)) {
                         Link(status.copy.phone.testflight, destination: URL(string: "itms-beta://")!)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                     }
                     HomeInstallButton(store: store, status: status)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                 } else {
                     Button("Check for an update") { Task { await store.pull() } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                 }
                 if let error = store.updateActions.error ?? store.updateResource.error {
                     MoreUnavailableText(text: error, secondary: true)
@@ -252,7 +252,7 @@ private struct ServerUnreachableView: View {
                 } label: {
                     Text(retrying ? "Retrying…" : "Try again").frame(minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                 .disabled(retrying)
                 .accessibilityIdentifier("server-unreachable.retry")
                 Button("Open Tailscale") {
@@ -264,7 +264,7 @@ private struct ServerUnreachableView: View {
                 .accessibilityIdentifier("server-unreachable.tailscale")
                 Button("Continue offline", action: continueOffline)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PanelsTheme.muted)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("server-unreachable.offline")
             }
