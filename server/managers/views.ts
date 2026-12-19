@@ -110,7 +110,10 @@ export function list_manager_summaries(
 export function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
   const blocked = blocked_ticket_ids(sql);
   return sql
-    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY created_at,id', [id])
+    .all<{ id: string; done_at: number | null }>(
+      'SELECT id,done_at FROM tickets WHERE manager_id=? ORDER BY done_at IS NOT NULL,done_at DESC,created_at,id',
+      [id],
+    )
     .map((row) => {
       const ticket = read_ticket(sql, row.id);
       const field = gating_field(ticket.workflow, ticket.stage);
@@ -125,7 +128,7 @@ export function manager_tickets(sql: ReadSql, id: string): Record<string, unknow
         manager_id: ticket.manager_id,
         stage: ticket.stage,
         is_backlogged: ticket.is_backlogged,
-        activity_at: ticket.updated_at,
+        activity_at: row.done_at ?? ticket.updated_at,
         conversation_id: ticket.conversation_id,
         has_pending_proposal: ticket.pending_proposal !== null,
         ceiling_holder:

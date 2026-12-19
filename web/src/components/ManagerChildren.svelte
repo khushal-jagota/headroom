@@ -51,7 +51,7 @@
   const windowRows = (window: ViewWindow | undefined) => window?.members.flatMap(({ id }) => { const row = shared?.ticketsById.get(id); return row ? [row] : []; }) ?? [];
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
   const answered = (window: ViewWindow | undefined) => window !== undefined && (window.total === 0 || window.request.limit > 0);
-  const folder = (window: ViewWindow | undefined) => ({ tickets: windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
+  const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
   // The card first draws whole: its group counts and the rows of the groups that start open come

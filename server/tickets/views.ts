@@ -196,12 +196,13 @@ export function list_tickets(
     .all<{ id: string }>(
       'SELECT t.id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id' +
         (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') +
-        ' ORDER BY t.created_at,t.id',
+        ' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id',
       params,
     )
     .map((r) => broken_ticket(sql, r.id) ?? ticket_json(data.read_ticket(sql, r.id), now));
 }
 interface SummaryRecord {
+  done_at: number | null;
   id: string;
   value: string;
   project_name: string | null;
@@ -214,7 +215,7 @@ function summary_records(sql: ReadSql, search: string | null): SummaryRecord[] {
   // Only a text search needs the bodies. The navigation record already carries the recap.
   const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
   return sql.all<SummaryRecord>(
-    `SELECT r.id,r.value,p.name AS project_name,m.title AS manager_title${text} FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY json_extract(r.value,'$.created_at'),r.id`,
+    `SELECT r.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,json_extract(r.value,'$.created_at'),r.id`,
   );
 }
 function summary_row(row: SummaryRecord, v: Json): Json {
@@ -305,14 +306,18 @@ export function list_ticket_summaries_by_flags(
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
-    matches.push(summary_row(row, v));
+    // The iPhone orders loaded rows by activity_at, then by title.
+    matches.push({
+      ...summary_row(row, v),
+      ...(row.done_at != null ? { activity_at: row.done_at } : {}),
+    });
   }
   const tickets = matches.slice(page.offset, page.offset + page.limit);
   return { tickets, page: pageFacts(matches.length, tickets.length, page) };
 }
 export interface TicketSummaryMatch {
   row: Json;
-  /** Most recent activity first within one need: `updated_at`, else `created_at`. */
+  /** Done uses completion time. Other needs use recent activity. */
   activity: number;
 }
 /**
@@ -340,7 +345,7 @@ export function list_ticket_summaries(
       continue;
     if (filters.machine_id !== null && v.machine_id !== filters.machine_id) continue;
     if (filters.unblocked && v.blocked !== false) continue;
-    const activity = Number(v.updated_at ?? v.created_at ?? 0);
+    const activity = Number(row.done_at ?? v.updated_at ?? v.created_at ?? 0);
     if ('integrity_error' in v) {
       // A broken Ticket needs repair, so it is live whatever its stored Stage or backlog says.
       if (!['live', 'all'].includes(filters.scope) || !wanted('errored')) continue;
