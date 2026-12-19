@@ -32,7 +32,9 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-In the model picker, Codex, Claude and OpenCode are peer providers. Choose OpenCode to see its models directly. OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
+The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. An existing conversation keeps its agent and shows only that agent’s models. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates on the home or Refresh on another machine.
+
+OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, model rules, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 

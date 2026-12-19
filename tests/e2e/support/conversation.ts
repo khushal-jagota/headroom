@@ -63,22 +63,26 @@ export async function getJson(server: ServerHandle, path: string): Promise<any> 
   return response.json();
 }
 
-/** Create a Ticket with a settled Brief, start a scripted conversation and bind it. */
-export async function createTicketConversation(
-  server: ServerHandle,
-  options: { conversationId: string; title: string },
-): Promise<string> {
-  const ticketId: string = (
+export async function createConversationTicket(server: ServerHandle, title: string): Promise<string> {
+  return (
     await cli(server, ['ticket', 'create', '--input-json', '-'], {
       stdin: JSON.stringify({
         worker_type: 'coding',
-        title: options.title,
+        title,
         brief: 'Agreed brief.',
         manager: { kind: 'chief', id: 'chief' },
       }),
       settleBrief: true,
     })
   ).id;
+}
+
+/** Create a Ticket with a settled Brief, start a scripted conversation and bind it. */
+export async function createTicketConversation(
+  server: ServerHandle,
+  options: { conversationId: string; title: string },
+): Promise<string> {
+  const ticketId = await createConversationTicket(server, options.title);
   await post(server, `/api/test/signals/${options.conversationId}/start`);
   await bindConversation(server, 'ticket', ticketId, options.conversationId);
   return ticketId;
