@@ -28,8 +28,10 @@ test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer
   const server = signalServer;
   const drivers: Driver[] = (await api.get(server, '/api/drivers')).drivers;
   // Give every driver an installed agent and a model before the conversation locks its agent.
+  const snapshots = new TicketModelSnapshots();
+  snapshots.backend_models = { codex: ["gpt-6.1-sol"] };
   for (const driver of drivers) {
-    const card = await new TicketModelSnapshots().snapshot(parse_backend_instance_id(driver.driver_kind));
+    const card = await snapshots.snapshot(parse_backend_instance_id(driver.driver_kind));
     withDatabase(server, (db) => db.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card)));
   }
   // The Ticket starts on codex, so the composer chip draws codex's mark.
