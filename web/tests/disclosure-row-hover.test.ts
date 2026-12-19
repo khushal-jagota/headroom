@@ -4,7 +4,7 @@ import postcss, { type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
 
 // A row that opens and closes content below it carries `disclosure-row`, and app.css alone
-// lights it: under the pointer or keyboard focus, open or closed, never because it is open.
+// lights it: under the pointer, open or closed, never because it is open.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8") as string;
 const files = (dir: string): string[] => readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })
   .flatMap((entry: { name: string; isDirectory(): boolean }) => entry.isDirectory() ? files(`${dir}${entry.name}/`) : [`${dir}${entry.name}`]);
@@ -22,7 +22,7 @@ const OPEN = /\.(open|is-open|expanded)\b|\[aria-expanded=["']?true["']?\]|\[ope
 const namesRow = (selector: string) => [...(selector.split(/[\s>+~]+/).at(-1) ?? "").matchAll(/\.([\w-]+)/g)].some(([, name]) => rowClasses.has(name));
 
 describe("disclosure rows", () => {
-  it("light only under the pointer or keyboard focus, never because they are open", () => {
+  it("light only under the pointer, never because they are open", () => {
     const lit: string[] = [];
     postcss.parse(read("../../assets/app.css")).walkRules((rule: Rule) => {
       if (rule.selector.includes(".disclosure-row") && rule.nodes.some((node) => node.type === "decl" && node.prop === "background-color"))
@@ -30,7 +30,6 @@ describe("disclosure rows", () => {
     });
     expect(lit).toEqual([
       "@media (hover: hover) :root .disclosure-row:hover",
-      ":root .disclosure-row:is(:focus-visible, :has(> button:focus-visible))",
     ]);
     expect([...rowClasses]).toEqual(expect.arrayContaining(["page-line", "cv-item-row", "k-row", "c2-failed-line", "step-title", "group-toggle", "checklist-header"]));
     const resting: string[] = [];

@@ -26,6 +26,10 @@ targets:
         type: folder
         buildPhase: resources
         group: Artwork
+      - path: ../web/src/lib/storybook
+        type: folder
+        buildPhase: resources
+        group: Artwork
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare

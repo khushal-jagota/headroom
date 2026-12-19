@@ -23,7 +23,7 @@
   } = $props();
 
   // Hidden rails have no measurable height. Svelte's slide reads "auto" as NaN there.
-  function groupSlide(node: HTMLElement) {
+  function rowSlide(node: HTMLElement) {
     const duration = focusSlideMs();
     if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
     return slide(node, { duration, easing: springProgress("move").easing });
@@ -49,13 +49,16 @@
 
 {#each focusVisibleGroups(groups, railFocus.setting) as group (group.key)}
   <!-- The rows that show one mark. It has no heading and no gap: the card reads as one list. -->
-  <div class="bucket workspace-ticket-bucket" transition:groupSlide data-bucket-key={group.key}>
+  <div class="bucket" data-bucket-key={group.key}>
     {#each group.cards as ticket (ticket.id)}
-      <WorkerRow {ticket} class="worker-row" active={ticket.id === selectedTicketId}
-        data-ticket-id={ticket.id} data-ticket-group={ticket.group} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
-        href={ticketHref(ticket.id)} draggable="false" onkeydown={spaceOpensRow}
-        onclick={(event: MouseEvent) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input(ticket).click(event)) onTicket?.(ticket.id); }}
-        onpointerenter={(event: PointerEvent) => { event.stopPropagation(); input(ticket).pointerEnter(event); }} onpointerleave={(event: PointerEvent) => input(ticket).leave(event)} onpointerdown={(event: PointerEvent) => input(ticket).down(event)} onpointermove={(event: PointerEvent) => input(ticket).move(event)} onpointerup={() => input(ticket).end()} onpointercancel={() => input(ticket).cancel()} onfocus={(event: FocusEvent) => input(ticket).focus(event)} onblur={(event: FocusEvent) => input(ticket).leave(event)} />
+      <!-- Focus can remove one Ticket while another with the same mark stays. -->
+      <div class="workspace-ticket-bucket" transition:rowSlide|global>
+        <WorkerRow {ticket} class="worker-row" active={ticket.id === selectedTicketId}
+          data-ticket-id={ticket.id} data-ticket-group={ticket.group} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
+          href={ticketHref(ticket.id)} draggable="false" onkeydown={spaceOpensRow}
+          onclick={(event: MouseEvent) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input(ticket).click(event)) onTicket?.(ticket.id); }}
+          onpointerenter={(event: PointerEvent) => { event.stopPropagation(); input(ticket).pointerEnter(event); }} onpointerleave={(event: PointerEvent) => input(ticket).leave(event)} onpointerdown={(event: PointerEvent) => input(ticket).down(event)} onpointermove={(event: PointerEvent) => input(ticket).move(event)} onpointerup={() => input(ticket).end()} onpointercancel={() => input(ticket).cancel()} onfocus={(event: FocusEvent) => input(ticket).focus(event)} onblur={(event: FocusEvent) => input(ticket).leave(event)} />
+      </div>
     {/each}
   </div>
 {/each}

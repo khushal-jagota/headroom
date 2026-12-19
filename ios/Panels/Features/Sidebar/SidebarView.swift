@@ -98,7 +98,7 @@ struct SidebarView: View {
         return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
             Text(title)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, look: look, selected: selected, signal: signal))
+        .buttonStyle(SidebarPortraitStyle(width: width, look: look, owner: owner, signal: signal))
         .accessibilityLabel(title)
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
@@ -517,9 +517,8 @@ private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
     let look: AvatarLook?
-    let selected: Bool
+    let owner: AvatarOwner
     let signal: ConversationSignal?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
@@ -529,14 +528,12 @@ private struct SidebarPortraitStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        let lit = selected || pressed || signal?.messageForOwner == true
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
         let name = configuration.label
             .font(.system(size: titleSize, weight: .semibold))
             .tracking(-0.014 * titleSize)
             .lineSpacing(max(0, lineHeight - UIFont.systemFont(ofSize: titleSize).lineHeight))
-            .foregroundStyle(lit ? PanelsTheme.Web.strong : PanelsTheme.Web.text)
+            .foregroundStyle(PanelsTheme.Web.strong)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: Rail.titleLine, alignment: .leading)
@@ -545,7 +542,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             if width - 2 * Rail.inset < inlineWidth {
                 VStack(alignment: .leading, spacing: Rail.gap) {
                     HStack {
-                        portrait(size: 72, lit: lit)
+                        portrait(size: 72)
                         Spacer()
                         mark
                     }
@@ -563,24 +560,20 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 .padding(.leading, size)
                 .frame(minHeight: 96)
                 .overlay(alignment: .bottomLeading) {
-                    portrait(size: size, lit: lit).offset(x: narrow ? 0 : 4, y: narrow ? 8 : 12)
+                    portrait(size: size).offset(x: narrow ? 0 : 4, y: narrow ? 8 : 12)
                 }
             }
         }
-        .background(selected || pressed ? colours.rest : colours.deep)
-        .overlay(pressed ? Rail.pressWash : .clear)
+        .background { SidebarScene(owner: owner, colours: colours) }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
-        .animation(reduceMotion || pressed ? nil : PanelsSpring.state.animation, value: lit)
-        .modifier(SidebarPressReport(pressed: pressed))
+        .modifier(SidebarPressReport(pressed: configuration.isPressed))
     }
 
-    private func portrait(size: CGFloat, lit: Bool) -> some View {
+    private func portrait(size: CGFloat) -> some View {
         ZStack {
             if let look {
-                // Keep both paintings ready so a first press lights the portrait immediately.
-                FeltImage(look: .init(look, markStep: .rest), size: size, role: .mini).opacity(lit ? 0 : 0.94)
-                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini).opacity(lit ? 1 : 0)
+                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
             }
         }.frame(width: size, height: size)
     }

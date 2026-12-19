@@ -30,13 +30,13 @@
 
   $effect(() => {
     if (!shown || !canvas) return;
-    const look = { ...feltLook(shown.avatar, shown.colour), markStep }, el = canvas, mode = changeMode;
+    const look = { ...feltLook(shown.avatar, shown.colour), markStep }, el = canvas, mode = changeMode, pixels = size;
     latest = look;
     loadFelt(look.character).then(() => {
       // A later look may have arrived while this artwork loaded.
       if (latest !== look || !el.isConnected) return;
-      if (!motion) { motion = registerAvatar(el, size, role, look); onMotion?.(motion); }
-      else changeLook(motion, look, mode);
+      if (!motion) { motion = registerAvatar(el, pixels, role, look); onMotion?.(motion); }
+      else { motion.px = pixels; changeLook(motion, look, mode); }
     }, () => undefined);
   });
   onDestroy(() => { if (motion) releaseAvatar(motion); });

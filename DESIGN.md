@@ -25,7 +25,7 @@ bubble-less assistant, recessed composer).
 - `--interaction-hover` is a translucent image over the element's own surface.
   It highlights the local foreground without assuming what lies beneath it.
 - A row that opens and closes content below it carries `disclosure-row`. One rule in
-  `assets/app.css` lights it with the control fill, under the pointer or keyboard focus.
+  `assets/app.css` lights it only under the pointer. Keyboard focus keeps its outline.
   At rest it looks the same open or closed: nothing lights a row because it is open.
   The stage that holds a proposal splits its header into two keys, the stage and
   "Approver User", 8px apart like the Manager cards. The stage key is a disclosure row. The
@@ -130,10 +130,12 @@ character lives in the frame (the seams, the dark ground between the panels) and
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with its Felt 2 avatar, dyed in its colour: 52 px in the active sidebar, 40 px in the hover card and the page
+  with its Felt 2 avatar, dyed in its colour: 52 px in Focus and All, 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
-  The avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap.
+  Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
+  The iPhone keeps the rich scene colors at all times.
+  In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
@@ -152,7 +154,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
-  Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
+  Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
