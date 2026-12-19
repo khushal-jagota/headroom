@@ -385,8 +385,10 @@ import SwiftUI
             var row = row
             // The view's group is the server's latest decision, with or without a conversation.
             if let group = live.group { row.group = group }
-            guard let signal = live.signal.conversationSignal else { return row }
-            row.conversationSignal = signal
+            row.stage = live.stage
+            row.awaitingApproval = live.awaitingApproval
+            row.awaitingAgentApproval = live.awaitingAgentApproval
+            if let signal = live.signal.conversationSignal { row.conversationSignal = signal }
             if let state = live.agentState { row.agentState = state }
             return row
         }

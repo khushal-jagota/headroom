@@ -363,7 +363,10 @@ Orchestrator and Ticket, described below. Artifact viewing uses native file scre
 screens.
 
 Orchestrator and Chief pages show expandable recaps and grouped workers, with
-working and unread marks from the server. Active groups start open; Backlogged
+one Ticket mark per row. An unread message takes priority over your approval,
+your answer, Paired, and Errored, in that order. The gray agent approval icon
+yields to active work. Working and Setting up share a synchronized spinner.
+VoiceOver reads the visible mark by its web name. Active groups start open; Backlogged
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 

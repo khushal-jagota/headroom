@@ -60,7 +60,7 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let id: String
     let title: String
     let workerType: String?
-    let stage: String
+    var stage: String
     let ticketStatus: String
     /// Where the server placed the Ticket.
     var group: String?
@@ -75,8 +75,8 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let managerTitle: String?
     let awaitingReply: Bool
     let awaitingAnswer: Bool
-    let awaitingApproval: Bool
-    let awaitingAgentApproval: Bool
+    var awaitingApproval: Bool
+    var awaitingAgentApproval: Bool
     let assigned: Bool
     var agentState: String
     var conversationSignal: ConversationSignal?
@@ -84,6 +84,9 @@ struct TicketSummary: Codable, Identifiable, Sendable {
 }
 /// A detail read's worker row whose working and unread marks the navigation view keeps current.
 protocol LiveMarkedWorker {
+    var stage: String { get set }
+    var awaitingApproval: Bool { get set }
+    var awaitingAgentApproval: Bool { get set }
     var id: String { get }
     var group: String? { get set }
     var agentState: String { get set }
