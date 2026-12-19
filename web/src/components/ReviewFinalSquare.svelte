@@ -55,7 +55,7 @@
   import type { AvatarsResponse } from "../../../server/managers/contracts";
   import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
   import { followPointer, registerAvatar, releaseAvatar } from "../lib/avatars/motion";
-  import { fitPortrait, placeSquare } from "../lib/review/finalSquare";
+  import { fitPortrait, placeSquare, squarePortrait } from "../lib/review/finalSquare";
 
   let { animate, avatars, finalPage }: {
     animate: boolean;
@@ -69,15 +69,7 @@
   const pixels = canvasPixels(place.size);
   let square = $state<HTMLElement | null>(null);
   let canvas: HTMLCanvasElement;
-  let portrait = $state<ReturnType<typeof feltLook>>();
-
-  // Take the first roster available for this visit, even if it arrives after the queue.
-  $effect(() => {
-    if (portrait || !avatars) return;
-    const { managers, chief } = avatars;
-    const entry = managers.length ? managers[visit % managers.length] : chief;
-    portrait = feltLook(entry.avatar, place.dye);
-  });
+  const portrait = $derived(avatars && feltLook(squarePortrait(avatars, visit), place.dye));
 
   $effect(() => {
     if (square && finalPage) return placeSquare(square, finalPage, spot, place.size);
