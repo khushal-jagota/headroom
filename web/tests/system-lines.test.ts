@@ -126,7 +126,9 @@ describe("a message's system lines", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
     expect(html).toContain('data-conversation-message-from="panels"');
     expect(html).toMatch(/cv-item-label[^>]*>Panels system<\/span>/);
-    expect(html).toMatch(/data-conversation-item-preview[^>]*>Are you still on this\?<\/span>/);
+    // The browser fills the Markdown host after mount.
+    expect(html).toMatch(/data-conversation-note[^]*class="markdown-host/);
+    expect(html).not.toContain("aria-expanded");
     expect(html).not.toContain("c2-bubble");
   });
 
@@ -140,6 +142,8 @@ describe("a message's system lines", () => {
     expect(draw(fromTicket)).toMatch(/data-conversation-item-preview[^>]*>from Keep the composer height steady</);
     const fromChief = draw({ ...fromTicket, senderLabel: "Chief", sender: { kind: "chief", id: "chief" } });
     expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from Chief</);
+    expect(fromChief).toMatch(/data-conversation-note[^]*class="markdown-host/);
+    expect(fromChief).not.toContain("aria-expanded");
     expect(fromChief).not.toContain("c2-bubble");
     expect(fromChief).not.toContain("data-conversation-system-mark");
     // One that did not reach this agent is not "received": its own item says what became of it.
@@ -147,6 +151,8 @@ describe("a message's system lines", () => {
       sentence: "The agent was busy." });
     expect(refused).toMatch(/cv-item-label[^>]*>Message<\/span>/);
     expect(refused).toMatch(/data-conversation-item-ended[^>]*>Not delivered</);
+    expect(refused).toContain("The agent was busy.");
+    expect(refused).not.toContain("aria-expanded");
     expect(refused).not.toContain("Message received");
     expect(refused).not.toContain("data-conversation-message-status");
   });

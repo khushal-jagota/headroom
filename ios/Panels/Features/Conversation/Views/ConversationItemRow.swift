@@ -1,13 +1,19 @@
 import SwiftUI
 import UIKit
 
+/// Inline notes use the same inset as decision notes.
+extension View {
+    func conversationNote() -> some View {
+        padding(.leading, 24).padding(.bottom, 8)
+    }
+}
+
 /// One conversation item: a row that reads as one sentence, icon · label · preview, and,
 /// when it has more to say, the card it opens into (items/ConversationItem.svelte).
 ///
 /// The label is narration ink and the preview system ink, both regular weight. While the
 /// thing runs or waits, the ring takes the icon's slot. The row keeps its background
 /// as the details expand on a separate card below it.
-/// The copy button stands at the open row's end, only while the card is open.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
     var turning = true
@@ -19,6 +25,7 @@ struct ConversationItemRow<Details: View>: View {
     var copyText: (() -> String)? = nil
     /// Where a row that goes somewhere goes (a Ticket the agent created).
     var link: AppRoute? = nil
+    var note: String? = nil
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
@@ -32,6 +39,7 @@ struct ConversationItemRow<Details: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             row
+            if let note, !note.isEmpty { Text(note).conversationNote() }
             if opens && (drawn || open) {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,7 +53,7 @@ struct ConversationItemRow<Details: View>: View {
         }
         .padding(.horizontal, nested ? 0 : 8)
         .overlay(alignment: .topTrailing) {
-            if isOpen, let copyText { copyButton(copyText) }
+            if !opens || isOpen, let copyText { copyButton(copyText) }
         }
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, isOpen && !nested ? 4 : 0)
@@ -119,7 +127,7 @@ struct ConversationItemRow<Details: View>: View {
             Spacer(minLength: 0)
         }
         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
-        .padding(.trailing, isOpen && copyText != nil ? 32 : 0)
+        .padding(.trailing, (!opens || isOpen) && copyText != nil ? 32 : 0)
         .frame(minHeight: nested ? nestedHeight : rowHeight)
         .contentShape(Rectangle().inset(by: nested ? -8 : -6))
     }
@@ -159,8 +167,8 @@ extension View {
 
 extension ConversationItemRow where Details == EmptyView {
     /// A still row: nothing to open.
-    init(line: ConversationItemLine, turning: Bool = true, nested: Bool = false, link: AppRoute? = nil) {
-        self.init(line: line, turning: turning, nested: nested, opens: false, open: .constant(false), link: link) { EmptyView() }
+    init(line: ConversationItemLine, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
+        self.init(line: line, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
     }
 }
 

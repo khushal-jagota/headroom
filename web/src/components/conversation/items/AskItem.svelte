@@ -23,8 +23,7 @@
 
 <script lang="ts">
   /** A permission ask or a question, as the thread keeps it. While it waits, one still row in
-   *  the accent (the composer above asks it); once settled, the row says how it ended and
-   *  opens onto the record: the command a permission covered, or the answers given. */
+   *  the accent (the composer above asks it); once settled, answers and status notes stay visible. */
   import ConversationItem from "./ConversationItem.svelte";
   import MessagePieces from "../MessagePieces.svelte";
   import { askDeadSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
@@ -100,23 +99,26 @@
   const answers = $derived(row.kind === "user_input" && row.state === "answered" ? row.answers : null);
   const words = $derived([deadSentence, failure, fateSentence].filter((line): line is string => line !== null));
 
-  const opens = $derived(!waiting && (command !== null || answers !== null || words.length > 0));
+  const showCommand = $derived(!waiting && command !== null);
 </script>
 
 {#snippet record()}
   {#if answers && row.kind === "user_input"}
-    <div class="cv-item-words" data-conversation-user-input-answers>
+    <div data-conversation-user-input-answers>
       {#each row.questions as question (question.question_id)}
         {@const answer = answers[question.question_id]}
         <div class="cv-ask-answer">
-          <span>{question.header || question.question}</span>{#if answer?.answers.length}<span> · {answer.answers.join(", ")}</span>{/if}
+          <span>{question.header || question.question}</span>{#if answer?.answers.length}<span>{" · "}{answer.answers.join(", ")}</span>{/if}
           {#if answer?.attachments?.length}<MessagePieces content={answer.attachments} {conversationId} />{/if}
         </div>
       {/each}
     </div>
   {/if}
-  {#each words as line (line)}<div class="cv-item-words">{line}</div>{/each}
-  {#if command}<pre data-conversation-ask-detail>{command}</pre>{/if}
+  {#each words as line (line)}<div>{line}</div>{/each}
+{/snippet}
+
+{#snippet commandDetails()}
+  <pre data-conversation-ask-detail>{command}</pre>
 {/snippet}
 
 <ConversationItem
@@ -128,9 +130,9 @@
   {ended}
   {open}
   onToggle={() => (open = !open)}
-  details={opens ? record : undefined}
-  eager
-  copyText={command ? () => command ?? "" : undefined}
+  note={!waiting && (answers || words.length) ? record : undefined}
+  details={showCommand ? commandDetails : undefined}
+  copyText={showCommand ? () => command ?? "" : undefined}
   data-conversation-row={row.kind}
   data-conversation-ask-state={row.kind === "permission_ask" ? row.state : undefined}
   data-conversation-user-input-state={row.kind === "user_input" ? row.state : undefined}

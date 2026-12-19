@@ -3,6 +3,7 @@
   import type { CredentialRequestRowBody } from '../../lib/conversation/view/contracts';
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, CredentialRequestDraft, pastedKeyNote, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { CredentialRequestWireError, mutateCredentialRequest } from '../../lib/conversation/wire';
+  import ConversationNote from "./items/ConversationNote.svelte";
   import ItemIcon from './items/ItemIcon.svelte';
   import ItemRing from './items/ItemRing.svelte';
 
@@ -193,14 +194,15 @@
     {#if draft.error}<p class="k-error k-after" role="alert">{draft.error}</p>{/if}
   {:else if readOnly}
     <div class="k-row is-still" data-credential-record="">{@render sentence(true, 'Needs a key', `${current.provider} API key`)}</div>
+    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
   {:else}
     <button type="button" class="k-row disclosure-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
       {@render sentence(true, 'Needs a key', replacement ? `Replace the ${current.provider} API key` : `${current.provider} API key`)}
     </button>
+    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
     <div id={`${uid}-card`} class="k-details" inert={!cardOpen}><div class="k-details-inner">
     <form class="k-body" autocomplete="off" aria-labelledby={`${uid}-label`} aria-describedby={draft.error && !draft.invalid ? `${uid}-error` : undefined}
       onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      {#if current.use}<p class="k-words">{current.use}</p>{/if}
       <!-- Each field says what it is: the name the key is saved under (in the mono of a
            variable, editable unless it replaces one) and the secret itself. -->
       <div class="k-field">
@@ -275,8 +277,6 @@
 
   .k-body{display:flex;flex-direction:column;gap:var(--cv-s3);margin:0;padding:var(--cv-s4) var(--cv-s4) var(--cv-s4) var(--cv-s5);min-width:0}
   .k-body p{margin:0}
-  .k-body>.k-words:first-child{margin-top:-5px}
-  .k-words{color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font)}
   .k-field{display:flex;flex-direction:column;gap:6px;min-width:0}
   .k-label{color:var(--cv-t2);font:var(--cv-weight-label) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font)}
   .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-canvas);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}

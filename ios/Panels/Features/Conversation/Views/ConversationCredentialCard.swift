@@ -263,12 +263,17 @@ extension ConversationCredentialCard {
                 }
                 if let error = draft.error { errorText(error).padding(.leading, 24) }
             }
-        } else if readOnly {
-            ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: "\(provider) API key"))
         } else {
-            ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: CredentialRequestEntry.title(current)),
-                                open: $threadCardOpen) {
-                threadForm(current, draft: draft)
+            VStack(alignment: .leading, spacing: 0) {
+                if readOnly {
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: "\(provider) API key"))
+                } else {
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: CredentialRequestEntry.title(current)),
+                                        open: $threadCardOpen, note: current.use) {
+                        threadForm(current, draft: draft)
+                    }
+                }
+                if readOnly, let use = current.use, !use.isEmpty { Text(use).conversationNote() }
             }
         }
     }
@@ -277,9 +282,6 @@ extension ConversationCredentialCard {
         @Bindable var draft = draft
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: 12) {
-            if let use = current.use, !use.isEmpty {
-                Text(use).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
-            }
             threadField("Key name") {
                 if replacement {
                     Text(current.name ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text).textSelection(.enabled)

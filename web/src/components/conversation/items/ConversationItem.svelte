@@ -6,11 +6,11 @@
    *  in an ellipsis at 420 px. While the thing runs or waits, the ring takes the icon's slot;
    *  when it is done, its icon comes back. An open row and its details are one card on the
    *  well, and the row does not move when it opens: the card's background arrives around it,
-   *  and the details grow with a height animation. The copy button sits at the open row's end
-   *  and is only there, for pointer and Tab alike, while the card is open.
+   *  and the details grow with a height animation. Inline notes keep their copy button available.
    *
    *  The row's words and details are the caller's: an item knows its layout, not its meaning. */
   import { untrack, type Snippet } from "svelte";
+  import ConversationNote from "./ConversationNote.svelte";
   import ItemIcon, { type ItemIconName, type ToolGlyph } from "./ItemIcon.svelte";
   import ItemRing from "./ItemRing.svelte";
 
@@ -27,14 +27,13 @@
     open = false,
     onToggle = undefined,
     details = undefined,
-    detailsWords = undefined,
+    note = undefined,
     detailsOutput = undefined,
     copyText = undefined,
     href = undefined,
     onclick = undefined,
     element = $bindable(null),
     nested = false,
-    eager = false,
     ...attributes
   }: {
     icon?: ItemIconName;
@@ -56,10 +55,8 @@
     onToggle?: () => void;
     /** What the row opens onto. Without it the row is a still line. */
     details?: Snippet;
-    /** Shorthands for the two common details: words (a message, a reason) or output (a
-     *  command's, in mono). Used when `details` is not given. Plain text is cheap, so it is
-     *  in the page from the start; a `details` snippet is drawn from its first open on. */
-    detailsWords?: string;
+    /** Always visible beneath the label, even when the row also opens a command. */
+    note?: Snippet | string | null;
     detailsOutput?: string;
     /** What the copy button copies, read when it is pressed. */
     copyText?: () => string;
@@ -69,9 +66,6 @@
     element?: HTMLElement | null;
     /** A row inside another item's card (a step in "Several steps"): 28 tall, flush. */
     nested?: boolean;
-    /** Draw the `details` snippet from the start rather than from the first open: for a
-     *  small record (an answer, a file it names) that the page must hold even while closed. */
-    eager?: boolean;
     [attribute: `data-${string}`]: string | undefined;
   } = $props();
 
@@ -80,9 +74,9 @@
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const opens = $derived(details !== undefined || detailsWords !== undefined || detailsOutput !== undefined);
+  const opens = $derived(details !== undefined || detailsOutput !== undefined);
   // Drawn from the first open on, so closing has something to fold away.
-  let drawn = $state(untrack(() => open || eager));
+  let drawn = $state(untrack(() => open));
   $effect.pre(() => {
     if (open) drawn = true;
   });
@@ -111,7 +105,7 @@
   {#if ended}<span class="cv-item-ended" data-conversation-item-ended>{ended}</span>{/if}
 {/snippet}
 
-<div class="cv-item" class:is-nested={nested} class:is-open={opens && open} class:is-waiting={status === "waiting"} data-conversation-item {...attributes}>
+<div class="cv-item" class:has-copy={!!copyText && !opens} class:is-nested={nested} class:is-open={opens && open} class:is-waiting={status === "waiting"} data-conversation-item {...attributes}>
   {#if href !== undefined}
     <a class="cv-item-row" {href} {onclick} bind:this={element}>{@render sentence()}</a>
   {:else if opens}
@@ -119,15 +113,20 @@
   {:else}
     <div class="cv-item-row is-still" bind:this={element}>{@render sentence()}</div>
   {/if}
+  {#if note}
+    <ConversationNote>
+      {#if typeof note === "string"}<div class="cv-note-text">{note}</div>{:else}{@render note()}{/if}
+    </ConversationNote>
+  {/if}
   {#if opens}
     <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
-      <div class="cv-item-details-inner">{#if details}{#if drawn}{@render details()}{/if}{:else if detailsOutput !== undefined}<pre>{detailsOutput}</pre>{:else}<div class="cv-item-words">{detailsWords}</div>{/if}</div>
+      <div class="cv-item-details-inner">{#if details}{#if drawn}{@render details()}{/if}{:else}<pre>{detailsOutput}</pre>{/if}</div>
     </div>
-    {#if copyText}
-      <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={open ? 0 : -1} onclick={copy} data-conversation-item-copy>
-        <ItemIcon name={copied ? "check" : "copy"} size={14} />
-      </button>
-    {/if}
+  {/if}
+  {#if copyText}
+    <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={!opens || open ? 0 : -1} onclick={copy} data-conversation-item-copy>
+      <ItemIcon name={copied ? "check" : "copy"} size={14} />
+    </button>
   {/if}
 </div>
 
@@ -278,7 +277,9 @@
   }
   .cv-item-copy:hover { background: var(--cv-control); color: var(--cv-t1); }
   .cv-item-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
-  .cv-item.is-open > .cv-item-copy { opacity: 1; visibility: visible; }
+  .cv-note-text { white-space: pre-wrap; }
+  .cv-item.has-copy > .cv-item-row { padding-right: 40px; }
+  .cv-item.has-copy > .cv-item-copy, .cv-item.is-open > .cv-item-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) {
     .cv-item-copy { width: 32px; height: 32px; top: 0; right: 0; }
     .cv-item-copy :global(svg) { width: 16px; height: 16px; }
