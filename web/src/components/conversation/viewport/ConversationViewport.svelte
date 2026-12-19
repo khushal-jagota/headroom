@@ -85,10 +85,16 @@
   let manualReader = $state(false);
   let retirementOwner: object | null = null;
   let correctingRetirement = false;
-  let navigationPending = false;
+  type Navigation = 'up' | 'down' | 'either';
+  let navigationPending: Navigation | null = null;
   let navigationTop = 0;
   let navigationHeight = 0;
   let navigationBase = 0;
+  // Layout can put a reader at the bottom, so a return needs fresh evidence.
+  // An upward gesture can still take the reader away after any number of resizes.
+  function invalidateReturn(): void {
+    if (navigationPending !== null) navigationPending = navigationPending === 'down' ? null : 'up';
+  }
   function rememberNavigationPosition(thread: HTMLDivElement): void {
     navigationTop = thread.scrollTop;
     navigationHeight = thread.clientHeight;
@@ -98,7 +104,7 @@
   /** The thread's shape when the follow decision was last made. A newest line that leaves
    * the view because the layout changed (a docked card or ask taking the composer's
    * place, a picture or chart finishing loading, the Latest shelf itself) has not been
-   * left by the reader. Only a change of position on an unchanged shape is the reader's. */
+   * left by the reader. Check for upward travel before this layout correction. */
   let followHeight = 0;
   let followBase = 0;
   function noteFollowShape(thread: HTMLDivElement): void {
@@ -456,7 +462,7 @@
     if (threadElement) conversationMotion(threadElement).cancel(positionMotion);
   }
   function supersedeRestorationWithAcceptedSend(): void {
-    navigationPending = false;
+    navigationPending = null;
     if (latestIntent !== null) {
       latestIntent.controller?.abort();
       latestIntent = null;
@@ -488,14 +494,28 @@
     withTheNewestLineBeforeTheWrite = false;
   }
 
-  function stopAutomaticTravel(): void {
+  // A native scroll can take effect before its event, even during a new reply
+  // animation. Check before any position write can erase the reader's move.
+  function takeUpwardScroll(thread: HTMLDivElement): boolean {
+    if (manualReader || navigationPending === null || navigationPending === 'down') return false;
+    // A shorter scroll range can clamp the old position without reader travel.
+    const start = Math.min(navigationTop, thread.scrollHeight - thread.clientHeight);
+    if (start - Math.max(0, thread.scrollTop) < .5) return false;
+    gestureGeneration += 1;
+    conversationMotion(thread).cancel(positionMotion);
+    clearArrivalTravel();
+    holdReaderPosition(thread);
+    return true;
+  }
+
+  function stopAutomaticTravel(direction: Navigation): void {
     const thread = threadElement;
     if (!thread) return;
     // A gesture stops motion immediately. A wheel or End at the bottom can produce
     // no scroll at all, so keep the current target until the reader actually moves.
     // Several wheel events can precede one scroll. Keep its starting position.
-    if (!navigationPending) rememberNavigationPosition(thread);
-    navigationPending = true;
+    if (navigationPending !== direction) rememberNavigationPosition(thread);
+    navigationPending = direction;
     const interruptedPlacement = latestPending || sentMessageToPlace !== null;
     latestIntent?.controller?.abort();
     gestureGeneration += 1;
@@ -621,11 +641,18 @@
   }
 
   function moveTheThread(thread: HTMLDivElement, wanted: number): void {
+    if (takeUpwardScroll(thread)) {
+      requestReconciliation();
+      return;
+    }
     const clamped = Math.max(0, Math.min(wanted, thread.scrollHeight - thread.clientHeight));
     if (Math.abs(thread.scrollTop - clamped) >= 0.5) {
       const before = thread.scrollTop;
-      if (!correctingRetirement) navigationPending = false;
       thread.scrollTop = clamped;
+      if (!correctingRetirement && navigationPending !== null) {
+        invalidateReturn();
+        navigationTop = thread.scrollTop;
+      }
       positionWritesPixels += thread.scrollTop - before;
       // A tab can disappear between motion frames. Remember the line actually
       // on screen without changing the motion's follow or gesture intent.
@@ -682,24 +709,20 @@
 
   function onThreadScroll(): void {
     const thread = threadElement;
-    if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback' || conversationMotion(thread).active(positionMotion)) return;
+    if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback') return;
+    takeUpwardScroll(thread);
+    if (conversationMotion(thread).active(positionMotion)) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
-    // Native anchoring can scroll after content grows, before ResizeObserver updates
-    // the cached last-line position. Read current geometry before deciding to follow.
-    // A live update can arrive between input and scroll. Only a change in
-    // geometry can turn that scroll into a layout correction. A text update
-    // with the same height must leave the gesture intact.
-    if (thread.clientHeight !== navigationHeight || Math.abs(geometry.baseHeight() - navigationBase) > .01) navigationPending = false;
-    const travel = navigationPending ? thread.scrollTop - navigationTop : 0;
-    if (Math.abs(travel) >= .5 && !manualReader) {
-      // Discard any arrivals between the gesture and the first scroll as well.
+    // Native anchoring can scroll before ResizeObserver. Only a real downward
+    // move on an unchanged layout can restore follow, before answer room retires.
+    if (thread.clientHeight !== navigationHeight || Math.abs(geometry.baseHeight() - navigationBase) > .01) invalidateReturn();
+    const movedDown = navigationPending !== null && navigationPending !== 'up' && thread.scrollTop - navigationTop >= .5;
+    if (movedDown && !manualReader) {
       clearArrivalTravel();
       holdReaderPosition(thread);
     }
-    // A shorter thread or the loss of answer room can put the reader at the
-    // bottom without a downward scroll. Neither resumes automatic travel.
-    const returning = travel >= .5 && reservedSpacePixels === 0;
+    const returning = movedDown && reservedSpacePixels === 0;
     if (manualReader) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
     if (returning && manualReader && actualNewestIsHeld()
@@ -735,7 +758,7 @@
   }
 
   async function jumpToTheNewestLine(button: HTMLButtonElement | null, cause: LatestPlacementIntent<ConversationViewReader>['cause'] = 'latest', attempt: number | null = null): Promise<void> {
-    navigationPending = false;
+    navigationPending = null;
     latestIntent?.controller?.abort();
     retirementOwner = null;
     cancelLatestRecovery();
@@ -1275,7 +1298,7 @@
       heldSent = null;
       manualReader = anchor !== null && !anchor.following;
       retirementOwner = null;
-      navigationPending = false;
+      navigationPending = null;
       retainedTopInset = null;
       reservedSpacePixels = 0;
       answerRoomMessageId = null;
@@ -1357,7 +1380,7 @@
         if (viewAnchor !== null && !viewAnchor.following) viewAnchor = null;
         manualReader = false;
         retirementOwner = null;
-        navigationPending = false;
+        navigationPending = null;
         withTheNewestLineBeforeTheWrite = true;
         if (answerRoomMessageId === null && heldSent === null) {
           reservedSpacePixels = 0;
@@ -1392,14 +1415,14 @@
       if (!canMeasure()) return;
       const height = thread.clientHeight;
       const difference = previousThreadHeight - height;
-      if (difference !== 0) navigationPending = false;
+      if (difference !== 0) invalidateReturn();
       previousThreadHeight = height;
       if (keys.includes(positionMotion)) return;
       // Size writes run first in the shared frame, so the thread is placed on this frame's layout.
       place(thread);
     });
     const observer = new ResizeObserver(() => {
-      navigationPending = false;
+      invalidateReturn();
       // The composer can resize between the slide's frame and paint.
       if (!canMeasure()) { dirty = true; return; }
       place(thread);
@@ -1477,13 +1500,17 @@
     aria-label="Conversation"
     tabindex="0"
     bind:this={threadElement}
-    onloadcapture={() => { navigationPending = false; requestReconciliation(); }}
+    onloadcapture={() => { invalidateReturn(); requestReconciliation(); }}
     onscroll={(event) => { atTheTop = event.currentTarget.scrollTop <= 0.5; onThreadScroll(); }}
-    onscrollend={() => { navigationPending = false; }}
-    onwheel={stopAutomaticTravel}
-    ontouchmove={stopAutomaticTravel}
-    onpointerdown={(event) => { if (event.target === event.currentTarget) stopAutomaticTravel(); }}
-    onkeydown={(event) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) stopAutomaticTravel(); }}
+    onscrollend={() => { navigationPending = null; }}
+    onwheel={(event) => stopAutomaticTravel(event.deltaY < 0 ? 'up' : 'down')}
+    ontouchmove={() => stopAutomaticTravel('either')}
+    onpointerdown={(event) => { if (event.target === event.currentTarget) stopAutomaticTravel('either'); }}
+    onkeydown={(event) => {
+      if (["ArrowUp", "PageUp", "Home"].includes(event.key)) stopAutomaticTravel('up');
+      else if (["ArrowDown", "PageDown", "End"].includes(event.key)) stopAutomaticTravel('down');
+      else if (event.key === " ") stopAutomaticTravel(event.shiftKey ? 'up' : 'down');
+    }}
     data-at-top={atTheTop ? "true" : "false"}
     data-more-below={newestLineBelowTheView || newerHistory ? "true" : "false"}
   >
