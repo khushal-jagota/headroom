@@ -40,14 +40,6 @@
   src: url("/assets/fonts/JetBrainsMono-Bold.woff2") format("woff2");
 }
 
-/* Review's count of cards left: its ink is a registered colour, so its flash can ease from the
- * Chief’s Light step to Deep (ReviewCount.svelte). */
-@property --review-count-ink {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #2a2a2a;
-}
-
 /* Archivo, self-hosted (OFL; see THIRD_PARTY_NOTICES.md): only Review's count of cards left, the
  * one numeral outside the sans voice. The file holds the ten digits, cut at its heaviest,
  * narrowest instance (weight 900, width 62). */
@@ -560,9 +552,8 @@
   --code-pad-x: 2px;
 }
 
-/* Only the gutter uses softer cobalt and magenta. Avatar details and Review counts
- * keep the original deep steps outside this layer. */
-[data-stage-seams] {
+/* The count takes the same softer cobalt and magenta as the gutter. */
+[data-stage-seams], [data-review-count] {
   --colour-6-deep: oklch(0.255 0.0850 263.9);
   --colour-9-deep: oklch(0.273 0.0760 311.7);
 }
@@ -768,7 +759,8 @@
   --page-reading: 22px;
   /* One card: a fill alone, 4.5% white over the page (no edge: the fill separates it), radius
    * 12, padding 20. Nothing inside a card draws a surface of its own. */
-  --page-card-fill: rgb(255 255 255 / 4.5%);
+  --page-card-wash: rgb(255 255 255 / 4.5%);
+  --page-card-fill: var(--page-card-wash);
   --page-card-edge: transparent;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
