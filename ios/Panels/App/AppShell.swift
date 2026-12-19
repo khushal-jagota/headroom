@@ -102,6 +102,7 @@ struct AppShell: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
+        .modifier(SharePortraits())
         .onChange(of: Outbox.shared.networkAvailable) { _, available in
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()

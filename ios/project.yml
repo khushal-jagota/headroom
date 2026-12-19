@@ -81,7 +81,13 @@ targets:
   PanelsShare:
     type: app-extension
     platform: iOS
-    sources: [PanelsShare, MessageSending]
+    sources:
+      - PanelsShare
+      - MessageSending
+      - Panels/Features/Avatars/AvatarCatalog.swift
+      - Panels/Features/Avatars/FeltPainter.swift
+      - Panels/Core/Theme/AvatarPalette.swift
+      - Panels/Core/Theme/SVGPath.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share

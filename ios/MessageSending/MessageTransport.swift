@@ -84,7 +84,12 @@ extension MessageTransport {
     }
 
     func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
-        try await sendConversation(owner, body: ConversationSendBody(message))
+        let delivery = try await sendConversation(owner, body: ConversationSendBody(message))
+#if os(iOS)
+        // The foreground app can finish its outbox write while iOS records the interaction.
+        if delivery.accepted { Task { await ShareSuggestion.donate(home: baseURL, owner: owner) } }
+#endif
+        return delivery
     }
 
     func sendConversation(_ owner: ConversationOwner, body: ConversationSendBody) async throws -> ConversationDelivery {

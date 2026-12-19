@@ -3,7 +3,7 @@ import Observation
 
 /// One share: what came in, where it goes, and the send.
 @MainActor @Observable final class ShareModel {
-    enum Destination: Hashable { case chief, manager(ShareManager) }
+    enum Destination: Hashable { case choose, chief, manager(ShareManager) }
     /// `waiting` is a pressed Send that waits for a photo or video to finish preparing.
     enum Phase: Equatable { case ready, waiting, sending, failed(String) }
 
@@ -14,7 +14,14 @@ import Observation
     private(set) var managers: [ShareManager] = []
     /// Why the list is missing or stale, when the sheet must say so.
     private(set) var managersNote: String?
-    var destination: Destination = .chief { didSet { if destination != oldValue { resetDelivery() } } }
+    private var pendingSuggestion: String?
+    var destination: Destination = .chief {
+        didSet {
+            pendingSuggestion = nil
+            if oldValue == .choose, destination != .choose { managersNote = nil }
+            if destination != oldValue { resetDelivery() }
+        }
+    }
     private(set) var phase: Phase = .ready
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
@@ -28,15 +35,23 @@ import Observation
     @ObservationIgnored private let finish: () -> Void
 
     /// No client means the app has not published a home address yet.
-    init(client: ShareClient?, saved: UserDefaults = .standard, finish: @escaping () -> Void) {
+    init(client: ShareClient?, suggestion: String? = nil, saved: UserDefaults = .standard, finish: @escaping () -> Void) {
         self.client = client
         self.saved = saved
         self.finish = finish
-        if let client { managers = Self.savedManagers(client.baseURL, in: saved) }
+        guard let client else { return }
+        if let suggestion, suggestion != ShareSuggestion.identifier(home: client.baseURL, owner: .chief) {
+            // A cached row cannot establish that a suggested Manager is still active.
+            destination = .choose
+            pendingSuggestion = suggestion
+        } else {
+            managers = Self.savedManagers(client.baseURL, in: saved)
+        }
     }
 
     var destinationName: String {
         switch destination {
+        case .choose: ""
         case .chief: "Chief"
         case .manager(let manager): manager.title
         }
@@ -47,7 +62,7 @@ import Observation
     var preparingKind: ShareItem.Kind? { items.first { $0.preparing }?.kind }
 
     var canSend: Bool {
-        guard client != nil, !isBusy else { return false }
+        guard client != nil, destination != .choose, !isBusy else { return false }
         return !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || items.contains { $0.error == nil }
     }
 
@@ -72,10 +87,25 @@ import Observation
             managers = fresh
             managersNote = nil
             Self.save(fresh, for: client.baseURL, in: saved)
-            // A Manager that settled since the list was saved is no longer a destination.
-            if phase == .ready, case .manager(let chosen) = destination {
-                destination = fresh.first { $0.id == chosen.id }.map(Destination.manager) ?? .chief
+            if let pendingSuggestion {
+                let match = fresh.first { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) == pendingSuggestion }
+                destination = match.map(Destination.manager) ?? .choose
+                if match == nil { managersNote = "That suggestion is unavailable. Choose a recipient." }
+            } else if phase != .sending, case .manager(let chosen) = destination {
+                if let current = fresh.first(where: { $0.id == chosen.id }) {
+                    if phase == .ready { destination = .manager(current) }
+                } else {
+                    destination = .choose
+                    phase = .ready
+                    managersNote = "That Manager is unavailable. Choose a recipient."
+                }
             }
+#if os(iOS)
+            if SharedServerAddress.read() == client.baseURL {
+                let ids = fresh.map { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) }
+                await ShareSuggestion.refresh(active: Set(ids + [ShareSuggestion.identifier(home: client.baseURL, owner: .chief)]), updates: [:])
+            }
+#endif
         } catch let error as APIError where error.isUpdateRequired {
             managersNote = error.message
         } catch {
@@ -86,14 +116,17 @@ import Observation
     func send() async {
         guard canSend, let client else { return }
         if items.contains(where: \.preparing) {
+            let requested = senderMessageID
             phase = .waiting
             await preparation?.value
+            guard senderMessageID == requested else { return }
             phase = .ready
             guard canSend else { return }
         }
         phase = .sending
         let owner: ConversationOwner, destinationID: String
         switch destination {
+        case .choose: return
         case .chief: owner = .chief; destinationID = "chief"
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
@@ -127,6 +160,12 @@ import Observation
                 phase = .failed("Not delivered: " + (delivery.reason ?? "no longer applicable") + ".")
                 resetDelivery()
             default:
+#if os(iOS)
+                // Finish the donation before iOS can dismiss the extension.
+                if delivery.accepted {
+                    await ShareSuggestion.donate(home: client.baseURL, owner: owner)
+                }
+#endif
                 ShareFiles.clear()
                 finish()
             }

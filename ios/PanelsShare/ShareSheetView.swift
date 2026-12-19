@@ -21,12 +21,6 @@ private enum Palette {
     static let ringHead = Color(hex: 0xd9d9d9)
 }
 
-private extension Color {
-    init(hex: UInt32) {
-        self.init(red: Double(hex >> 16 & 0xff) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)
-    }
-}
-
 struct ShareSheetView: View {
     @Bindable var model: ShareModel
     let cancel: () -> Void
@@ -275,7 +269,7 @@ struct ShareSheetView: View {
             case .photo: "Preparing photo"
             default: "Preparing"
             }
-        case .ready: "Send to " + model.destinationName
+        case .ready: model.destination == .choose ? "Choose a recipient" : "Send to " + model.destinationName
         }
     }
 

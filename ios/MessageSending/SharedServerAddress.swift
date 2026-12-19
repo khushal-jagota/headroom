@@ -10,27 +10,35 @@ enum SharedServerAddress {
     private static var accessGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "PanelsKeychainGroup") as? String
     }
-    private static func query() -> [CFString: Any] {
-        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
+    private static func query(_ key: String) -> [CFString: Any] {
+        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]
         if let accessGroup { query[kSecAttrAccessGroup] = accessGroup }
         return query
     }
 
     static func read() -> URL? {
-        var request = query()
+        guard let data = data(for: account), let text = String(data: data, encoding: .utf8) else { return nil }
+        return URL(string: text)
+    }
+
+    static func data(for key: String) -> Data? {
+        var request = query(key)
         request[kSecReturnData] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let text = String(data: data, encoding: .utf8) else { return nil }
-        return URL(string: text)
+              let data = result as? Data else { return nil }
+        return data
     }
 
     /// Writes only a changed address.
     static func publish(_ url: URL) {
         guard read() != url else { return }
-        let data = Data(url.absoluteString.utf8)
-        guard SecItemUpdate(query() as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecItemNotFound else { return }
-        var item = query()
+        write(Data(url.absoluteString.utf8), for: account)
+    }
+
+    static func write(_ data: Data, for key: String) {
+        guard SecItemUpdate(query(key) as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecItemNotFound else { return }
+        var item = query(key)
         item[kSecValueData] = data
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(item as CFDictionary, nil)
