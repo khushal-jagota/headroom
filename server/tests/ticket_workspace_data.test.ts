@@ -1,36 +1,51 @@
-/** Gap: old scratch tests prove Git safety, not end clock changes and active claims.
- * Reuse the populated Ticket database fixture. No provider, browser, or new host.
- */
+/** The filesystem cannot see home activity, including a task that outlives its turn.
+ * Reuse the Ticket database to check the final veto and a stale cleanup request. */
 import { expect, test } from 'vitest';
 import { fixture, create, now } from './ticket_fixture.ts';
 import {
   can_clean_workspace,
-  ensure_workspace_activity,
-  read_workspace_states,
+  read_workspace_states_for_tickets,
 } from '../ticket_workspaces/data.ts';
 
-test('cleanup checks the current end clock and Worker claim', () => {
+test('cleanup waits for a Done Ticket to go idle without moving its finish', () => {
   const db = fixture();
   const ticket = create(db);
-  db.write((sql) =>
-    sql.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [now, ticket.id]),
-  );
-  const expected = db.read(read_workspace_states).get(ticket.id)!;
-  expect(db.read((sql) => can_clean_workspace(sql, expected))).toBe(true);
-  db.write((sql) => ensure_workspace_activity(sql, ticket.id, now + 10));
-  expect(db.read((sql) => can_clean_workspace(sql, expected))).toBe(false);
-  const fresh = db.read(read_workspace_states).get(ticket.id)!;
+  const state = () => db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id])[0]!);
+  db.write((sql) => {
+    sql.run("UPDATE tickets SET stage='done',done_at=? WHERE id=?", [now, ticket.id]);
+    sql.run(
+      `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,identity_environment_variables)
+      VALUES('followup','codex','/','full',?,?)`,
+      [now, JSON.stringify([['PLAN_TICKET_ID', ticket.id]])],
+    );
+  });
+  const expected = state();
+  const allowed = () => db.read((sql) => can_clean_workspace(sql, expected));
+  expect(allowed()).toBe(true);
   db.write((sql) =>
     sql.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=?", [ticket.id]),
   );
-  expect(db.read((sql) => can_clean_workspace(sql, fresh))).toBe(false);
+  expect(allowed()).toBe(false);
+  db.write((sql) => {
+    sql.run("UPDATE ticket_step_attempts SET state='closed' WHERE ticket_id=?", [ticket.id]);
+    sql.run(`INSERT INTO conversation_lifecycle_facts(conversation_id,kind,identity,turn_number,operation,status)
+      VALUES('followup','turn','1',1,'send','running')`);
+  });
+  expect(allowed()).toBe(false);
+  db.write((sql) => {
+    sql.run("INSERT INTO conversation_background_tasks VALUES('followup','job','Work')");
+    sql.run(
+      "UPDATE conversation_lifecycle_facts SET status='completed' WHERE conversation_id='followup'",
+    );
+  });
+  expect(allowed()).toBe(false);
   db.write((sql) =>
-    sql.run("UPDATE ticket_step_attempts SET state='queued' WHERE ticket_id=?", [ticket.id]),
+    sql.run("DELETE FROM conversation_background_tasks WHERE conversation_id='followup'"),
   );
-  expect(db.read((sql) => can_clean_workspace(sql, fresh))).toBe(true);
+  expect(state()).toEqual(expected);
+  expect(allowed()).toBe(true);
   db.write((sql) =>
-    sql.run('UPDATE ticket_workspace_lifecycle SET deleted=1 WHERE ticket_id=?', [ticket.id]),
+    sql.run("UPDATE tickets SET stage='needs_brief',done_at=NULL WHERE id=?", [ticket.id]),
   );
-  db.write((sql) => ensure_workspace_activity(sql, ticket.id, now + 30));
-  expect(db.read(read_workspace_states).get(ticket.id)?.ended_at).toBe(now + 10);
+  expect(allowed()).toBe(false);
 });

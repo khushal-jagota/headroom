@@ -95,7 +95,7 @@ Machine code on the local executor link uses the server's served folders for Tic
 
 A Manager or the Chief puts a named file into a Mac Ticket with `panels send-message --ticket TICKET_ID --file PATH`. Repeat `--file` for more files. The home keeps each file with the message, and the Mac executor downloads it before it delivers the prompt. The prompt names each file and its local path. The file is not in the Ticket's `artifacts/` folder, because that folder syncs only to the home. The [shared attachment policy](conversations.md#attachments-in-composers) applies to these files.
 
-Each Worker uses its own local Ticket workspace. The executor transfers prompts, skills, and the Ticket's `artifacts/` folder. It does not transfer the private worktree, its dependencies, or any other file in the Ticket folder. The home checks that the machine owns the folder and that the Ticket still qualifies for cleanup. See [Ticket workspaces](environments.md#ticket-scratch).
+Each Worker uses its own local Ticket workspace. The executor transfers prompts, skills, and the Ticket's `artifacts/` folder. It does not transfer the private worktree, its dependencies, or any other file in the Ticket folder. The home withholds cleanup permission while work runs, even for a copy that contains only artifacts. See [Ticket workspaces](environments.md#ticket-scratch).
 
 Agents can send a proposal back with `panels ticket send-back TICKET_ID` and guidance
 on stdin, from `--message TEXT`, or from `--body-file PATH`. The executor

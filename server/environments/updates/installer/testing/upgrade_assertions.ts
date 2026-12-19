@@ -78,6 +78,62 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20261231_ticket_finish(tx) {
+    // Includes homes that run both date steps in the same installer transaction.
+    const dated = tx.get("SELECT 1 FROM pragma_table_info('tickets') WHERE name='done_at'");
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      SELECT key,key,'codex',iif(key='bud','needs_brief','done'),'none','{}',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each('{"bud":0,"oak":0,"ash":0,"elm":0,"ivy":0,"pine":0,"reed":0}')`);
+    if (dated) {
+      tx.run("UPDATE tickets SET done_at=30 WHERE id IN ('oak','ash','elm','ivy','pine')");
+      tx.run("UPDATE tickets SET done_at=12 WHERE id='reed'");
+      tx.run("UPDATE tickets SET updated_at=40 WHERE id IN ('oak','ash')");
+      tx.run(`INSERT INTO api_operations(ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at)
+        VALUES('ash','finish','owner','owner','{}','{"outcome":"applied","transition":{"stage":"done"}}',10)`);
+    }
+    tx.run(`INSERT OR REPLACE INTO ticket_workspace_lifecycle(ticket_id,ended_at,deleted) VALUES
+      ('bud',NULL,0),('oak',18,0),('ash',23,0),('elm',22,0),('ivy',45,0),('pine',27,0),('reed',25,0),('gone',16,1)`);
+    tx.run(`INSERT INTO attention_approval_events(ticket_id,field,actor_kind,actor_id,method,occurred_at,destination_json)
+      VALUES('ash','report','owner','owner','explicit_accept',9,'{}')`);
+    const notices = tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='needs' AND sql LIKE '%completion_notice%'",
+    );
+    const attempts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'");
+    if (notices)
+      tx.run(`INSERT INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,state,created_at,updated_at)
+      VALUES('completion_notice:elm','completion_notice','elm','chief','chief','done',10,20)`);
+    tx.run(
+      `UPDATE tickets SET field_approvals='{"report":{"method":"auto_accept"}}' WHERE id='pine'`,
+    );
+    if (attempts)
+      tx.run(`INSERT INTO ticket_step_attempts(ticket_id,stage,state,opened_at,updated_at)
+      VALUES('pine','last','closed',5,11),('oak','last','closed',5,8)`);
+    return {
+      read: (sql) => ({
+        times: sql.all(
+          "SELECT id,done_at FROM tickets WHERE id IN ('bud','oak','ash','elm','ivy','pine','reed') ORDER BY id",
+        ),
+        deleted: sql.all('SELECT ticket_id FROM ticket_workspace_deletions'),
+        obsolete: sql.all(
+          "SELECT name FROM sqlite_schema WHERE name IN ('ticket_workspace_lifecycle','ticket_workspace_turn_ended','ticket_workspace_background_ended')",
+        ),
+      }),
+      expected: {
+        times: [
+          { id: 'ash', done_at: dated ? 10 : 9 },
+          { id: 'bud', done_at: null },
+          { id: 'elm', done_at: notices ? 10 : 22 },
+          { id: 'ivy', done_at: 30 },
+          { id: 'oak', done_at: 18 },
+          { id: 'pine', done_at: attempts ? 11 : 27 },
+          { id: 'reed', done_at: dated ? 12 : 25 },
+        ],
+        deleted: [{ ticket_id: 'gone' }],
+        obsolete: [],
+      },
+    };
+  },
   ts_20261230_ticket_done_at(tx) {
     tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
       VALUES ('rose','Rose','codex','done','none','{}',1,12,'{"stages":[{"gating_field":"report"},{"id":"done"}]}'),

@@ -146,6 +146,7 @@ export class MachineRunner implements MachineRunnerContract {
       workspace_home: options.native.workspace_home,
       workspace_lock,
       workspace_git: options.workspace_git,
+      check_workspace: options.check_workspace,
       retire_workspace: options.retire_workspace,
       cleanup_refused: (ticket_id) =>
         this.cleanup_notice !== null ||

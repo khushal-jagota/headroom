@@ -19,7 +19,6 @@ import type {
   ServerMoveNotice,
   WorkingTurn,
   WorkerCleanupUncertainty,
-  WorkspaceState,
 } from '../../wire.generated.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
@@ -28,7 +27,7 @@ import {
   MAX_LEASE_WAITING_CONVERSATIONS,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
-import { TICKET_ID_PATTERN } from '../../../ticket_workspaces/contracts.ts';
+import { TICKET_ID_PATTERN, type WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import type { MachineHttpClient } from './http.ts';
 import { failure_detail } from '../failure_detail.ts';

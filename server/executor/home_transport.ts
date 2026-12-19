@@ -1,3 +1,5 @@
+import type { WorkspaceStates } from './contracts.ts';
+import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { apply } from '../tickets/core/apply.ts';
@@ -39,6 +41,7 @@ import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { as_object, decode_event_arguments } from './protocol.ts';
 import {
+  busy_workspace_tickets,
   can_clean_workspace,
   read_workspace_states_for_tickets,
   register_workspace as register_ticket_workspace,
@@ -263,7 +266,7 @@ export class HomeExecutor {
   workspace_states(
     identity: ExecutorIdentity,
     request: WireValue<'WorkspaceStatesRequest'>,
-  ): Promise<WireValue<'WorkspaceStatesReply'>> {
+  ): Promise<WorkspaceStates> {
     return this.owned_work(
       async () =>
         this.database.read((sql) => {
@@ -280,15 +283,17 @@ export class HomeExecutor {
               "SELECT i.simulator_public_key FROM executor_incarnations i JOIN executor_child_assignments a USING(executor_incarnation) WHERE i.machine_id=? AND i.executor_incarnation=? AND a.principal_kind='ticket' AND a.principal_id=? LIMIT 1",
               [this.machine_id, request.simulator_issuer, request.ticket_ids[0]!],
             )?.simulator_public_key;
+          const busy = busy_workspace_tickets(sql);
           // Each Ticket is answered on its own. A deleted Ticket reads as deleted, so its
           // folder goes. An ended Ticket of another machine is answered too, so the home's
           // served copy of its files follows the seven-day clock. Another machine's live
           // Ticket is left out, and only its folder waits.
           return {
             ...(key ? { simulator_public_key: key } : {}),
-            states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter(
-              (state) =>
-                state.deleted || state.ended_at !== null || this.owns_ticket(sql, state.ticket_id),
+            states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter((state) =>
+              state.deleted || state.done_at !== null
+                ? !busy.has(state.ticket_id)
+                : this.owns_ticket(sql, state.ticket_id),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
           };
@@ -390,7 +395,7 @@ export class HomeExecutor {
   }
   retire_workspace(
     identity: ExecutorIdentity,
-    state: WireValue<'WorkspaceState'>,
+    state: WorkspaceState,
     workspace: WireValue<'WorkspaceIdentity'>,
   ): Promise<WireValue<'WorkspaceRetirementReply'>> {
     return this.owned_work(

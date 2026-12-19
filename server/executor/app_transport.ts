@@ -1,3 +1,4 @@
+import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
@@ -519,9 +520,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           'WorkspaceStatesRequest',
           MAX_WORKSPACE_STATES_BYTES,
         );
+        const result = await endpoint.workspace_states(identity, query);
         return typed_reply(
           reply,
-          await endpoint.workspace_states(identity, query),
+          { ...result, states: result.states.map(workspace_to_wire) },
           'WorkspaceStatesReply',
           MAX_WORKSPACE_STATES_BYTES,
         );
@@ -565,7 +567,11 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         // Previous machine builds still send replay. Both requests now read current eligibility.
         return typed_reply(
           reply,
-          await endpoint.retire_workspace(identity, retirement.state, retirement.workspace),
+          await endpoint.retire_workspace(
+            identity,
+            workspace_from_wire(retirement.state),
+            retirement.workspace,
+          ),
           'WorkspaceRetirementReply',
         );
       }),

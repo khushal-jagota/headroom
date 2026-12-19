@@ -5,7 +5,6 @@ import type { DecisionCommand, Ticket } from '../tickets/contracts.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
-import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
 /**
  * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
@@ -256,9 +255,6 @@ async function _admitted_start_ready_worker_step(
       const upload_checks: CheckedVideoUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
-        database.write((sql) => {
-          ensure_workspace_activity(sql, ticket_id, options.now());
-        });
         // The attempt's decision notes go first, each with the pictures and files its decide
         // operation carried. The opener's prompt row records who decided what.
         const feedback = database.read((sql) =>
@@ -340,7 +336,6 @@ async function _admitted_start_ready_worker_step(
             },
             worker_type_registry: options.worker_type_registry,
             retain_definite_start_refusal: !paired_opener,
-            workspace_activity_recorded: true,
             now: options.now(),
             signal: options.signal,
           },

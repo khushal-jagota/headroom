@@ -24,7 +24,11 @@ const unexpected_workspace_operation = (): never => {
 };
 export const unexpected_workspaces: Pick<
   MachineRunnerOptions,
-  'workspace_git' | 'register_workspace' | 'report_worker_setup' | 'retire_workspace'
+  | 'workspace_git'
+  | 'register_workspace'
+  | 'report_worker_setup'
+  | 'retire_workspace'
+  | 'check_workspace'
 > = {
   workspace_git: {
     environment: {},
@@ -38,6 +42,7 @@ export const unexpected_workspaces: Pick<
   register_workspace: async () => unexpected_workspace_operation(),
   // Every start reports its setup steps; this fixture discards them.
   report_worker_setup: async () => {},
+  check_workspace: async () => unexpected_workspace_operation(),
   retire_workspace: async () => unexpected_workspace_operation(),
 };
 

@@ -494,7 +494,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     mkdirSync(join(folder, 'artifacts'), { recursive: true });
     writeFileSync(join(folder, 'logs', 'keep.md'), 'log');
     writeFileSync(join(folder, 'artifacts', 'evidence.md'), 'artifact');
-    const lifecycle = new Map([[ticket_id, { ticket_id, ended_at: 1, deleted: false }]]);
+    const lifecycle = new Map([[ticket_id, { ticket_id, done_at: 1, deleted: false }]]);
     const cleanup_options = {
       git_execution: options.workspace_git,
       snapshot_ticket_scratch: (id: string) => snapshot_ticket_scratch(id, root),

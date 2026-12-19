@@ -3,7 +3,7 @@ import { send_message } from '../message_delivery/service.ts';
 import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
-import { read_workspace_states } from '../ticket_workspaces/data.ts';
+import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
 import { PromptDiscardedEventPayload } from '../conversation/events.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
@@ -1038,11 +1038,7 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     await f.core.sweep_idle_children();
 
     db.write((tx) => {
-      tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ticket.id]);
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [
-        now,
-        ticket.id,
-      ]);
+      tx.run("UPDATE tickets SET stage='done',done_at=? WHERE id=?", [now, ticket.id]);
     });
     const later = now + RETENTION_SECONDS + 1;
     const sent = await send_message(
@@ -1057,7 +1053,9 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     );
     expect(sent.conversation_id).toBe(id);
     expect(read(db, ticket.id)).toMatchObject({ stage: 'done', conversation_id: id });
-    expect(db.read(read_workspace_states).get(ticket.id)?.ended_at).toBe(later);
+    expect(db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id]))[0]?.done_at).toBe(
+      now,
+    );
     expect(f.children).toHaveLength(2);
     expect((await f.children[1]!.inspect()).calls).toContainEqual(
       expect.objectContaining({

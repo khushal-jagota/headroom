@@ -154,7 +154,7 @@ function record_retirement(
   write_json_sync(join(retired, id + '.json'), {
     source,
     target,
-    ...state,
+    ticket_id: state.ticket_id,
     ...identity,
     scratch_names,
     checkout_only,
@@ -425,7 +425,9 @@ async function cleanup_pass(
       const entry = await entry_stat(path);
       if (entry?.isSymbolicLink()) continue;
       const ticket_id = ticket_match.exec(name)?.[1] ?? null,
-        state = states.get(ticket_id ?? '');
+        state = states.get(ticket_id ?? ''),
+        eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
+        expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
       let cache: DirectoryIdentity | undefined;
       let identity: WorkspaceIdentity | undefined;
       let cache_outcome = 'absent';
@@ -442,7 +444,8 @@ async function cleanup_pass(
         else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
           reason = 'only logs remain';
         else if (!state) reason = 'Ticket owner or end date is unknown; owner review required';
-        else if (active.has(ticket_id!) || state.ended_at === null) reason = 'Ticket is active';
+        else if (active.has(ticket_id!) || (!state.deleted && state.done_at === null))
+          reason = 'Ticket is active';
         // A folder without a workspace marker or a checkout holds only served files, such as the
         // home's copy of another machine's Ticket artifacts. It follows the same seven-day clock.
         else if (
@@ -450,10 +453,7 @@ async function cleanup_pass(
           !(await checkouts(path)).length
         ) {
           served_files = true;
-          reason =
-            state.deleted || now >= state.ended_at + RETENTION_SECONDS
-              ? null
-              : 'Ticket artifacts remain for seven days';
+          reason = expired ? null : 'Ticket artifacts remain for seven days';
         }
         // Delete just deletes, and so does day seven: the whole folder goes now, without proof
         // that origin holds the work. Only the checks that protect other Tickets' work remain.
@@ -472,10 +472,9 @@ async function cleanup_pass(
             }
           }
           await remove_own_throwaway_files(path, ticket_id!, states, active, options);
-          reason =
-            state.deleted || now >= state.ended_at + RETENTION_SECONDS
-              ? await reason_to_keep(path, states, active, options, 'discard')
-              : await done_checkout_problem(path, ticket_id!, states, active, options);
+          reason = expired
+            ? await reason_to_keep(path, states, active, options, 'discard')
+            : await done_checkout_problem(path, ticket_id!, states, active, options);
         }
       } catch (error) {
         options.signal?.throwIfAborted();
@@ -485,9 +484,7 @@ async function cleanup_pass(
         build_cache: cache_outcome,
         path,
         ticket_id,
-        ended_at: state?.ended_at ?? null,
-        eligible_at:
-          state?.ended_at == null ? null : state.ended_at + (state.deleted ? 0 : RETENTION_SECONDS),
+        eligible_at,
         allocated_bytes: options.measure_size ? await allocated_bytes(path) : null,
         preservation_reason: reason,
       };
@@ -502,7 +499,7 @@ async function cleanup_pass(
           report,
           path,
           served_files,
-          checkout_only: !state!.deleted && now < state!.ended_at! + RETENTION_SECONDS,
+          checkout_only: !expired,
         });
     }
   }

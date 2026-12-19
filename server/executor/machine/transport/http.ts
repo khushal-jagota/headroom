@@ -1,3 +1,6 @@
+import type { WorkspaceStates } from '../../contracts.ts';
+import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
+import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
@@ -23,8 +26,6 @@ import type {
   LiveReadRequest,
   JsonObject,
   WorkspaceIdentity,
-  WorkspaceState,
-  WorkspaceStatesReply,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
@@ -361,7 +362,7 @@ export class MachineHttpClient {
     ticket_ids: readonly string[],
     signal?: AbortSignal,
     simulator_issuer?: string,
-  ): Promise<WorkspaceStatesReply> {
+  ): Promise<WorkspaceStates> {
     const reply = await this.compressed_json(
       {
         loop: 'reads',
@@ -380,9 +381,10 @@ export class MachineHttpClient {
       settings.MAX_WORKSPACE_STATES_BYTES,
     );
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
-    return decode_bounded(reply.body, 'WorkspaceStatesReply', {
+    const result = decode_bounded(reply.body, 'WorkspaceStatesReply', {
       limit: settings.MAX_WORKSPACE_STATES_BYTES,
     });
+    return { ...result, states: result.states.map(workspace_from_wire) };
   }
   async register_workspace(
     child: ChildReference,
@@ -418,7 +420,10 @@ export class MachineHttpClient {
       loop: 'reads',
       method: 'POST',
       path: '/api/executor/workspaces/retire',
-      body: encode_bounded({ state, workspace, replay: false }, 'WorkspaceRetirementRequest'),
+      body: encode_bounded(
+        { state: workspace_to_wire(state), workspace, replay: false },
+        'WorkspaceRetirementRequest',
+      ),
       timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
       signal: options.signal,
     });

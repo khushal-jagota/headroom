@@ -15,7 +15,7 @@ import { SimulatorClones } from './clones.ts';
 import { device_id } from './simctl.ts';
 
 const ticket_id = 't_aaaaaaaa';
-const ended = { ticket_id, ended_at: 100, deleted: false };
+const ended = { ticket_id, done_at: 100, deleted: false };
 const device = () => ({
   name: 'same',
   udid: randomUUID().toUpperCase(),
@@ -180,7 +180,7 @@ setup(
     unavailable.isAvailable = false;
     devices.push(target, unavailable);
     await rm(folder, { recursive: true });
-    const deleted = { ticket_id, ended_at: null, deleted: true };
+    const deleted = { ticket_id, done_at: null, deleted: true };
     const worker = {
       owner: { kind: 'ticket', id: ticket_id },
       reference: { child_id: 'worker' },
@@ -218,7 +218,7 @@ setup(
     ]);
     expect(await store.ticket_ids()).toHaveLength(2);
     target.state = 'Shutdown';
-    await pass({ ...ended, ended_at: null });
+    await pass({ ...ended, done_at: null });
     approve.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     await pass(deleted);
     expect(actions).toHaveLength(2);

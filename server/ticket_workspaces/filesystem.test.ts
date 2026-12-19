@@ -204,7 +204,7 @@ test('identity rejects replacement during retirement and preparation resumes the
   expect(
     await prepare_workspace_retirement(
       path,
-      { ticket_id: ticket, ended_at: 0, deleted: false },
+      { ticket_id: ticket, done_at: 0, deleted: false },
       { ...options, identity },
     ),
   ).toEqual({ reason: 'physical workspace identity changed' });
@@ -225,7 +225,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // On the default Mac volume the alternate spelling is the same directory entry.
     const spelling = process.platform === 'darwin' ? join(path, 'Build-Cache') : cache;
     symlinkSync(shared, spelling, 'dir');
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(lstatSync(cache).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(shared, 'sentinel'), 'utf8')).toBe('shared');
@@ -240,7 +240,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // read, uncertain activity and a timeout can all veto a stale Done result.
     await cleanup_local_workspaces(
       dirname(path),
-      new Map([[ticket, { ticket_id: ticket, ended_at: null, deleted: false }]]),
+      new Map([[ticket, { ticket_id: ticket, done_at: null, deleted: false }]]),
       1,
       options,
     );
@@ -319,7 +319,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     const path = folder();
     writeFileSync(join(path, 'artifact.txt'), 'saved');
     workspace_identity(admit(path));
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     let before = false,
       snapshot = false,
       pruned: readonly string[] = [];
@@ -490,7 +490,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
     const marker = read_workspace_identity(path);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     const cache = join(path, 'build-cache');
     mkdirSync(cache);
     const guard = vi.fn((_path, _state, _identity, detach) => {
@@ -578,7 +578,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       ]);
     }
     const retired = join(dirname(dirname(path)), '.ticket-retired');
-    const state = { ticket_id: ticket, ended_at: 0, deleted: false };
+    const state = { ticket_id: ticket, done_at: 0, deleted: false };
     const target = await retire_workspace(path, state, {
       ...options,
       retired_root: retired,
@@ -631,7 +631,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // A scratch clone of the project is not the Ticket's work.
     await command(root, ['clone', project, join(checkout, '.ticket-replay', 'project')]);
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     const cache = join(path, 'build-cache');
     mkdirSync(cache);
     const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
@@ -705,7 +705,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     writeFileSync(join(path, 'artifacts', 'evidence.txt'), 'review evidence');
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
       removed: [],
       skipped: [{ path, reason: 'Ticket artifacts remain for seven days' }],
@@ -745,7 +745,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     writeFileSync(join(checkout, 'uncommitted.txt'), 'uncommitted');
     writeFileSync(join(path, 'artifacts', 'evidence.txt'), 'review evidence');
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: true }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: null, deleted: true }]]);
     const result = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(result.skipped).toEqual([]);
     expect(result.removed).toEqual([path]);
@@ -979,7 +979,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     writeFileSync(join(path, 'artifact.txt'), 'removed');
     const target = await prepare_workspace_retirement(
       path,
-      { ticket_id: ticket, ended_at: 0, deleted: false },
+      { ticket_id: ticket, done_at: 0, deleted: false },
       { ...options, snapshot_ticket_scratch: () => [`${ticket}-saved`] },
     );
     if ('reason' in target) throw new Error(target.reason);
@@ -997,7 +997,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       '- 17 Nov. The build failed.\n',
     );
     expect(existsSync(join(path, 'artifact.txt'))).toBe(false);
-    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     expect(
       await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options),
     ).toEqual({ removed: [], skipped: [{ path, reason: 'only logs remain' }] });
@@ -1016,7 +1016,7 @@ test('unsupported platform removal stays in the inventory without detachment or 
     Object.defineProperty(process, 'platform', { value: 'freebsd', configurable: true });
     const result = await cleanup_local_workspaces(
       dirname(path),
-      new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]),
+      new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]),
       RETENTION_SECONDS,
       {
         ...options,
@@ -1043,7 +1043,7 @@ test('an unsupported platform retry preserves an already detached workspace and 
   workspace_identity(admit(path));
   const target = await prepare_workspace_retirement(
     path,
-    { ticket_id: ticket, ended_at: 0, deleted: false },
+    { ticket_id: ticket, done_at: 0, deleted: false },
     options,
   );
   if ('reason' in target) throw new Error(target.reason);

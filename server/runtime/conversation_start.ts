@@ -12,7 +12,6 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** Route-owned start/send/reset phases. No SQL capability survives an await. */
@@ -392,7 +391,6 @@ export interface TicketMessageOptions extends MessageOptions {
   record_refusal?: boolean;
   worker_type_registry?: WorkerTypeRegistry;
   retain_definite_start_refusal?: boolean;
-  workspace_activity_recorded?: boolean;
   now: number;
 }
 function send_options(
@@ -459,8 +457,6 @@ export async function send_to_ticket_conversation(
   // An absent machine refuses nothing here: the conversation holds the message until it returns.
   const ticket = database.read((sql) => tickets.read_ticket(sql, ticket_id));
   if (options.conversation_id === null && ticket.conversation_id === null) {
-    if (!options.workspace_activity_recorded)
-      database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));
     const making = options.created_conversation_id ?? new_conversation_id();
     const values = worker_resolve(database, ticket, options.pick ?? null, {
       worker_type_registry: options.worker_type_registry,
@@ -533,8 +529,6 @@ export async function send_to_ticket_conversation(
       ticket_id,
       conversation_id: options.conversation_id,
     });
-  if (!options.workspace_activity_recorded)
-    database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));
   return send_existing_ticket(
     system,
     database,
