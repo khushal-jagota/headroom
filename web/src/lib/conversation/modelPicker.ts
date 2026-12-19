@@ -16,13 +16,10 @@ export type ModelPickerBackend = Readonly<{
   key: ConversationBackendKey;
   name: string;
   mark: BackendMarkPresentation;
-  selected: boolean;
-  unavailableReason: string | null;
 }>;
 
 export type ModelPickerView = Readonly<{
   backendKey: ConversationBackendKey | null;
-  backendLocked?: boolean;
   backendName: string;
   /** Null when no backend is chosen. */
   backendMark: BackendMarkPresentation | null;
@@ -66,31 +63,27 @@ export function modelIsEnabled(model: BackendModel): boolean {
   return model.enabled !== false;
 }
 
-function snapshotUnavailableReason(
-  snapshot: BackendSnapshot | undefined,
-  name: string
-): string | null {
-  if (snapshot === undefined) return "This backend is not available on this machine.";
-  if (!snapshot.installed) {
-    return snapshot.diagnoses[0] ?? `${name} is not installed.`;
-  }
+function unavailableReason(snapshot: BackendSnapshot, name: string): string | null {
+  if (!snapshot.installed) return snapshot.diagnoses[0] ?? `${name} is not installed.`;
   if (snapshot.identity?.status === "unauthenticated") {
-    return snapshot.identity.detail
-      ?? `${name} is not signed in.`;
+    return snapshot.identity.detail ?? `${name} is not signed in.`;
+  }
+  if (!snapshot.available_models.some(modelIsEnabled)) {
+    return snapshot.diagnoses[0] ?? `${name} has no available models on this machine.`;
   }
   return null;
 }
 
-/** The drivers in the server's order, then any card or current key the list lacks. */
-function railKeys(input: ModelPickerInput): ConversationBackendKey[] {
-  const keys = (input.drivers ?? []).map((driver) => driver.driver_kind);
-  for (const key of input.backends.map((snapshot) => snapshot.backend_key)) {
-    if (!keys.includes(key)) keys.push(key);
-  }
-  if (input.backendKey !== null && !keys.includes(input.backendKey)) keys.push(input.backendKey);
-  return keys.filter(key => key === input.backendKey
-    || !driverFor(key, input.drivers)?.machine_named
-    || input.backends.some(card => card.backend_key === key && card.installed));
+/** The machine supplies the choices. The driver list supplies their order and marks. */
+function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
+  const available = new Set(input.backends
+    .filter(card => (!input.backendLocked || card.backend_key === input.backendKey) && unavailableReason(card, card.backend_key) === null)
+    .map(card => card.backend_key));
+  const order = new Set(input.drivers?.map(driver => driver.driver_kind));
+  for (const key of available) order.add(key);
+  return [...order].filter(key => available.has(key)).map(key => ({
+    key, name: pickerLabel(key, input), mark: backendMark(key, input.drivers)
+  }));
 }
 
 function pickerLabel(key: string, input: ModelPickerInput): string {
@@ -116,7 +109,9 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     (candidate) => candidate.backend_key === input.backendKey
   );
   const catalogModels = input.models ?? snapshot?.available_models ?? [];
-  const models = catalogModels.filter(modelIsEnabled);
+  const name = input.backendKey === null ? "" : pickerLabel(input.backendKey, input);
+  const unavailable = snapshot && unavailableReason(snapshot, name);
+  const models = unavailable != null ? [] : catalogModels.filter(modelIsEnabled);
   const backendEffortOptions =
     input.backendEffortOptions ?? snapshot?.reasoning_effort_options ?? [];
   // A catalogue with nothing in it (not read yet, not installed, or awaiting a fresh read)
@@ -140,8 +135,8 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const defaultReasoningEffort =
     input.defaultReasoningEffort ?? snapshot?.default_reasoning_effort ?? null;
   const reasoningEffort = offersReasoning ? input.reasoningEffort ?? "" : "";
-  const name = input.backendKey === null ? "" : pickerLabel(input.backendKey, input);
 
+  const backends = pickerBackends(input);
   const older = new Set(models.filter(candidate => {
     if (!candidate.selected_variant || !candidate.version?.length) return false;
     return models.some(other => other.selected_variant === candidate.selected_variant
@@ -153,7 +148,6 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   });
   return {
     backendKey: input.backendKey,
-    backendLocked: input.backendLocked ?? false,
     backendName: name,
     backendMark: input.backendKey === null ? null : backendMark(input.backendKey, input.drivers),
     offersReasoning,
@@ -163,24 +157,12 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     face: [modelFace, reasoningEffort].filter(Boolean).join(" "),
     modelFace,
     effortFace: reasoningEffort,
-    backends: railKeys(input).map((key) => {
-      const candidate = input.backends.find((item) => item.backend_key === key);
-      const label = pickerLabel(key, input);
-      const lockedReason = input.backendLocked && key !== input.backendKey
-        ? `This conversation runs on ${name}.`
-        : null;
-      return {
-        key,
-        name: label,
-        mark: backendMark(key, input.drivers),
-        selected: key === input.backendKey,
-        unavailableReason: lockedReason ?? snapshotUnavailableReason(candidate, label)
-      };
-    }),
+    backends,
     models: models.filter(model => !older.has(model)).map(choice),
     olderModels: models.filter(model => older.has(model)).map(choice),
-    emptyReason: models.length ? null : snapshot?.diagnoses[0]
-      ?? (snapshot ? `${name} offers no models on this machine.` : `${name} model list is unavailable.`),
+    emptyReason: models.length ? null : input.backendKey === null
+      ? (backends.length ? "Choose an agent." : "No agents available on this machine.")
+      : unavailable ?? `${name} model list is unavailable.`,
     efforts,
     defaultModel,
     defaultReasoningEffort,

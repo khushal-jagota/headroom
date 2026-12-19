@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
   /** A managed file outside an existing conversation pane belongs beside its owner's
@@ -45,7 +46,9 @@
   let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
   let shownFile = $state<ViewerTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
-  let backends = $state<readonly BackendSnapshot[]>([]);
+  const backendCards = createQuery(() => queries.backends());
+  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
+  let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
   // A send can assign the first conversation before its owner query catches up.
   // Subsequent canonical pointer changes still replace that transient assignment.
   let observedPointer = "";
@@ -58,7 +61,6 @@
   let identity = $derived(target ? previewHashHref(target) : "");
   $effect(() => { identity; shownFile = target; conversationState = "rest"; });
   // The cards follow the change signal, so a usage refresh in progress ends on screen too.
-  const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   function close(): void {

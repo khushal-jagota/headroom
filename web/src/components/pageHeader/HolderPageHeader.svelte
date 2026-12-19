@@ -10,7 +10,7 @@
   import AvatarTrigger from "../avatars/AvatarTrigger.svelte";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
 
-  let { owner, name, machineId, place, stateFact = null, settled = false, recap, title }: {
+  let { owner, name, machineId, place, stateFact = null, settled = false, recap, recapArrives = false, title }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
     /** The owner's name, for its avatar's editor. */
     name: string;
@@ -22,6 +22,8 @@
     settled?: boolean;
     /** Absent until the recap has been read. */
     recap?: { text: string } & RecapTimes;
+    /** The recap comes after the page drew, with the page's body, so it fades in with it. */
+    recapArrives?: boolean;
     title: Snippet;
   } = $props();
 
@@ -38,8 +40,10 @@
     </PageLine>
   {/snippet}
   {#if recap}
+    <div class:page-arrives={recapArrives}>
     <PageRecap kind={owner.kind} id={owner.kind === "chief" ? "chief" : owner.id} recap={recap.text} times={recap}>
       {#snippet outcomes()}{#if error}<ErrorLine {error} />{/if}{/snippet}
     </PageRecap>
+    </div>
   {:else if error}<ErrorLine {error} />{/if}
 </ManagerHeader>

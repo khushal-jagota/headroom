@@ -104,6 +104,7 @@ export function set_chief_avatar(
 export function read_avatars(sql: ReadSql): AvatarsResponse {
   const rows = sql.all<{
     id: string;
+    settled: number;
     avatar_default_character: string | null;
     avatar_default_eyes: string | null;
     avatar_character: string | null;
@@ -111,7 +112,7 @@ export function read_avatars(sql: ReadSql): AvatarsResponse {
     colour_default: ManagerColour;
     colour: ManagerColour | null;
   }>(
-    'SELECT id, avatar_default_character, avatar_default_eyes, avatar_character, avatar_eyes, colour_default, colour FROM managers ORDER BY sidebar_position, id',
+    'SELECT id, settled, avatar_default_character, avatar_default_eyes, avatar_character, avatar_eyes, colour_default, colour FROM managers ORDER BY sidebar_position, id',
   );
   return {
     chief: read_chief_avatar(sql),
@@ -120,6 +121,7 @@ export function read_avatars(sql: ReadSql): AvatarsResponse {
       if (!avatar_default) throw new Error(`Manager ${row.id} has no stored avatar default`);
       return {
         id: row.id,
+        settled: Boolean(row.settled),
         avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? avatar_default,
         avatar_default,
         colour: row.colour ?? row.colour_default,

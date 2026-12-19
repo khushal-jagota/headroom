@@ -223,8 +223,7 @@ struct ConversationTranscriptRow: View {
                 itemWithWords(ConversationItemPresentation.safetyCheck(body), words: body.reason)
             case "system_notice":
                 let text = body.noticeText ?? ""
-                itemWithWords(ConversationItemPresentation.modelNotice(text),
-                              words: ConversationItemPresentation.saysMoreThanItsLine(text) ? text : nil, copies: true)
+                itemWithWords(ConversationItemPresentation.modelNotice(), words: text, copies: true)
             case "command_reply":
                 let reply = body.replyText ?? ""
                 ConversationItemRow(line: ConversationItemPresentation.command(row.item.flatMap(model.commandName(answeredBy:))),
@@ -234,8 +233,20 @@ struct ConversationTranscriptRow: View {
             case "permission_ask", "user_input":
                 let line = ConversationItemPresentation.ask(body, current: row.item.map { model.isCurrentRequest(body, rowKey: $0.key) } == true,
                                                             activityUnknown: activityUnknown, machine: machineName)
-                itemWithWords(line, words: ConversationItemPresentation.askRecord(body, machine: machineName))
-                    .accessibilityIdentifier("conversation-ask")
+                let command = body.kind == "permission_ask" ? body.detail?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                VStack(alignment: .leading, spacing: 0) {
+                    if let command, !command.isEmpty {
+                        ConversationItemRow(line: line, turning: !activityUnknown, open: $open) {
+                            ConversationItemWords(command)
+                        }
+                    } else {
+                        ConversationItemRow(line: line, turning: !activityUnknown)
+                    }
+                    if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
+                        Text(words).conversationNote()
+                    }
+                }
+                .accessibilityIdentifier("conversation-ask")
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
             case "proposal_filed", "proposal_decided":
@@ -253,12 +264,13 @@ struct ConversationTranscriptRow: View {
     }
 
     @ViewBuilder private func itemWithWords(_ line: ConversationItemLine, words: String?, copies: Bool = false) -> some View {
-        if let words, !words.isEmpty {
-            ConversationItemRow(line: line, turning: !activityUnknown, open: $open, copyText: copies ? { words } : nil) {
-                ConversationItemWords(words)
+        VStack(alignment: .leading, spacing: 0) {
+            if let words, !words.isEmpty {
+                ConversationItemRow(line: line, turning: !activityUnknown, copyText: copies ? { words } : nil)
+                Text(words).conversationNote()
+            } else {
+                ConversationItemRow(line: line, turning: !activityUnknown)
             }
-        } else {
-            ConversationItemRow(line: line, turning: !activityUnknown)
         }
     }
 
@@ -298,9 +310,9 @@ struct ConversationTranscriptRow: View {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
-            let text = body.text
-            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(text), open: $open, copyText: { text }) {
-                ConversationItemWords { pieces }
+            VStack(alignment: .leading, spacing: 0) {
+                ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), copyText: { body.text })
+                pieces.conversationNote()
             }
             .accessibilityIdentifier("conversation-panels-message")
         } else if let body = row.body, body.isPrompt, !row.own {
@@ -330,7 +342,7 @@ struct ConversationTranscriptRow: View {
                             else { ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil) }
                         }
                     }
-                    .padding(.leading, 24).padding(.bottom, 8)
+                    .conversationNote()
                     .accessibilityIdentifier("conversation-step-decision-note")
                 }
             }
@@ -367,13 +379,13 @@ struct ConversationTranscriptRow: View {
     }
 
     private func agentMessage(_ line: ConversationItemLine, body: ConversationBody, failure: String?, principal: ConversationBody.Principal?) -> some View {
-        ConversationItemRow(line: line, open: $open, copyText: { body.text }) {
-            ConversationItemWords {
-                VStack(alignment: .leading, spacing: 8) {
-                    pieces
-                    if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ConversationItemRow(line: line, copyText: { body.text })
+            VStack(alignment: .leading, spacing: 8) {
+                pieces
+                if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
             }
+            .conversationNote()
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
@@ -384,7 +396,7 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// The message's own words and pictures, inside a card.
+    /// The message's own words and pictures.
     @ViewBuilder private var pieces: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
             Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
@@ -393,12 +405,11 @@ struct ConversationTranscriptRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
                     if piece.piece == "text" {
-                        PanelsMarkdown(source: piece.text ?? "", baseURL: store.baseURL, textSize: .compact)
+                        markdown(piece.text ?? "")
                     } else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
                 }
-                if row.pieces.isEmpty, !row.text.isEmpty { PanelsMarkdown(source: row.text, baseURL: store.baseURL, textSize: .compact) }
+                if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }
             }
-            .tint(PanelsTheme.Item.quiet)
         }
     }
 
@@ -445,8 +456,9 @@ struct ConversationTranscriptRow: View {
     }
 }
 
-/// A failed turn's line, open onto the backend's own words in a card on the well.
+/// A failed turn opens a detail card below the line.
 private struct ConversationFailedCard<Words: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
     let detail: String
     @ViewBuilder var words: () -> Words
@@ -456,15 +468,19 @@ private struct ConversationFailedCard<Words: View>: View {
                 .buttonStyle(ConversationItemPressStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
-            if open { ConversationItemOutput(text: detail).transition(.opacity) }
+            if open {
+                ConversationItemOutput(text: detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .conversationDetailCard()
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 8)
-        .background(open ? PanelsTheme.Item.well : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
             if open { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
-        .animation(PanelsTheme.Item.expand, value: open)
+        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
     }
 }
 

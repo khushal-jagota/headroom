@@ -2,6 +2,7 @@
   /* The expanded view of one embedded picture or video. There is no counter and no
    * stepping: the reader opens one thing, looks at it, and comes back to the sentence. */
   import { closeMediaViewer, mediaViewer } from "../lib/mediaViewer.svelte";
+  import { arrive, leave } from "../lib/motion/presence";
 
   let closeButton = $state<HTMLButtonElement>();
   let item = $derived(mediaViewer.item);
@@ -30,7 +31,7 @@
 {#if item}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="media-viewer" role="dialog" aria-modal="true" aria-label={item.label} tabindex="-1"
-    data-media-viewer onclick={backdrop}>
+    data-media-viewer onclick={backdrop} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 } }}>
     <div class="media-viewer-bar">
       <span class="media-viewer-name">{item.label}</span>
       <a class="media-viewer-button" href={item.href} download={item.downloadName} aria-label={`Download ${item.label}`}>
@@ -60,11 +61,8 @@
     background: var(--media-viewer-fill);
     backdrop-filter: blur(var(--media-viewer-blur));
     -webkit-backdrop-filter: blur(var(--media-viewer-blur));
-    animation: media-viewer-in var(--motion-base) var(--motion-ease);
   }
   .media-viewer:focus { outline: 0; }
-  @keyframes media-viewer-in { from { opacity: 0; } to { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .media-viewer { animation: none; } }
   .media-viewer-bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
   .media-viewer-name {
     flex: 1; min-width: 0; color: var(--media-overlay-text); font-weight: var(--weight-title);

@@ -82,7 +82,7 @@ struct PageChart: View {
                         HStack {
                             title; Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0))
-                                .animation(reduceMotion ? nil : PanelsTheme.PageKit.standard, value: preference.expanded)
+                                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: preference.expanded)
                         }
                         PageCounter(block: block, value: headline.value, size: 28).allowsHitTesting(false)
                         comparison
@@ -149,7 +149,7 @@ struct PageChart: View {
     }
     private func toggle() {
         active = nil
-        withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.disclosure) {
+        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
             var next = preference; next.expanded.toggle(); session.remember(block.id, next)
         }
     }

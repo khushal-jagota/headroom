@@ -125,6 +125,10 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
   const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
   const knowledge = attention(sql, value.conversation_id);
   const signal = knowledge?.current ?? null;
+  const doneAt =
+    kind === 'ticket' && value.terminal
+      ? sql.get<{ done_at: number | null }>('SELECT done_at FROM tickets WHERE id=?', [id])?.done_at
+      : null;
   for (const locale of VIEW_CONFIG.locales) {
     const title = sortKey(String(value.title ?? ''), 'base');
     const identityKey = sortKey(id, 'variant');
@@ -170,6 +174,18 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
       if (broken || parent[0] !== 'chief' || childFilter === 'done' || !value.terminal) {
         for (const filtering of ['all', childFilter])
           for (const grouping of ['all', childGroup]) {
+            if (doneAt != null && (filtering === 'done' || grouping === 'done')) {
+              add(
+                'children',
+                parent,
+                grouping,
+                filtering,
+                -doneAt,
+                sortKey('', 'binary'),
+                sortKey(id, 'binary'),
+              );
+              continue;
+            }
             const grouped = parent[0] !== 'chief' && filtering === 'active' && grouping === 'all';
             add(
               'children',

@@ -21,7 +21,7 @@
       "PanelsReviewUITests :: PanelsReviewUITests/ReviewMessagesTests.swift :: testFirstTapReplyWhileUnreadRefreshWaits": "Prove tapping Reply once leaves its real card before a held unread request completes.",
       "PanelsReviewUITests :: PanelsReviewUITests/ReviewQueueScreensTests.swift :: testCardsNeverReadActOffline": "Prove real offline question and permission controls replay once from a saved card with no conversation read.",
       "PanelsReviewUITests :: PanelsReviewUITests/ShareTargetTests.swift :: testShareAPhotoAVideoAndALink": "Prove the real system share sheet launches the extension and accepts a photo, video and link.",
-      "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testDestinationsBackSwipeAndOneComposer": "Prove real edge and Back gestures, destination switches, and the same Chief editor across navigation.",
+      "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testDestinationsBackSwipeAndOneComposer": "Prove that Copy and a drag on a card leave the page intact, edge and Back gestures work, and the Chief editor survives destination switches.",
       "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testReviewSelectionClearsRetainedArtifactPath": "Prove the Sidebar and a synthetic notification clear a retained native artifact route instead of reopening it.",
       "PanelsReviewUITests :: PanelsReviewUITests/TextSelectionTests.swift :: testCopyTextWithoutLosingNavigation": "Prove OS selection and paste coexist with native Review swipes and conversation-row navigation.",
       "PanelsReviewUITests :: PanelsReviewUITests/UpdateFlowTests.swift :: testUpdateCardAndTargetedRetry": "Prove the native restart cover restores after an actual listener loss and the retry targets one machine.",
@@ -40,13 +40,13 @@
       "conversation_open_bottom.spec.ts :: image and live replies open at the bottom on their first frame": "Prove the first visible frame lands at the bottom for a real image load on a narrow screen and running output in Full.",
       "conversation_open_recovery.spec.ts :: a refused open leaves no note and its mark goes when it recovers, but a later refusal stays": "Prove a real socket refusal recovers rendering and preserves a later independent Stop error.",
       "conversation_quiet_turn_read.spec.ts :: an open conversation reads through a quiet recap turn and the turns after it": "Prove a live open transcript advances past a quiet recap turn and still renders the turns after it.",
-      "conversation_send_motion.spec.ts :: Latest goes down to the newest line in one move, draining the answer room": "Prove the actual Latest control and browser scroll remove the reserved answer space in one motion.",
+      "conversation_send_motion.spec.ts :: Latest goes down to the newest line in one move, draining the answer room": "Prove Latest drains answer space in one move, wheel and End retain new output at the bottom, and a live resize cannot erase native upward scroll.",
       "conversation_send_motion.spec.ts :: a message taller than the thread settles once at its top (390 px)": "Prove an over-height message in a narrow browser can bring its top into view without a second jump.",
       "conversation_send_motion.spec.ts :: a send from a dock that was never opened starts at the newest line": "Prove first paint opens a previously unmounted conversation at its newest line after a docked send.",
       "conversation_send_motion.spec.ts :: a send from the docked composer slides up once (steer)": "Prove a live steer from a dock opens the browser pane and moves the message once.",
       "conversation_send_motion.spec.ts :: a sent message moves the thread once (390 px, slow answer)": "Prove a delayed server reply and a narrow viewport produce one upward send animation.",
       "conversation_signals.spec.ts :: test_a_created_ticket_line_opens_the_workspace_hover_card": "Prove hovering a Ticket link in the streamed transcript shows the correct workspace card.",
-      "conversation_signals.spec.ts :: test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere": "Prove a real running turn with an unanswered ask shows the waiting controls on each live surface.",
+      "conversation_signals.spec.ts :: test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere": "Prove a real running turn with an unanswered ask shows the waiting controls on each live surface. Compare its mark on the Chief page and in the sidebar.",
       "conversation_signals.spec.ts :: test_combined_review_approval_reply_and_bounded_read_reach_canonical_writers": "Prove one live browser action reaches the canonical approval, reply, and bounded-read writers together.",
       "conversation_signals.spec.ts :: test_exact_conversation_signals_cross_runtime_stream_and_surfaces": "Prove runtime events cross the real socket and update the browser surfaces that display those signals.",
       "conversation_video_upload.spec.ts :: test_video_upload_early_send_and_native_range_playback": "Prove real upload admission and Chromium range playback while a video is still in the send path.",
@@ -89,7 +89,7 @@
       "ticket_file_previews.spec.ts :: test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place": "Prove the browser renders interactive artifacts with real sibling requests and refreshes the same view.",
       "ticket_file_previews.spec.ts :: test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer": "Prove real browser URL resolution reaches Markdown siblings and leaves an invalid link in the viewer.",
       "ticket_file_previews.spec.ts :: test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner": "Prove a live authority move keeps the browser artifact and unsent draft open.",
-      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Prove the same live work renders different Focus visibility in the rail and on the Manager page.",
+      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Compare the unread mark on both surfaces. Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that a Ticket opened from that page while its read is slow comes at the click with its title, never as an empty pane or a placeholder, then whole.",
       "ticket_lifecycle_browser.spec.ts :: test_ticket_backlog_resume_and_settled_discovery": "Prove the actual browser workspace updates as a Ticket backlogs, resumes, and appears in settled discovery."
     }
   },
@@ -108,6 +108,6 @@
     "limit": 1527
   },
   "web": {
-    "limit": 919
+    "limit": 925
   }
 }

@@ -10,7 +10,7 @@
   --font-body:var(--font-ui); --font-display:var(--font-ui); --tracking-body:0; --tracking-display:-.02em;
   --text-xs:var(--type-small); --text-sm:var(--type-row); --text-3xl:var(--page-reading); --shadow-floating:var(--shadow-float); --leading-body:1.5;
   --duration-instant:calc(var(--motion-slow) / 2); --duration-fast:calc(var(--motion-slow) * 2 / 3); --duration-standard:var(--motion-slow);
-  --ease-standard:cubic-bezier(.22,1,.36,1); --ease-in-out:cubic-bezier(.65,0,.35,1); --ease-spring:var(--motion-ease);
+  --ease-standard:var(--spring-ease); --ease-in-out:var(--spring-ease); --ease-spring:var(--motion-ease);
 }
 @scope (.chart-host) {
   * { box-sizing:border-box; }

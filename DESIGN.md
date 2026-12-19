@@ -1,10 +1,20 @@
 # DESIGN.md — the planner's visual language
 
 The *values* live in `assets/tokens.css` (the only place a colour, radius, spacing step,
-duration, or type size is written — never hardcode one). This file is the *how*: the
+or type size is written — never hardcode one). The pace of every move is written once, as four
+springs in `web/src/lib/motion/springs.ts`, and a script copies them into `tokens.css`. This file is the *how*: the
 principles those tokens serve. Warm near-black surfaces, one accent — the soft steel
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
+
+**Two themes.** Dark is the default look; the one light theme is warm paper in the spirit of Claude's
+light mode (owner, 19 Dec), with no variants. `tokens.css` gives every colour token its dark value in
+`:root` and its light value under `:root[data-theme="light"]`; a token that reads the same on both
+grounds (the bright set, chart series, media overlays) is written once. Lifts, tracks and hairlines
+over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper. On paper the colour
+steps turn round: deep is a pale wash of the fill, light is darker than the fill, and the fill is shared.
+Pages take a step through `colourStep`, which reads the light step first. The Felt 2 avatars always use
+the dark steps and fixed ink, so a character looks the same on either ground.
 
 Distilled from `tokens.css`, `PRINCIPLES.md`, and the Vylo conversation reference (no-divider fades,
 bubble-less assistant, recessed composer).
@@ -23,11 +33,11 @@ bubble-less assistant, recessed composer).
   it also supplies dark foreground ink on bright fills.
 - `--interaction-hover` is a translucent image over the element's own surface.
   It highlights the local foreground without assuming what lies beneath it.
-  A row that opens into a card keeps this look on the card's header while the card is
-  open, so the header reads as what opened the card and what closes it.
+- A row that opens and closes content below it carries `disclosure-row`. One rule in
+  `assets/app.css` lights it only under the pointer. Keyboard focus keeps its outline.
+  At rest it looks the same open or closed: nothing lights a row because it is open.
   The stage that holds a proposal splits its header into two keys, the stage and
-  "Approver User", 8px apart like the Manager cards. Each lights only under the pointer,
-  open or closed: this header is the one that does not keep the open card's hover look. The
+  "Approver User", 8px apart like the Manager cards. The stage key is a disclosure row. The
   approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
@@ -118,7 +128,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   below.
 - **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
   The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
-  The gutter uses the deep step. StageSeams handles each change, including the preview in the avatar editor.
+  The gutter uses the deep step with lower chroma for cobalt and magenta only. StageSeams handles each change, including the preview in the avatar editor.
 - **The editor starts with Colour.** The 13 numbered colours appear in seven columns above Character and Eyes.
   The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
@@ -129,34 +139,67 @@ character lives in the frame (the seams, the dark ground between the panels) and
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with its Felt 2 avatar, dyed in its colour: 52 px in the active sidebar, 40 px in the hover card and the page
+  with its Felt 2 avatar, dyed in its colour: 52 px in Focus and All, 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
-  The avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap.
+  Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
+  The iPhone keeps the rich scene colors at all times.
+  In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
 - **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
-  off the top over `--seam-crossfade`, never darker or brighter on the way. The first paint and
+  off the top on the colour spring, never darker or brighter on the way. The first paint and
   reduced motion show at once.
-- **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
+- **One pulse.** The seams and count in Review share a pulse with the Focus switch. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
   pulses the seams in its Manager’s or the Chief’s colour, from its deep step up to its rest step. The first card
-  after the base page, or one reached from another page, only crossfades. The count of cards left
-  flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
+  after the base page, or one reached from another page, only crossfades. The striped count of cards left
+  follows the gutter color and its pulse behind the cards, controls and text.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
-  Each visit advances the square through five positions and the portrait through the Manager roster independently.
+  Each visit advances the square through five positions. Portraits cycle independently through active Managers in sidebar order.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
-  Focus switch pulses its colour and goes back; links in text are rose at rest and show a cobalt block with
+  Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
   white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve and Send it back cobalt. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
+
+## Motion
+
+Every move in the app runs on one of four springs, owned by `web/src/lib/motion`. A spring has
+a duration (how long the move feels) and a bounce (how far it overshoots).
+
+| Spring | Duration | Bounce | For |
+|---|---|---|---|
+| state | 0.18 s | 0 | a small change in place: a menu, a count, a row that fades out |
+| move | 0.32 s | 0 | content that moves or changes size: cards, rows, sheets, the composer, Review |
+| frame | 0.40 s | 0.12 | the sidebar and its cards |
+| colour | 0.50 s | 0 | colour over a large area: the gutter |
+
+- **One owner.** A caller says where a thing goes and names a spring. It never writes a duration
+  or a curve. CSS moves (hover, colour, the sidebar) use `--spring-*` tokens made from the same
+  springs. A web test refuses a timing written anywhere else.
+- **Content never bounces.** Only the frame, the sidebar around the work, has a little spring.
+- **A move can change its mind.** A new target starts from where the thing is and how fast it
+  moves, so a move stopped or turned halfway never jumps and never stops dead.
+- **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a spring. Moves use
+  transform and opacity where they can, so they run on the compositor at the display's rate.
+- **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
+  size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
+  fold only grows. What stands under a card that cannot know its size yet waits unseen.
+- **A page comes at the click.** It draws its line, title and composer at once from what the
+  sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
+  came after the page drew. A wait under a second shows no placeholder. A placeholder that does
+  show stays at least 400 ms, so it never flashes.
+- **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
+  spinner, keep theirs (`--motion-loop-*`).
+- **Reduced motion** puts every move at its end at once. Review keeps its short fade.
 
 ## Applied so far
 

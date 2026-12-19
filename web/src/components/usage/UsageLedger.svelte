@@ -40,7 +40,7 @@
     <section class="account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers)}
       data-usage-account={account.backend_key} aria-busy={account.checking}>
       <div class="head">
-        {#if icon}<img class="mark" src={icon.url} alt="" />{/if}
+        {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
         {#if account.account_label}<span class="label">{account.account_label}</span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}
@@ -87,8 +87,9 @@
   .plan { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .state { margin-left:auto; padding-left:var(--space-3); flex:none; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
   .state.is-failed { color:var(--accent-error); white-space:normal; text-align:right; flex:0 1 auto; }
-  .state.is-updated { animation:usage-fade 1.8s var(--motion-ease) forwards; }
-  @keyframes usage-fade { 0%,65% { opacity:1; } 100% { opacity:0; } }
+  /* "Updated" stays a moment to be read, then fades on the colour spring. */
+  .state.is-updated { --usage-updated-stay: 1.2s; animation:usage-fade var(--spring-colour-duration) var(--spring-ease) var(--usage-updated-stay) forwards; }
+  @keyframes usage-fade { to { opacity:0; } }
   .spinner { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--border-color); border-top-color:var(--tone-secondary); animation:panels-spin var(--motion-loop-spin) linear infinite; }
 
   .window { display:grid; grid-template-columns:minmax(0,184px) minmax(0,1fr) 76px 96px; align-items:center; gap:var(--space-4); min-height:32px; padding-left:26px; font-size:var(--type-row); }
@@ -103,12 +104,12 @@
   .fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); }
   .is-spent .fill { background:var(--accent-error); }
   /* A bar shows nothing while its account is checked, then its figure appears once. */
-  .fill.is-new { animation:usage-appear .35s var(--motion-ease); }
+  .fill.is-new { animation:usage-appear var(--spring-move-duration) var(--spring-ease); }
   @keyframes usage-appear { from { opacity:0; } }
-  .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(255 255 255 / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }
+  .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(var(--lift-rgb) / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }
   @keyframes usage-sweep { from { transform:translateX(-100%); } to { transform:translateX(280%); } }
   .is-reading .left { color:var(--tone-tertiary); }
-  .left .is-new { display:inline-block; animation:usage-land .5s var(--motion-ease); }
+  .left .is-new { display:inline-block; animation:usage-land var(--spring-colour-duration) var(--spring-ease); }
   @keyframes usage-land { from { opacity:0; transform:translateY(3px); } }
   .placeholder { display:block; width:64px; height:10px; border-radius:var(--radius-sm); background:var(--surface-raised); }
   @media (prefers-reduced-motion: reduce) {

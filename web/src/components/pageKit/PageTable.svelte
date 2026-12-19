@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getContext } from "svelte";
-  import { fade } from "svelte/transition";
+  import { isMoving, move, valueNow } from "../../lib/motion/engine";
+  import { arrive, leave } from "../../lib/motion/presence";
   import type { Block, TableBlock } from "../../lib/pageKit";
 
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
@@ -18,7 +19,6 @@
   type Line = { key: number; cells: string[] };
 
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  const glideMs = 680;
 
   let sort = $state<{ index: number; direction: Direction } | null>(null);
   let selected = $state<number[]>([]);
@@ -351,35 +351,19 @@
     next.focus();
   }
 
-  /** Underdamped spring from `from` toward 0, with a short settle and a small overshoot. */
-  function springOffset(from: number, elapsedMs: number): number {
-    const stiffness = 64;
-    const damping = 14;
-    const t = elapsedMs / 1000;
-    const decay = Math.exp((-damping / 2) * t);
-    const w = Math.sqrt(Math.max(0.001, stiffness - (damping * damping) / 4));
-    const bounce = (damping / 2) / w;
-    return decay * (from * Math.cos(w * t) + from * bounce * Math.sin(w * t));
-  }
-
+  /** A sorted row glides from where it stood to its new place on the move spring. Its cells
+   *  move, because a table row cannot. A sort during a glide starts from where each cell is. */
   function rowGlide(node: HTMLTableRowElement, { from, to }: { from: DOMRect; to: DOMRect }) {
     const dy = from.top - to.top;
     if (!dy || reduced) return { duration: 0 };
-    const cells = [...node.cells];
-    const started = performance.now();
-    for (const cell of cells) cell.style.zIndex = "2";
-    return {
-      duration: glideMs,
-      easing: (t: number) => t,
-      tick: (t: number) => {
-        const y = t >= 1 ? 0 : springOffset(dy, performance.now() - started);
-        const moving = Math.abs(y) > 0.4;
-        for (const cell of cells) {
-          cell.style.transform = moving ? `translateY(${y}px)` : "";
-          if (!moving) cell.style.zIndex = "";
-        }
-      }
-    };
+    let duration = 0;
+    for (const cell of node.cells) {
+      cell.style.zIndex = "2";
+      const glide = move(cell, { y: 0 }, "move", { from: { y: dy + valueNow(cell, "y") } });
+      duration = Math.max(duration, glide.duration);
+      void glide.finished.then(() => { if (!isMoving(cell)) cell.style.zIndex = ""; });
+    }
+    return { duration };
   }
 </script>
 
@@ -547,7 +531,7 @@
     <div class="footer">
       <p class="count" data-active={selectable && selectedCount > 0 ? "" : undefined}>{countLabel}</p>
       {#if selectable && selectedCount > 0}
-        <button type="button" class="clear" data-clear transition:fade={{ duration: reduced ? 0 : 140 }} onclick={clearSelection}>Clear</button>
+        <button type="button" class="clear" data-clear in:arrive={{ from: { opacity: 0 }, spring: "state" }} out:leave={{ to: { opacity: 0 } }} onclick={clearSelection}>Clear</button>
       {/if}
     </div>
     {/if}
@@ -705,7 +689,7 @@
     background: var(--text-strong);
     opacity: 0;
     transform: scale(0.6);
-    transition: opacity var(--motion-fast) linear, transform 180ms cubic-bezier(0.16, 1.4, 0.3, 1);
+    transition: opacity var(--motion-fast) linear, transform var(--spring-state-duration) var(--spring-ease);
   }
   .box[data-on] .fill { opacity: 1; transform: scale(1); }
   .glyph {
@@ -795,7 +779,7 @@
     transition:
       opacity var(--motion-base) var(--motion-ease),
       filter var(--motion-base) var(--motion-ease),
-      transform 280ms cubic-bezier(0.16, 1.4, 0.3, 1);
+      transform var(--spring-move-duration) var(--spring-ease);
   }
   th[aria-sort="ascending"] .sort-arrow {
     opacity: 1;

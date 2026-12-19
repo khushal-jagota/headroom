@@ -4,6 +4,7 @@
   import { SERVER_MOVE_DEFAULT_PORT } from "../../lib/machines/config";
   import type { Machine, ServerMoveRequest, ServerMoveView } from "../../lib/machines/contracts";
   import Button from "../Button.svelte";
+  import { closeDialog, openDialog as bringIn, POP_AWAY } from "../../lib/motion/presence";
 
   /* The "are you sure" step before the server moves to another machine. It stays open while
      the server answers, and a refusal shows the server's own sentence here. */
@@ -18,7 +19,7 @@
 
   export async function openDialog(machine: Machine): Promise<void> {
     target = machine; serverUrl = ""; port = SERVER_MOVE_DEFAULT_PORT; error = null;
-    if (!dialog?.open) dialog?.showModal();
+    if (dialog) bringIn(dialog, { away: POP_AWAY });
     await tick();
     addressField?.focus();
   }
@@ -29,12 +30,13 @@
     const body: ServerMoveRequest = { server_url: serverUrl.trim(), port };
     try {
       await mutateJson<ServerMoveView>(`/api/machines/${encodeURIComponent(target.machine_id)}/move`, { method: "POST", body });
-      dialog?.close();
+      if (dialog) void closeDialog(dialog, { away: POP_AWAY });
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "The server did not start the move.";
     } finally { sending = false; }
   }
-  function cancel(event: Event) { if (sending) event.preventDefault(); }
+  function cancel(event: Event) { event.preventDefault(); if (!sending) dismiss(); }
+  function dismiss() { if (dialog) void closeDialog(dialog, { away: POP_AWAY }); }
 </script>
 
 <dialog bind:this={dialog} aria-labelledby={id} oncancel={cancel} data-server-move-dialog>
@@ -50,7 +52,7 @@
     </label>
     {#if error}<p role="alert">{error}</p>{/if}
     <footer>
-      <Button variant="ghost" disabled={sending} onclick={() => dialog?.close()}>Not now</Button>
+      <Button variant="ghost" disabled={sending} onclick={dismiss}>Not now</Button>
       <Button type="submit" variant="primary" disabled={sending || !serverUrl.trim() || port === null}>{sending ? "Moving…" : "Move the server"}</Button>
     </footer>
   </form>
@@ -58,7 +60,6 @@
 
 <style>
   dialog { width: min(460px, calc(100% - var(--space-5))); margin: auto; padding: 0; border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-default); box-shadow: var(--shadow-float); }
-  dialog[open] { animation: dialog-in var(--motion-slow) var(--motion-ease); }
   dialog::backdrop { background: var(--scrim); }
   .dlg { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
   h2 { font-size: var(--type-page-section); font-weight: var(--weight-title); color: var(--text-strong); margin: 0; overflow-wrap: anywhere; }
@@ -68,6 +69,4 @@
   .input { width: 100%; min-height: 32px; padding: 0 var(--space-2); border: var(--border-hairline) solid var(--border-input); border-radius: var(--radius-md); background: var(--surface-input); color: var(--tone-primary); font: inherit; font-size: var(--type-row); }
   .input::placeholder { color: var(--tone-faint); font-style: italic; }
   footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
-  @keyframes dialog-in { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
 </style>

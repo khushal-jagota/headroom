@@ -36,26 +36,24 @@
 .page-list .page-line:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
 .page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold); }
 .page-list .list-card.open { background:var(--cv-well); }
-/* An open card's header keeps the hover look that opened it: the hover layer over the card's own fill. */
-.page-list .list-card.open .page-line[aria-expanded=true] { background-color:transparent; background-image:var(--interaction-hover); color:var(--cv-t2); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
-.page-list .page-fold {
-  display:grid;
-  grid-template-rows:0fr;
-  opacity:0;
-  visibility:hidden;
-  transition:grid-template-rows var(--list-fold),opacity var(--cv-dur-base) var(--cv-ease-out),visibility 0s linear var(--cv-dur-expand);
-}
-.page-list .page-fold.open { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s; }
-.page-list .page-fold > div { min-height:0; min-width:0; overflow:hidden; }
+/* The motion engine owns the fold: its height and its fade move on the move spring
+   (lib/motion/fold.ts). A closed fold is held at no height. */
+.page-list .page-fold { overflow:hidden; }
+.page-list .page-fold > div { min-width:0; }
+/* A fold opens to its content and follows it as it arrives. A loading placeholder inside it
+   reserves no height, so the fold only grows and never opens past content that is shorter. */
+.page-list .page-fold .skeleton-region[data-active] { min-height:0; }
 @supports (text-box:trim-both cap alphabetic) {
   .page-list { --section-pad:var(--cv-s4); }
   .page-list .list-card .page-name, .page-list .list-card .page-meta { text-box:trim-both cap alphabetic; }
   .page-list .list-card .page-slot { height:0; align-content:center; }
 }
+/* A row that opens a card or a folder is a disclosure row: app.css lights it. */
 @media (hover:hover) {
-  .page-list .page-line:hover { background-color:var(--cv-well); color:var(--cv-t2); }
-  .page-list .list-card .page-line:hover { background-image:var(--interaction-hover); }
+  .page-list .page-line:hover { color:var(--cv-t2); }
+  .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); }
+  .page-list .list-card .page-line:not(.disclosure-row):hover { background-image:var(--interaction-hover); }
 }
 @media (max-width:720px) {
   .page-list { --list-pad:var(--cv-s3); }
@@ -63,7 +61,7 @@
 }
 @media (max-width:359px) { .page-list { --list-pad:var(--cv-s2); } }
 @media (prefers-reduced-motion:reduce) {
-  .page-list .list-card, .page-list .page-line, .page-list .page-fold { transition:none; }
+  .page-list .list-card, .page-list .page-line { transition:none; }
 }
 .page-list .list-card :is(.proposal-prose, .ticket-field-value) .markdown {
   font:var(--cv-weight-body) var(--cv-type-prose)/var(--leading-body) var(--cv-font);

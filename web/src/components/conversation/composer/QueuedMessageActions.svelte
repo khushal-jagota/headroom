@@ -195,7 +195,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: none;
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }

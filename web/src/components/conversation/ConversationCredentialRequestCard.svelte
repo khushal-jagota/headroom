@@ -3,6 +3,7 @@
   import type { CredentialRequestRowBody } from '../../lib/conversation/view/contracts';
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, CredentialRequestDraft, pastedKeyNote, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { CredentialRequestWireError, mutateCredentialRequest } from '../../lib/conversation/wire';
+  import ConversationNote from "./items/ConversationNote.svelte";
   import ItemIcon from './items/ItemIcon.svelte';
   import ItemRing from './items/ItemRing.svelte';
 
@@ -193,14 +194,15 @@
     {#if draft.error}<p class="k-error k-after" role="alert">{draft.error}</p>{/if}
   {:else if readOnly}
     <div class="k-row is-still" data-credential-record="">{@render sentence(true, 'Needs a key', `${current.provider} API key`)}</div>
+    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
   {:else}
-    <button type="button" class="k-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
+    <button type="button" class="k-row disclosure-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
       {@render sentence(true, 'Needs a key', replacement ? `Replace the ${current.provider} API key` : `${current.provider} API key`)}
     </button>
+    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
     <div id={`${uid}-card`} class="k-details" inert={!cardOpen}><div class="k-details-inner">
     <form class="k-body" autocomplete="off" aria-labelledby={`${uid}-label`} aria-describedby={draft.error && !draft.invalid ? `${uid}-error` : undefined}
       onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      {#if current.use}<p class="k-words">{current.use}</p>{/if}
       <!-- Each field says what it is: the name the key is saved under (in the mono of a
            variable, editable unless it replaces one) and the secret itself. -->
       <div class="k-field">
@@ -258,11 +260,9 @@
   /* The row: 32 tall, one sentence. */
   .k-row{display:flex;align-items:center;gap:var(--cv-s2);box-sizing:border-box;width:calc(100% + var(--cv-s4));min-width:0;height:32px;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border:0;border-radius:var(--cv-r-md);background:transparent;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);text-align:start;cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}
   .k-row.is-still{cursor:default}
-  button.k-row:hover{background:var(--cv-control)}
   .k-row:focus-visible{outline:var(--cv-focus-width) solid var(--cv-accent);outline-offset:calc(var(--cv-focus-width) * -1)}
   .k-row:focus:not(:focus-visible){outline:none}
   .key-request.is-open>.k-row{border-radius:var(--cv-r-lg) var(--cv-r-lg) var(--cv-r-md) var(--cv-r-md);padding-right:40px}
-  .key-request.is-open>.k-row:not(:hover){background:transparent}
   .k-icon-slot{flex:none;display:flex;width:var(--cv-mark-slot);height:var(--cv-mark-slot);color:var(--cv-t3)}
   .k-row-label{flex:none;white-space:nowrap;color:var(--cv-narration-ink)}
   /* What needs the person stays in the accent, hovered or not. */
@@ -277,15 +277,13 @@
 
   .k-body{display:flex;flex-direction:column;gap:var(--cv-s3);margin:0;padding:var(--cv-s4) var(--cv-s4) var(--cv-s4) var(--cv-s5);min-width:0}
   .k-body p{margin:0}
-  .k-body>.k-words:first-child{margin-top:-5px}
-  .k-words{color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font)}
   .k-field{display:flex;flex-direction:column;gap:6px;min-width:0}
   .k-label{color:var(--cv-t2);font:var(--cv-weight-label) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font)}
   .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-canvas);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}
   .k-input:focus-within{box-shadow:inset 0 0 0 1px var(--cv-accent-line)}
   .k-input input{all:unset;flex:1;min-width:0;height:100%;color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   /* The design's placeholder grey: the pane's placeholder token is lighter than drawn. */
-  .k-input input::placeholder{color:#6a6a6a;font-family:var(--cv-font)}
+  .k-input input::placeholder{color:var(--cv-disabled-ink);font-family:var(--cv-font)}
   .k-input input:disabled{opacity:.6}
   .k-fixed-name{align-self:flex-start;padding:2px var(--cv-s2);border-radius:var(--cv-r-sm);background:var(--cv-control);color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   .k-reveal{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--cv-r-sm);background:transparent;color:var(--cv-t3);cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}

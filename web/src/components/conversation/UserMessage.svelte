@@ -5,7 +5,6 @@
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
   import ConversationItem from './items/ConversationItem.svelte';
   import AgentMessageItem from './items/AgentMessageItem.svelte';
-  import MessageWords from './items/MessageWords.svelte';
   import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
   import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
@@ -32,9 +31,8 @@
   // The record names the person as the sender when it was them: that is their bubble, under any label.
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
   // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
-  // ("Message received · from <name>"). Each is one item that opens to the message.
+  // ("Message received · from <name>"). Both show their text below the label.
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
-  let panelsMessageOpen = $state(false);
   const content = $derived(row?.content ?? local?.content ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
@@ -65,9 +63,6 @@
   const drawnLocally = (index: number) => drawsLocalMedia && localMedia[index] !== null && localMedia[index] !== undefined;
   const uploadLines = $derived((upload?.files ?? []).filter((file, index) => !drawnLocally(index) || file.failed));
   const pendingNames = $derived((!row && !held && !upload ? local?.attachmentNames ?? [] : []).filter((_name, index) => !drawnLocally(index)));
-  /** A message from Panels as one plain line of text (Markdown marks dropped), for its preview. */
-  const systemText = $derived(content.flatMap(piece => piece.piece === 'text' ? [piece.text] : []).join(' ')
-    .replace(/`([^`]*)`/g, '$1').replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/\s+/g, ' ').trim());
   // A message turned away for a reason sending it again can get past offers Resend, on the
   // message itself and at rest, not on hover: it is the next step its status line names.
   // Once it has gone out again the button goes, so one press is one more message.
@@ -214,7 +209,7 @@
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
-{#snippet panelsMessageWords()}<MessageWords {content} {conversationId} />{/snippet}
+{#snippet panelsMessageWords()}<MessagePieces {content} {conversationId} />{/snippet}
 {#snippet bubbleFooter()}
   {#each uploadLines as file}
     <div class="c2-outgoing-attachment">
@@ -232,8 +227,7 @@
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
-    <ConversationItem icon="panels" label="Panels system" preview={systemText} open={panelsMessageOpen}
-      onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} details={panelsMessageWords} data-conversation-message-from="panels"/>
+    <ConversationItem icon="panels" label="Panels system" note={panelsMessageWords} data-conversation-message-from="panels"/>
   {:else if label !== null}
     <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
       failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>

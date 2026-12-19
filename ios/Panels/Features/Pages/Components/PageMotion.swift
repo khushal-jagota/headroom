@@ -14,7 +14,7 @@ struct PageCounter: View {
         let formatted = PageChartPresentation.format(block, value)
         Text(formatted).font(.system(size: font, weight: .medium)).monospacedDigit().lineLimit(1)
             .contentTransition(reduceMotion ? .identity : .numericText(value: value ?? 0))
-            .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: formatted)
+            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: formatted)
             .foregroundStyle(PanelsTheme.strong)
             .accessibilityHidden(true)
             .overlay {
@@ -25,7 +25,7 @@ struct PageCounter: View {
 }
 
 /// The web's range control: one highlight that slides between equal segments on the
-/// snappy spring (Motion's shared `layoutId`), with no press dimming.
+/// state spring, with no press dimming.
 struct PageRangeSwitch: View {
     let choices: [(String, String)]
     @Binding var selection: String
@@ -48,7 +48,7 @@ struct PageRangeSwitch: View {
                     .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: CGFloat(index) * (width + 2))
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: index)
+                    .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: index)
             }
         }
         .padding(4).background(PanelsTheme.PageKit.range, in: RoundedRectangle(cornerRadius: 16))

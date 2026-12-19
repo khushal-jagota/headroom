@@ -1,8 +1,12 @@
-import { RAIL_MOTION } from '../workspaceRailMotion';
+import { move as moveOnSpring, release } from '../motion/engine';
+import { springProgress } from '../motion/springs';
 
-export const CONVERSATION_MOVE_MS = 240;
-export const CONVERSATION_CARD_MS = 260;
-type Move = { position: boolean; start: number; duration: number; apply: (fraction: number) => void; done?: () => void; finish: (completed: boolean) => void };
+/** The conversation's moves (its height, the reader's place, the dock) run on the move spring.
+ *  They write layout and scroll each frame, so they run here, on one frame loop per pane, and
+ *  hand `apply` the spring's progress rather than the time. */
+const MOVE = springProgress('move');
+export const CONVERSATION_MOVE_MS = MOVE.duration;
+type Move = { position: boolean; start: number; duration: number; progress: (fraction: number) => number; apply: (fraction: number) => void; done?: () => void; finish: (completed: boolean) => void };
 const surfaces = new WeakMap<HTMLElement, ReturnType<typeof createSurfaceMotion>>();
 
 /** Size writes and the reader's position share one frame, in that order. */
@@ -17,7 +21,7 @@ function createSurfaceMotion(pane: HTMLElement) {
     for (const [key, move] of [...moves].sort((a, b) => Number(a[1].position) - Number(b[1].position))) {
       if (moves.get(key) !== move) continue;
       const fraction = Math.min(1, Math.max(0, (now - move.start) / move.duration));
-      move.apply(fraction);
+      move.apply(move.progress(fraction));
       if (fraction === 1 && moves.get(key) === move) { moves.delete(key); move.done?.(); move.finish(true); }
     }
     mark();
@@ -25,14 +29,18 @@ function createSurfaceMotion(pane: HTMLElement) {
     if (moves.size) frame = requestAnimationFrame(step);
   }
   return {
-    /** `start` may lie in the past: a move that continues another keeps its clock. */
-    move(key: object, apply: (fraction: number) => void, duration = CONVERSATION_MOVE_MS, done?: () => void, position = false, start = performance.now()) {
+    /** `start` may lie in the past: a move that continues another keeps its clock. A `steady`
+     *  duration is not a move but a follow (the reader's place keeping up with a reply, line by
+     *  line): it runs at one speed, so lines that follow each other join without a pause. */
+    move(key: object, apply: (fraction: number) => void, steady?: number, done?: () => void, position = false, start = performance.now()) {
+      const duration = steady ?? MOVE.duration;
+      const progress = steady === undefined ? MOVE.easing : (fraction: number) => fraction;
       moves.get(key)?.finish(false);
       moves.delete(key);
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         apply(1); for (const follow of followers) follow([key]); done?.(); return Promise.resolve(true);
       }
-      const result = new Promise<boolean>(finish => moves.set(key, { position, start, duration, apply, done, finish }));
+      const result = new Promise<boolean>(finish => moves.set(key, { position, start, duration, progress, apply, done, finish }));
       mark();
       apply(0);
       if (!frame) frame = requestAnimationFrame(step);
@@ -86,20 +94,16 @@ function restoreExitOpacity(element: HTMLElement): void {
 export async function fadeConversationExit(element: HTMLElement | null, signal?: AbortSignal): Promise<void> {
   if (!element || signal?.aborted || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   restoreExitOpacity(element);
-  const animation = element.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: RAIL_MOTION.exit, easing: RAIL_MOTION.leave, fill: 'forwards'
-  });
-  const abort = () => { animation.cancel(); restoreExitOpacity(element); };
+  const fade = moveOnSpring(element, { opacity: 0 }, 'state', { from: { opacity: 1 }, hold: true });
+  const abort = () => { release(element); restoreExitOpacity(element); };
   exitOpacity.set(element, {
     value: element.style.getPropertyValue('opacity'), priority: element.style.getPropertyPriority('opacity'),
     release: () => signal?.removeEventListener('abort', abort)
   });
   signal?.addEventListener('abort', abort, { once: true });
-  try {
-    await animation.finished;
-    if (!signal?.aborted) element.style.opacity = '0';
-  } catch { restoreExitOpacity(element); }
-  finally { animation.cancel(); }
+  await fade.finished;
+  if (!signal?.aborted) element.style.opacity = '0';
+  release(element);
 }
 
 /** Close the row only after its ink leaves. The negative margin consumes its flex gap. */

@@ -1,13 +1,19 @@
 import SwiftUI
 import UIKit
 
+/// Inline notes use the same inset as decision notes.
+extension View {
+    func conversationNote() -> some View {
+        padding(.leading, 24).padding(.bottom, 8)
+    }
+}
+
 /// One conversation item: a row that reads as one sentence, icon · label · preview, and,
 /// when it has more to say, the card it opens into (items/ConversationItem.svelte).
 ///
 /// The label is narration ink and the preview system ink, both regular weight. While the
-/// thing runs or waits, the ring takes the icon's slot. An open row and its details are one
-/// card on the well; the row keeps its place and the details grow with a height animation.
-/// The copy button stands at the open row's end, only while the card is open.
+/// thing runs or waits, the ring takes the icon's slot. The row keeps its background
+/// as the details expand on a separate card below it.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
     var turning = true
@@ -19,6 +25,7 @@ struct ConversationItemRow<Details: View>: View {
     var copyText: (() -> String)? = nil
     /// Where a row that goes somewhere goes (a Ticket the agent created).
     var link: AppRoute? = nil
+    var note: String? = nil
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
@@ -32,32 +39,33 @@ struct ConversationItemRow<Details: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             row
+            if let note, !note.isEmpty { Text(note).conversationNote() }
             if opens && (drawn || open) {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: isOpen ? nil : 0, alignment: .top)
                     .clipped()
+                    .conversationDetailCard(nested: nested)
                     .opacity(isOpen ? 1 : 0)
                     .accessibilityHidden(!isOpen)
             }
         }
         .padding(.horizontal, nested ? 0 : 8)
-        .background(isOpen ? (nested ? PanelsTheme.Item.control : PanelsTheme.Item.well) : .clear,
-                    in: RoundedRectangle(cornerRadius: nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
-            if isOpen, let copyText { copyButton(copyText) }
+            if !opens || isOpen, let copyText { copyButton(copyText) }
         }
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, isOpen && !nested ? 4 : 0)
-        .animation(reduceMotion ? nil : PanelsTheme.Item.expand, value: isOpen)
-        .onChange(of: open) { _, value in if value { drawn = true } }
-        // A closed card lets its details go once the close has played, so nothing inside keeps running.
-        .task(id: isOpen) {
-            guard !isOpen, drawn else { return }
-            if !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.Item.expandSeconds)) }
-            if !Task.isCancelled, !isOpen { drawn = false }
+        .transaction(value: isOpen) { transaction in
+            transaction.animation = reduceMotion ? nil : PanelsSpring.move.animation
+            if !isOpen, drawn {
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    if !open { drawn = false }
+                }
+            }
         }
+        .onChange(of: open) { _, value in if value { drawn = true } }
     }
 
     @ViewBuilder private var row: some View {
@@ -119,7 +127,7 @@ struct ConversationItemRow<Details: View>: View {
             Spacer(minLength: 0)
         }
         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
-        .padding(.trailing, isOpen && copyText != nil ? 32 : 0)
+        .padding(.trailing, (!opens || isOpen) && copyText != nil ? 32 : 0)
         .frame(minHeight: nested ? nestedHeight : rowHeight)
         .contentShape(Rectangle().inset(by: nested ? -8 : -6))
     }
@@ -147,10 +155,20 @@ struct ConversationItemRow<Details: View>: View {
     }
 }
 
+extension View {
+    func conversationDetailCard(nested: Bool = false) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius)
+                .fill(nested ? PanelsTheme.Item.control : PanelsTheme.Item.well)
+                .padding(.horizontal, nested ? 0 : -8)
+        }
+    }
+}
+
 extension ConversationItemRow where Details == EmptyView {
     /// A still row: nothing to open.
-    init(line: ConversationItemLine, turning: Bool = true, nested: Bool = false, link: AppRoute? = nil) {
-        self.init(line: line, turning: turning, nested: nested, opens: false, open: .constant(false), link: link) { EmptyView() }
+    init(line: ConversationItemLine, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
+        self.init(line: line, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
     }
 }
 

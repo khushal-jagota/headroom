@@ -26,12 +26,19 @@ async function setup() {
     ready_old: { ticket_status: 'empty', updated_at: 200 },
     ready_new: { blocked: undefined, ticket_status: 'empty', updated_at: 400 },
     backlog: { ticket_status: 'awaiting_approval', is_backlogged: true, updated_at: 500 },
-    done: { ticket_status: 'awaiting_approval', terminal: true, stage: 'done', updated_at: 600 },
+    done: {
+      ticket_status: 'awaiting_approval',
+      terminal: true,
+      stage: 'done',
+      created_at: 400,
+      updated_at: 800,
+    },
     both: {
       ticket_status: 'empty',
       stage: 'done',
       is_backlogged: true,
       terminal: true,
+      created_at: 450,
       updated_at: 700,
     },
   };
@@ -60,6 +67,11 @@ async function setup() {
       ]),
     );
   }
+  // The earlier completion got a later edit. Neither creation nor update order is correct.
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET done_at=500 WHERE id=?', [ids.done!]);
+    tx.run('UPDATE tickets SET done_at=550 WHERE id=?', [ids.both!]);
+  });
   const app = Fastify();
   installCompatibility(app);
   const config = loadConfig(undefined, {
@@ -154,7 +166,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
 });
 
 // Distinct risk: the installed iPhone app cannot change with the server. Its three exact list
-// requests must keep their old filtering and created_at order. The phone reads the same lists as
+// requests must keep their filters and use completion order only for Done. The phone reads the same lists as
 // versioned resources, so a provider that filters or annotates differently shows other Tickets.
 test('the iPhone and older CLI list requests without scope or needs keep the flag behaviour', async () => {
   const f = await setup();
@@ -173,10 +185,9 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     expect(f.names(await f.get(`${base}&is_backlogged=true&${holder}`))).toEqual([
       'backlog:backlog',
     ]);
-    expect(f.names(await f.get(`${base}&include_terminal=true&stage=done&${holder}`))).toEqual([
-      'done:done',
-      'both:done',
-    ]);
+    const done = await f.get(`${base}&include_terminal=true&stage=done&${holder}`);
+    expect(f.names(done)).toEqual(['both:done', 'done:done']);
+    expect(done.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([550, 500]);
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
       'approve:owner_approval',

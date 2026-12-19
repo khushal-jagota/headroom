@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { conversationMotion, fadeConversationExit, collapseConversationRow } from '../src/lib/conversation/surfaceMotion';
+import { conversationMotion, fadeConversationExit, collapseConversationRow, CONVERSATION_MOVE_MS } from '../src/lib/conversation/surfaceMotion';
 
 afterEach(() => vi.unstubAllGlobals());
 function rig(reduced = false) {
@@ -16,8 +16,8 @@ describe('conversation surface frame ownership', () => {
     const { motion, frame, frames } = rig();
     const order: string[] = [];
     const position = motion.move({}, t => order.push(`position:${t}`), 240, undefined, true);
-    const first = motion.move({}, t => order.push(`tray:${t}`));
-    const second = motion.move({}, t => order.push(`label:${t}`));
+    const first = motion.move({}, t => order.push(`tray:${t}`), 240);
+    const second = motion.move({}, t => order.push(`label:${t}`), 240);
     motion.following(() => order.push('scroll'));
     expect(frames).toHaveLength(1);
     order.length = 0;
@@ -35,7 +35,7 @@ describe('conversation surface frame ownership', () => {
     const old = motion.move(key, oldWrite);
     const replacement = motion.move(key, () => undefined);
     expect(await old).toBe(false);
-    frame(240);
+    frame(CONVERSATION_MOVE_MS);
     expect(oldWrite).toHaveBeenCalledTimes(1);
     expect(await replacement).toBe(true);
     const cancelled = motion.move(key, () => undefined);
@@ -101,7 +101,9 @@ it('cancels collapse immediately and restores opacity from before its completed 
   expect(style.opacity).toBe('0');
   const collapsing = collapseConversationRow(node, abort.signal);
   frame(120);
-  expect(style.height).toBe('50px');
+  // Part way along the move spring.
+  expect(parseFloat(style.height)).toBeGreaterThan(0);
+  expect(parseFloat(style.height)).toBeLessThan(100);
   abort.abort();
   expect(style.cssText).toBe('color: red');
   expect(style.opacity).toBe('.6');

@@ -26,7 +26,7 @@ struct OrchestratorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager")
+                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
                     }
@@ -75,11 +75,18 @@ struct OrchestratorView: View {
 /// working and unread.
 struct AgentPageTitle: View {
     let title: String
+    /// Whose avatar leads the title. It opens the avatar editor.
+    let owner: AvatarOwner
     var body: some View {
-        PanelsSelectableText(title, font: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold), color: UIColor(PanelsTheme.strong))
-            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .conversationAccessibility(label: title, signal: nil)
+        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold)
+        HStack(alignment: .top, spacing: 10) {
+            // The avatar centres on the title's first line.
+            AvatarTitleTrigger(owner: owner, name: title).offset(y: (font.lineHeight - 40) / 2)
+            PanelsSelectableText(title, font: font, color: UIColor(PanelsTheme.strong))
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .conversationAccessibility(label: title, signal: nil)
+        }
     }
 }
 

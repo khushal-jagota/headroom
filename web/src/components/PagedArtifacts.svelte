@@ -109,7 +109,7 @@
       </div>
     {:else if item.directory}
       {@const expanded = openFolders.has(item.directory)}
-      <button class="page-line folder" type="button" aria-expanded={expanded}
+      <button class="page-line folder disclosure-row" type="button" aria-expanded={expanded}
         data-artifact-folder={item.path} onclick={() => toggleFolder(item.directory!)}>
         <PageIcon name={expanded ? "folderOpen" : "folder"} />
         <span class="page-name">{item.path.split("/").at(-1)}</span><span class="page-meta">{item.child_count}</span>
@@ -121,7 +121,7 @@
       {@const expanded = preview === item.key}
       {@const ext = item.kind === "file" ? "" : "." + item.kind}
       <div class="file-row" class:expanded>
-        <button type="button" class="page-line file" data-artifact-chip={item.path}
+        <button type="button" class="page-line file disclosure-row" data-artifact-chip={item.path}
           aria-expanded={expanded} aria-label={item.label + ext}
           onclick={() => preview = expanded ? null : item.key}>
           <PageIcon name={item.kind === 'html' ? 'html' : item.kind === 'csv' ? 'csv' : 'file'} />
@@ -168,7 +168,7 @@
   .file:focus-visible .eye { opacity:1; }
   @media (hover:hover) { .file:hover .eye { opacity:1; } }
   .file-row.expanded { display:flex; background:var(--cv-well); border-radius:var(--cv-r-lg); }
-  .file[aria-expanded=true] { color:var(--cv-t2); padding-right:0; flex:1; }
+  .file[aria-expanded=true] { padding-right:0; flex:1; }
   .viewer {
     display:grid; align-items:center; padding-inline:var(--cv-s2) var(--list-pad);
     color:var(--cv-system-ink); border-radius:var(--cv-r-lg);

@@ -142,13 +142,6 @@
     if (openItems.has(key)) openItems.delete(key);
     else openItems.add(key);
   }
-  function oneLine(text: string): string {
-    return text.replace(/\s+/g, " ").trim();
-  }
-  /** Whether a line's preview, cut at its width, could leave words out. */
-  function saysMoreThanItsLine(text: string): boolean {
-    return text.includes("\n") || text.length > 72;
-  }
   /** How a background task ended, when that is not the ordinary end. */
   function taskEnding(taskStatus: string | null): string | null {
     if (taskStatus === "timed_out") return "Timed out";
@@ -220,20 +213,11 @@
            mentioning it would read as an agent that forgot. -->
       <SystemLine mark="compact" role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "safety_check_refused"}
-      {@const reason = item.row.reason}
-      {@const key = item.key}
       <ConversationItem icon="shield-x" label="Safety check blocked" preview={item.row.toolName} previewLiteral
-        open={openItems.has(key)} onToggle={() => toggleItem(key)}
-        detailsWords={reason ?? undefined} data-conversation-row="safety_check_refused"/>
+        note={item.row.reason} data-conversation-row="safety_check_refused"/>
     {:else if item.row.kind === "system_notice"}
-      <!-- What the model's side said about itself (a rate limit, a retry). A long one opens
-           onto the whole of it. -->
       {@const text = item.row.noticeText}
-      {@const key = item.key}
-      <ConversationItem icon="model" label="Model" preview={oneLine(text)}
-        open={openItems.has(key)} onToggle={() => toggleItem(key)}
-        detailsWords={saysMoreThanItsLine(text) ? text : undefined} copyText={saysMoreThanItsLine(text) ? () => text : undefined}
-        data-conversation-row="system_notice"/>
+      <ConversationItem icon="model" label="Model" note={text} copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}

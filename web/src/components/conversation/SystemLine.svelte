@@ -96,7 +96,7 @@
     height: 12px;
     border-radius: var(--cv-r-pill);
     border: 2px solid var(--cv-spinner-track);
-    border-top-color: #d9d9d9;
+    border-top-color: var(--cv-t2);
     transform: rotate(35deg);
   }
   .cv-system-line-spinner.is-turning { animation: panels-spin var(--motion-loop-spin) linear infinite; }

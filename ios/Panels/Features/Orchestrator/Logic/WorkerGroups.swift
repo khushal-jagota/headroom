@@ -11,6 +11,7 @@ protocol GroupedWorker: Identifiable where ID == String {
     /// Where the server placed the Ticket.
     var group: String? { get }
     var awaitingApproval: Bool { get }
+    var awaitingAgentApproval: Bool { get }
     var awaitingAnswer: Bool { get }
     var assigned: Bool { get }
     var agentState: String { get }
@@ -62,5 +63,33 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
             let order = $0.title.localizedCaseInsensitiveCompare($1.title)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+    }
+}
+
+/// Matches web/src/lib/railMark.ts. A hidden spinner still takes priority over agent approval.
+enum TicketRowMark: String {
+    case message = "Unread message"
+    case review = "Needs your approval"
+    case answer = "Needs your answer"
+    case paired = "Paired"
+    case errored = "Errored"
+    case agentReview = "Awaiting an agent's approval"
+    case working = "Working"
+    case settingUp = "Setting up"
+
+    static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?) -> Self? {
+        if ticket.conversationSignal?.messageForOwner == true { return .message }
+        if ticket.awaitingApproval { return .review }
+        switch ticket.group {
+        case "awaiting_answer": return .answer
+        case "assigned": return .paired
+        case "errored": return .errored
+        default: break
+        }
+        let working = ticket.stage != "done" && ticket.conversationSignal?.working == true
+        if ticket.awaitingAgentApproval && !working { return .agentReview }
+        guard ticket.stage != "done", !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
+        if working { return .working }
+        return ticket.agentState == "setting_up" ? .settingUp : nil
     }
 }

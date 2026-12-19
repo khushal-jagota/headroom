@@ -73,7 +73,7 @@
 <div class="c2-status" bind:this={root} data-conversation-status-tone={status.tone} {...attributes}>
   {#if status.detail}
     <div class="c2-failed" class:is-open={detailsOpen}>
-      <button type="button" class="c2-failed-line" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>
+      <button type="button" class="c2-failed-line disclosure-row" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>
         <span class="c2-failed-mark" aria-hidden="true"><span class="c2-failed-dot"></span></span><span class="c2-failed-words">{@render failedWords()}</span>
       </button>
       <div id={detailsId} class="c2-failed-details" role="region" aria-label="What the backend said" inert={!detailsOpen}>
@@ -134,10 +134,9 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-failed-line:hover { background: var(--cv-control); color: var(--cv-t2); }
+  .c2-failed-line:is(:hover, :focus-visible) { color: var(--cv-t2); }
   .c2-failed-line:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-failed.is-open > .c2-failed-line { border-radius: var(--cv-r-lg) var(--cv-r-lg) var(--cv-r-md) var(--cv-r-md); padding-right: 40px; }
-  .c2-failed.is-open > .c2-failed-line:not(:hover) { background: transparent; }
   .c2-failed-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c2-failed-mark { flex: none; display: grid; place-items: center; width: var(--cv-mark-slot); height: var(--cv-mark-slot); }
   .c2-failed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cv-failure-ink); }
@@ -202,7 +201,7 @@
     font-weight: var(--cv-weight-label);
     cursor: pointer;
   }
-  .c2-failed-next button:hover { background: rgb(255 255 255 / 8%); color: var(--cv-hover-ink); }
+  .c2-failed-next button:hover { background: rgb(var(--lift-rgb) / 8%); color: var(--cv-hover-ink); }
   .c2-failed-next button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed, .c2-failed-line, .c2-failed-details, .c2-failed.is-open > .c2-failed-details, .c2-failed-copy { transition: none; }

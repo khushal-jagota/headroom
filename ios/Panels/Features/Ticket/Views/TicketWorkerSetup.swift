@@ -10,9 +10,15 @@ struct TicketWorkerSetup: View {
     @State private var model: String
     @State private var effort: String
     @State private var action = SheetAction()
+    @State private var loaded = false
     @State private var loadError: String?
     private var selected: TicketBackend? { backends.first { $0.id == backend } }
     private var efforts: [String] { selected?.availableModels.first { $0.id == model }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+
+    private var canSave: Bool {
+        guard let selected else { return false }
+        return model.isEmpty || selected.availableModels.contains { $0.enabled && $0.id == model }
+    }
 
     init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
         self.ticket = ticket; self.refresh = refresh
@@ -21,7 +27,7 @@ struct TicketWorkerSetup: View {
         _effort = State(initialValue: ticket.employeeLaunchReasoningEffort ?? "")
     }
     var body: some View {
-        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: !backends.isEmpty, action: action, confirm: {
+        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, action: action, confirm: {
             Task {
                 if await action.run({
                     try await store.client.setTicketWorkerConfiguration(ticket.id, backend: backend, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)
@@ -30,13 +36,21 @@ struct TicketWorkerSetup: View {
             }
         }) {
             TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
-            if backends.isEmpty && loadError == nil { RingSpinner("Loading models…") }
-            Picker("Backend", selection: $backend) {
-                ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id).disabled(!item.installed) }
+            if !loaded && loadError == nil { RingSpinner("Loading models…") }
+            if loaded && selected == nil {
+                Text("\(store.backendLabel(backend)) is unavailable on this machine.")
             }
-            Picker("Model", selection: $model) {
-                Text("Backend default").tag("")
-                ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+            if !backends.isEmpty {
+                Picker("Backend", selection: $backend) {
+                    if selected == nil { Text("Choose an agent").tag(backend) }
+                    ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id) }
+                }
+            }
+            if selected != nil {
+                Picker("Model", selection: $model) {
+                    Text("Backend default").tag("")
+                    ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                }
             }
             if !efforts.isEmpty {
                 Picker("Reasoning", selection: $effort) {
@@ -47,7 +61,7 @@ struct TicketWorkerSetup: View {
             if let loadError { Text(loadError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
             .task {
-                do { let catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id)); backends = catalog.backends }
+                do { let catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id)); backends = catalog.pickerChoices(); loaded = true }
                 catch { loadError = error.localizedDescription }
             }
             .onChange(of: backend) { _, _ in model = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" }

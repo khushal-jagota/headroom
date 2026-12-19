@@ -88,8 +88,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     operation_id: submitted.postDataJSON().operation_id,
   }]);
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
-  // The answered row is "Question answered"; it opens onto the answers.
-  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
+  await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -99,8 +98,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await openConversationLayer(page);
   await chooseLens(page, 'full');
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
-  // The answered row is "Question answered"; it opens onto the answers.
-  await page.locator('[data-conversation-user-input-state="answered"] button[aria-expanded="false"]').click();
+  await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
