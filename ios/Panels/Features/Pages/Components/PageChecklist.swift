@@ -109,7 +109,7 @@ struct PageChecklist: View {
                     }.padding(.bottom, 16).transition(.opacity)
                 }
             }
-        }.padding(.horizontal, 8).background(current ? PanelsTheme.PageKit.raised.opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        }.padding(.horizontal, 8)
     }
     private func tick(_ item: PageJSON, done: Bool) {
         guard !preview, !session.busy else { return }
