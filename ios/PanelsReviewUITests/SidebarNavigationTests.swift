@@ -81,20 +81,33 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         capture(app, "sidebar-01-review-root")
 
-        // Cards: Chief first, active Managers with their headline tag, Settled collapsed, no ticket rows.
+        // Cards: Chief first, active Managers with just their names, Settled collapsed, no ticket rows.
         app.openSidebar()
-        let wren = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-manager-' AND label CONTAINS %@", "Wren release")).firstMatch
-        let science = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-manager-' AND label CONTAINS %@", "Science site")).firstMatch
+        let wren = app.buttons["sidebar-manager-wren"]
+        let science = app.buttons["sidebar-manager-science"]
         XCTAssertTrue(app.buttons["sidebar-chief"].waitForExistence(timeout: 8))
         XCTAssertTrue(wren.waitForExistence(timeout: 8)); XCTAssertTrue(science.exists)
-        XCTAssertTrue(wren.label.contains("Off track"), wren.label)
-        XCTAssertTrue(science.label.contains("On track"), science.label)
+        XCTAssertEqual(wren.label, "Wren release")
+        XCTAssertEqual(science.label, "Science site")
         XCTAssertLessThan(app.buttons["sidebar-chief"].frame.minY, wren.frame.minY, "Chief comes first")
         XCTAssertFalse(app.readableText("Choose the release notes").exists, "Cards carry no ticket rows")
         XCTAssertTrue(app.buttons["sidebar-settings"].exists)
         let reopen = app.buttons["Reopen Previous release"]
         XCTAssertFalse(reopen.exists, "Settled starts collapsed")
         capture(app, "sidebar-02-open")
+
+        // The hold and the horizontal pan both start on a button. Neither release opens its page.
+        wren.press(forDuration: 0.8)
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 3))
+        copy.tap()
+        XCTAssertTrue(wren.isHittable)
+        let start = science.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.07, thenDragTo: science.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)))
+        XCTAssertTrue(science.waitForNonExistence(timeout: 5))
+        app.openSidebar()
+        XCTAssertTrue(app.buttons["sidebar-review"].isSelected, "The drag opened a Manager")
+
         app.buttons["sidebar-settled"].tap()
         XCTAssertTrue(reopen.waitForExistence(timeout: 8))
         capture(app, "sidebar-03-settled-open")

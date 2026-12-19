@@ -32,7 +32,6 @@ enum PanelsTheme {
         static let secondary = Color(hex: 0xa7a7a7)
         static let tertiary = Color(hex: 0x8c8c8c)
         static let faint = Color(hex: 0x626262)
-        static let railTitle = Color(hex: 0xc2c2c2)
         static let railRow = Color(hex: 0x949494)
         static let border = Color.white.opacity(0.08)
         static let code = Color.white.opacity(0.03)
@@ -62,7 +61,7 @@ enum PanelsTheme {
             static let textInset: CGFloat = 10
             static let titleSize: CGFloat = 18
             static let titleLine: CGFloat = 24
-            static let hazeHeight: CGFloat = 70
+            static let pressWash = Color.white.opacity(0.06)
         }
     }
     /// The conversation items' values, from assets/tokens.css (the conversation pane's scope).

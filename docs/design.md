@@ -85,7 +85,7 @@ its age · Ask for a recap
 
 ## The iPhone Sidebar
 
-The iPhone has no tab bar. A slide-over Sidebar copies the web sidebar's cards and status marks, and keeps each Manager's project line and headline tag above its name: Chief, the active Managers, a collapsed Settled group, and Review and Settings at the bottom. Review is the root. The [iPhone guide](../ios/README.md#sidebar) describes the native behavior.
+Review is the iPhone root. The [Sidebar](../ios/README.md#sidebar) shows the Chief first, then active Managers in their saved order. Each card pairs a large portrait with the full name and reserves space on the right for conversation signals. Review, Settled, Usage and Settings stay at the bottom.
 
 ## The conversation is the strictest screen
 
