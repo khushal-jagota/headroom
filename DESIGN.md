@@ -140,13 +140,13 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
   off the top on the colour spring, never darker or brighter on the way. The first paint and
   reduced motion show at once.
-- **One pulse.** Review's seams and count and the Focus switch pulse; nothing else does. Each
+- **One pulse.** Only the seams in Review and the Focus switch pulse. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
   (600ms). Nothing writes its own timing.
 - **Reward on action.** In Review a card that lands after another card, after Approve or Skip,
   pulses the seams in its Manager’s or the Chief’s colour, from its deep step up to its rest step. The first card
   after the base page, or one reached from another page, only crossfades. The count of cards left
-  flashes in the Chief’s Light step and rests on Deep, even on another Manager’s card.
+  keeps the page color as it moves. An inner shadow and a fine lower highlight recess it behind all page content.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
   Each visit advances the square through five positions. Portraits cycle independently through active Managers in sidebar order.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.

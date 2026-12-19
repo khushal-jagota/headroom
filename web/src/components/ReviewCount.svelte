@@ -1,11 +1,9 @@
 <script lang="ts">
-  /** Review's count of the cards left in the pass, large and etched, top right. On each move the
-   *  new number lands with the next card in the Chief’s Light step, then rests on Deep, on the one
-   *  pulse (lib/stage/seams.ts). Hidden from assistive technology: the top line says the same. */
+  /** The count of cards left moves with the deck, behind the page content. */
   import { untrack } from "svelte";
   import { ARRIVAL_DELAY_MS, readDeckTokens } from "../lib/review/deckMotion";
   import { move } from "../lib/motion/engine";
-  import { PULSE_OUT_EASING, pulseTiming, reducedMotion } from "../lib/stage/seams";
+  import { reducedMotion } from "../lib/stage/seams";
 
   let { left, view }: {
     /** Cards left in this pass, the shown one included; null on the final page. */
@@ -39,15 +37,6 @@
     box.append(digit);
     if (!motion) return;
     move(digit, { x: 0, opacity: 1 }, "move", { from: { x: tokens.distance, opacity: 0 }, delay: ARRIVAL_DELAY_MS });
-    // Born in Light, held for the pulse's in and hold, then to rest over its out.
-    const timing = pulseTiming(box);
-    const flash = "var(--review-count-flash)";
-    const rest = "var(--review-count-rest)";
-    digit.animate([
-      { "--review-count-ink": flash },
-      { "--review-count-ink": flash, offset: (timing.in + timing.hold) / timing.total, easing: PULSE_OUT_EASING },
-      { "--review-count-ink": rest },
-    ], { duration: timing.total, delay: ARRIVAL_DELAY_MS, fill: "backwards" });
   }
 
   $effect(() => {
@@ -58,14 +47,21 @@
   });
 </script>
 
-<div class="review-count" aria-hidden="true" data-review-count bind:this={box}></div>
+<div class="review-count" aria-hidden="true" data-review-count bind:this={box}>
+  <!-- Subtract a soft, offset copy of the digits from their silhouette to shade the inside edge. -->
+  <svg width="0" height="0">
+    <filter id="review-count-inset" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" />
+      <feOffset dx="1" dy="3" result="soft" />
+      <feComposite in="SourceAlpha" in2="soft" operator="out" />
+      <feComposite in2="SourceGraphic" operator="over" />
+    </filter>
+  </svg>
+</div>
 
 <style>
-  /* --review-count-ink is registered in tokens.css, so the flash eases from Light to Deep. */
-  .review-count { position:absolute; right:22px; top:58px; width:72px; height:104px; pointer-events:none; }
-  /* Heavy condensed digits with a fine hatch cut into their ink. */
-  .review-count :global(.review-count-digit) { --review-count-ink:var(--review-count-rest); position:absolute; right:0; top:-20px; line-height:1;
+  .review-count { position:absolute; z-index:-1; right:22px; top:58px; width:72px; height:104px; pointer-events:none; }
+  .review-count :global(.review-count-digit) { position:absolute; right:0; top:-20px; line-height:1;
     font-family:"Archivo Folio", var(--font-ui); font-weight:900; font-size:132px; letter-spacing:-.02em; font-variant-numeric:tabular-nums;
-    background-color:var(--review-count-ink); background-image:repeating-linear-gradient(-58deg, rgb(0 0 0 / 0) 0 3px, rgb(0 0 0 / .5) 3px 4.5px);
-    -webkit-background-clip:text; background-clip:text; color:transparent; }
+    color:var(--surface-1); filter:url(#review-count-inset) drop-shadow(var(--review-count-edge)); }
 </style>

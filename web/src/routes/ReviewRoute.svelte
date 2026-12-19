@@ -20,7 +20,7 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { colourStep, reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
+  import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -409,8 +409,6 @@
   const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const avatars = createQuery(() => queries.avatars());
-  const reviewColour = $derived(seamColourOf(null, avatars.data));
-  const light = $derived(reviewColour && colourStep(reviewColour, "light"));
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
@@ -599,9 +597,7 @@
 {/each}
 
 <div class="review-root" data-review-root>
-  <div class="review-character" aria-hidden="true"
-    style:--review-count-flash={light}
-    style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>
+  <div class="review-character" aria-hidden="true">
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
     {#each squareVisits as visit (visit)}
       <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
@@ -686,6 +682,8 @@
      no room for it. */
   .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
   @media (max-width:720px) { .review-character { display:none; } }
+  /* Put the usual card wash over a solid page color so the count cannot show through the card. */
+  .review-screen { --page-card-fill:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
   .review-layer { position:absolute; inset:0; z-index:1; }
