@@ -375,13 +375,37 @@ extension EnvironmentValues {
     override func copy(_ sender: Any?) { UIPasteboard.general.string = menuText }
 }
 
+/// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
+/// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
+private struct CardHold: UIGestureRecognizerRepresentable {
+    let present: () -> Void
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let hold = UILongPressGestureRecognizer()
+        hold.delegate = context.coordinator
+        return hold
+    }
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.state == .began { present() }
+    }
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 private struct SystemCopyText: ViewModifier {
     let text: String
     var tookPress: Binding<Bool>? = nil
+    var usesNativeHold = false
     @State private var anchor = CopyMenuAnchorView()
     @ViewBuilder func body(content: Content) -> some View {
         let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-        if let tookPress {
+        if usesNativeHold, let tookPress {
+            anchored.gesture(CardHold {
+                tookPress.wrappedValue = true
+                anchor.present()
+            })
+        } else if let tookPress {
             anchored.simultaneousGesture(LongPressGesture()
                 // Keep the touch-down report: a walk without it showed the control's pressed
                 // look about 140 ms into the press, not at its start.
@@ -407,10 +431,9 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
     /// The long press runs beside the control's own press, so the control shows its pressed look at once.
-    /// `tookPress` turns false when a press starts, and true when the long press is recognised, whether or
-    /// not the menu can show. The control skips its action while it is true, and sets it false when its
-    /// press ends or is cancelled.
-    func systemCopyText(_ text: String, tookPress: Binding<Bool>) -> some View {
-        modifier(SystemCopyText(text: text, tookPress: tookPress))
+    /// A recognized hold marks the press even if the menu cannot show. The control skips its action
+    /// for that press and clears the mark when the press ends or a drag cancels it.
+    func systemCopyText(_ text: String, tookPress: Binding<Bool>, usesNativeHold: Bool = false) -> some View {
+        modifier(SystemCopyText(text: text, tookPress: tookPress, usesNativeHold: usesNativeHold))
     }
 }

@@ -504,12 +504,11 @@ reads instead of a second one. Its Tickets, sections, artifacts row and chat doc
 when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
-Chief comes first, with the eyebrow "All projects". The active Managers follow, each
-led by its 40 pt Felt 2 avatar (`Features/Avatars`, still images painted from the web's
-artwork) and
-with its project eyebrow, its page headline's status tag ("Off track", "At risk"
-or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Cards carry no
-ticket rows or machine marks. Tickets stay reachable from the Chief and Manager pages and from Review.
+The Chief comes first, then active Managers in their saved order. Each card shows
+the holder’s Felt 2 portrait, color and full name. At large text sizes the name
+can move below the portrait. A fixed column on the right holds the unread dot
+or, if there is no unread message, the activity ring. Tickets stay on the
+Chief and Manager pages and in Review.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
@@ -531,9 +530,7 @@ itself, as the Review card opens Review, and is marked while Settings is on scre
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
-while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
-Each Chief or Manager page carries at most one headline: a chart or checklist block on
-that page, whose status the server computes. The whole card opens the holder's page.
+while it is open. The whole card opens the holder's page.
 A card or a Settled row shows its pressed look while the finger is down, as a normal
 button does. A long press on it opens Copy for its title and does not open the page.
 
@@ -1023,9 +1020,8 @@ one build for multiple fixture cases without another simulator or build host.
 
 ## Chief and Manager pages
 
-Each Sidebar card shows the status tag of its page headline. Each Chief or Manager
-page carries at most one headline: a reference to one chart or checklist block on
-that page. The server computes its status, and `/api/headlines` lists one per holder.
+Each Chief or Manager page can use one chart or checklist block as its headline.
+The server computes its status, and `/api/headlines` lists one per holder.
 Chief and Manager pages show their authored page with working checklists and manual
 charts. Manual charts offer their configured increments, such as Add 100 words.
 Chief and Manager pages put their labeled, paged Tickets list immediately after the

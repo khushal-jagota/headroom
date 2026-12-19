@@ -43,7 +43,7 @@ Charts read the shared, dated [measures](measures.md) and datasets. The server d
 
 A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
 
-The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Panels computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The sidebar shows each holder's headline and its status.
+The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Panels computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The web and desktop sidebars show the status on hover.
 
 The owner, Chief, Managers, and Workers talk through Send Message, which delivers a real prompt into the recipient's conversation. Two Managers can message each other. That is speech, not authority over each other's Tickets.
 

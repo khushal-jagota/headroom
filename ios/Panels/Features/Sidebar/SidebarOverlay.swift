@@ -469,7 +469,7 @@ struct SidebarOverlay: View {
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
-            SidebarView(current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
+            SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
                 .frame(width: width)
                 // The colour reaches past the leading edge, so a stretched panel leaves no gap.
                 .background(PanelsTheme.Web.surface.padding(.leading, -SidebarMotion.stretchLimit).ignoresSafeArea())

@@ -5,6 +5,7 @@ import SwiftUI
 /// each open their own card above the row; Settings opens the Settings page. Cards carry no
 /// ticket rows.
 struct SidebarView: View {
+    let width: CGFloat
     let current: AppDestination
     let reviewBadge: Int
     let select: (AppDestination) -> Void
@@ -13,7 +14,7 @@ struct SidebarView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var headlinesHandle: ResourceHandle<HeadlinesResponse>?
+    private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -28,19 +29,16 @@ struct SidebarView: View {
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
-    private var headlines: [HolderHeadline] { headlinesHandle?.value?.headlines ?? [] }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                    SidebarCard(identifier: "sidebar-chief", owner: .chief, eyebrow: "All projects", title: store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal,
-                                tag: SidebarCard.headlineTag(.chief, headlines: headlines), selected: current == .chief) { select(.chief) }
+                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? "Chief of Staff",
+                         signal: store.chiefSignal, destination: .chief)
                     ForEach(store.managers) { manager in
-                        SidebarCard(identifier: "sidebar-manager-\(manager.id)", owner: .manager(manager.id), eyebrow: manager.project, title: manager.title, signal: manager.conversationSignal,
-                                    tag: SidebarCard.headlineTag(.manager(manager.id), headlines: headlines), selected: current == .manager(manager.id)) {
-                            select(.manager(manager.id))
-                        }
+                        card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,
+                             signal: manager.conversationSignal, destination: .manager(manager.id))
                     }
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
@@ -79,14 +77,7 @@ struct SidebarView: View {
         .background(PanelsTheme.Web.surface)
         .foregroundStyle(PanelsTheme.Web.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
-        .task(id: store.baseURL) {
-            let headlines = store.resources.handle(PageResources.headlines)
-            headlinesHandle = headlines
-            headlines.acquire()
-            defer { headlines.release() }
-            await headlines.refresh()
-            do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
-        }
+        .resourceDemand(avatars)
         // A card's content can change its height while it is open, as rows arrive or one card
         // replaces another; the box follows with the same motion.
         .onChange(of: cardHeight) { _, height in
@@ -98,6 +89,20 @@ struct SidebarView: View {
         }
         .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
         .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0; settledError = nil }
+    }
+
+    private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
+                      destination: AppDestination) -> some View {
+        let selected = current == destination
+        let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
+        return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
+            Text(title)
+        }
+        .buttonStyle(SidebarPortraitStyle(width: width, look: look, selected: selected, signal: signal))
+        .accessibilityLabel(title)
+        .accessibilityValue(signal?.spokenState ?? "")
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
@@ -507,72 +512,87 @@ private struct SidebarPlaceStyle: ButtonStyle {
     }
 }
 
-/// One rail card: the owner's avatar, then the project eyebrow with the page headline's status,
-/// and the title and its signal.
-private struct SidebarCard: View {
-    struct Tag { let status: String }
-    let identifier: String
-    let owner: AvatarOwner
-    let eyebrow: String
-    let title: String
-    let signal: ConversationSignal?
-    let tag: Tag?
+/// The card owns the crop. Its name sets the height and never competes with the signal for space.
+private struct SidebarPortraitStyle: ButtonStyle {
+    typealias Rail = PanelsTheme.Web.Rail
+    let width: CGFloat
+    let look: AvatarLook?
     let selected: Bool
-    let action: () -> Void
+    let signal: ConversationSignal?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
+    @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
-    /// The holder's one headline. A neutral status shows no tag and no tint.
-    static func headlineTag(_ holder: PageHolder, headlines: [HolderHeadline]) -> Tag? {
-        guard let headline = headlines.first(where: { $0.holder == holder }),
-              ["bad", "attention", "good"].contains(headline.status) else { return nil }
-        return Tag(status: headline.status)
+    private var colours: ColourSteps {
+        guard let look else { return PanelsTheme.PageKit.steel }
+        return PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look.colour)]
     }
 
-    private var tagLabel: String? {
-        switch tag?.status { case "bad": "Off track"; case "attention": "At risk"; case "good": "On track"; default: nil }
-    }
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let lit = selected || pressed || signal?.messageForOwner == true
+        let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
+        let name = configuration.label
+            .font(.system(size: titleSize, weight: .semibold))
+            .tracking(-0.014 * titleSize)
+            .lineSpacing(max(0, lineHeight - UIFont.systemFont(ofSize: titleSize).lineHeight))
+            .foregroundStyle(lit ? PanelsTheme.Web.strong : PanelsTheme.Web.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: Rail.titleLine, alignment: .leading)
 
-    var body: some View {
-        SidebarChoice(copy: title, action: action) {
-            // The 40-point avatar leads the card, centred on it. A wrapped name stays in its own column.
-            // It lights with the name: its page open or an unread message for you.
-            let lit = selected || signal?.messageForOwner == true
-            HStack(alignment: .center, spacing: 10) {
-                FeltAvatarView(owner: owner, size: 40, role: .mini, markStep: lit ? .lit : .rest)
-                    .opacity(lit ? 1 : 0.94)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let tag, let tagLabel {
-                            Text(tagLabel).foregroundStyle(PanelsTheme.Web.statusTone(tag.status)).fixedSize()
-                        }
-                    }.panelsScaledFont(size: PanelsTheme.Web.smallSize, relativeTo: .caption, weight: .medium)
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(title).panelsScaledFont(size: PanelsTheme.Web.Rail.titleSize, relativeTo: .title3, weight: .semibold)
-                            .tracking(-0.014 * PanelsTheme.Web.Rail.titleSize)
-                            .foregroundStyle(selected || signal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railTitle)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: PanelsTheme.Web.Rail.titleLine, alignment: .leading)
-                        ConversationSignalMark(signal: signal).frame(height: PanelsTheme.Web.Rail.titleLine)
+        Group {
+            if width - 2 * Rail.inset < inlineWidth {
+                VStack(alignment: .leading, spacing: Rail.gap) {
+                    HStack {
+                        portrait(size: 72, lit: lit)
+                        Spacer()
+                        mark
                     }
+                    name
+                }.padding(12)
+            } else {
+                // The shell offers 85% of the window, so a 360 pt phone gives the panel 306 pt.
+                let narrow = width <= 306
+                let size: CGFloat = narrow ? 88 : 104
+                HStack(spacing: Rail.gap) {
+                    name
+                    mark
+                }
+                .padding(12)
+                .padding(.leading, size)
+                .frame(minHeight: 96)
+                .overlay(alignment: .bottomLeading) {
+                    portrait(size: size, lit: lit).offset(x: narrow ? 0 : 4, y: narrow ? 8 : 12)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, 13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(alignment: .top) {
-                if let tag {
-                    LinearGradient(colors: [PanelsTheme.Web.statusTone(tag.status).opacity(tag.status == "good" ? 0.07 : 0.09), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: PanelsTheme.Web.Rail.hazeHeight)
-                }
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(SidebarCardStyle())
-        // One button element carries the whole card: its label, signal and identifier.
-        .accessibilityLabel([eyebrow, title, tagLabel.map { "Headline: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityValue(signal?.spokenState ?? "")
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .background(selected || pressed ? colours.rest : colours.deep)
+        .overlay(pressed ? Rail.pressWash : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .contentShape(Rectangle())
+        .animation(reduceMotion || pressed ? nil : PanelsSpring.state.animation, value: lit)
+        .modifier(SidebarPressReport(pressed: pressed))
+    }
+
+    private func portrait(size: CGFloat, lit: Bool) -> some View {
+        ZStack {
+            if let look {
+                // Keep both paintings ready so a first press lights the portrait immediately.
+                FeltImage(look: .init(look, markStep: .rest), size: size, role: .mini).opacity(lit ? 0 : 0.94)
+                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini).opacity(lit ? 1 : 0)
+            }
+        }.frame(width: size, height: size)
+    }
+
+    private var mark: some View {
+        ZStack {
+            if signal?.messageForOwner == true {
+                Circle().fill(colours.light).frame(width: 8, height: 8)
+            } else if signal?.activity.holdsWork == true {
+                RingSpinner(size: .compact, color: PanelsTheme.Web.railRow)
+            }
+        }.frame(width: 16, height: Rail.titleLine).accessibilityHidden(true)
     }
 }
 
@@ -580,12 +600,13 @@ private struct SidebarCard: View {
 /// A long press opens Copy, and the release after it does not open the page.
 private struct SidebarChoice<Label: View>: View {
     let copy: String
+    var usesNativeHold = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @State private var gate = SidebarChoiceGate()
     var body: some View {
         Button(action: { if gate.opens() { action() } }, label: label)
-            .systemCopyText(copy, tookPress: $gate.longPressed)
+            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: usesNativeHold)
             .environment(\.sidebarChoicePressChanged) { pressed in
                 if pressed { gate.pressBegan() }
                 // The release's action, if any, runs in this turn. The mark goes after it, so a
