@@ -83,6 +83,7 @@ export interface MachineRunnerOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
+  readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
     workspace: WorkspaceIdentity,

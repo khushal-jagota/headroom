@@ -197,6 +197,18 @@ export class MachineHostService {
       workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
+      check_workspace: async (state) => {
+        const { states } = await this.client.workspace_states(
+          [state.ticket_id],
+          this.controller.signal,
+        );
+        return states.some(
+          (current) =>
+            current.ticket_id === state.ticket_id &&
+            current.done_at === state.done_at &&
+            current.deleted === state.deleted,
+        );
+      },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
       cleanup: {
         runtime: this.worker_supervision,

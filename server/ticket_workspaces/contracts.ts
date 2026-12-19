@@ -13,7 +13,7 @@ export interface WorkspaceSafetyInspection {
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
-  readonly ended_at: number | null;
+  readonly done_at: number | null;
   readonly deleted: boolean;
 }
 export interface WorkspaceIdentity {
@@ -94,7 +94,8 @@ export interface DirectoryIdentity {
   readonly dev: number;
   readonly ino: number;
 }
-export interface RetirementRecord extends WorkspaceState, WorkspaceIdentity {
+export interface RetirementRecord extends WorkspaceIdentity {
+  readonly ticket_id: string;
   checkout_only?: boolean;
   /** A detached build cache has no checkout, scratch, or logs to recover. */
   build_cache?: DirectoryIdentity;

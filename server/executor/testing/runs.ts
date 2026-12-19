@@ -242,7 +242,8 @@ if (spec.mode === 'machines') {
         registered: sql.all(
           'SELECT * FROM ticket_workspace_conversations ORDER BY conversation_id',
         ),
-        lifecycle: sql.all('SELECT * FROM ticket_workspace_lifecycle ORDER BY ticket_id'),
+        dates: sql.all('SELECT id,done_at FROM tickets ORDER BY id'),
+        deletions: sql.all('SELECT * FROM ticket_workspace_deletions ORDER BY ticket_id'),
       }));
     const refused = async (work: () => Promise<unknown>) => {
       const before = workspace_rows();
@@ -286,13 +287,8 @@ if (spec.mode === 'machines') {
     await first.register_workspace(current, registration);
     const registered = workspace_rows().registered;
     const ended = spec.now / 1000 - RETENTION_SECONDS - 1;
-    const state = { ticket_id: spec.ticket, ended_at: ended, deleted: false };
-    db.write((tx) =>
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [
-        ended,
-        spec.ticket,
-      ]),
-    );
+    const state = { ticket_id: spec.ticket, done_at: ended, deleted: false };
+    db.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [ended, spec.ticket]));
     refusals.push(
       await refused(() => second.retire_workspace(other, state, physical)),
       await refused(() =>
@@ -303,7 +299,7 @@ if (spec.mode === 'machines') {
       ),
     );
     const retirement = [
-      (await first.retire_workspace(current, { ...state, ended_at: ended - 1 }, physical))
+      (await first.retire_workspace(current, { ...state, done_at: ended - 1 }, physical))
         .authorized,
       (await first.retire_workspace(current, state, physical)).authorized,
     ];
@@ -314,11 +310,7 @@ if (spec.mode === 'machines') {
       ),
     );
     retirement.push((await first.retire_workspace(current, state, physical)).authorized);
-    db.write((tx) =>
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=NULL WHERE ticket_id=?', [
-        spec.ticket,
-      ]),
-    );
+    db.write((tx) => tx.run('UPDATE tickets SET done_at=NULL WHERE id=?', [spec.ticket]));
     retirement.push((await first.retire_workspace(current, state, physical)).authorized);
     return {
       states,

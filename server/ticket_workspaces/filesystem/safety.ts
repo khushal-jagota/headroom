@@ -156,11 +156,10 @@ async function workspace_safety_problem(
         const branch = await git(checkout, ['symbolic-ref', '--short', 'HEAD'], options);
         owners.push(...[...branch.stdout.matchAll(ticket_mentions)].map((match) => match[0]));
         if (
-          owners.some(
-            (owner) =>
-              active_ticket_ids.has(owner) ||
-              (states.has(owner) && states.get(owner)!.ended_at === null),
-          )
+          owners.some((owner) => {
+            const state = states.get(owner);
+            return active_ticket_ids.has(owner) || (state?.done_at === null && !state.deleted);
+          })
         )
           return `holds a live Ticket worktree in ${checkout}`;
       }

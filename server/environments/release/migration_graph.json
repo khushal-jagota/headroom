@@ -273,6 +273,9 @@
     "ts_20261230_ticket_done_at": [
       "ts_20261229_manager_colour"
     ],
+    "ts_20261231_ticket_finish": [
+      "ts_20261230_ticket_done_at"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

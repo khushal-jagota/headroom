@@ -172,12 +172,12 @@ export class SimulatorClones {
     for (const receipt of await this.records()) {
       const { ticket_id, udid, machine_id, workspace_id, issuer } = receipt.record;
       const state = states.get(ticket_id);
-      if (!state || (!state.deleted && state.ended_at === null)) continue;
+      if (!state || (!state.deleted && state.done_at === null)) continue;
       try {
         // Expiry only archives a local record. It needs neither the old issuer
         // nor the root marker, and never authorizes a device operation.
         const path = join(this.root, udid + '.json');
-        const since = Math.max(state.ended_at ?? 0, receipt.record.created_at);
+        const since = Math.max(state.done_at ?? 0, receipt.record.created_at);
         if (now - since >= SIMULATOR_RETRY_SECONDS) {
           if (this.read_record(udid + '.json')?.signature !== receipt.signature) continue;
           await rename(path, path + '.expired');

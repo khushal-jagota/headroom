@@ -1,4 +1,4 @@
-import type { WorkspaceStatesReply } from '../../wire.generated.ts';
+import type { WorkspaceStates } from '../../contracts.ts';
 import type { WorkspaceIdentity } from '../../../ticket_workspaces/contracts.ts';
 
 export interface SimulatorClone extends WorkspaceIdentity {
@@ -7,10 +7,7 @@ export interface SimulatorClone extends WorkspaceIdentity {
   readonly ticket_id: string;
   readonly udid: string;
 }
-export type SimulatorKeyLookup = (
-  ticket_id: string,
-  issuer: string,
-) => Promise<WorkspaceStatesReply>;
+export type SimulatorKeyLookup = (ticket_id: string, issuer: string) => Promise<WorkspaceStates>;
 export interface SignedClone {
   readonly record: SimulatorClone;
   readonly signature: string;

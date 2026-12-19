@@ -20,8 +20,8 @@ const NAMED_EXCEPTIONS: Record<string, string[]> = {
   'files/catalog/links.ts': ['ticket_artifact_link_dirty', 'ticket_artifact_links'],
   'ticket_workspaces/data.ts': [
     'ticket_workspace_conversations',
+    'ticket_workspace_deletions',
     'ticket_workspace_fields',
-    'ticket_workspace_lifecycle',
   ],
 };
 /** What production code outside the core may import from `tickets/data/`. */

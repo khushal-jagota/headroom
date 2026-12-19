@@ -89,9 +89,8 @@ def sample(src, dest, budget):
 if mode == "prepare":
     assert not report.exists()
     db = sqlite3.connect(f"file:{data}/planner.db?mode=ro", uri=True)
-    rows = db.execute("""SELECT id,is_backlogged,ended_at FROM tickets
-        JOIN ticket_workspace_lifecycle ON id=ticket_id WHERE deleted=0 AND machine_id=?
-        AND (ended_at IS NULL OR ended_at>?) ORDER BY ended_at DESC""",
+    rows = db.execute("""SELECT id,is_backlogged,done_at FROM tickets WHERE machine_id=?
+        AND (done_at IS NULL OR done_at>?) ORDER BY done_at DESC""",
         ("75a49e78-97de-4e28-8dc5-79646761c46f", time.time() - 5 * 86400))
     selected = {}
     counts = dict(ended=0, active=0, backlogged=0)

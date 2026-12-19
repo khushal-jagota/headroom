@@ -29,7 +29,7 @@ export function same_workspace(
 
 export interface MachineWorkspaceCleanupDependencies extends Pick<
   MachineRunnerOptions,
-  'workspace_git' | 'retire_workspace' | 'simulators'
+  'workspace_git' | 'retire_workspace' | 'check_workspace' | 'simulators'
 > {
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
@@ -146,7 +146,16 @@ export class MachineWorkspaceCleanup {
       ),
       guard_in_place: (ticket_id, change) =>
         workspace_lock.run(async () => {
-          if (this.local_hold(ticket_id)) return false;
+          // A served copy has no checkout identity. Ask the home again under
+          // the start lock so remote activity can veto a stale batch result.
+          const state = by_ticket.get(ticket_id);
+          if (
+            !state ||
+            this.local_hold(ticket_id) ||
+            !(await this.dependencies.check_workspace(state)) ||
+            this.local_hold(ticket_id)
+          )
+            return false;
           await change();
           return true;
         }),

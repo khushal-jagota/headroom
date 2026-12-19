@@ -1,8 +1,12 @@
+import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import type { FileHandle } from 'node:fs/promises';
 import type { Principal } from '../core/contracts.ts';
 import type { WireRootName, WireTypes } from './wire.generated.ts';
+export interface WorkspaceStates extends Omit<WireTypes['WorkspaceStatesReply'], 'states'> {
+  states: WorkspaceState[];
+}
 export interface ExecutorRefusal extends Omit<
   WireTypes['ExecutorRefusal'],
   'server_identity' | 'peer_identity'
