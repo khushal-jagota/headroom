@@ -9,7 +9,8 @@
   import { railFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
-  import { printScene, sceneFor } from "../lib/sidebarScene";
+  import type { AvatarCharacter } from "../../../server/managers/logic/avatar";
+  import { printScene } from "../lib/sidebarScene";
   import { sidebarHeader } from "../lib/sidebarHeader";
   import { fade } from "svelte/transition";
   import { springProgress } from "../lib/motion/springs";
@@ -32,7 +33,7 @@
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
   const large = $derived(railFocus.setting === 0);
-  const scene = $derived(chief ? 0 : sceneFor(id));
+  let character = $state<AvatarCharacter>();
   const family = $derived(colour ?? "colour-steel");
   function sceneFade(node: HTMLElement) {
     const spring = springProgress("move");
@@ -53,17 +54,17 @@
 <div class="manager-card-slot">
 <section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" use:sidebarHeader={{large, marked: !!colour}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+  <div class="identity" use:sidebarHeader={{large, marked: !!colour, title}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
       {#if large}
         <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected ? 2 : pointed || focused ? 1 : 0}
           style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
           style:--art-deep={colourStep(family,"deep")} style:--art-ink={colourStep(family,"fill")}>
-          <span class="illustration" use:printScene={scene}></span>
+          <span class="illustration" use:printScene={character}></span>
         </span>
       {/if}
       <span class="item-title">
-        {#if colour}<FeltAvatar {owner} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
+        {#if colour}<FeltAvatar {owner} onPaint={(next) => character = next} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
         <span class="item-name">{title}</span>
       </span>
       <span class="signal"><ConversationSignalMark {signal} {conversationId} /></span>
@@ -89,7 +90,7 @@
   .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
   .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--spring-state-duration) var(--spring-ease)}
   .lit :global(.rail-avatar) {opacity:1}
-  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:anywhere;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
+  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
   /* On narrow cards, pass around the portrait before the name moves underneath it. */
   .item-name:global([data-bend]) {
     --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);
@@ -98,7 +99,7 @@
   .lit .item-name {color:var(--rail-tone-title-bright)}
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
   .illustration{display:block;position:absolute;inset:0 0 auto;height:var(--art-height,100%);overflow:hidden;--shadow:var(--stage-ground)}
-  .illustration :global(svg){display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--spring-move-duration) var(--spring-ease)}
+  .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--spring-move-duration) var(--spring-ease)}
   .illustration:after{content:'';position:absolute;inset:0;background-image:var(--grain);background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--spring-move-duration) var(--spring-ease)}
   .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--spring-move-duration) var(--spring-ease)}
   .illustration :global(.plume){transform:translateY(5px)}

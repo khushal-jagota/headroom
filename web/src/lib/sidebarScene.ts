@@ -1,28 +1,23 @@
+import type { AvatarCharacter } from "../../../server/managers/logic/avatar";
 import scene from "./storybook/scene.js";
 import grain from "./storybook/grain.png";
 
-// Match SidebarScene.swift. Only the stable id determines a Manager's print.
-export function sceneFor(id: string) {
-  return (
-    1 +
-    new TextEncoder()
-      .encode(id)
-      .reduce((value, byte) => (value * 31 + byte) % 7, 0)
-  );
-}
+export function printScene(art: HTMLElement, character: AvatarCharacter | undefined) {
+  art.style.setProperty("--grain", `url("${grain}")`);
+  function draw() {
+    const w = art.clientWidth, h = art.clientHeight;
+    art.innerHTML = character && w && h ? scene(w, h, character, !!art.closest("[data-stacked]")) : "";
+  }
 
-export function printScene(el: HTMLElement, index: number) {
-  el.style.setProperty("--grain", `url("${grain}")`);
-  const observer = new ResizeObserver(() => {
-    const w = el.clientWidth,
-      h = el.clientHeight;
-    // The SVG contains only internal shapes and numeric dimensions.
-    if (w && h) el.innerHTML = scene(w, h, index);
-  });
-  observer.observe(el);
+  const size = new ResizeObserver(draw);
+  size.observe(art);
   return {
+    update(next: AvatarCharacter | undefined) {
+      character = next;
+      draw();
+    },
     destroy() {
-      observer.disconnect();
+      size.disconnect();
     },
   };
 }
