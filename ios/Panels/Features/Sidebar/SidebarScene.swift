@@ -5,6 +5,7 @@ import SwiftUI
 struct SidebarScene: View {
     let owner: AvatarOwner
     let colours: ColourSteps
+    let light: Bool
     @Environment(\.displayScale) private var scale
     @State private var printImage: CGImage?
 
@@ -19,7 +20,7 @@ struct SidebarScene: View {
         GeometryReader { geometry in
             let size = geometry.size
             let print = StoryPrint(scene: scene, width: Int(size.width.rounded()),
-                                   height: Int(size.height.rounded()), scale: scale, colours: colours.css)
+                                   height: Int(size.height.rounded()), scale: scale, colours: colours.css, light: light)
             ZStack {
                 PanelsTheme.Web.rail
                 if let printImage {
@@ -41,6 +42,7 @@ private struct StoryPrint: Equatable, Sendable {
     let scene, width, height: Int
     let scale: CGFloat
     let colours: [String]
+    let light: Bool
 }
 
 /// Run only the bundled, DOM-free generator. Reuse one context off the main thread.
@@ -61,7 +63,7 @@ private actor StoryPainter {
     }
 
     func image(_ print: StoryPrint) -> CGImage? {
-        let key = "\(print.scene):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
+        let key = "\(print.light):\(print.scene):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
         if let image = images.object(forKey: key) { return image }
         let scale = print.scale
         let size = CGSize(width: print.width, height: print.height)
@@ -71,7 +73,7 @@ private actor StoryPainter {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.translateBy(x: 0, y: size.height * scale)
         context.scaleBy(x: scale, y: -scale)
-        let reader = StorySVG(context: context, colours: print.colours)
+        let reader = StorySVG(context: context, colours: print.colours, light: print.light)
         context.setFillColor(reader.paint)
         context.fill(CGRect(origin: .zero, size: size))
         context.setAlpha(0.9)
@@ -98,18 +100,21 @@ private final class StorySVG: NSObject, XMLParserDelegate {
     let paint: CGColor
     let palette: [String: CGColor]
 
-    init(context: CGContext, colours: [String]) {
+    init(context: CGContext, colours: [String], light: Bool) {
         self.context = context
         let steps = colours.map(FeltPainter.sRGBBytes)
-        func mix(_ step: Int, _ weight: Double, _ gray: Double) -> CGColor {
-            let c = steps[step].map { ($0 * weight + gray * (1 - weight)) / 255 }
+        func mix(_ step: Int, _ weight: Double, _ base: String) -> CGColor {
+            let c = zip(steps[step], FeltPainter.sRGBBytes(base)).map { ($0 * weight + $1 * (1 - weight)) / 255 }
             return CGColor(red: c[0], green: c[1], blue: c[2], alpha: 1)
         }
-        let mist = mix(4, 0.76, 167), ink = mix(3, 0.65, 98)
-        paint = mix(2, 1, 0).copy(alpha: 0.64)!
+        let mist = mix(4, 0.76, light ? "#625e57" : "#a7a7a7")
+        let ink = mix(3, 0.65, light ? "#a29d93" : "#626262")
+        paint = mix(2, 1, "#000000").copy(alpha: 0.64)!
         palette = [
-            "var(--depth)": mix(0, 0.64, 14), "var(--dusk)": mix(0, 1, 0),
-            "var(--cream)": mix(4, 0.3, 218), "var(--shadow)": mix(0, 0, 9),
+            "var(--depth)": mix(0, 0.64, light ? "#f0eee7" : "#0e0e0e"),
+            "var(--dusk)": mix(0, 1, "#000000"),
+            "var(--cream)": mix(4, 0.3, light ? "#34322e" : "#dadada"),
+            "var(--shadow)": mix(0, 0, light ? "#e9e6dd" : "#090909"),
             "var(--ink)": ink, "var(--aqua)": ink,
             "var(--gleam)": mist, "var(--honey)": mist, "var(--coral)": mist,
         ]

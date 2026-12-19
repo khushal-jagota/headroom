@@ -55,7 +55,6 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Panels
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Record audio with a video, record a revision, or speak a message when you tap the microphone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn your speech into an editable message.
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: '1,2'
       configs:
@@ -76,7 +75,6 @@ targets:
         CURRENT_PROJECT_VERSION: 21
         INFOPLIST_FILE: PanelsLiveActivity/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         TARGETED_DEVICE_FAMILY: '1'
         SKIP_INSTALL: YES
       configs:
@@ -91,6 +89,7 @@ targets:
       - Panels/Features/Avatars/AvatarCatalog.swift
       - Panels/Features/Avatars/FeltPainter.swift
       - Panels/Core/Theme/AvatarPalette.swift
+      - Panels/Core/Theme/Appearance.swift
       - Panels/Core/Theme/SVGPath.swift
     settings:
       base:
@@ -102,7 +101,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
         INFOPLIST_FILE: PanelsShare/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
       configs:

@@ -193,14 +193,14 @@ struct ConversationScreen: View {
     }
 }
 
-/// The full conversation's top edge, as in iMessage: messages darken into the page colour,
+/// The full conversation's top edge, as in iMessage: messages fade into the page colour,
 /// solid behind the status bar, and clear where the thread's first row rests. The system bar
 /// draws no background, line or edge effect of its own here, so nothing else marks the edge.
 private struct ConversationTopFade: View {
     /// How far into the thread the fade clears: the thread's own top margin, so the first row
     /// rests clear of it.
     static let tail: CGFloat = 12
-    /// How far below a machine label messages darken. The label's strip has no messages
+    /// How far below a machine label messages fade. The label's strip has no messages
     /// behind it, so this fade lies wholly over the thread, as deep as the one behind the bar.
     static let belowLabel: CGFloat = 48
     /// The thread starts under the bar. Otherwise a machine label sits between them, and the
@@ -215,8 +215,8 @@ private struct ConversationTopFade: View {
 
     var body: some View {
         let total = max(underBar ? measuredAbove + Self.tail : Self.belowLabel, 1)
-        // Under the bar: solid behind the status bar, darkened behind the buttons, clear at the
-        // first row. Under a label: solid at the label, then darkening away over the thread.
+        // Under the bar: solid behind the status bar, translucent behind the buttons, clear at the
+        // first row. Under a label: solid at the label, then fading away over the thread.
         let stops: [Gradient.Stop] = underBar ? [
             .init(color: PanelsTheme.surface, location: 0),
             .init(color: PanelsTheme.surface, location: measuredAbove * 0.6 / total),
@@ -430,7 +430,7 @@ private struct ConversationSurface: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
             }
             if isPage {
-                // Messages darken into the page at the thread's top: under the bar, or under the
+                // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
                 ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
                                    scrolledFromTop: $threadScrolledFromTop)
@@ -453,7 +453,6 @@ private struct ConversationSurface: View {
         .background((isPage ? PanelsTheme.surface : PanelsTheme.raised).ignoresSafeArea(edges: isPage ? .all : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
-        .preferredColorScheme(.dark)
     }
 
     /// The docked line that opens the full conversation. The full page has no header row.

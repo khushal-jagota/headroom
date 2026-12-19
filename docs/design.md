@@ -10,7 +10,7 @@ Panels's interface is meant to feel like a quiet desktop: near-black surfaces, o
 - **Depth without borders.** Wells are recessed, scroll areas fade into their bars, and menus share one shadow. A hairline appears only where a list has a real seam. Selection is a sunken surface, not a border.
 - **Feedback for anything that waits.** A running agent shows streaming dots or a working mark, and loading shows a skeleton shaped like what is coming. A surface is never silent while work is in flight. On the iPhone, pages use no skeleton blocks: the title and any saved copy show at once, the rest in one frame, and a small ring only after 1 s.
 - **Shared scales.** Type, space, and radius come from one set of tokens, with a single sans face. Monospace remains for code, diffs, and tool output.
-- **Two themes.** Dark and one warm light theme. Settings → Appearance chooses System, Light or Dark for each device; System follows the device and changes with it. The theme is one attribute on the page, and the tokens give each colour its value in both. Avatars are the same in both: the felt is an object, not a surface.
+- **Two themes.** Dark and one warm light theme. Settings → Appearance chooses System, Light or Dark for each device; System follows the device and changes with it. Web pages and native iPhone views use the same palette. The iPhone shares its choice with the share sheet. Avatars are the same in both: the felt is an object, not a surface.
 
 ## The page kit
 
@@ -107,4 +107,4 @@ The web, desktop and iPhone apps share four springs for a small change in place,
 
 `assets/tokens.css`, `assets/app.css`, and `web/src/components/` for the kit, including `ScreenHeader`, `ListRow`, `StageMark`, `Button`, `SkeletonRegion`, `Disclosure`, and `conversation/`. The page kit is in `web/src/components/pageKit/`. The head of a work page is in `web/src/components/pageHeader/`. SwiftUI uses the same duration and bounce in `ios/Panels/Core/Theme/PanelsSpring.swift`. The web motion engine is `web/src/lib/motion/`: `springs.ts` (the springs, copied into `tokens.css` by `web/scripts/write-spring-tokens.ts`), `engine.ts`, `presence.ts` (things that arrive and leave) and `fold.ts`. The seams are `web/src/lib/stage/seams.ts` and `web/src/components/stage/StageSeams.svelte`; Review's count and final square are `ReviewCount.svelte` and `ReviewFinalSquare.svelte`.
 
-_Last verified: 2026-12-18._
+_Last verified: 2026-12-19._

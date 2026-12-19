@@ -450,7 +450,7 @@ struct PageLineChart: View {
         .frame(minWidth: 140, maxWidth: min(220, max(140, plotWidth)), alignment: .leading)
         .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
-        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
+        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
 

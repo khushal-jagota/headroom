@@ -444,7 +444,7 @@ struct ConversationTranscriptRow: View {
         }
         .opacity(row.presentation == .narration ? 0.75 : 1)
         .padding(row.own ? 12 : 0)
-        .background(row.own ? PanelsTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(row.own ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func markdown(_ source: String) -> some View {

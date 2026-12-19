@@ -79,7 +79,7 @@ struct UsageView: View {
                 Section {
                     ForEach(accounts.accounts) { account in
                         UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(PanelsTheme.providerColor) ?? PanelsTheme.accent,
                                            updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
                     if accounts.accounts.isEmpty {

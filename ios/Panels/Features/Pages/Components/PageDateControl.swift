@@ -25,7 +25,7 @@ struct PageDateControl: View {
                             ToolbarItem(placement: .confirmationAction) { Button("Done") { let chosen = PagePresentation.day(date); opened = false; Task { await save(chosen, capturedRevision) } } }
                             ToolbarItem(placement: .bottomBar) { Button("No deadline") { opened = false; Task { await save(nil, capturedRevision) } } }
                         }.panelsNavigationTitle(label).navigationBarTitleDisplayMode(.inline)
-                }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
+                }.presentationDetents([.medium, .large])
             }
     }
 }

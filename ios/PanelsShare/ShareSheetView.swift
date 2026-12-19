@@ -1,22 +1,11 @@
 import SwiftUI
 
-/// The app's web colors (PanelsTheme.Web), which the extension does not build.
-private enum Palette {
-    static let surface = Color(hex: 0x121212)
-    static let surface2 = Color(hex: 0x1a1a1a)
-    static let tile = Color(hex: 0x222222)
-    static let iconFill = Color(hex: 0x262626)
-    static let composer = Color(hex: 0x2a2a2a)
-    static let strong = Color(hex: 0xececec)
-    static let text = Color(hex: 0xdadada)
-    static let secondary = Color(hex: 0xa7a7a7)
-    static let tertiary = Color(hex: 0x8c8c8c)
-    static let accent = Color(hex: 0x9aadd2)
-    static let ink = Color(hex: 0x111318)
-    static let border = Color.white.opacity(0.08)
-    static let error = Color(hex: 0xc97c77)
-    static let errorSurface = Color(hex: 0x382226)
-    static let errorText = Color(hex: 0xf0c9c6)
+private typealias Palette = PanelsTheme.Web
+
+private extension PanelsTheme.Web {
+    static let tile = Color(dark: 0x222222, light: 0xf0eee7)
+    static let iconFill = Color(dark: 0x262626, light: 0xebe8e0)
+    // Over a dark scrim on a photo in both appearances.
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
 }
@@ -37,7 +26,6 @@ struct ShareSheetView: View {
             .toolbar { ToolbarItem(placement: .topBarLeading) { closeButton } }
         }
         .tint(Palette.accent)
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder private var closeButton: some View {
@@ -279,10 +267,10 @@ struct ShareSheetView: View {
             Task { await model.send() }
         } label: {
             HStack(spacing: 10) {
-                if model.isBusy { ShareRing(track: Palette.ink.opacity(0.25), head: Palette.ink) }
+                if model.isBusy { ShareRing(track: PanelsTheme.ink.opacity(0.25), head: PanelsTheme.ink) }
                 Text(sendTitle).lineLimit(1)
             }
-            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(Palette.ink)
+            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(PanelsTheme.ink)
             .frame(maxWidth: .infinity).frame(height: 54)
             .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
             .opacity(model.canSend || model.isBusy ? 1 : 0.5)

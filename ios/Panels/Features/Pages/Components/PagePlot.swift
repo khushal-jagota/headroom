@@ -337,7 +337,7 @@ struct PagePlot: View {
         .padding(.vertical, 10).padding(.horizontal, 12)
         .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
-        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
+        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
     }
     private var legend: some View {
         ViewThatFits(in: .horizontal) {

@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// The colours of the approved design: the web tones, and the accent as the summary uses it.
 enum ReviewActivityTone {
@@ -6,7 +7,9 @@ enum ReviewActivityTone {
     static let secondary = Color(red: 0xa7 / 255, green: 0xa7 / 255, blue: 0xa7 / 255)
     static let tertiary = Color(red: 0x8c / 255, green: 0x8c / 255, blue: 0x8c / 255)
     static let accentBright = Color(red: 0x9a / 255, green: 0xad / 255, blue: 0xd2 / 255)
-    /// The Lock Screen card's dark tint.
+    static let paper = Color(red: 250 / 255, green: 249 / 255, blue: 246 / 255)
+    static let paperTitle = Color(red: 31 / 255, green: 30 / 255, blue: 28 / 255)
+    static let paperDetail = Color(red: 113 / 255, green: 108 / 255, blue: 100 / 255)
     static let card = Color(red: 16 / 255, green: 16 / 255, blue: 16 / 255).opacity(0.86)
 }
 
@@ -27,6 +30,7 @@ struct ReviewHero: View {
     let size: CGFloat
     /// The expanded Island may carry the card that just arrived. The Lock Screen never does.
     var showsArrival = false
+    var onPaper = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,10 +45,10 @@ struct ReviewHero: View {
                 }
             }
             .font(.system(size: size, weight: .bold))
-            .foregroundStyle(ReviewActivityTone.strong)
+            .foregroundStyle(onPaper ? ReviewActivityTone.paperTitle : ReviewActivityTone.strong)
             Text(showsArrival ? state.arrivedTitle ?? state.detail : state.detail)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(ReviewActivityTone.tertiary)
+                .foregroundStyle(onPaper ? ReviewActivityTone.paperDetail : ReviewActivityTone.tertiary)
                 .lineLimit(1)
         }
         .tracking(-0.025 * size)
@@ -53,11 +57,13 @@ struct ReviewHero: View {
     }
 }
 
-/// The Lock Screen card: two lines at about 31pt on a dark tint, with no app icon.
+/// The Lock Screen card: two lines at about 31pt in the system appearance, with no app icon.
 struct ReviewLockScreenView: View {
     let state: ReviewActivityAttributes.ContentState
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ReviewHero(state: state, size: 31)
+        ReviewHero(state: state, size: 31, onPaper: scheme == .light)
+            .activityBackgroundTint(scheme == .light ? ReviewActivityTone.paper : ReviewActivityTone.card)
             .padding(.horizontal, 22)
             .padding(.vertical, 20)
     }
