@@ -86,7 +86,7 @@ final class FeltPainter: @unchecked Sendable {
     private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold]
     /// Each colour's five steps (deep, rest, lit, fill, light) as sRGB bytes, as the web samples
     /// them from assets/tokens.css through an sRGB canvas: clipped to sRGB, then rounded.
-    private static let shades: [[[Double]]] = PanelsTheme.PageKit.avatarColours.map { $0.css.map(sRGBBytes) }
+    private static let shades: [[[Double]]] = AvatarPalette.avatarColours.map { $0.css.map(sRGBBytes) }
     // --stage-ground, --tone-strong and the cream of the eyes.
     private static let ink = CGColor(srgbRed: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
     private static let ivory = CGColor(srgbRed: 236 / 255, green: 236 / 255, blue: 236 / 255, alpha: 1)

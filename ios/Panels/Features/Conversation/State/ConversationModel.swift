@@ -1778,7 +1778,7 @@ import UniformTypeIdentifiers
     }
     private func applyDelivery(_ result: ConversationDelivery, id: String) -> Bool {
             switch result.fate {
-            case "accepted", "recorded", "started", "injected", "queued": setNote(id, nil); return true
+            case _ where result.accepted: setNote(id, nil); return true
             case "suppressed": setNote(id, "Not delivered · \(result.reason ?? "no longer applicable")")
             case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
             // Uncertain, or a fate this build does not know: never resent, never shown as delivered.

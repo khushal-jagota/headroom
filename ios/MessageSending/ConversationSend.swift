@@ -82,6 +82,7 @@ struct ConversationDelivery: Decodable, Sendable {
     let fate: String
     let refusalReason: String?
     var reason: String? = nil
+    var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
     static let unconfirmedNote = "Delivery unconfirmed"
     static func refusalText(_ reason: String?) -> String {
         switch reason {

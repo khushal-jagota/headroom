@@ -1150,12 +1150,22 @@ four-across grid, a card for a link, text or file), a "Send to" list with the Ch
 and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
-The sheet draws every item at once and prepares them behind it. Send works from the first
-frame: pressed while a photo or video still prepares, it shows "Preparing video" and sends
-when preparation ends. The sheet keeps the last Manager list for each home in its own
-defaults, shows it at once and refreshes it in the background, so a slow or unreachable home
-never holds Send. A link's title comes from the host app, or from a short metadata fetch
-that Send never waits for.
+The Panels icon starts with the Chief and the last Manager list for this home.
+A tap on a person in the suggestions row selects that recipient instead.
+For a suggested Manager, Send waits for the current list of active Managers.
+If the Manager settled or the suggestion belongs to another home, choose a recipient.
+The sheet never redirects that share to the Chief.
+
+[Apple’s share sheet](https://developer.apple.com/documentation/foundation/supporting-suggestions-in-your-app-s-share-extension)
+chooses which conversations appear. After the home accepts a message to the Chief or an active Manager,
+the app or extension donates an `INSendMessageIntent`. It includes the name, Felt 2 portrait and
+a conversation identifier specific to this home. It excludes message text, attachments and the home address.
+Both targets declare the intent in `NSUserActivityTypes`. The extension also declares it in `IntentsSupported`.
+The app shares the saved names and portrait choices through the same keychain group as the home address.
+When the active list loses a Manager, Panels asks iOS to remove that recipient’s interactions.
+
+The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
+"Preparing video" and sends when preparation ends. Send never waits for a link title.
 
 Use keyboard dictation to speak a note.
 
