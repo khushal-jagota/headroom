@@ -81,6 +81,14 @@ struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: Str
 
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
+
+    func pickerChoices(lockedTo key: String? = nil) -> [TicketBackend] {
+        backends.filter { card in
+            (key == nil || card.id == key) && card.installed
+                && card.identity?.status != "unauthenticated"
+                && card.availableModels.contains(where: \.enabled)
+        }
+    }
 }
 struct TicketBackend: Decodable, Identifiable, Sendable {
     struct Model: Decodable, Identifiable, Sendable {
@@ -95,6 +103,8 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         var id: String { modelId }
     }
     let backendKey: String
+    struct Identity: Decodable, Sendable { let status: String }
+    let identity: Identity?
     let installed: Bool
     let availableModels: [Model]
     let reasoningEffortOptions: [String]

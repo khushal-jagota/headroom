@@ -62,6 +62,12 @@ final class SystemScreenTests: XCTestCase {
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.
         XCTAssertNil(remote.backends.first?.reportsAllowanceUsage)
+        XCTAssertTrue(remote.pickerChoices().isEmpty, "Installed without any models")
+        XCTAssertEqual(local.pickerChoices().map(\.id), ["plain", "reasoning"])
+        XCTAssertEqual(local.pickerChoices(lockedTo: "reasoning").map(\.id), ["reasoning"])
+        let signedOut = currentBackendsJSON.replacingOccurrences(of: #""installed":true"#, with: #""installed":true,"identity":{"status":"unauthenticated"}"#)
+        let unavailable = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(signedOut.utf8))
+        XCTAssertTrue(unavailable.pickerChoices().isEmpty)
         XCTAssertEqual(local.backends.map(\.reportsAllowanceUsage), [false, true])
         let plain = try XCTUnwrap(local.backends.first), reasoning = try XCTUnwrap(local.backends.last)
         XCTAssertFalse(plain.offersReasoning, "No card or model effort list: no effort")
