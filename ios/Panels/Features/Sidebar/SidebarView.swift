@@ -34,10 +34,10 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                    SidebarCard(identifier: "sidebar-chief", eyebrow: "All projects", title: store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal,
+                    SidebarCard(identifier: "sidebar-chief", owner: .chief, eyebrow: "All projects", title: store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal,
                                 tag: SidebarCard.headlineTag(.chief, headlines: headlines), selected: current == .chief) { select(.chief) }
                     ForEach(store.managers) { manager in
-                        SidebarCard(identifier: "sidebar-manager-\(manager.id)", eyebrow: manager.project, title: manager.title, signal: manager.conversationSignal,
+                        SidebarCard(identifier: "sidebar-manager-\(manager.id)", owner: .manager(manager.id), eyebrow: manager.project, title: manager.title, signal: manager.conversationSignal,
                                     tag: SidebarCard.headlineTag(.manager(manager.id), headlines: headlines), selected: current == .manager(manager.id)) {
                             select(.manager(manager.id))
                         }
@@ -229,6 +229,7 @@ struct SidebarView: View {
         HStack(spacing: 8) {
             SidebarChoice(copy: manager.title) { select(.manager(manager.id)) } label: {
                 HStack {
+                    FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
                     Text(manager.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ConversationSignalMark(signal: manager.conversationSignal)
@@ -506,10 +507,12 @@ private struct SidebarPlaceStyle: ButtonStyle {
     }
 }
 
-/// One rail card: the project eyebrow with the page headline's status, then the title and its signal.
+/// One rail card: the owner's avatar, then the project eyebrow with the page headline's status,
+/// and the title and its signal.
 private struct SidebarCard: View {
     struct Tag { let status: String }
     let identifier: String
+    let owner: AvatarOwner
     let eyebrow: String
     let title: String
     let signal: ConversationSignal?
@@ -530,21 +533,28 @@ private struct SidebarCard: View {
 
     var body: some View {
         SidebarChoice(copy: title, action: action) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let tag, let tagLabel {
-                        Text(tagLabel).foregroundStyle(PanelsTheme.Web.statusTone(tag.status)).fixedSize()
+            // The 40-point avatar leads the card, centred on it. A wrapped name stays in its own column.
+            // It lights with the name: its page open or an unread message for you.
+            let lit = selected || signal?.messageForOwner == true
+            HStack(alignment: .center, spacing: 10) {
+                FeltAvatarView(owner: owner, size: 40, role: .mini, markStep: lit ? .lit : .rest)
+                    .opacity(lit ? 1 : 0.94)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let tag, let tagLabel {
+                            Text(tagLabel).foregroundStyle(PanelsTheme.Web.statusTone(tag.status)).fixedSize()
+                        }
+                    }.panelsScaledFont(size: PanelsTheme.Web.smallSize, relativeTo: .caption, weight: .medium)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(title).panelsScaledFont(size: PanelsTheme.Web.Rail.titleSize, relativeTo: .title3, weight: .semibold)
+                            .tracking(-0.014 * PanelsTheme.Web.Rail.titleSize)
+                            .foregroundStyle(selected || signal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railTitle)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: PanelsTheme.Web.Rail.titleLine, alignment: .leading)
+                        ConversationSignalMark(signal: signal).frame(height: PanelsTheme.Web.Rail.titleLine)
                     }
-                }.panelsScaledFont(size: PanelsTheme.Web.smallSize, relativeTo: .caption, weight: .medium)
-                HStack(alignment: .top, spacing: 8) {
-                    Text(title).panelsScaledFont(size: PanelsTheme.Web.Rail.titleSize, relativeTo: .title3, weight: .semibold)
-                        .tracking(-0.014 * PanelsTheme.Web.Rail.titleSize)
-                        .foregroundStyle(selected || signal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railTitle)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: PanelsTheme.Web.Rail.titleLine, alignment: .leading)
-                    ConversationSignalMark(signal: signal).frame(height: PanelsTheme.Web.Rail.titleLine)
                 }
             }
             .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, 13)

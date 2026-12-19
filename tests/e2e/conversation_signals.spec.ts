@@ -28,7 +28,7 @@ import {
   ticketPrincipal,
   type JsonObject,
 } from './support/fixtures.ts';
-import { openConversationLayer, post } from './support/conversation.ts';
+import { expectSameTicketMark, openConversationLayer, post } from './support/conversation.ts';
 
 async function marks(root: Locator, working: boolean, message: boolean): Promise<void> {
   // Arguments are independent backend facts; presentation has one winner.
@@ -558,6 +558,7 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await group.getByRole('button', { name: /Needs your answer/ }).click();
   await expect(preview).toBeHidden();
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
+  await expectSameTicketMark(worker, pageRow);
   await pageRow.hover({ timeout: WAIT_MS });
   await expect(preview).toBeHidden();
   await pageRow.click();

@@ -14,7 +14,7 @@
  * and the read, so no unit test can see them.
  */
 import { WAIT_MS, agentHeaders, api, decide, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
-import { post } from './support/conversation.ts';
+import { expectSameTicketMark, post } from './support/conversation.ts';
 
 test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card', async ({ signalServer, newContext }) => {
   const server = signalServer;
@@ -77,6 +77,9 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   if ((await awaitingHead.getAttribute('aria-expanded')) !== 'true') await awaitingHead.click();
   await expect(awaitingHead).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator(`[data-workspace-group="status_awaiting_approval"] [data-ticket-id="${parked}"]`)).toBeVisible({ timeout: WAIT_MS });
+
+  const sameTicket = `[data-ticket-id="${working}"]`;
+  await expectSameTicketMark(sidebar.locator(sameTicket), agent.locator(sameTicket));
 
   // A slow Ticket read, under the one-second placeholder delay. Each frame shows the Manager page,
   // the Ticket's title alone, or the whole Ticket: never an empty pane and never a placeholder.

@@ -3,7 +3,12 @@
   import { releasePageAhead } from "../lib/pageReads";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { fold } from "../lib/motion/fold";
-  import MachineActivityMark from "./machines/MachineActivityMark.svelte";
+  import TicketMark from "./TicketMark.svelte";
+  import PairedIcon from "./PairedIcon.svelte";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../lib/queryCatalogue";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
+  import { colourStep } from "../lib/stage/seams";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
   import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -22,6 +27,8 @@
   $effect(() => { const view = navigation?.selectors.effective; if (view) effective = view; });
   let shared = $derived(effective && navigation ? navigation.presentationFor(effective) : undefined);
   let chief = $derived(principal.kind === "chief");
+  const avatars = createQuery(() => queries.avatars());
+  const colour = $derived(seamColourOf(chief ? null : principal.id, avatars.data));
   let scope = $derived(`${principal.kind}:${principal.id}`);
   let owner = $derived({ kind: chief ? "chief" as const : "manager" as const, id: principal.id });
   // The reader's open and closed groups last for the visit, and are not stored.
@@ -88,7 +95,9 @@
     move: (anchor: string, direction: "before" | "after") => { pages[group.key] = { anchor, direction }; } });
 </script>
 
-<div class="page-list manager-children" data-manager-children={scope}>
+<div class="page-list manager-children" data-manager-children={scope}
+  style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null}
+  style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
     {#if !settled}
       <div class="skeleton" role="status" aria-busy="true" aria-label="Loading Tickets" data-tickets-loading>
         {#each [38, 30, 46] as width}<div class="skeleton-head"><span class="skeleton-line" style:width={`${width}%`}></span></div>{/each}
@@ -100,7 +109,7 @@
         {@const open = isOpen(group.key)}
         <div class="list-card" class:open data-workspace-group={group.key}>
           <button type="button" class="page-line page-heading group-head disclosure-row" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key, open)}>
-            <span class="page-slot"><PageIcon name={icon(group.key)} /></span>
+            <span class="page-slot">{#if group.key === "assigned"}<PairedIcon />{:else}<PageIcon name={icon(group.key)} />{/if}</span>
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
@@ -117,7 +126,7 @@
                   {#each group.tickets as ticket (ticket.id)}
                     <a class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true}>
                       <span class="page-name">{ticket.title}</span>
-                      <span class="page-slot"><MachineActivityMark agentHold={ticket} machineId={ticket.machine_id} locale={ticket.locale} signal={ticket.conversation_signal} conversationId={ticket.conversation_id} completed={ticket.stage === "done"} /></span>
+                      <span class="page-slot"><TicketMark {ticket} /></span>
                     </a>
                   {/each}
                   {#if open && chief && isFolder(group)}
@@ -136,6 +145,8 @@
   /* Until the card has drawn it cannot take its height, so what stands under it on the page waits
      unseen: it shows where it stays, and is never pushed down the screen. */
   :global(.manager-workers:has([data-tickets-loading]) ~ :is(.manager-content, .manager-bands)) { visibility:hidden; }
+  /* Let the first row name its mark above the fold without exposing rows as it closes. */
+  .page-fold.open:has(:global(.rail-mark:hover)) { overflow:visible; }
   .list-card + .list-card { margin-top:var(--cv-s2); }
   .page-line.group-head { font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); color:var(--cv-t2); }
   .page-meta { min-width:var(--cv-mark-slot); text-align:center; }
