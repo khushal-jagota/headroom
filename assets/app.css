@@ -4787,3 +4787,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * media viewer's bar starts under it, and a dialog's controls take their own clicks. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
+
+/* A provider's one-colour mark is drawn light, for the dark ground. On paper it turns dark and keeps
+   its hue. */
+:root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }

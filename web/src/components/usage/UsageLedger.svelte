@@ -40,7 +40,7 @@
     <section class="account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers)}
       data-usage-account={account.backend_key} aria-busy={account.checking}>
       <div class="head">
-        {#if icon}<img class="mark" src={icon.url} alt="" />{/if}
+        {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
         {#if account.account_label}<span class="label">{account.account_label}</span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}

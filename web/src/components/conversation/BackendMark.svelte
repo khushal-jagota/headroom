@@ -22,6 +22,7 @@
       src={mark.url}
       alt=""
       aria-hidden="true"
+      data-mono-mark={!mark.picture || undefined}
     />
   {/if}
 {:else if mark.kind === "initials"}

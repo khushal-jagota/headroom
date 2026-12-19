@@ -48,7 +48,7 @@
       {@const failure = account.checking ? null : failureNote(account, now)}
       <section class="usage-card-account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers.data?.drivers)} data-usage-card-account={account.backend_key} aria-busy={account.checking}>
         <div class="usage-card-name">
-          {#if icon}<img class="usage-card-mark" src={icon.url} alt="" />{/if}
+          {#if icon}<img class="usage-card-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
           <span class="usage-card-provider">{usageSourceLabel(account.backend_key, drivers.data?.drivers)}</span>
           {#if account.account_label}<span class="usage-card-who" title={account.account_label}>{account.account_label}</span>{/if}
         </div>
