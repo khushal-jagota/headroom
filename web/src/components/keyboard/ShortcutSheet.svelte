@@ -80,7 +80,7 @@
 
 <style>
   .shortcut-sheet { width:min(820px, calc(100% - 32px)); max-width:none; max-height:calc(100% - 40px - min(14vh, 120px)); margin:min(14vh, 120px) auto auto; padding:18px 22px 16px; border:0; border-radius:var(--radius-lg);
-    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:auto; outline:0; }
+    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-dialog); overflow:auto; outline:0; }
   .shortcut-sheet::backdrop { background:var(--scrim); }
   h2 { margin:0 0 14px; font-size:var(--type-page-section); font-weight:var(--weight-title); color:var(--tone-strong); }
   .sheet-columns { display:grid; grid-template-columns:1fr 1fr; gap:0 32px; }

@@ -6,8 +6,18 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#11151f" />
+    <script>
+      /* The saved theme, before the first paint, so no page flashes the other one.
+         lib/appearance.svelte.ts owns the choice after this. */
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem("panels.appearance"); } catch (error) { /* The saved choice is unavailable. */ }
+        if (choice !== "light" && choice !== "dark") choice = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = choice;
+      })();
+    </script>
     <title>Panels</title>
     <link rel="manifest" href="/static/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />

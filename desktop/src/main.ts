@@ -10,6 +10,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeTheme,
   powerMonitor,
   session,
   shell,
@@ -101,8 +102,9 @@ function createWindow(resume?: () => void): BrowserWindow {
   const window = new BrowserWindow({
     ...bounds,
     title: 'Panels',
-    // The page colour (`--surface-1`), so the window does not flash another colour on load.
-    backgroundColor: '#121212',
+    // The page colour (`--surface-1`) of the system's theme, so the window does not flash
+    // another colour on load. A choice of Light or Dark in Settings takes over at first paint.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faf9f6',
     // On macOS, no system title bar: the traffic lights sit centred on the app's own 52px top
     // row. Other systems keep their own frame, and the page draws no top row there.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION } : {}),

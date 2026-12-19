@@ -40,7 +40,7 @@
     <section class="account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers)}
       data-usage-account={account.backend_key} aria-busy={account.checking}>
       <div class="head">
-        {#if icon}<img class="mark" src={icon.url} alt="" />{/if}
+        {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
         {#if account.account_label}<span class="label">{account.account_label}</span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}
@@ -106,7 +106,7 @@
   /* A bar shows nothing while its account is checked, then its figure appears once. */
   .fill.is-new { animation:usage-appear var(--spring-move-duration) var(--spring-ease); }
   @keyframes usage-appear { from { opacity:0; } }
-  .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(255 255 255 / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }
+  .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(var(--lift-rgb) / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }
   @keyframes usage-sweep { from { transform:translateX(-100%); } to { transform:translateX(280%); } }
   .is-reading .left { color:var(--tone-tertiary); }
   .left .is-new { display:inline-block; animation:usage-land var(--spring-colour-duration) var(--spring-ease); }

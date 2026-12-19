@@ -126,7 +126,7 @@
   @keyframes usage-ring-pulse { 50% { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) { .usage-ring-arc, .usage-ring.checking circle { animation: none; } }
   /* In the composer's picker: the conversation's tones, and numbers in the interface face. */
-  :global([data-conversation-composer]) .usage-rings { --usage-ring-track: rgb(255 255 255 / 14%); }
+  :global([data-conversation-composer]) .usage-rings { --usage-ring-track: rgb(var(--lift-rgb) / 14%); }
   :global([data-conversation-composer]) .usage-ring-percent,
   :global([data-conversation-composer]) .usage-ring-label {
     font-family: var(--cv-font);

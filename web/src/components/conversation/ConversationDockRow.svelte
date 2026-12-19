@@ -94,7 +94,7 @@
   /* Open and Close are a quiet text control: no fill and no edge at rest, pink on hover.
      Its label keeps one width, so the control does not move when it changes. */
   .c2-rest-control { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px 0 14px;
-    border:0; border-radius:999px; background:transparent; color:#d0d0d0; cursor:pointer;
+    border:0; border-radius:999px; background:transparent; color:var(--cv-system-action-ink); cursor:pointer;
     font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
     transition:color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out); }
   .c2-rest-control-label { min-width:36px; }

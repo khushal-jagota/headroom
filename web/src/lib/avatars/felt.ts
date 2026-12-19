@@ -82,7 +82,7 @@ function sampleTokens(): void {
     sampler.fillStyle = token(`${key}-${step}`); sampler.fillRect(x, y, 1, 1);
   }
   shades = sampler.getImageData(0, 0, AVATAR_COLOURS.length, STEPS.length).data;
-  palette.ink = token("stage-ground"); palette.ivory = token("tone-strong"); palette.white = token("media-overlay-text");
+  palette.ink = token("felt-ink"); palette.ivory = token("felt-ivory"); palette.white = token("media-overlay-text");
   palette.deep = AVATAR_COLOURS.map((key) => token(`${key}-deep`));
 }
 const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);

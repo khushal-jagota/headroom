@@ -165,7 +165,7 @@
 <style>
   /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
-    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:hidden; }
+    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-dialog); overflow:hidden; }
   .command-menu::backdrop { background:var(--scrim); }
   .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-bottom:var(--border-hairline) solid var(--border-color); border-radius:0; outline:0;
     background:none; color:var(--tone-strong); font:15px var(--font-ui); }

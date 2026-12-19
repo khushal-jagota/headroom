@@ -98,7 +98,7 @@
   .cover::backdrop { background: transparent; }
   /* The ground round the sheet takes the update's deep steel, by the place
      seams' rule. Over the page it crossfades from the place's own colour; the sheet arrives with the cover. */
-  .frame { position: absolute; inset: 0; background: var(--colour-steel-deep); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
+  .frame { position: absolute; inset: 0; background: var(--light-theme-colour-steel-deep, var(--colour-steel-deep)); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
   .boot .frame { animation: none; }
   .drag { display: none; }
   :global(:root[data-desktop-window]) .drag { display: block; position: absolute; inset: 0 0 auto; height: var(--window-top-row); -webkit-app-region: drag; }

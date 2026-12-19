@@ -283,7 +283,7 @@
   .k-input:focus-within{box-shadow:inset 0 0 0 1px var(--cv-accent-line)}
   .k-input input{all:unset;flex:1;min-width:0;height:100%;color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   /* The design's placeholder grey: the pane's placeholder token is lighter than drawn. */
-  .k-input input::placeholder{color:#6a6a6a;font-family:var(--cv-font)}
+  .k-input input::placeholder{color:var(--cv-disabled-ink);font-family:var(--cv-font)}
   .k-input input:disabled{opacity:.6}
   .k-fixed-name{align-self:flex-start;padding:2px var(--cv-s2);border-radius:var(--cv-r-sm);background:var(--cv-control);color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   .k-reveal{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--cv-r-sm);background:transparent;color:var(--cv-t3);cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}

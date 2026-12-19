@@ -115,7 +115,7 @@
     border-radius: var(--radius-md);
     background: var(--surface-raised);
     color: var(--text-default);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+    box-shadow: var(--shadow-float);
     font-size: 12px;
     line-height: 1.4;
     pointer-events: none;

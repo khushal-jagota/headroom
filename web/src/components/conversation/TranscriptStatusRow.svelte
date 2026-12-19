@@ -201,7 +201,7 @@
     font-weight: var(--cv-weight-label);
     cursor: pointer;
   }
-  .c2-failed-next button:hover { background: rgb(255 255 255 / 8%); color: var(--cv-hover-ink); }
+  .c2-failed-next button:hover { background: rgb(var(--lift-rgb) / 8%); color: var(--cv-hover-ink); }
   .c2-failed-next button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed, .c2-failed-line, .c2-failed-details, .c2-failed.is-open > .c2-failed-details, .c2-failed-copy { transition: none; }
