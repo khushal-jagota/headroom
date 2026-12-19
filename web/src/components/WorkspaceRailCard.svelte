@@ -105,8 +105,8 @@
      and its Tickets'. Errored stays red and an agent's Review icon grey. A card whose colour is not
      known yet keeps the accent. */
   .manager-card { --rail-mark-yours-shown:var(--rail-mark-yours, var(--accent-bright)); }
-  .manager-card :global(.worker-row:is(:hover, :focus-visible, [aria-current="page"])), .identity:hover, .item-head:is(:focus-visible, [aria-current="page"]) { --rail-mark-yours-shown:var(--rail-mark-yours-lit, var(--accent-bright)); }
-  .manager-card :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
+  .identity:hover, .item-head:is(:focus-visible, [aria-current="page"]) { --rail-mark-yours-shown:var(--rail-mark-yours-lit, var(--accent-bright)); }
+  .item-head :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
   :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-moving), :global(.approved-rail .manager-card.rail-moving) { position:relative; z-index:1; transition:none; background:none; outline:none; }
   :global(.approved-rail .manager-card.rail-moving:where(.selected)) { z-index:2; }
   :global(.approved-rail .rail-travelling), :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-travelling) { z-index:2; }

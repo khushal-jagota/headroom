@@ -8,6 +8,27 @@ import { bindConversation } from './agents.ts';
 import { WAIT_MS, type JsonObject, type ServerHandle } from './server.ts';
 import { openPage } from './fixtures.ts';
 
+/** The same Ticket can sit under different CSS and mark rules in the sidebar and page. */
+export async function expectSameTicketMark(sidebarRow: Locator, pageRow: Locator) {
+  const read = (row: Locator) => row.locator('.rail-mark').evaluate((mark) => {
+    const image = mark.querySelector('[role="img"]');
+    if (!image) return null;
+    const glyph = image.querySelector('svg') ?? image;
+    const style = getComputedStyle(glyph);
+    return {
+      label: image.getAttribute('aria-label'),
+      hover: mark.querySelector('.rail-mark-name')?.textContent,
+      shape: glyph instanceof SVGElement ? glyph.innerHTML : style.borderRadius,
+      color: glyph instanceof SVGElement ? style.color : style.borderColor,
+      size: [style.width, style.height],
+      motion: [style.animationName, style.animationDuration],
+    };
+  });
+  const expected = await read(sidebarRow);
+  expect(expected).not.toBeNull();
+  await expect.poll(() => read(pageRow), { timeout: WAIT_MS }).toEqual(expected);
+}
+
 /** Where each lens's stop sits on the 66 px switch, left to right. */
 const LENS_STOP_X = { focus: 10, team: 33, full: 56 } as const;
 
