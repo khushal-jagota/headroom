@@ -79,29 +79,34 @@ describe("drivers, marks and reasoning in the picker", () => {
     const installed = card({ backend_key: "local", available_models: [
       { model_id: "machine-choice", display_name: "My agent", enabled: true }
     ] });
-    const view = resolveModelPicker({ ...input, backends: [installed] });
+    const codex = card({ available_models: installed.available_models });
+    const backends = [
+      installed, codex, card({ backend_key: "absent", installed: false, available_models: installed.available_models }),
+      card({ backend_key: "disabled", available_models: [{ ...installed.available_models[0]!, enabled: false }] }),
+      card({ backend_key: "empty" }),
+      card({ backend_key: "signed-out", available_models: installed.available_models,
+        identity: { status: "unauthenticated", account_label: null, detail: null, login_command: null } })
+    ];
+    const view = resolveModelPicker({ ...input, backends });
     expect(view.backends.map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
-      ["codex", "Codex", "icon"], ["claude", "Claude", "icon"], ["local", "My agent", "icon"]
+      ["codex", "Codex", "icon"], ["local", "My agent", "icon"]
     ]);
     expect(view.backendName).toBe("Codex");
     expect(view.backendMark).toEqual(view.backends[0].mark);
-    const backends = [card({ backend_key: "local", installed: false })];
-    expect(resolveModelPicker({ ...input, backends }).backends.map(b => b.key)).toEqual(["codex", "claude"]);
-    expect(resolveModelPicker({ ...input, backends, backendKey: "local" }).backends.at(-1))
-      .toMatchObject({ selected: true, unavailableReason: "Local is not installed." });
+    const locked = resolveModelPicker({ ...input, backends, backendKey: "local", backendLocked: true });
+    expect(locked.backends.map(b => b.key)).toEqual(["local"]);
+    const signedOut = resolveModelPicker({ ...input, backends, backendKey: "signed-out" });
+    expect(signedOut.models).toEqual([]);
+    expect(signedOut.emptyReason).toBe("Signed-out is not signed in.");
   });
 
-  it("appends a saved Hermes key with its capitalised name, initials and a reason", () => {
+  it("names a saved Hermes choice without offering an absent agent", () => {
     const view = resolveModelPicker({
       backendKey: "hermes", model: "anthropic:sonnet", reasoningEffort: null, backends: [], drivers: DRIVERS
     });
-    const appended = view.backends.at(-1);
-    expect(view.backends.map((backend) => backend.key)).toEqual(["codex", "claude", "hermes"]);
-    expect(appended).toMatchObject({
-      key: "hermes", name: "Hermes", selected: true,
-      mark: { kind: "initials", text: "H" },
-      unavailableReason: "This backend is not available on this machine."
-    });
+    expect(view.backends).toEqual([]);
+    expect(view.backendName).toBe("Hermes");
+    expect(view.backendMark).toEqual({ kind: "initials", text: "H" });
     expect(view.emptyReason).toBe("Hermes model list is unavailable.");
   });
 
