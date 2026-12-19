@@ -374,11 +374,17 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (user_message_uuid === null && content.length === 1 && content[0] instanceof MessageText)
       return content[0].text;
     const blocks: UserContentBlock[] = [];
+    let image_number = 0;
     for (const piece of content) {
       if (piece instanceof MessageText) blocks.push({ type: 'text', text: piece.text });
       else if (piece instanceof MessageImage) {
         let encoded: string;
+        let path: string;
         try {
+          path = this.message_files.path_of(
+            this.resolved_start.conversation_id,
+            piece.stored_file_id,
+          );
           encoded = Buffer.from(
             await this.message_files.read(
               this.resolved_start.conversation_id,
@@ -391,6 +397,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
             { cause: error },
           );
         }
+        blocks.push({ type: 'text', text: `Local path for image ${++image_number}: ${path}` });
         blocks.push({
           type: 'image',
           source: {

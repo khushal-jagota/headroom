@@ -109,6 +109,8 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 
+Claude receives each picture inline with its local file path, even during a turn. Panels keeps the path out of the chat record.
+
 A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
 
 The CLI returns the message ID and any wait reason that Home knows at acceptance. The sender can run `panels message status MESSAGE_ID` to see a machine wait, file preparation, a held message, or its outcome. A failed transfer gives a refusal with its reason. Use `--json` for structured output.

@@ -27,7 +27,7 @@ import {
   ToolCallStarted,
   NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
-import { text_message_content } from '../../../conversation/message_content.ts';
+import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -851,6 +851,22 @@ it.each(attachment_cases)('Claude sends %s in both a new turn and a steer', asyn
   const turn = { conversation_id, turn_number: 1 };
   const options = { sender_label: 'Owner', sender_content: input.content };
   try {
+    const images = [];
+    if (input.image_path) {
+      // Distinct pictures expose a repeated path or a path paired with the wrong bytes.
+      const second = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      );
+      const kept = await input.files.keep(conversation_id, second, { media_type: 'image/png' });
+      input.content.push(
+        new MessageImage({ stored_file_id: kept.stored_file_id, media_type: 'image/png' }),
+      );
+      images.push(
+        { path: input.image_path, bytes: input.image },
+        { path: kept.absolute_path, bytes: second },
+      );
+    }
     await state.child.write_prompt(turn, input.content, {
       ...options,
       mode: 'steer',
@@ -864,18 +880,13 @@ it.each(attachment_cases)('Claude sends %s in both a new turn and a steer', asyn
       ...(input.file_path
         ? [{ type: 'text', text: expect.stringContaining(input.file_path) }]
         : []),
-      ...(input.image_path
-        ? [
-            {
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: 'image/png',
-                data: input.image.toString('base64'),
-              },
-            },
-          ]
-        : []),
+      ...images.flatMap(({ path, bytes }, index) => [
+        { type: 'text', text: expect.stringContaining(`image ${index + 1}: ${path}`) },
+        {
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/png', data: bytes.toString('base64') },
+        },
+      ]),
     ];
     expect(content).toEqual([pieces, pieces]);
   } finally {
@@ -891,7 +902,6 @@ it('Claude receives a readable managed image reference with its structured answe
   const { join } = await import('node:path');
   const { ConversationMessageFiles } =
     await import('../../../conversation/record/message_files.ts');
-  const { MessageImage } = await import('../../../conversation/message_content.ts');
   const { UserInputAnswer } = await import('../../../conversation/events.ts');
   const { UserInputRequested } = await import('../../../conversation/backends/contracts.ts');
   const root = mkdtempSync(join(tmpdir(), 'claude-answer-'));
