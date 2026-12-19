@@ -275,8 +275,8 @@
   --motion-loop-bounce: 1.3s;
 
   /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
-   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams and
-   * the Focus switch share these three values. */
+   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams, Review's
+   * count and the Focus switch all read these three, and nothing writes its own timing. */
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
@@ -552,8 +552,8 @@
   --code-pad-x: 2px;
 }
 
-/* Only the gutter uses softer cobalt and magenta. Avatar details keep the original deep steps. */
-[data-stage-seams] {
+/* The count takes the same softer cobalt and magenta as the gutter. */
+[data-stage-seams], [data-review-count] {
   --colour-6-deep: oklch(0.255 0.0850 263.9);
   --colour-9-deep: oklch(0.273 0.0760 311.7);
 }
@@ -757,9 +757,6 @@
   --page-control-height: 28px;
   /* A chart's reading: clearly under the page title, never level with it. */
   --page-reading: 22px;
-  /* The lower edge catches light where the Review number cuts into the page. */
-  --review-count-edge: 0 1px 0.5px rgb(255 255 255 / 12%);
-
   /* One card: a fill alone, 4.5% white over the page (no edge: the fill separates it), radius
    * 12, padding 20. Nothing inside a card draws a surface of its own. */
   --page-card-wash: rgb(255 255 255 / 4.5%);

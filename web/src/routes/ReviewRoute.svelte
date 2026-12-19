@@ -409,17 +409,20 @@
   const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const avatars = createQuery(() => queries.avatars());
+  const seams = $derived.by<ReviewSeamView>(() => {
+    if (viewKey === "none") return null;
+    if (showFinal) return { final: finalSummary?.new ? "new" : "quiet" };
+    const card = cardsByKey.get(viewKey);
+    return { card: viewKey, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
+  });
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
     const view = viewKey;
-    if (!opened || view === 'none') return;
-    const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
-    const seams: ReviewSeamView = view === FINAL_VIEW
-      ? { final: finalSummary?.new ? "new" : "quiet" }
-      : { card: view, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
+    const next = seams;
+    if (!opened || !next) return;
     untrack(() => {
-      reviewSeams.show(seams);
+      reviewSeams.show(next);
       if (seenView !== null && view !== seenView) moved = true;
       seenView = view;
     });
@@ -598,7 +601,7 @@
 
 <div class="review-root" data-review-root>
   <div class="review-character" aria-hidden="true">
-    {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
+    {#if opened}<ReviewCount left={countLeft} view={seams} />{/if}
     {#each squareVisits as visit (visit)}
       <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
     {/each}
