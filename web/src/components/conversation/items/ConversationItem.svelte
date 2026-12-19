@@ -115,7 +115,7 @@
   {#if href !== undefined}
     <a class="cv-item-row" {href} {onclick} bind:this={element}>{@render sentence()}</a>
   {:else if opens}
-    <button type="button" class="cv-item-row" aria-expanded={open} aria-controls={detailsId} onclick={() => onToggle?.()} bind:this={element}>{@render sentence()}</button>
+    <button type="button" class="cv-item-row disclosure-row" aria-expanded={open} aria-controls={detailsId} onclick={() => onToggle?.()} bind:this={element}>{@render sentence()}</button>
   {:else}
     <div class="cv-item-row is-still" bind:this={element}>{@render sentence()}</div>
   {/if}
@@ -172,12 +172,15 @@
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
   .cv-item-row.is-still { cursor: default; }
-  /* A touch leaves no hover behind: the fill is for a pointer that hovers. */
+  /* A touch leaves no hover behind: the fill is for a pointer that hovers. A row that opens its
+     details is a disclosure row, and app.css gives it the fill; a link row takes the same fill here. */
   @media (hover: hover) {
-    button.cv-item-row:hover, a.cv-item-row:hover { background: var(--cv-control); }
-    button.cv-item-row:hover .cv-item-label, a.cv-item-row:hover .cv-item-label { color: var(--cv-ink); }
-    button.cv-item-row:hover .cv-item-preview, a.cv-item-row:hover .cv-item-preview { color: var(--cv-t3); }
+    a.cv-item-row:hover { background: var(--cv-control); }
+    :is(button.cv-item-row, a.cv-item-row):hover .cv-item-label { color: var(--cv-ink); }
+    :is(button.cv-item-row, a.cv-item-row):hover .cv-item-preview { color: var(--cv-t3); }
   }
+  button.cv-item-row:focus-visible .cv-item-label { color: var(--cv-ink); }
+  button.cv-item-row:focus-visible .cv-item-preview { color: var(--cv-t3); }
   .cv-item-row:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: calc(var(--cv-focus-width) * -1);
@@ -186,7 +189,6 @@
     border-radius: var(--cv-r-lg) var(--cv-r-lg) var(--cv-r-md) var(--cv-r-md);
     padding-right: 40px;
   }
-  .cv-item.is-open > .cv-item-row:not(:hover) { background: transparent; }
 
   .cv-item-icon-slot { flex: none; display: flex; width: var(--cv-mark-slot); height: var(--cv-mark-slot); color: var(--cv-t3); }
   .cv-item-label {

@@ -40,7 +40,7 @@
 </script>
 
 {#snippet heading()}
-  <button type="button" class="page-line page-heading step" class:current aria-expanded={open}
+  <button type="button" class="page-line page-heading step disclosure-row" class:current aria-expanded={open}
     aria-controls={bodyId} onclick={() => open = !open}>
     <span class="page-slot"><StageMark state={stageState} /></span>
     <span class="page-name">{fieldLabelFor(lifecycle, name)}</span>

@@ -1770,6 +1770,16 @@ select {
   font-style: italic;
 }
 
+/* Disclosure rows: every row that opens and closes content below it carries `disclosure-row`,
+ * and this rule alone lights one. At rest the row looks the same, open or closed: no rule lights
+ * a row because its content is open. The pointer or keyboard focus lights it one step, with the
+ * control fill. A row whose own button is an overlay lights when that button has keyboard focus.
+ * The row's component sets its lit ink. `:root` lifts the rule over each row's own rest fill. */
+@media (hover: hover) {
+  :root .disclosure-row:hover { background-color: var(--cv-control); }
+}
+:root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { background-color: var(--cv-control); }
+
 /* THE DISCLOSURE — one native <details> family for every expand/collapse surface.
  * Base = the content/support look (ticket notes, recaps, proposals). The summary reset,
  * the ::-webkit-details-marker reset, the chevron glyph + [open] swap live here once;
@@ -4762,4 +4772,3 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * media viewer's bar starts under it, and a dialog's controls take their own clicks. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
-}
