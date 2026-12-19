@@ -254,7 +254,7 @@
 </script>
 
 <section class="card" class:small={size === "small"} class:reduced bind:this={root} data-block="checklist" data-block-id={block.id} data-presentation={foldable && !bodyOpen ? "smallest" : size} data-supplementary={supplementary || undefined} data-complete={allDone ? "true" : undefined} aria-labelledby="{uid}-title">
-  <div class="checklist-header">
+  <div class="checklist-header disclosure-row">
     <ChecklistSummary checked={doneCount} {total} {title} {doneTitle} {reduced} presentation={size} headingId={`${uid}-title`}>
       {#snippet actions()}
         <span class="header-action" aria-hidden="true">
@@ -282,7 +282,7 @@
                 </button>
                 <div class="step-main">
                   <div class="step-heading">
-                    <button type="button" class="step-title" data-title aria-expanded={expanded === step.id} aria-controls="{uid}-{step.id}-panel" onclick={() => toggleStep(step.id)}>
+                    <button type="button" class="step-title disclosure-row" data-title aria-expanded={expanded === step.id} aria-controls="{uid}-{step.id}-panel" onclick={() => toggleStep(step.id)}>
                       <span id="{uid}-{step.id}-title" class="title-text"><span class="strike-mark">{step.title}</span></span>
                     </button>
                     <ChecklistDeadline blockId={block.id} item={step.item} disabled={writing}/>
@@ -310,7 +310,7 @@
         </ul>
         {#if completedSteps.length}
           <div class="group" transition:grow>
-            <button type="button" class="group-toggle" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
+            <button type="button" class="group-toggle disclosure-row" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
               <span class="sr">{completedSteps.length} completed</span>
               <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, spring: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
               <svg class="chevron" class:turned={!groupOpen} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
@@ -360,7 +360,6 @@
   .roll > span { grid-area: 1 / 1; }
   .save-feedback { margin: 0; padding: 0 var(--space-5) var(--space-3); color: var(--tone-tertiary); font-size: var(--type-small); }
   .checklist-header { position: relative; border-radius: var(--radius-md); transition: background var(--motion-fast) var(--motion-ease); }
-  .checklist-header:hover { background-image: var(--interaction-hover); }
   .header-action { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--tone-tertiary); font-size: var(--type-small); font-weight: var(--weight-small); }
   .header-toggle { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .header-toggle:focus-visible, .check:focus-visible, .step-title:focus-visible, .action:focus-visible, .group-toggle:focus-visible {
@@ -520,7 +519,7 @@
     text-align: left;
     cursor: pointer;
   }
-  .group-toggle:hover { background-image: var(--interaction-hover); color: var(--tone-strong); }
+  .group-toggle:is(:hover, :focus-visible) { color: var(--tone-strong); }
   .sr {
     position: absolute;
     width: 1px;

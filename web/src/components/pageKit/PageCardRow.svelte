@@ -28,7 +28,7 @@
 </script>
 
 <div class="list-card card-row" class:open {...rest}>
-  <button type="button" class="page-line" aria-expanded={open} aria-controls={bodyId} onclick={toggle}>
+  <button type="button" class="page-line disclosure-row" aria-expanded={open} aria-controls={bodyId} onclick={toggle}>
     <PageIcon name={icon === "folder" && open ? "folderOpen" : icon} />
     <span class="page-name">{name}</span>
     {#if meta}<span class="page-meta">{meta}</span>{/if}

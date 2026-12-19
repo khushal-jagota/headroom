@@ -194,7 +194,7 @@
   {:else if readOnly}
     <div class="k-row is-still" data-credential-record="">{@render sentence(true, 'Needs a key', `${current.provider} API key`)}</div>
   {:else}
-    <button type="button" class="k-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
+    <button type="button" class="k-row disclosure-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
       {@render sentence(true, 'Needs a key', replacement ? `Replace the ${current.provider} API key` : `${current.provider} API key`)}
     </button>
     <div id={`${uid}-card`} class="k-details" inert={!cardOpen}><div class="k-details-inner">
@@ -258,11 +258,9 @@
   /* The row: 32 tall, one sentence. */
   .k-row{display:flex;align-items:center;gap:var(--cv-s2);box-sizing:border-box;width:calc(100% + var(--cv-s4));min-width:0;height:32px;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border:0;border-radius:var(--cv-r-md);background:transparent;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);text-align:start;cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}
   .k-row.is-still{cursor:default}
-  button.k-row:hover{background:var(--cv-control)}
   .k-row:focus-visible{outline:var(--cv-focus-width) solid var(--cv-accent);outline-offset:calc(var(--cv-focus-width) * -1)}
   .k-row:focus:not(:focus-visible){outline:none}
   .key-request.is-open>.k-row{border-radius:var(--cv-r-lg) var(--cv-r-lg) var(--cv-r-md) var(--cv-r-md);padding-right:40px}
-  .key-request.is-open>.k-row:not(:hover){background:transparent}
   .k-icon-slot{flex:none;display:flex;width:var(--cv-mark-slot);height:var(--cv-mark-slot);color:var(--cv-t3)}
   .k-row-label{flex:none;white-space:nowrap;color:var(--cv-narration-ink)}
   /* What needs the person stays in the accent, hovered or not. */

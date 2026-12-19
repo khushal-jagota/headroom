@@ -99,7 +99,7 @@
       {#each groups as group (group.key)}
         {@const open = isOpen(group.key)}
         <div class="list-card" class:open data-workspace-group={group.key}>
-          <button type="button" class="page-line page-heading group-head" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key, open)}>
+          <button type="button" class="page-line page-heading group-head disclosure-row" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key, open)}>
             <span class="page-slot"><PageIcon name={icon(group.key)} /></span>
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
