@@ -68,13 +68,12 @@ export function workspaceRailWash(root: HTMLElement) {
       hosts.delete(node);
     }
   }
-  /* A group of Tickets slides in and out with its height clipped, so its rows keep their full
-   * boxes while only part of them shows. The fill is cut to the group's edge, so it travels and
-   * shrinks with its row instead of hanging over the card below. */
+  /* Each Ticket keeps its full height while its wrapper slides. Clip its fill to the
+   * visible part of the row so the fill never extends over the card below. */
   function visibleRect(node: HTMLElement): DOMRect {
     const rect = node.getBoundingClientRect();
     const clip = node.closest<HTMLElement>('.workspace-ticket-bucket');
-    // Only the slide clips a group. A row that travels by transform may sit outside its group's box.
+    // Only the slide clips a row. A row in transit can leave its wrapper.
     if (!clip || getComputedStyle(clip).overflowY === 'visible') return rect;
     const group = clip.getBoundingClientRect();
     const top = Math.max(rect.top, group.top), bottom = Math.max(top, Math.min(rect.bottom, group.bottom));

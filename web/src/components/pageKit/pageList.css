@@ -50,7 +50,6 @@
   .page-list .list-card .page-slot { height:0; align-content:center; }
 }
 /* A row that opens a card or a folder is a disclosure row: app.css lights it. */
-.page-list .disclosure-row:focus-visible { color:var(--cv-t2); }
 @media (hover:hover) {
   .page-list .page-line:hover { color:var(--cv-t2); }
   .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); }

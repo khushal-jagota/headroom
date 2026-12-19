@@ -235,13 +235,32 @@ strong {
 .focus-switch-stop:nth-child(2) { left:21px; }
 .focus-switch-stop:nth-child(3) { left:39px; }
 .focus-switch-knob { position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--tone-secondary); transition:transform var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
-.focus-switch:hover .focus-switch-knob { background:var(--tone-strong); }
+
 .focus-switch[data-setting="1"] .focus-switch-knob { transform:translateX(18px); }
 .focus-switch[data-setting="2"] .focus-switch-knob { transform:translateX(36px); }
-.focus-switch:not([data-setting="0"]) .focus-switch-track { background:color-mix(in srgb, var(--accent-bright) 28%, var(--surface-input)); }
-.focus-switch:not([data-setting="0"]) .focus-switch-knob { background:var(--accent-bright); }
-.focus-switch:not([data-setting="0"]) .focus-switch-stop::before { background:color-mix(in srgb, var(--accent-bright) 55%, transparent); }
-.focus-switch .focus-switch-stop[data-aimed]::before { inset:0; background:rgb(255 255 255 / 16%); }
+.focus-switch{
+ --left-track:var(--control-sidebar-fill-hover);--left-knob:var(--control-lit-ink);
+ --left-stop:color-mix(in srgb,var(--left-knob) 60%,transparent);
+ --switch-track:var(--left-track);--switch-ink:var(--left-knob);--switch-marks:var(--left-stop);
+}
+.focus-switch[data-setting="1"]{--switch-track:var(--focus-pulse-1-track);--switch-ink:var(--focus-pulse-1-knob);--switch-marks:var(--focus-pulse-1-stop)}
+.focus-switch[data-setting="2"]{--switch-track:var(--focus-pulse-2-track);--switch-ink:var(--focus-pulse-2-knob);--switch-marks:var(--focus-pulse-2-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(1)){--switch-track:var(--left-track);--switch-ink:var(--left-knob);--switch-marks:var(--left-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(2)){--switch-track:var(--focus-pulse-1-track);--switch-ink:var(--focus-pulse-1-knob);--switch-marks:var(--focus-pulse-1-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(3)){--switch-track:var(--focus-pulse-2-track);--switch-ink:var(--focus-pulse-2-knob);--switch-marks:var(--focus-pulse-2-stop)}
+.focus-switch .focus-switch-knob{box-shadow:inset 0 0 0 var(--border-strong) transparent;transition:background var(--spring-state-duration) var(--spring-ease),box-shadow var(--spring-state-duration) var(--spring-ease),transform var(--motion-base) var(--motion-ease)}
+
+@media (hover:hover) and (pointer:fine){
+ .focus-switch:hover:not([data-fresh]) .focus-switch-track,
+ .focus-switch:hover:not([data-fresh]) .focus-switch-stop::before,
+ .focus-switch:hover:not([data-fresh]) .focus-switch-knob{
+   transition:background var(--spring-state-duration) var(--spring-ease),inset var(--spring-state-duration) var(--spring-ease),box-shadow var(--spring-state-duration) var(--spring-ease),transform var(--spring-move-duration) var(--spring-ease)
+ }
+ .focus-switch:hover .focus-switch-track{background:color-mix(in srgb,var(--switch-track) 76%,var(--surface-input))}
+ .focus-switch:hover .focus-switch-knob{background:var(--switch-ink)}
+ .focus-switch:hover .focus-switch-stop::before{background:var(--switch-marks)}
+ .focus-switch:hover:not([data-fresh]) .focus-switch-stop[data-aimed]::before{background:var(--switch-ink);inset:3px}
+}
 /* Each new position pulses its deep colour, then goes back to the look above (RailFocusSwitch
    holds data-fresh for the pulse's in and hold, then data-settling for its out). In over
    --pulse-in, back over --pulse-out. Reduced motion never sets either. */
@@ -251,12 +270,9 @@ strong {
 .focus-switch[data-fresh] .focus-switch-track { transition:background var(--pulse-in) ease-out, box-shadow var(--pulse-in) ease-out; }
 .focus-switch[data-fresh] .focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-in) ease-out; }
 .focus-switch[data-fresh] .focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-in) ease-out; }
-.focus-switch[data-fresh][data-setting="1"] .focus-switch-track { background:var(--focus-pulse-1-track); box-shadow:inset 0 0 0 1px rgb(0 0 0 / 18%); }
-.focus-switch[data-fresh][data-setting="1"] .focus-switch-knob { background:var(--focus-pulse-1-knob); }
-.focus-switch[data-fresh][data-setting="1"] .focus-switch-stop::before { background:var(--focus-pulse-1-stop); }
-.focus-switch[data-fresh][data-setting="2"] .focus-switch-track { background:var(--focus-pulse-2-track); box-shadow:inset 0 0 0 1px rgb(0 0 0 / 18%); }
-.focus-switch[data-fresh][data-setting="2"] .focus-switch-knob { background:var(--focus-pulse-2-knob); }
-.focus-switch[data-fresh][data-setting="2"] .focus-switch-stop::before { background:var(--focus-pulse-2-stop); }
+.focus-switch[data-fresh] .focus-switch-track { background:var(--switch-track); box-shadow:inset 0 0 0 var(--border-hairline) var(--border-color); }
+.focus-switch[data-fresh] .focus-switch-knob { background:var(--switch-ink); }
+.focus-switch[data-fresh] .focus-switch-stop::before { background:var(--switch-marks); }
 @media (prefers-reduced-motion:reduce) {
   .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
@@ -1772,13 +1788,12 @@ select {
 
 /* Disclosure rows: every row that opens and closes content below it carries `disclosure-row`,
  * and this rule alone lights one. At rest the row looks the same, open or closed: no rule lights
- * a row because its content is open. The pointer or keyboard focus lights it one step, with the
- * control fill. A row whose own button is an overlay lights when that button has keyboard focus.
+ * a row because its content is open. Only hover adds the fill. Keyboard focus keeps its outline.
  * The row's component sets its lit ink. `:root` lifts the rule over each row's own rest fill. */
 @media (hover: hover) {
   :root .disclosure-row:hover { background-color: var(--cv-control); }
 }
-:root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { background-color: var(--cv-control); }
+:root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
 
 /* THE DISCLOSURE — one native <details> family for every expand/collapse surface.
  * Base = the content/support look (ticket notes, recaps, proposals). The summary reset,

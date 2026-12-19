@@ -9,9 +9,10 @@
   import { railFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
-  import { createQuery } from "@tanstack/svelte-query";
-  import { queries } from "../lib/queryCatalogue";
-  import { shownAvatar } from "../lib/avatars/avatars.svelte";
+  import { printScene, sceneFor } from "../lib/sidebarScene";
+  import { sidebarHeader } from "../lib/sidebarHeader";
+  import { fade } from "svelte/transition";
+  import { springProgress } from "../lib/motion/springs";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import { colourStep } from "../lib/stage/seams";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
@@ -30,13 +31,18 @@
     onSelect: () => void; onTicket: (id: string) => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
-  // The 52 px avatar leads the name once the avatars are read; until then the name starts at the edge.
-  const avatars = createQuery(() => queries.avatars());
+  const large = $derived(railFocus.setting === 0);
+  const scene = $derived(chief ? 0 : sceneFor(id));
+  const family = $derived(colour ?? "colour-steel");
+  function sceneFade(node: HTMLElement) {
+    const spring = springProgress("move");
+    return fade(node, { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : spring.duration, easing: spring.easing });
+  }
   const owner = $derived(chief ? { kind: "chief" as const } : { kind: "manager" as const, id });
   let pointed = $state(false);
   let focused = $state(false);
   const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
-  const marked = $derived(Boolean(shownAvatar(avatars.data, owner)));
+
   // A card that shows no rows (Managers only, Focus with nothing left, or no Tickets) is its header alone.
   let bare = $derived(focusVisibleGroups(groups, railFocus.setting).length === 0);
   // The header's preview input. Each Ticket row's input lives in TicketGroups.
@@ -47,10 +53,20 @@
 <div class="manager-card-slot">
 <section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" class:marked onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
-    <a class="item-head" {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
-      <span class="item-title" class:marked class:lit>{#if marked}<FeltAvatar {owner} size={52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}<span class="item-name">{title}</span></span>
-      <ConversationSignalMark {signal} {conversationId} />
+  <div class="identity" use:sidebarHeader={{large, marked: !!colour}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+    <a class="item-head" class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
+      {#if large}
+        <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected ? 2 : pointed || focused ? 1 : 0}
+          style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
+          style:--art-deep={colourStep(family,"deep")} style:--art-ink={colourStep(family,"fill")}>
+          <span class="illustration" use:printScene={scene}></span>
+        </span>
+      {/if}
+      <span class="item-title">
+        {#if colour}<FeltAvatar {owner} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
+        <span class="item-name">{title}</span>
+      </span>
+      <span class="signal"><ConversationSignalMark {signal} {conversationId} /></span>
     </a>
   </div>
   <TicketGroups {groups} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
@@ -62,43 +78,78 @@
      so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
-  /* With the sidebar hidden (BoardRoute) the bubble stays as it is, and the page slides over it. */
-  .manager-card::before { transition:background-color var(--motion-slow) var(--motion-ease); }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
-  /* Every Manager, the Chief included, is one block with the same parts in the same order:
-     its header (one fill for the avatar and name), then its Tickets as one list ordered by mark.
-     The header's fill runs the bubble's full width and meets its top: the bubble's 12px corners
-     at the top, 8px at the bottom over the list, 12px all round when the card shows no rows.
-     Row fills stand 4px inside the bubble. */
-  /* The bubble holds its last row about 14px from its bottom edge (owner): the fills' 4px inset
-     plus 6px. A card with no rows ends at its header. Animate that padding as Focus changes. */
-  @property --rail-focus-ticket-padding { syntax:"<length>"; inherits:false; initial-value:10px; }
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-focus-ticket-padding); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--spring-frame-duration) var(--spring-frame-easing); }
-  .manager-card.bare { --rail-focus-ticket-padding:0px; }
-  .identity { position:relative; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; margin:0 calc(-1 * var(--rail-bubble-pad)); padding:var(--rail-head-pad) calc(var(--rail-bubble-pad) + var(--rail-pad)); border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); cursor:pointer; }
-  .manager-card.bare .identity { border-radius:var(--rail-bubble-radius); }
-  /* The name alone: the fill's 8px, the 24px line, 8px again, so one line is 40px. */
-  .item-head { position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--rail-mark-column); align-items:start; width:100%; min-height:var(--rail-title-line); padding:0; border:0; background:none; color:inherit; text-decoration:none; text-align:left; font:inherit; cursor:pointer; -webkit-touch-callout:none; }
-  .item-head > :global(.conversation-signal-marks) { grid-column:2; justify-self:end; align-self:start; height:var(--rail-title-line); }
-  /* The name leads the block by size and weight (18/600 on a 24px line) and wraps in full.
-     It rests dim unless it needs the person (an unread message for them); the pointer on its
-     header, keyboard focus on it, or its own page open brings it to full brightness. */
-  .item-title { grid-column:1; min-width:0; overflow-wrap:anywhere; font-size:var(--type-rail-title); font-weight:var(--weight-title); line-height:var(--rail-title-line); letter-spacing:-0.014em; color:var(--rail-tone-title); transition:color var(--motion-fast) var(--motion-ease); }
-  /* Compact: 12 px to the canvas, then 52 px and an 8 px gap to the name. */
-  .manager-card:not(.bare) .identity { margin-bottom:var(--rail-bubble-pad); }
-  .identity.marked { padding-block:var(--rail-bubble-pad); padding-inline-start:var(--space-3); }
-  .identity.marked .item-head { align-items:center; }
-  .identity.marked .item-head > :global(.conversation-signal-marks) { align-self:center; }
-  .item-title.marked { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2); align-items:center; }
-  .item-title :global(.rail-avatar) { opacity:.94; transition:opacity var(--motion-base); }
-  /* The name and its avatar light together: an unread message for you, the pointer on its
-     header, keyboard focus on it, or its own page open. */
-  .item-title.lit { color:var(--rail-tone-title-bright); }
-  .item-title.lit :global(.rail-avatar) { opacity:1; }
-  @media (prefers-reduced-motion: reduce) { .item-title :global(.rail-avatar) { transition:none; } }
-  /* A Manager's name is bright under staging's condition alone: an unread message for you, the
-     pointer on its header, or its own page open. Being inside it (one of its items open) has
-     no mark of its own: only the open item is lit (owner). */
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-bubble-pad); border:0; isolation:isolate; z-index:1; transition:padding-bottom var(--spring-move-duration) var(--spring-ease); }
+  .manager-card.bare { padding-bottom:0; }
+  .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-bubble-pad); min-height:60px; overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--spring-move-duration) var(--spring-ease); }
+  .manager-card.bare .identity { margin-bottom:0; border-radius:var(--rail-bubble-radius); }
+  .item-head { position:absolute; inset:0; display:block; color:inherit; text-decoration:none; cursor:pointer; -webkit-touch-callout:none; }
+  .dye { position:absolute; inset:0; pointer-events:none; }
+  .item-head:not(.marked) { left:var(--space-3); }
+  .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
+  .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--spring-state-duration) var(--spring-ease)}
+  .lit :global(.rail-avatar) {opacity:1}
+  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:anywhere;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
+  /* On narrow cards, pass around the portrait before the name moves underneath it. */
+  .item-name:global([data-bend]) {
+    --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);
+    transform:translate(min(calc(72px + var(--drop) * .18), calc(12px + (74px - var(--drop)) * 4)), calc(18px + var(--drop)));
+  }
+  .lit .item-name {color:var(--rail-tone-title-bright)}
+  .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
+  .illustration{display:block;position:absolute;inset:0 0 auto;height:var(--art-height,100%);overflow:hidden;--shadow:var(--stage-ground)}
+  .illustration :global(svg){display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--spring-move-duration) var(--spring-ease)}
+  .illustration:after{content:'';position:absolute;inset:0;background-image:var(--grain);background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--spring-move-duration) var(--spring-ease)}
+  .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--spring-move-duration) var(--spring-ease)}
+  .illustration :global(.plume){transform:translateY(5px)}
+  [data-fill]:not([data-fill="0"]) .illustration :global(.drift){transform:translate(-9px,2px)}
+  [data-fill]:not([data-fill="0"]) .illustration :global(.plume){transform:none}
+  @property --scene-depth{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-dusk{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-mid{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-ink{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-gleam{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-honey{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-cream{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-coral{syntax:"<color>";inherits:false;initial-value:transparent}
+  @property --scene-aqua{syntax:"<color>";inherits:false;initial-value:transparent}
+  .illustration{
+   --depth:var(--scene-depth);
+   --dusk:var(--scene-dusk);
+   --mid:var(--scene-mid);
+   --ink:var(--scene-ink);
+   --gleam:var(--scene-gleam);
+   --honey:var(--scene-honey);
+   --cream:var(--scene-cream);
+   --coral:var(--scene-coral);
+   --aqua:var(--scene-aqua);
+   transition-property:background-color,opacity,--scene-depth,--scene-dusk,--scene-mid,--scene-ink,--scene-gleam,--scene-honey,--scene-cream,--scene-coral,--scene-aqua;transition-timing-function:var(--spring-ease);transition-duration:var(--spring-move-duration);
+  }
+
+  .illustration{
+   --scene-depth:var(--surface-recessed);--scene-dusk:var(--surface-1);--scene-mid:var(--surface-raised);
+   --scene-ink:var(--tone-faint);--scene-gleam:var(--tone-tertiary);--scene-honey:var(--tone-secondary);
+   --scene-cream:var(--tone-tertiary);--scene-coral:var(--tone-faint);--scene-aqua:var(--surface-input);
+  }
+  [data-fill="1"] .illustration{
+   --mist:color-mix(in srgb,var(--art-color) 45%,var(--tone-faint));
+   --scene-honey:var(--mist);--scene-coral:var(--mist);--scene-gleam:var(--mist);
+   --scene-ink:color-mix(in srgb,var(--art-color) 25%,var(--surface-raised));--scene-aqua:var(--scene-ink);
+   background-color:color-mix(in srgb,var(--paint) 28%,transparent);
+  }
+  [data-fill="1"] .illustration :global(svg){opacity:.82}
+  [data-fill="2"] .illustration{
+   --mist:color-mix(in srgb,var(--art-color) 76%,var(--tone-secondary));
+   --scene-honey:var(--mist);--scene-coral:var(--mist);--scene-gleam:var(--mist);
+   --scene-depth:color-mix(in srgb,var(--art-deep) 64%,var(--surface-recessed));
+   --scene-dusk:var(--art-deep);
+   --scene-ink:color-mix(in srgb,var(--art-ink) 65%,var(--tone-faint));
+   --scene-aqua:var(--scene-ink);--scene-cream:color-mix(in srgb,var(--tone-primary) 70%,var(--art-color));
+   background-color:color-mix(in srgb,var(--paint) 64%,transparent);
+  }
+  [data-fill="2"] .illustration :global(svg){opacity:.90}
+  [data-fill="2"] .illustration:after{opacity:.20}
+  @media (prefers-reduced-motion:reduce) { .illustration:after { transition:none; } }
   /* Marks in the card's colour (owner). The marks that need you (the dot, your Review icon, Paired)
      take the card's colour at its fill step, and its light step on a row or header pointed at,
      focused or open (DESIGN.md, "Colour steps"). Every spinner in the card is grey, the card's own

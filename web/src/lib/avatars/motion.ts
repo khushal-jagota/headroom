@@ -31,7 +31,7 @@ function TIMING() {
 /** One painted avatar and its motion. */
 export interface AvatarMotion extends AvatarPose {
   readonly el: HTMLCanvasElement;
-  readonly px: number;
+  px: number;
   readonly role: AvatarRole;
   look: FeltLook;
   tx: number; ty: number; last: number; visible: boolean;

@@ -13,22 +13,22 @@ const groups = [
 it("filters sidebar rows for each Focus choice, including a Ticket with a message", () => {
   const shown = focusVisibleGroups(groups, 1);
   expect(shown.map(g => [g.key, g.cards.map(c => c.id)])).toEqual([["dot", ["loud", "answer"]], ["paired", ["kept"]]]);
-  expect(focusVisibleGroups(groups, 0)).toBe(groups);
-  expect(focusVisibleGroups(groups, 2)).toEqual([]);
+  expect(focusVisibleGroups(groups, 2)).toBe(groups);
+  expect(focusVisibleGroups(groups, 0)).toEqual([]);
 });
 
 it("reads legacy and new preferences and persists each step of the loop", async () => {
-  const storage = new Map([["panels.rail-focus", "0"]]);
+  const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
   });
-  for (const [current, next] of [[0, 1], [1, 2], [2, 0]]) {
+  for (const [current, next] of [[2, 0], [0, 1], [1, 2]]) {
     vi.resetModules();
-    const { railFocus, cycleRailFocus } = await import("../src/lib/railFocus.svelte");
-    expect(railFocus.setting).toBe(current);
+    const { railFocus, cycleRailFocus, RAIL_FOCUS_CHOICES } = await import("../src/lib/railFocus.svelte");
+    expect(RAIL_FOCUS_CHOICES[railFocus.setting]).toBe(["Managers only", "Focus", "All"][current]);
     cycleRailFocus();
     expect(railFocus.setting).toBe(next);
-    expect(storage.get("panels.rail-focus")).toBe(String(next));
+    expect(storage.get("panels.rail-focus")).toBe(String(2 - next));
   }
 });
