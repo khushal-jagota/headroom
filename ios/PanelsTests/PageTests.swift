@@ -80,6 +80,17 @@ import UIKit
         XCTAssertEqual(PageChartPresentation.data(expectation, values: [], range: "week", projection: projection).count, 1)
         XCTAssertEqual(PageChartPresentation.tone(expectation, headline: .init(value: 20, target: 10)), "neutral")
     }
+    /// A chart split by project takes the shared series colours by order, as web does: grouped bars by
+    /// their place, series by theirs. Nothing reads a project colour, which the server no longer sends.
+    func testChartsSplitByProjectTakeSeriesColoursInOrder() throws {
+        let block = try json(#"{"type":"chart","id":"p","kind":"bar","placement":"primary","binding":{"kind":"dataset","dataset_id":"d"},"aggregate":"sum"}"#)
+        let point = { (key: String) in #"{"key":"\#(key)","label":"\#(key)","date":null,"actual":{"status":"value","value":1}}"# }
+        let grouped = try json(#"{"kind":"category","split_by_project":true,"ranges":[{"id":"all","axis":"category","series":[{"key":"actual","label":"Hours","points":[\#(point("legacy")),\#(point("grove")),\#(point("meadow"))]}],"point_summaries":[]}]}"#)
+        XCTAssertEqual(PageChartPresentation.data(block, values: [], range: "all", projection: grouped).map(\.seriesSlot), [0, 1, 2])
+        XCTAssertEqual(PageChartPresentation.data(block, values: [], range: "all", projection: grouped.setting("split_by_project", .bool(false))).map(\.seriesSlot), [nil, nil, nil])
+        let lines = try json(#"{"kind":"category","split_by_project":true,"ranges":[{"id":"all","axis":"date","series":[{"key":"a","label":"Grove","points":[]},{"key":"b","label":"Meadow","points":[]}],"point_summaries":[]}]}"#)
+        XCTAssertTrue(PageChartPresentation.selectedSeries(block, range: "all", projection: lines).allSatisfy { $0["color"].isNull })
+    }
     func testCategoryHeadlinesUseBackendSummaryAndPartialEvidenceIndependentlyFromColour() throws {
         let block = try json(#"{"type":"chart","id":"a","kind":"bar","placement":"primary","binding":{"kind":"dataset","dataset_id":"d"},"aggregate":"sum","unit":"%","format":{"decimals":1},"difference_unit":"pp"}"#)
         let projection = try json(#"{"kind":"category","ranges":[{"id":"all","label":"All time","axis":"category","series":[{"key":"actual","label":"Activation","points":[{"key":"one","label":"One","date":null,"actual":{"status":"value","value":10}},{"key":"two","label":"Two","date":null,"actual":{"status":"value","value":90}}]}],"summary":{"actual":{"status":"value","value":35,"partial":true,"coverage_status":"partial","missing_dates":["2026-11-01"],"reasons":["Retained history is limited"]},"comparison":{"status":"value","value":40},"difference":-5,"meets_expectation":false,"date":null},"point_summaries":[] }]}"#)
