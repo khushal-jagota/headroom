@@ -28,12 +28,9 @@ private extension Color {
 }
 
 struct ShareSheetView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: ShareModel
-    let speech: ConversationSpeech
     let cancel: () -> Void
     @FocusState private var noteFocused: Bool
-    @State private var noteID = UUID()
 
     var body: some View {
         NavigationStack {
@@ -51,15 +48,10 @@ struct ShareSheetView: View {
 
     @ViewBuilder private var closeButton: some View {
         if #available(iOS 26, *) {
-            Button(role: .close, action: close)
+            Button(role: .close, action: cancel)
         } else {
-            Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel("Close")
+            Button(action: cancel) { Image(systemName: "xmark") }.accessibilityLabel("Close")
         }
-    }
-
-    private func close() {
-        speech.cancel()
-        cancel()
     }
 
     private var notSetUp: some View {
@@ -91,8 +83,6 @@ struct ShareSheetView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { dock }
-        .onAppear { speech.shown(by: noteID) }
-        .onDisappear { speech.hidden(by: noteID) }
     }
 
     // MARK: Shared items
@@ -231,7 +221,7 @@ struct ShareSheetView: View {
         return Button {
             guard !selected else { return }
             model.destination = value
-            Haptics.play(.selection)
+            UISelectionFeedbackGenerator().selectionChanged()
         } label: {
             HStack {
                 Text(title).font(.system(size: 16)).foregroundStyle(Palette.strong).lineLimit(1)
@@ -257,10 +247,6 @@ struct ShareSheetView: View {
                     .overlay(RoundedRectangle(cornerRadius: 11).stroke(Palette.error.opacity(0.28), lineWidth: 1))
             }
             note
-            if let error = speech.error {
-                Text(error).font(.system(size: 13)).foregroundStyle(Palette.error)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 2)
-            }
             sendButton
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
@@ -268,68 +254,15 @@ struct ShareSheetView: View {
         .overlay(alignment: .top) { Palette.border.frame(height: 1) }
     }
 
-    private var capturing: Bool { speech.recording || speech.starting || speech.transcribing }
-
     private var note: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            if capturing { recording } else {
-                TextField("", text: $model.message, prompt: Text("Add a note…").foregroundStyle(Palette.tertiary), axis: .vertical)
-                    .lineLimit(1...5).font(.system(size: 15)).foregroundStyle(Palette.strong)
-                    .focused($noteFocused)
-                    .padding(.vertical, 11)
-                Button(action: record) {
-                    Image(systemName: "mic").font(.system(size: 19)).foregroundStyle(Palette.secondary)
-                        .frame(width: 42, height: 42).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Record a note")
-            }
-        }
-        .padding(.leading, capturing ? 0 : 12).padding(.trailing, 4).padding(.vertical, 1)
-        .frame(minHeight: 44)
-        .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.accent.opacity(noteFocused ? 0.6 : 0), lineWidth: 1))
-        .disabled(model.isBusy)
-    }
-
-    private var recording: some View {
-        HStack(spacing: 8) {
-            Button { speech.cancel(); Haptics.play(.tap) } label: {
-                Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Palette.secondary)
-                    .frame(width: 42, height: 42).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Cancel recording")
-            HStack(spacing: 3) {
-                ForEach(0..<18, id: \.self) { index in
-                    Capsule().fill(Palette.secondary)
-                        .frame(width: 2, height: 3 + CGFloat(speech.level) * CGFloat(6 + (index * 7 % 15)))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: 24)
-            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: speech.level)
-            .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
-            if speech.recording, let start = speech.startedAt {
-                Text(start, style: .timer).monospacedDigit().font(.system(size: 14)).foregroundStyle(Palette.text)
-                    .fixedSize()
-            }
-            Button { speech.stop(); Haptics.play(.press) } label: {
-                Circle().fill(Palette.strong).frame(width: 32, height: 32)
-                    .overlay { RoundedRectangle(cornerRadius: 2).fill(Palette.ink).frame(width: 11, height: 11) }
-                    .padding(5)
-            }
-            .buttonStyle(.plain).disabled(!speech.recording).accessibilityLabel("Stop recording")
-        }
-        .frame(minHeight: 42)
-    }
-
-    private func record() {
-        speech.error = nil
-        noteFocused = false
-        Task {
-            await speech.start { [model] words in
-                model.message = model.message.isEmpty ? words : model.message + " " + words
-            }
-        }
+        TextField("", text: $model.message, prompt: Text("Add a note…").foregroundStyle(Palette.tertiary), axis: .vertical)
+            .lineLimit(1...5).font(.system(size: 15)).foregroundStyle(Palette.strong)
+            .focused($noteFocused)
+            .padding(12)
+            .frame(minHeight: 44)
+            .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.accent.opacity(noteFocused ? 0.6 : 0), lineWidth: 1))
+            .disabled(model.isBusy)
     }
 
     private var sendTitle: String {
@@ -348,8 +281,6 @@ struct ShareSheetView: View {
 
     private var sendButton: some View {
         Button {
-            // Words heard so far join the note before it sends.
-            if capturing { speech.finish() }
             noteFocused = false
             Task { await model.send() }
         } label: {
