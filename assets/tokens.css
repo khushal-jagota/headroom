@@ -560,6 +560,13 @@
   --code-pad-x: 2px;
 }
 
+/* Only the gutter uses softer cobalt and magenta. Avatar details and Review counts
+ * keep the original deep steps outside this layer. */
+[data-stage-seams] {
+  --colour-6-deep: oklch(0.255 0.0850 263.9);
+  --colour-9-deep: oklch(0.273 0.0760 311.7);
+}
+
 /* Touch screens get 16px chat inputs: anything smaller has iOS Safari zoom the
  * page into the field on focus, and the zoomed page never comes back on its own. */
 @media (pointer: coarse) {
