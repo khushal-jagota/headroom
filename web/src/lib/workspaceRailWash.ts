@@ -24,7 +24,14 @@ export function workspaceRailWash(root: HTMLElement) {
   let disposed = false;
   let lastHover: HTMLElement | null = null;
   const observed = new Set<Element>();
-  const css = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
+  // The motion tokens do not change while the page runs. A read forces a style pass, and the
+  // sidebar asks on every change, a page change too, so each is read once.
+  const tokens = new Map<string, string>();
+  const css = (name: string) => {
+    let value = tokens.get(name);
+    if (value === undefined) { value = getComputedStyle(root).getPropertyValue(name).trim(); if (value) tokens.set(name, value); }
+    return value;
+  };
   const ms = (name: string) => {
     const value = css(name);
     return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
@@ -61,13 +68,12 @@ export function workspaceRailWash(root: HTMLElement) {
       hosts.delete(node);
     }
   }
-  /* A group of Tickets slides in and out with its height clipped, so its rows keep their full
-   * boxes while only part of them shows. The fill is cut to the group's edge, so it travels and
-   * shrinks with its row instead of hanging over the card below. */
+  /* Each Ticket keeps its full height while its wrapper slides. Clip its fill to the
+   * visible part of the row so the fill never extends over the card below. */
   function visibleRect(node: HTMLElement): DOMRect {
     const rect = node.getBoundingClientRect();
     const clip = node.closest<HTMLElement>('.workspace-ticket-bucket');
-    // Only the slide clips a group. A row that travels by transform may sit outside its group's box.
+    // Only the slide clips a row. A row in transit can leave its wrapper.
     if (!clip || getComputedStyle(clip).overflowY === 'visible') return rect;
     const group = clip.getBoundingClientRect();
     const top = Math.max(rect.top, group.top), bottom = Math.max(top, Math.min(rect.bottom, group.bottom));
@@ -108,7 +114,7 @@ export function workspaceRailWash(root: HTMLElement) {
   }
   function fadeIn(part: Layer, box: Box, duration: number) {
     hide(part);draw(part,box);part.node.hidden=false;
-    if (!media.matches) part.fade=part.node.animate([{opacity:0},{opacity:1}],{duration,easing:'ease'});
+    if (!media.matches) part.fade=part.node.animate([{opacity:0},{opacity:1}],{duration,easing:css('--motion-move')});
   }
   function fadeOut(part: Layer, target: HTMLElement, duration: number) {
     if (part.node.hidden) return;
@@ -117,7 +123,7 @@ export function workspaceRailWash(root: HTMLElement) {
       for (const key of properties) ghost.style[key]=getComputedStyle(part.node)[key];
       ghost.classList.add('rail-wash--leaving');
       part.node.after(ghost);
-      const animation=ghost.animate([{opacity:getComputedStyle(part.node).opacity},{opacity:0}],{duration,easing:'ease'});
+      const animation=ghost.animate([{opacity:getComputedStyle(part.node).opacity},{opacity:0}],{duration,easing:css('--motion-move')});
       ghosts.set(ghost,{target,animation});
       animation.onfinish=()=>{ghost.remove();ghosts.delete(ghost);};
     }

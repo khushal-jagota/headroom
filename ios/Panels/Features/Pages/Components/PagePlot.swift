@@ -88,7 +88,7 @@ struct PagePlot: View {
     @Binding var active: String?
     var integerTicks = false
     var manual = false
-    /// A chart split by project shows no legend: each project is known by its colour, and a press names it.
+    /// A chart split by project shows no legend: a press names each project.
     var showsLegend = true
     var select: ((String) -> Void)? = nil
     /// The value scale, worked out once per drawing: every bar segment and grid line reads it.
@@ -127,12 +127,11 @@ struct PagePlot: View {
         if explicit.count == 2, explicit[1] > explicit[0] { return (0...4).map { explicit[0] + (explicit[1] - explicit[0]) * Double($0) / 4 } }
         return PageLineGeometry.scale(low: bounds.0, high: bounds.1).2
     }
-    /// `step` is the step a project's colour takes (DESIGN.md, "Colour steps"); other colours ignore it.
-    private func color(_ key: String, index: Int, datum: PageChartDatum? = nil, step: ColourStep = .lit) -> Color {
+    private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
         if key == "target" { return PanelsTheme.PageKit.reference }
-        if let name = datum?.color { return PanelsTheme.PageKit.seriesColor(name, index: index, composed: true, step: step) }
+        if let slot = datum?.seriesSlot { return PanelsTheme.PageKit.seriesColor(nil, index: slot, composed: true) }
         if block["stacked"].bool == true || series.count > 1 || index > 0 || !block["binding"].isNull && block.kind != "bar" {
-            return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar", step: step)
+            return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
         }
         if !block["expectation"].isNull || !block["binding"].isNull {
             return datum?.comparison.map { $0 ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad") } ?? PanelsTheme.muted
@@ -196,14 +195,14 @@ struct PagePlot: View {
                 if keys.contains("target") {
                     let target = samples("target")
                     PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
-                        .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
+                        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
                         // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
-                        .animation(reduceMotion ? nil : PanelsTheme.PageKit.snappy, value: active)
+                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -219,7 +218,7 @@ struct PagePlot: View {
     }
     private func reveal() {
         guard !revealed else { return }
-        withAnimation(reduceMotion ? nil : block.kind == "bar" ? PanelsTheme.PageKit.bars : PanelsTheme.PageKit.reveal) { revealed = true }
+        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { revealed = true }
     }
     private var grid: some View {
         GeometryReader { geometry in
@@ -250,9 +249,6 @@ struct PagePlot: View {
             let radius = min(6, (geometry.size.width - gaps.bars * CGFloat(max(0, data.count - 1))) / CGFloat(max(1, data.count)) / 4)
             HStack(alignment: .bottom, spacing: gaps.bars) {
                 ForEach(data) { datum in
-                    // While a column is held, a project's bars step instead of fading: the held
-                    // column to its fill step, the others to their deep step. Other bars fade to 45%.
-                    let step: ColourStep = active == nil ? .lit : active == datum.id ? .fill : .deep
                     ZStack(alignment: .bottom) {
                         let barKeys = keys.filter { $0 != "target" }
                         if block["stacked"].bool == true {
@@ -262,17 +258,17 @@ struct PagePlot: View {
                             let upHeight = up.last?.reach ?? 0, downHeight = down.last?.reach ?? 0
                             VStack(spacing: 0) {
                                 ZStack(alignment: .bottom) {
-                                    ForEach(up.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum, step: step)).frame(height: piece.reach) }
+                                    ForEach(up.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum)).frame(height: piece.reach) }
                                 }.frame(height: upHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: min(radius, upHeight), topTrailingRadius: min(radius, upHeight)))
                                 ZStack(alignment: .top) {
-                                    ForEach(down.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum, step: step)).frame(height: piece.reach) }
+                                    ForEach(down.reversed()) { piece in Rectangle().fill(color(piece.id, index: piece.index, datum: datum)).frame(height: piece.reach) }
                                 }.frame(height: downHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: min(radius, downHeight), bottomTrailingRadius: min(radius, downHeight)))
                             }.offset(y: zero + downHeight - geometry.size.height)
                         } else {
                             HStack(alignment: .bottom, spacing: gaps.series) {
                                 ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
                                     let value = datum.values[key]
-                                    UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum, step: step))
+                                    UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
                                         .frame(height: value == nil || value == 0 ? 2 : height(value, in: geometry.size.height))
                                         .offset(y: -geometry.size.height * (min(0, value ?? 0) - bounds.0) / (bounds.1 - bounds.0))
                                         .opacity(hidden.contains(key) ? 0 : 1)
@@ -281,14 +277,14 @@ struct PagePlot: View {
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .compositingGroup()
-                        .opacity(active == nil || active == datum.id || projectColumn(datum) ? 1 : 0.45)
+                        .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(labels[datum.id] ?? datum.label)
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
-                .animation(reduceMotion ? nil : manual ? PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration) : PanelsTheme.PageKit.bars, value: data)
+                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
                 .overlay {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
@@ -296,10 +292,6 @@ struct PagePlot: View {
                     }
                 }
         }
-    }
-    /// A column of a chart split by project: one project's bar, or one part per project.
-    private func projectColumn(_ datum: PageChartDatum) -> Bool {
-        PanelsTheme.PageKit.projectColour(datum.color) != nil || series.contains { PanelsTheme.PageKit.projectColour($0["color"].string) != nil }
     }
     /// What VoiceOver reads for a column: its label, then the rows its popup shows.
     private func barLabel(_ datum: PageChartDatum) -> String {
@@ -356,7 +348,7 @@ struct PagePlot: View {
     @ViewBuilder private var legendItems: some View {
         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
             Button {
-                withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.smooth) {
+                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
                     if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) }
                 }
             } label: {

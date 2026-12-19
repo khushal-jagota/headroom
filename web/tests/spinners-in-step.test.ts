@@ -1,5 +1,7 @@
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readdirSync, readFileSync } from 'node:fs';
+// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SPIN_KEYFRAMES } from '../src/lib/spinnerClock';
 
@@ -20,7 +22,7 @@ describe('spinners in step', () => {
     const turning = sources.flatMap(({ path, text }) =>
       [...text.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)]
         .filter((match) => /rotate\(/.test(match[2]))
-        .map((match) => `${match[1]} in ${path.slice(root.pathname.length)}`));
+        .map((match) => `${match[1]} in ${path.slice(fileURLToPath(root).length)}`));
     expect(turning).toEqual([`${SPIN_KEYFRAMES} in assets/app.css`]);
     // Without a start, a spinner that rests turned (the system line) begins its turn from there.
     expect(sources.find(({ path }) => path.endsWith('assets/app.css'))!.text).toMatch(new RegExp(`@keyframes ${SPIN_KEYFRAMES} \\{\\s*from \\{\\s*transform: rotate\\(0deg\\);`));

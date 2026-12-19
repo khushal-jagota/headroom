@@ -14,9 +14,9 @@
  */
 import { keepHttpRequests } from './support/live_socket.ts';
 import { writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
-import { bindConversation, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
-import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
+import type { Locator, Page } from '@playwright/test';
+import { bindConversation, captureSuccess, expect, openPage, settleAnimations, test, WAIT_MS } from './support/fixtures.ts';
+import { chooseLens, createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 
 /** How far the thread stands above its end. */
 function belowTheView(page: Page): Promise<number> {
@@ -117,7 +117,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
     sentTop: frame.count > all[0].count ? frame.lastTop : NaN,
   }));
   expect(frames.length).toBeGreaterThan(10);
-  // The first sample with the new row can already include part of the 240 ms slide.
+  // The first sample with the new row can already include part of the slide.
   // Cap the allowance at a quarter of the slide so a long gap cannot hide a jump.
   const [beforeSend, firstSent] = frames;
   const slideDistance = beforeSend.previousTop - frames.at(-1)!.previousTop;
@@ -260,14 +260,14 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
   // On screen, the message holds near the bottom while the pane opens, then slides up. It never
   // moves down after it first shows, except for the few pixels that the sent message's own top
   // inset adds in the first frame of the slide (4 px measured).
-  // The slide is a move over 240 ms, so a slow frame moves it further. A step is judged against
-  // the time it covers: at most 1.5 times the speed of the whole slide. The longer of the last two
-  // frame times counts, because the page's own move and this reader can run in either order within
-  // a frame. A slide that jumped in one frame would be many times that speed. (Over 16 runs, the
-  // fastest step was 1.02 times the speed of the whole slide, whatever the frame times.)
+  // The slide runs on the move spring (0.32 s, no bounce), so a slow frame moves it further. A
+  // step is judged against the time it covers: at most 1.5 times the spring's top speed, which is
+  // the whole distance times ω/e per second, ω = 2π/0.32 s. The longer of the last two frame times
+  // counts, because the page's own move and this reader can run in either order within a frame.
+  // A slide that jumped in one frame would be many times that speed.
   // While a just-opened thread is too short for the message, the message also goes up with the
   // thread's top edge, which starts faster than the slide. Such a step is no longer than the edge's.
-  const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 240;
+  const slideSpeed = ((frames[0].top - frames.at(-1)!.top) * (2 * Math.PI / 0.32)) / Math.E / 1000;
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
     if (index < 2) continue;
@@ -331,6 +331,7 @@ test('a send from a dock that was never opened starts at the newest line', async
 test('Latest goes down to the newest line in one move, draining the answer room', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
   const id = 'send-motion-latest';
+  await context.addInitScript(id => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Latest' });
   for (let turn = 1; turn <= 6; turn++) {
     if (turn > 1) await post(signalServer, `/api/tickets/${ticket}/conversation/send`, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
@@ -350,17 +351,36 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   await expect.poll(room, { timeout: WAIT_MS }).toBeGreaterThan(100);
   // The send has slid into place once it stands at the thread's end, above its room.
   await expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(1);
-  await page.locator('[data-conversation-thread]').hover();
-  // The wheel's scroll has ended when the thread says so.
-  await page.evaluate(() => {
-    (window as any).__wheelScrolled = new Promise<void>((done) =>
-      document.querySelector('[data-conversation-thread]')!.addEventListener('scrollend', () => done(), { once: true }));
-  });
-  await page.mouse.wheel(0, -2500);
-  await page.evaluate(() => Promise.race([
-    (window as any).__wheelScrolled,
-    new Promise((_, fail) => setTimeout(() => fail(new Error('The wheel scroll did not end.')), 5_000)),
-  ]));
+  const thread = page.locator('[data-conversation-thread]');
+  // A wheel at the limit has no scrollend. Wait for the wheel itself in that case.
+  async function navigate(input: number | 'PageUp' | 'Home', event: 'scrollend' | 'wheel' = 'scrollend') {
+    if (typeof input === 'number') await thread.hover();
+    else await thread.focus();
+    await thread.evaluate((element, event) => {
+      (window as any).__navigationDone = new Promise<void>(done => element.addEventListener(event, () => done(), { once: true }));
+    }, event);
+    if (typeof input === 'number') await page.mouse.wheel(0, input);
+    else await page.keyboard.press(input);
+    await page.evaluate(() => Promise.race([
+      (window as any).__navigationDone,
+      new Promise((_, fail) => setTimeout(() => fail(new Error('The thread did not settle.')), 5_000)),
+    ]));
+  }
+  const offsetInThread = (row: Locator) => row.evaluate(node =>
+    node.getBoundingClientRect().top - node.closest('[data-conversation-thread]')!.getBoundingClientRect().top);
+
+  // The reader can move up while the sent message still has space below it.
+  // A shorter window removes more of that space without moving the message.
+  await navigate(-120);
+  const sent = thread.getByText('One more thing.', { exact: true });
+  const held = await offsetInThread(sent);
+  const remaining = await room();
+  expect(remaining).toBeGreaterThan(80);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(room).toBeLessThan(remaining - 60);
+  expect(Math.abs(await offsetInThread(sent) - held)).toBeLessThanOrEqual(2);
+  await navigate(-2500);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('[data-conversation-jump]').click();
   await page.evaluate(() => {
     const frames: { scrollTop: number; max: number }[] = [];
@@ -386,6 +406,106 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   expect(frames.at(-1)!.max - frames.at(-1)!.scrollTop).toBeLessThanOrEqual(2);
   expect(await room()).toBeLessThanOrEqual(1);
   await expect(page.locator('[data-conversation-jump]')).toHaveCount(0);
+
+  // Latest and a manual return must both follow subsequent output. Only a browser
+  // can deliver the extra wheel or End at the limit without a corresponding scroll.
+  const atBottom = () => expect.poll(() => belowTheView(page), { timeout: WAIT_MS }).toBeLessThanOrEqual(2);
+  const news = (...events: object[]) => post(signalServer, `/api/test/signals/${id}/backend-news`, { events });
+  const reply = async (text: string) => {
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Latest', text });
+    await expect(thread.locator('[data-conversation-to-owner]').last()).toContainText(text, { timeout: WAIT_MS });
+    await atBottom();
+  };
+  await expect(page.locator('[data-conversation-lens-switch]').first()).toHaveAttribute('data-conversation-lens-switch', 'full');
+  const live = thread.locator('[data-conversation-row="streaming"]');
+  const start = 'I will check the trail map first.';
+  await news({ kind: 'AgentMessageDelta', text_delta: start });
+  await expect(live).toContainText(start, { timeout: WAIT_MS });
+  await atBottom();
+
+  // Hold back only the height of a real live update. Release it as the wheel
+  // bubbles past the thread, after input but before Chromium delivers scroll.
+  await live.evaluate(row => {
+    row.style.maxHeight = `${row.clientHeight}px`;
+    row.style.overflow = 'clip';
+  });
+  const growth = ' The north trail runs past the lake. It continues along the ridge and through the forest to the east.';
+  await news({ kind: 'AgentMessageDelta', text_delta: growth });
+  await expect(live).toContainText(growth.trim(), { timeout: WAIT_MS });
+  await live.evaluate(row => {
+    const thread = row.closest<HTMLElement>('[data-conversation-thread]')!;
+    const height = thread.scrollHeight;
+    const top = thread.scrollTop;
+    window.addEventListener('wheel', () => {
+      row.style.removeProperty('max-height');
+      row.style.removeProperty('overflow');
+      const grewBeforeScroll = thread.scrollHeight > height && thread.scrollTop === top;
+      thread.addEventListener('scroll', () => {
+        thread.dataset.grewBeforeScroll = String(grewBeforeScroll && thread.scrollHeight > height);
+      }, { once: true });
+    }, { once: true, passive: false });
+  });
+
+  let middle = growth;
+  for (const [input, text] of [
+    ['wheel', ' The first mile follows a narrow path through the pines.'],
+    ['PageUp', ' A sign points to the lake at the next turn.'],
+    ['Home', ' The ridge offers a clear view of the valley.'],
+  ] as const) {
+    if (input === 'wheel') {
+      await navigate(-650);
+      await expect(thread).toHaveAttribute('data-grew-before-scroll', 'true');
+    } else {
+      await navigate(input);
+    }
+    await expect(page.locator('[data-conversation-jump]'), input).toBeVisible();
+    await expect.poll(() => belowTheView(page), { message: input }).toBeGreaterThan(300);
+    if (input === 'Home') await expect.poll(() => thread.evaluate(node => node.scrollTop)).toBe(0);
+    const older = await thread.evaluate(element => {
+      const top = element.getBoundingClientRect().top;
+      const row = [...element.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
+        .find(node => node.getBoundingClientRect().bottom > top + 32)!;
+      return { key: row.dataset.conversationViewKey, offset: row.getBoundingClientRect().top - top };
+    });
+    middle += text;
+    await news({ kind: 'AgentMessageDelta', text_delta: text });
+    await expect(live).toContainText(text.trim(), { timeout: WAIT_MS });
+    await settleAnimations(page);
+    const offset = await offsetInThread(thread.locator(`[data-conversation-view-key="${older.key}"]`));
+    expect(Math.abs(offset - older.offset), input).toBeLessThanOrEqual(2);
+    if (input === 'wheel') await captureSuccess(page, 'latest-older.png');
+    await navigate(10000);
+    await atBottom();
+  }
+  await navigate(120, 'wheel');
+  const end = ' The trail passes a small pond before the first turn. A wooden sign points north at the fork. '
+    + 'Beyond the sign, the path follows a stone wall up the hill. The lookout offers a view across the valley. '
+    + 'From the lookout, the path drops to a stream and crosses a wooden bridge. The trail ends here.';
+  await news({ kind: 'AgentMessageDelta', text_delta: end });
+  await expect(live).toContainText('The trail ends here.', { timeout: WAIT_MS });
+  await atBottom();
+  await captureSuccess(page, 'latest-wheel.png');
+
+  await thread.press('End');
+  await news(
+    { kind: 'AgentMessageCompleted', text: start + middle + end },
+    { kind: 'tool_call_started', tool_call_id: 'trail-map', title: 'Read trail map', tool_kind: 'read', detail: 'map.txt' },
+    { kind: 'tool_call_finished', tool_call_id: 'trail-map', tool_call_status: 'completed', detail: 'Trail map checked.' },
+  );
+  await expect(thread.locator('[data-conversation-tool="trail-map"]')).toBeVisible({ timeout: WAIT_MS });
+  await atBottom();
+  await reply('The north trail is open. The bridge is the last crossing.');
+  await captureSuccess(page, 'latest-full.png');
+
+  await chooseLens(page, 'focus');
+  await expect(thread.locator('[data-conversation-tool="trail-map"]')).toHaveCount(0);
+  await atBottom();
+  await navigate(-650);
+  await navigate(2500);
+  await atBottom();
+  await thread.press('End');
+  await reply('The south trail is shorter. It starts at the same bridge.');
+  await captureSuccess(page, 'latest-focus.png');
 });
 
 /**

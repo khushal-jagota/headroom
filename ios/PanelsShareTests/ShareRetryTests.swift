@@ -16,6 +16,48 @@ import XCTest
         await model.load([])
         return (model, session)
     }
+
+    func testSuggestedManagerMustStillBeActiveAtThisHome() async throws {
+        let (plain, session) = await model { }
+        defer { session.invalidateAndCancel() }
+        let client = try XCTUnwrap(plain.client)
+        XCTAssertEqual(plain.destination, .chief)
+        let manager = ShareManager(id: "launch", title: "Launch plan", project: "Demo")
+        let id = ShareSuggestion.identifier(home: client.baseURL, owner: .manager(manager.id))
+        let saved = UserDefaults(suiteName: "share-suggestions-\(UUID().uuidString)")!
+        func open(_ suggestion: String) -> ShareModel {
+            let sheet = ShareModel(client: client, suggestion: suggestion, saved: saved) { XCTFail("Unexpected send") }
+            sheet.message = "A link"
+            return sheet
+        }
+        ShareRequestStub.active = [manager]
+        let active = open(id)
+        XCTAssertFalse(active.canSend)
+        await active.load([])
+        XCTAssertEqual(active.destination, .manager(manager))
+        XCTAssertTrue(active.canSend)
+
+        let other = open(ShareSuggestion.identifier(home: URL(string: "https://elsewhere.example")!, owner: .manager(manager.id)))
+        await other.load([])
+        XCTAssertEqual(other.destination, .choose)
+        XCTAssertFalse(other.canSend)
+
+        let manual = open(id)
+        manual.destination = .chief
+        await manual.load([])
+        XCTAssertEqual(manual.destination, .chief)
+
+        ShareRequestStub.active = []
+        let stale = open(id)
+        XCTAssertFalse(stale.canSend)
+        await stale.load([])
+        XCTAssertEqual(stale.destination, .choose)
+        await stale.send()
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+        stale.destination = .chief
+        XCTAssertTrue(stale.canSend)
+    }
+
     private func identity(_ body: Data) throws -> String {
         try XCTUnwrap((JSONSerialization.jsonObject(with: body) as? [String: Any])?["sender_message_id"] as? String)
     }
@@ -62,7 +104,8 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sends: [Data] = []
     nonisolated(unsafe) static var loseNextSendReply = false
     nonisolated(unsafe) static var reservations = 0
-    static func reset() { sends = []; loseNextSendReply = false; reservations = 0 }
+    nonisolated(unsafe) static var active: [ShareManager] = []
+    static func reset() { active = []; sends = []; loseNextSendReply = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -93,7 +136,7 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
             // The server linked the upload to the message it recorded.
             body = Self.upload(path.split(separator: "/")[3].description, state: "linked")
         } else {
-            body = Data(#"{"managers":[]}"#.utf8)
+            body = try! JSONEncoder().encode(["managers": Self.active])
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
                             cacheStoragePolicy: .notAllowed)

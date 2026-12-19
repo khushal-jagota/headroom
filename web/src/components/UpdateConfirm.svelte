@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Button from "./Button.svelte";
+  import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { updateWords } from "../lib/updates/logic/presentation";
   import type { UpdateStatus } from "../lib/updates/contracts";
 
@@ -17,24 +18,24 @@
 
   export async function open(offer?: UpdateStatus): Promise<void> {
     status = offer;
-    dialog.showModal();
+    openDialog(dialog, { away: POP_AWAY });
     await tick();
     dialog.querySelector<HTMLButtonElement>('[type="submit"]')?.focus();
   }
 
   export function close(): void {
-    dialog?.close();
+    if (dialog) void closeDialog(dialog, { away: POP_AWAY });
   }
 
   function confirm(event: SubmitEvent): void {
     event.preventDefault();
-    dialog.close();
+    void closeDialog(dialog, { away: POP_AWAY });
     onconfirm(status);
   }
 
   function cancel(event?: Event): void {
     event?.preventDefault();
-    dialog.close();
+    void closeDialog(dialog, { away: POP_AWAY });
     oncancel?.();
   }
 </script>
@@ -58,13 +59,10 @@
 
 <style>
   dialog { width: min(var(--desktop-dialog-width), calc(100% - var(--space-5))); margin: auto; padding: 0; border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-default); box-shadow: var(--shadow-float); }
-  dialog[open] { animation: enter var(--motion-slow) var(--motion-ease); }
   dialog::backdrop { background: var(--scrim); }
   form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--tone-strong); margin: 0; }
   p { color: var(--tone-secondary); margin: 0; }
   .warning { color: var(--accent-attention); }
   footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
-  @keyframes enter { from { opacity: 0; transform: translateY(var(--space-1)); } }
-  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
 </style>

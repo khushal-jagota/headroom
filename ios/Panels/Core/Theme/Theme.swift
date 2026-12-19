@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Mirrors assets/tokens.css. Typography uses Dynamic Type; motion never bounces.
+/// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
 enum PanelsTheme {
     static let surface = Color(hex: 0x151515)
     static let raised = Color(hex: 0x1c1c1c)
@@ -32,7 +32,6 @@ enum PanelsTheme {
         static let secondary = Color(hex: 0xa7a7a7)
         static let tertiary = Color(hex: 0x8c8c8c)
         static let faint = Color(hex: 0x626262)
-        static let railTitle = Color(hex: 0xc2c2c2)
         static let railRow = Color(hex: 0x949494)
         static let border = Color.white.opacity(0.08)
         static let code = Color.white.opacity(0.03)
@@ -56,16 +55,13 @@ enum PanelsTheme {
             switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
         }
         enum Rail {
-            enum Motion {
-                static let space = 0.34
-            }
             static let inset: CGFloat = 8
             static let gap: CGFloat = 8
             static let padding: CGFloat = 4
             static let textInset: CGFloat = 10
             static let titleSize: CGFloat = 18
             static let titleLine: CGFloat = 24
-            static let hazeHeight: CGFloat = 70
+            static let pressWash = Color.white.opacity(0.06)
         }
     }
     /// The conversation items' values, from assets/tokens.css (the conversation pane's scope).
@@ -106,10 +102,6 @@ enum PanelsTheme {
         static let ring: CGFloat = 12
         static let radius: CGFloat = 12
         static let innerRadius: CGFloat = 8
-        /// --cv-dur-expand with --cv-ease-out.
-        static let expandSeconds = 0.22
-        static let expand = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: expandSeconds)
-        static let fast = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.12)
     }
     static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
@@ -169,54 +161,7 @@ enum PanelsTheme {
     }
     enum Motion {
         static let loopSpin = 0.9
-        static let exit = 0.12
-        static let fast = 0.09
-        static let base = 0.15
-        static let slow = 0.24
-        static let enter = 0.32
-        static let fade = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: base)
-        static let entrance = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: enter)
-        static let disclosure = Animation.smooth(duration: slow, extraBounce: 0)
     }
-}
-
-/// A step of a colour, darkest first (DESIGN.md, "Colour steps").
-enum ColourStep { case deep, rest, lit, fill, light }
-
-/// One colour's five steps, each written as CSS writes it: `oklch(L C H)` or sRGB `#rrggbb`.
-struct ColourSteps {
-    let deep: Color, rest: Color, lit: Color, fill: Color, light: Color
-    init(_ deep: String, _ rest: String, _ lit: String, _ fill: String, _ light: String) {
-        (self.deep, self.rest, self.lit, self.fill, self.light) = (Color(css: deep), Color(css: rest), Color(css: lit), Color(css: fill), Color(css: light))
-    }
-    subscript(step: ColourStep) -> Color {
-        switch step { case .deep: deep; case .rest: rest; case .lit: lit; case .fill: fill; case .light: light }
-    }
-}
-
-extension Color {
-    /// A CSS colour: `#rrggbb` (sRGB) or `oklch(L C H)`, which becomes Display P3 as CSS Color 4
-    /// converts it (OKLab, then XYZ D65, then linear P3, then the sRGB curve P3 shares). Every
-    /// project colour step lies inside P3, so nothing is clipped.
-    init(css: String) {
-        if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) { self.init(hex: hex); return }
-        let parts = css.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
-        precondition(css.hasPrefix("oklch(") && parts.count == 3, "Unsupported colour \(css)")
-        let (lightness, chroma, hue) = (parts[0], parts[1], parts[2] * .pi / 180)
-        let (a, b) = (chroma * cos(hue), chroma * sin(hue))
-        let l = pow(lightness + 0.3963377773761749 * a + 0.2158037573099136 * b, 3)
-        let m = pow(lightness - 0.1055613458156586 * a - 0.0638541728258133 * b, 3)
-        let s = pow(lightness - 0.0894841775298119 * a - 1.2914855480194092 * b, 3)
-        let x = 1.2268798758459243 * l - 0.5578149944602171 * m + 0.2813910456659647 * s
-        let y = -0.0405757452148008 * l + 1.1122868032803170 * m - 0.0717110580655164 * s
-        let z = -0.0763729366746601 * l - 0.4214933324022432 * m + 1.5869240198367816 * s
-        let linear = [446124.0 / 178915 * x - 333277.0 / 357830 * y - 72051.0 / 178915 * z,
-                      -14852.0 / 17905 * x + 63121.0 / 35810 * y + 423.0 / 17905 * z,
-                      11844.0 / 330415 * x - 50337.0 / 660830 * y + 316169.0 / 330415 * z]
-        let encoded = linear.map { $0 <= 0.0031308 ? 12.92 * $0 : 1.055 * pow($0, 1 / 2.4) - 0.055 }
-        self.init(.displayP3, red: encoded[0], green: encoded[1], blue: encoded[2], opacity: 1)
-    }
-    init(hex: UInt32) { self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255, opacity: 1) }
 }
 
 struct PanelsScreen: ViewModifier {
@@ -365,39 +310,10 @@ extension PanelsTheme {
         static let chartAttention = Color(hex: 0xaf7402)
         static let seriesNames = ["blue", "orange", "teal", "plum", "ochre", "violet", "green", "red", "sky", "magenta"]
         static let palette = [chartPrimary, Color(hex: 0xc66828), Color(hex: 0x1c9987), Color(hex: 0x9e1d50), Color(hex: 0x8a6700), Color(hex: 0x965cc8), Color(hex: 0x5a9831), chartBad, Color(hex: 0x438cbf), Color(hex: 0x872c8a)]
-        /// The project colours, numbered 1 to 13 by the server, each with its five steps (DESIGN.md,
-        /// "Colour steps"): deep, rest, lit, fill and light. They are copies of PROJECT_COLOUR_STEPS in
-        /// server/projects/logic/index.ts, written as the server writes them and drawn in Display P3, as
-        /// the web draws them. web/tests/project-colours.test.ts checks the copy.
-        static let projectColours: [ColourSteps] = [
-            ColourSteps("oklch(0.264 0.0945 0.5)", "oklch(0.330 0.1210 1.6)", "oklch(0.410 0.1542 2.8)", "oklch(0.520 0.2006 4.0)", "oklch(0.710 0.2102 6.0)"), // pink
-            ColourSteps("#370b12", "oklch(0.330 0.1084 17.7)", "oklch(0.410 0.1465 20.0)", "oklch(0.520 0.2010 22.3)", "oklch(0.710 0.1976 24.3)"), // crimson
-            ColourSteps("oklch(0.256 0.0696 49.0)", "oklch(0.330 0.0718 47.7)", "oklch(0.410 0.1008 46.3)", "oklch(0.520 0.1435 45.0)", "oklch(0.710 0.1897 47.0)"), // orange
-            ColourSteps("oklch(0.240 0.0620 170.0)", "oklch(0.330 0.0679 172.0)", "oklch(0.410 0.0883 172.0)", "oklch(0.520 0.1169 172.0)", "oklch(0.710 0.1563 174.0)"), // viridian
-            ColourSteps("#072b37", "oklch(0.330 0.0609 226.4)", "oklch(0.410 0.0832 228.0)", "oklch(0.520 0.1156 229.6)", "oklch(0.710 0.1612 231.6)"), // blue
-            ColourSteps("oklch(0.255 0.1384 263.9)", "oklch(0.330 0.1820 265.2)", "oklch(0.410 0.2300 266.4)", "oklch(0.520 0.2432 267.7)", "oklch(0.710 0.1388 269.7)"), // cobalt
-            ColourSteps("oklch(0.250 0.1180 282.8)", "oklch(0.330 0.1595 283.5)", "oklch(0.410 0.2029 284.3)", "oklch(0.520 0.2564 285.0)", "oklch(0.710 0.1477 287.0)"), // violet
-            ColourSteps("oklch(0.250 0.0858 128.0)", "oklch(0.330 0.0875 132.6)", "oklch(0.410 0.1215 137.3)", "oklch(0.520 0.1749 141.9)", "oklch(0.710 0.2505 143.9)"), // leaf
-            ColourSteps("oklch(0.273 0.1135 311.7)", "oklch(0.330 0.1403 313.8)", "oklch(0.410 0.1779 315.9)", "oklch(0.520 0.2303 318.0)", "oklch(0.710 0.2316 320.0)"), // magenta
-            ColourSteps("oklch(0.238 0.0745 338.0)", "oklch(0.330 0.1132 340.7)", "oklch(0.410 0.1528 343.3)", "oklch(0.520 0.2092 346.0)", "oklch(0.710 0.2486 348.0)"), // rose
-            ColourSteps("oklch(0.248 0.0708 247.9)", "oklch(0.330 0.0807 248.2)", "oklch(0.410 0.1118 248.4)", "oklch(0.520 0.1567 248.7)", "oklch(0.710 0.1443 250.7)"), // azure
-            ColourSteps("oklch(0.230 0.0343 55.0)", "oklch(0.330 0.0390 55.0)", "oklch(0.410 0.0503 55.0)", "oklch(0.520 0.0661 55.0)", "oklch(0.710 0.0882 57.0)"), // chocolate
-            ColourSteps("oklch(0.242 0.0835 300.8)", "oklch(0.330 0.1274 301.2)", "oklch(0.410 0.1752 301.6)", "oklch(0.520 0.2438 302.0)", "oklch(0.710 0.1741 304.0)"), // purple
-        ]
-        /// A part of a chart split by project whose code is no project's id: grey, on the same steps
-        /// (PROJECT_UNMATCHED_COLOUR_STEPS).
-        static let unmatchedProject = ColourSteps("oklch(0.250 0 0)", "oklch(0.330 0 0)", "oklch(0.410 0 0)", "oklch(0.520 0 0)", "oklch(0.710 0 0)")
-        /// The colour of a part of a chart split by project, named `project-N` or `project-unmatched`;
-        /// nil for any other name. A number past the last colour starts the list again.
-        static func projectColour(_ name: String?) -> ColourSteps? {
-            guard let name, name.hasPrefix("project-") else { return nil }
-            guard let number = Int(name.dropFirst("project-".count)), number > 0 else { return unmatchedProject }
-            return projectColours[(number - 1) % projectColours.count]
-        }
-        /// A series colour by name: a palette hue, or a project's colour at `step` for a chart split by
-        /// project. Its bars, lines and keys are lit; a held column is fill and the others deep.
-        static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false, step: ColourStep = .lit) -> Color {
-            if let project = projectColour(name) { return project[step] }
+        static let avatarColours = AvatarPalette.avatarColours
+        static let steel = AvatarPalette.steel
+        /// A series colour by name, or by its place in the palette when it has none. The palette repeats after ten.
+        static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
             let hue = name == "blue-muted" ? "orange" : name == "blue-dark" ? "teal" : name
             let slot = hue.flatMap { seriesNames.firstIndex(of: $0) } ?? index % palette.count
             return palette[slot]
@@ -414,48 +330,8 @@ extension PanelsTheme {
         static let ringWidth: CGFloat = 12
         static let activeRingWidth: CGFloat = 16
         static let ringSize: CGFloat = 200
-        static let barDuration = 0.6
-        static let gaugeReveal = 0.768
-        static let lineReveal = 0.84
-        static let standardDuration = 0.24
-        static let instantDuration = 0.12
         static let checkedHold = 0.72
-        static let itemCollapse = 0.28
-        static let panelCollapse = 0.26
-        static let bodyCollapse = 0.32
-        static let completedCollapse = 0.24
-        static let summaryEnterDuration = 0.22
-        static let headingExitDuration = 0.15
-        static let countExitDuration = 0.14
-        static let chevronDuration = 0.15
-        static let smoothDuration = 0.4
-        static let pressDuration = 0.11
         static let tickDelay = 0.05
-        static let tickDuration = 0.15
-        /// Motion's `visualDuration` springs, written as the stiffness and damping Motion derives
-        /// from them (`motion-dom` spring generator): root = 2π / (visualDuration × 1.2).
-        static func visualSpring(_ visualDuration: Double, bounce: Double = 0) -> Animation {
-            let root = 2 * Double.pi / (visualDuration * 1.2)
-            return .interpolatingSpring(mass: 1, stiffness: root * root, damping: 2 * (1 - bounce) * root)
-        }
-        static let snappy = visualSpring(0.26)
-        static let smooth = visualSpring(smoothDuration)
-        static let morph = visualSpring(0.42)
-        /// A gauge's first fill: the smooth spring stretched to the reveal duration.
-        static let gaugeRevealSpring = visualSpring(gaugeReveal)
-        static let disclosure = Animation.interpolatingSpring(mass: 1, stiffness: 280, damping: 34)
-        static let standard = Animation.timingCurve(0.22, 1, 0.36, 1, duration: standardDuration)
-        /// Motion's tween default when a transition names only a duration.
-        static func easeInOut(_ duration: Double) -> Animation { .timingCurve(0.42, 0, 0.58, 1, duration: duration) }
-        static func standardEase(_ duration: Double) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: duration) }
-        static func enter(_ duration: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: duration) }
-        /// The app curve in assets/tokens.css (`--motion-ease`).
-        static func appEase(_ duration: Double) -> Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: duration) }
-        /// Svelte's `cubicOut`, used by the checklist's grow and fly transitions.
-        static func cubicOut(_ duration: Double) -> Animation { Animation(PageCubicOut(duration: duration)) }
-        /// Chart.js `easeInOutCubic`, the read-only bar chart's 0.6 s update.
-        static let bars = Animation(PageCubicInOut(duration: barDuration))
-        static let reveal = Animation.timingCurve(0.65, 0, 0.35, 1, duration: lineReveal)
         static func tone(_ name: String) -> Color {
             switch name { case "good": PanelsTheme.success; case "bad": PanelsTheme.error; case "attention": attention; case "info": PanelsTheme.accent; default: PanelsTheme.muted }
         }

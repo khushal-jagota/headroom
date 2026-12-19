@@ -3,6 +3,7 @@
    *  final-page type says where the update stands, the line under it says what it does now, and
    *  Review's dot field grows from the corner as it moves on. */
   import { fade } from "svelte/transition";
+  import { springProgress } from "../lib/motion/springs";
   import { UPDATE_STEP_WORDS, type UpdateCoverView, type UpdateStep } from "../lib/updates/cover";
   import Button from "./Button.svelte";
   import ReviewFinalDots from "./ReviewFinalDots.svelte";
@@ -17,7 +18,6 @@
     error?: string | null;
   } = $props();
   const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const tokenMs = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
   let panel = $state<HTMLDialogElement>();
   $effect(() => {
     if (view && panel && !panel.open) panel.showModal();
@@ -59,8 +59,8 @@
 {#if view}
   <dialog class="cover" class:boot data-update-cover data-update-phase={view.phase}
     aria-label={view.title} bind:this={panel} oncancel={(event) => event.preventDefault()}
-    in:fade={{ duration: boot || reducedMotion() ? 0 : tokenMs("--motion-enter") }}
-    out:fade={{ duration: reducedMotion() ? 0 : tokenMs("--motion-enter") }}
+    in:fade={{ easing: springProgress("move").easing, duration: boot || reducedMotion() ? 0 : springProgress("move").duration }}
+    out:fade={{ easing: springProgress("move").easing, duration: reducedMotion() ? 0 : springProgress("move").duration }}
     onoutroend={() => { panel?.close(); onhidden?.(); }}>
     <div class="frame" aria-hidden="true"></div>
     <div class="drag" aria-hidden="true"></div>
@@ -98,7 +98,7 @@
   .cover::backdrop { background: transparent; }
   /* The ground round the sheet takes the update's deep steel, by the place
      seams' rule. Over the page it crossfades from the place's own colour; the sheet arrives with the cover. */
-  .frame { position: absolute; inset: 0; background: var(--colour-steel-deep); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
+  .frame { position: absolute; inset: 0; background: var(--light-theme-colour-steel-deep, var(--colour-steel-deep)); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
   .boot .frame { animation: none; }
   .drag { display: none; }
   :global(:root[data-desktop-window]) .drag { display: block; position: absolute; inset: 0 0 auto; height: var(--window-top-row); -webkit-app-region: drag; }

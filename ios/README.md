@@ -363,7 +363,10 @@ Orchestrator and Ticket, described below. Artifact viewing uses native file scre
 screens.
 
 Orchestrator and Chief pages show expandable recaps and grouped workers, with
-working and unread marks from the server. Active groups start open; Backlogged
+one Ticket mark per row. An unread message takes priority over your approval,
+your answer, Paired, and Errored, in that order. The gray agent approval icon
+yields to active work. Working and Setting up share a synchronized spinner.
+VoiceOver reads the visible mark by its web name. Active groups start open; Backlogged
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
@@ -453,6 +456,18 @@ For this delivery, all simulator testing and Gemini motion review were deferred.
 unit tests, and decoding eight read-only endpoint snapshots. No iOS interaction,
 motion, or physical haptic behavior is claimed as verified.
 
+## Motion
+
+The iPhone app, Share extension and Live Activity share the four springs in
+[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). SwiftUI takes the duration
+and bounce from [the web definitions](../web/src/lib/motion/springs.ts).
+The [motion test](../web/tests/motion.test.ts) checks both copies of each pair.
+UIKit takes its physical parameters from the same SwiftUI springs.
+
+Small changes use state. Content, charts, the composer and Review cards use move.
+The sidebar and its cards use frame. Only frame bounces. Broad fades use colour.
+Native navigation keeps its system transitions. Spinners keep their own rhythm.
+
 ## Sidebar
 
 The Sidebar slides over the current page. It opens from the Sidebar button at the
@@ -466,11 +481,11 @@ finger moves the panel 1:1, and past fully open it stretches with resistance. A
 mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
-continues at the finger's speed and stops without a bounce. The button, a tap and
-a choice use the 0.22 s open and 0.15 s close curves. Each motion starts its clock on
+continues at the finger's speed on the frame spring. The button, a tap and a
+choice use the same spring. Each motion starts its clock on
 its first drawn frame, so a late frame plays the whole motion and does not skip to its
 end. The panel stays on screen until it has slid away, and a finger can catch it on the
-way. With Reduce Motion, drags still follow the finger; other moves fade in 0.15 s.
+way. With Reduce Motion, drags still follow the finger; other sidebar moves use a short fade.
 
 A choice that opens another page closes in a different way (`SidebarCardClose`). The
 offset engine draws on the main thread, and a new page holds the main thread while it
@@ -489,21 +504,25 @@ reads instead of a second one. Its Tickets, sections, artifacts row and chat doc
 when the close ends (`AfterSidebarClose`) with their data or saved copy. A choice of the page already on
 screen, and every choice with Reduce Motion, closes with the offset engine.
 
-Chief comes first, with the eyebrow "All projects". The active Managers follow, each
-with its project eyebrow, its page headline's status tag ("Off track", "At risk"
-or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Cards carry no
-ticket rows or machine marks. Tickets stay reachable from the Chief and Manager pages and from Review.
+The Chief comes first, then active Managers in their saved order. Each card shows
+the holder’s Felt 2 portrait and full name over the same scene as on desktop.
+The rich palette stays fixed through a press or selection.
+The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
+`SidebarScene` runs the generator off the main thread and caches the print at the card’s size. At large text sizes the name
+can move below the portrait. A fixed column on the right holds the unread dot
+or, if there is no unread message, the activity ring. Tickets stay on the
+Chief and Manager pages and in Review.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
 other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
 open one card above the row, as the desktop does: a full-width box grows upward to the card's
-height over 240 ms, the card rises with it from behind the row, and the list above gives it
+height on the frame spring, the card rises with it from behind the row, and the list above gives it
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
-Settled lists the settled Managers; each row has Reopen, which uses the existing Manager
+Settled lists the settled Managers, each with its 32 pt avatar; each row has Reopen, which uses the existing Manager
 endpoint, and stays visible because a phone has no hover. Usage shows what the desktop's card
 shows, laid out the same way: each account's mark, provider and email, a refresh failure on its
 own line, then one line for each limit, with its name, a bar of what is left and the time until
@@ -514,9 +533,7 @@ itself, as the Review card opens Review, and is marked while Settings is on scre
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
-while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
-Each Chief or Manager page carries at most one headline: a chart or checklist block on
-that page, whose status the server computes. The whole card opens the holder's page.
+while it is open. The whole card opens the holder's page.
 A card or a Settled row shows its pressed look while the finger is down, as a normal
 button does. A long press on it opens Copy for its title and does not open the page.
 
@@ -1006,9 +1023,8 @@ one build for multiple fixture cases without another simulator or build host.
 
 ## Chief and Manager pages
 
-Each Sidebar card shows the status tag of its page headline. Each Chief or Manager
-page carries at most one headline: a reference to one chart or checklist block on
-that page. The server computes its status, and `/api/headlines` lists one per holder.
+Each Chief or Manager page can use one chart or checklist block as its headline.
+The server computes its status, and `/api/headlines` lists one per holder.
 Chief and Manager pages show their authored page with working checklists and manual
 charts. Manual charts offer their configured increments, such as Add 100 words.
 Chief and Manager pages put their labeled, paged Tickets list immediately after the
@@ -1038,7 +1054,7 @@ lines and keys at lit; while a column is held, that column at fill and the
 others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
-uses the web's own springs and curves. When the range changes, a line reshapes
+uses the shared springs. When the range changes, a line reshapes
 from what is on screen while its scale moves on the same spring. Numbers change
 with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
@@ -1134,20 +1150,27 @@ Panels is in the iPhone share sheet. From another app, share a link, up to ten
 photos, up to four videos or up to ten files. The `PanelsShare` extension opens a dark
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
-and the active (not settled) Managers below it, and a dock with a note, a mic and one
+and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
-The sheet draws every item at once and prepares them behind it. Send works from the first
-frame: pressed while a photo or video still prepares, it shows "Preparing video" and sends
-when preparation ends. The sheet keeps the last Manager list for each home in its own
-defaults, shows it at once and refreshes it in the background, so a slow or unreachable home
-never holds Send. A link's title comes from the host app, or from a short metadata fetch
-that Send never waits for.
+The Panels icon starts with the Chief and the last Manager list for this home.
+A tap on a person in the suggestions row selects that recipient instead.
+For a suggested Manager, Send waits for the current list of active Managers.
+If the Manager settled or the suggestion belongs to another home, choose a recipient.
+The sheet never redirects that share to the Chief.
 
-The mic builds the conversation composer's recorder (`ConversationSpeech`, on-device
-speech) into the extension, and the words join the note. Apple's old guidance says that
-extensions cannot record, so this is unproven on a device. A refused permission, an error
-or silent audio shows one plain line; the note, the items and Send are unaffected.
+[Apple’s share sheet](https://developer.apple.com/documentation/foundation/supporting-suggestions-in-your-app-s-share-extension)
+chooses which conversations appear. After the home accepts a message to the Chief or an active Manager,
+the app or extension donates an `INSendMessageIntent`. It includes the name, Felt 2 portrait and
+a conversation identifier specific to this home. It excludes message text, attachments and the home address.
+Both targets declare the intent in `NSUserActivityTypes`. The extension also declares it in `IntentsSupported`.
+The app shares the saved names and portrait choices through the same keychain group as the home address.
+When the active list loses a Manager, Panels asks iOS to remove that recipient’s interactions.
+
+The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
+"Preparing video" and sends when preparation ends. Send never waits for a link title.
+
+Use keyboard dictation to speak a note.
 
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both

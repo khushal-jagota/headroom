@@ -184,7 +184,7 @@
      line is the page's own colour and fades into the page under it, so a page that scrolls
      passes under it. The desktop window's drag strip extends under this line. */
   .stage-top-line { position:absolute; z-index:5; top:0; left:0; right:0; height:var(--stage-card-height); display:flex; align-items:center; gap:2px; padding:0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start); background:var(--surface-1);
-    transition:padding-left var(--motion-slow) var(--motion-ease); }
+    transition:padding-left var(--spring-frame-duration) var(--spring-frame-easing); }
   .stage-top-line::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
   :global(.board-workspace-shell--rail-hidden) .stage-top-line { padding-left:calc(var(--stage-chip-width) + var(--space-3)); }
   .stage-top-line-more, .stage-top-line-menu { -webkit-app-region:no-drag; }

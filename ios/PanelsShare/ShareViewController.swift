@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 import UIKit
 
@@ -9,10 +10,12 @@ final class ShareViewController: UIViewController {
         let providers = inputs.flatMap { $0.attachments ?? [] }
         // A host app can name what it shares; a link uses that as its title.
         let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in input.attributedTitle?.string } }
-        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) }) { [weak self] in
+        let intent = extensionContext?.intent as? INSendMessageIntent
+        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) },
+                               suggestion: intent.map { $0.conversationIdentifier ?? "" }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
-        let sheet = ShareSheetView(model: model, speech: ConversationSpeech()) { [weak self] in
+        let sheet = ShareSheetView(model: model) { [weak self] in
             ShareFiles.clear()
             self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
         }

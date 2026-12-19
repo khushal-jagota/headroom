@@ -244,13 +244,3 @@ struct TicketMachineLabel: View {
             .accessibilityLabel("Runs on \(name)")
     }
 }
-struct TicketActivityMark: View {
-    let locale: String?
-    let signal: ConversationSignal?
-    var completed = false
-    @Environment(AppStore.self) private var store
-    var body: some View {
-        ConversationSignalMark(signal: TicketMachine.signal(signal, locale: locale, health: store.executorHealth, completed: completed))
-
-    }
-}

@@ -20,7 +20,7 @@
   import ReviewCount from "../components/ReviewCount.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { colourStep, reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
+  import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
@@ -29,6 +29,7 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
@@ -104,7 +105,6 @@
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
-  let rootElement = $state<HTMLElement | null>(null);
   let deckItemElement = $state<HTMLElement | null>(null);
   let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
@@ -120,6 +120,15 @@
 
   function messagesOf(item: ReviewItem): ReviewMessageItem[] {
     return item.review_item_type === 'message' ? [item] : item.review_item_type === 'ticket' ? item.messages : [];
+  }
+
+  function readAhead(item: ReviewItem): Promise<unknown> {
+    const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
+    return Promise.allSettled([
+      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.reviewProposal(item.proposal))] : []),
+      ...messagesOf(item).map((message) => queryClient.fetchQuery(reviewMessages(message))),
+      ...(ask ? [queryClient.fetchQuery(reviewQuestion(ask))] : []),
+    ]);
   }
 
   function conversationsOf(item: ReviewItem | null): string[] {
@@ -230,7 +239,13 @@
       passKeys = next === 'skipped' ? new Set(fresh.cards.filter((card) => card.skipped).map((card) => card.key)) : new Set();
       skippedInVisit = {};
       const waiting = fresh.cards.filter((card) => (next === 'skipped' ? passKeys.has(card.key) : !card.skipped));
-      shown = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
+      const first = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
+      // Every later card is read while the card before it shows. The first one is read here, so
+      // it too arrives with what it shows and does not grow while it fades in.
+      const firstItem = first.kind === 'card' ? waiting.find((card) => card.key === first.key)?.item : undefined;
+      if (firstItem) await readAhead(firstItem);
+      if (selection !== selectedAt) return;
+      shown = first;
     } catch (error) {
       if (selection === selectedAt) returnError = error;
     } finally {
@@ -394,19 +409,20 @@
   const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   const avatars = createQuery(() => queries.avatars());
-  const reviewColour = $derived(seamColourOf(null, avatars.data));
-  const light = $derived(reviewColour && colourStep(reviewColour, "light"));
+  const seams = $derived.by<ReviewSeamView>(() => {
+    if (viewKey === "none") return null;
+    if (showFinal) return { final: finalSummary?.new ? "new" : "quiet" };
+    const card = cardsByKey.get(viewKey);
+    return { card: viewKey, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
+  });
   let moved = $state(false);
   let seenView: string | null = null;
   $effect(() => {
     const view = viewKey;
-    if (!opened || view === 'none') return;
-    const card = view === FINAL_VIEW ? undefined : cardsByKey.get(view);
-    const seams: ReviewSeamView = view === FINAL_VIEW
-      ? { final: finalSummary?.new ? "new" : "quiet" }
-      : { card: view, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
+    const next = seams;
+    if (!opened || !next) return;
     untrack(() => {
-      reviewSeams.show(seams);
+      reviewSeams.show(next);
       if (seenView !== null && view !== seenView) moved = true;
       seenView = view;
     });
@@ -417,7 +433,7 @@
     if (!opened) return;
     void partsKey;
     void artifact.shown;
-    untrack(() => deck.beforeChange(rootElement, view, deckItemElement));
+    untrack(() => deck.beforeChange(view, deckItemElement));
   });
   let wasCovered = false;
   $effect.pre(() => {
@@ -583,11 +599,9 @@
   <ReviewProposalRead {proposal} />
 {/each}
 
-<div class="review-root" data-review-root bind:this={rootElement}>
-  <div class="review-character" aria-hidden="true"
-    style:--review-count-flash={light}
-    style:--review-count-rest={reviewColour && colourStep(reviewColour, "deep")}>
-    {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
+<div class="review-root" data-review-root>
+  <div class="review-character" aria-hidden="true">
+    {#if opened}<ReviewCount left={countLeft} view={seams} />{/if}
     {#each squareVisits as visit (visit)}
       <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
     {/each}
@@ -671,6 +685,8 @@
      no room for it. */
   .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
   @media (max-width:720px) { .review-character { display:none; } }
+  /* Put the usual card wash over a solid page color so the count cannot show through the card. */
+  .review-screen { --page-card-fill:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
   .review-layer { position:absolute; inset:0; z-index:1; }

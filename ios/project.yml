@@ -17,7 +17,19 @@ targets:
   Panels:
     type: application
     platform: iOS
-    sources: [Panels, LiveActivity, MessageSending]
+    sources:
+      - Panels
+      - LiveActivity
+      - MessageSending
+      # The Felt 2 avatar artwork, read from the web app's copy so both apps use one.
+      - path: ../web/src/lib/avatars/felt
+        type: folder
+        buildPhase: resources
+        group: Artwork
+      - path: ../web/src/lib/storybook
+        type: folder
+        buildPhase: resources
+        group: Artwork
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare
@@ -54,7 +66,7 @@ targets:
   PanelsLiveActivity:
     type: app-extension
     platform: iOS
-    sources: [PanelsLiveActivity, LiveActivity]
+    sources: [PanelsLiveActivity, LiveActivity, Panels/Core/Theme/PanelsSpring.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity
@@ -73,9 +85,13 @@ targets:
   PanelsShare:
     type: app-extension
     platform: iOS
-    # The note's recorder is the conversation composer's.
-    sources: [PanelsShare, MessageSending, Panels/Features/Conversation/State/ConversationSpeech.swift,
-              Panels/Features/Conversation/Models/ConversationSpeechDraft.swift]
+    sources:
+      - PanelsShare
+      - MessageSending
+      - Panels/Features/Avatars/AvatarCatalog.swift
+      - Panels/Features/Avatars/FeltPainter.swift
+      - Panels/Core/Theme/AvatarPalette.swift
+      - Panels/Core/Theme/SVGPath.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share

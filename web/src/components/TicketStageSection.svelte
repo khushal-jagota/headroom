@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import "./pageKit/pageList.css";
   import StageMark from "./StageMark.svelte";
+  import { fold } from "../lib/motion/fold";
   import TicketFieldBody from "./TicketFieldBody.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import type { TicketFieldApproval } from "../lib/types";
@@ -39,7 +40,7 @@
 </script>
 
 {#snippet heading()}
-  <button type="button" class="page-line page-heading step" class:current aria-expanded={open}
+  <button type="button" class="page-line page-heading step disclosure-row" class:current aria-expanded={open}
     aria-controls={bodyId} onclick={() => open = !open}>
     <span class="page-slot"><StageMark state={stageState} /></span>
     <span class="page-name">{fieldLabelFor(lifecycle, name)}</span>
@@ -55,7 +56,7 @@
     {@render proposal(heading, open, bodyId)}
   {:else}
     {@render heading()}
-    <div class="page-fold" class:open inert={!open} id={bodyId}>
+    <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open }}>
       <div>
         {#if current && work}
           {@render work()}

@@ -1,10 +1,8 @@
 <script lang="ts">
   /** A message between this agent and another one, as one item: "Message received · from
-   *  <name>" or "Message sent · to <name>". It opens to the message, which it copies. A sent
-   *  message Panels could not deliver ends "Failed" and its card says why. A message to this
-   *  agent that did not reach it is "Message · from <name>", ending in what became of it. */
+   *  <name>" or "Message sent · to <name>". The note includes any delivery failure. */
   import ConversationItem from "./ConversationItem.svelte";
-  import MessageWords from "./MessageWords.svelte";
+  import MessagePieces from "../MessagePieces.svelte";
   import { principalName } from "./principalName.svelte";
   import { messageContentText, type MessagePiece, type SentMessagePiece } from "../../../lib/conversation/wire";
   import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
@@ -25,20 +23,16 @@
   } = $props();
 
   const name = principalName(() => principal, () => senderLabel);
-  let open = $state(false);
 </script>
 
-{#snippet failureWords()}
-  <p class="cv-agent-message-failure" data-conversation-message-failure>{failure}</p>
-{/snippet}
-
-{#snippet details()}
-  <MessageWords {content} {conversationId} after={failure ? failureWords : undefined} />
+{#snippet note()}
+  <MessagePieces {content} {conversationId} />
+  {#if failure}<p class="cv-agent-message-failure" data-conversation-message-failure>{failure}</p>{/if}
 {/snippet}
 
 <ConversationItem icon="message" label={direction === "sent" ? "Message sent" : outcome ? "Message" : "Message received"}
   preview={`${direction === "received" ? "from" : "to"} ${name.current}`}
-  ended={direction === "sent" ? (failure ? "Failed" : null) : outcome} {open} onToggle={() => (open = !open)} {details}
+  ended={direction === "sent" ? (failure ? "Failed" : null) : outcome} {note}
   copyText={() => messageContentText(content)} {...attributes} />
 
 <style>

@@ -1,23 +1,16 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { jsonQuery } from '../lib/queryCatalogue';
+  import { queries } from '../lib/queryCatalogue';
   import PagedArtifacts from './PagedArtifacts.svelte';
   import PageCardRow from './pageKit/PageCardRow.svelte';
-  import type { ArtifactDirectoryPage, ArtifactOwnerKind } from '../lib/catalogs/artifacts';
+  import type { ArtifactOwnerKind } from '../lib/catalogs/artifacts';
 
   let { owner }: { owner: {kind:ArtifactOwnerKind;id:string} } = $props();
   let preview = $state<string | null>(null);
   let open = $state(false);
-  const path = $derived(`/api/artifact-catalog/${owner.kind}/${encodeURIComponent(owner.id)}`);
   // Only watch one folder on a change check. A new inventory merits a fresh file count.
-  const closed = createQuery(() => ({
-    ...jsonQuery<ArtifactDirectoryPage>(['artifact-catalog-summary',owner.kind,owner.id], path + '?limit=1'),
-    enabled: !open
-  }));
-  const summary = createQuery(() => ({
-    ...jsonQuery<{files:number; truncated?:boolean}>(['artifact-catalog-count',owner.kind,owner.id], path + '?count=files'),
-    meta: {resourceBody:true, followsChangeStream:false}
-  }));
+  const closed = createQuery(() => ({ ...queries.artifactCatalogSummary(owner.kind, owner.id), enabled: !open }));
+  const summary = createQuery(() => queries.artifactCatalogCount(owner.kind, owner.id));
   const count = $derived(summary.data?.files);
   const truncated = $derived(summary.data?.truncated === true);
   let revision: string | undefined;

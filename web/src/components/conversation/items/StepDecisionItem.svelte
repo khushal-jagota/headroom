@@ -16,16 +16,12 @@
   ]);
 </script>
 
+{#snippet note()}
+  <div data-conversation-step-decision-note><MessagePieces content={said} {conversationId} /></div>
+{/snippet}
+
 <div class="cv-step-decision" data-conversation-step-decision={decision.decision}>
   <ConversationItem icon={decision.decision === "approve" ? "check" : "send-back"}
     label={`${decision.decision === "approve" ? "Approved" : "Sent back"} ${decision.field_label}`}
-    preview={`by ${name.current}`} />
-  {#if said.length}
-    <div class="cv-step-decision-note" data-conversation-step-decision-note><MessagePieces content={said} {conversationId} /></div>
-  {/if}
+    preview={`by ${name.current}`} note={said.length ? note : undefined} />
 </div>
-
-<style>
-  /* The note starts under the label, past the icon's slot. */
-  .cv-step-decision-note { padding-inline-start: calc(var(--cv-mark-slot) + var(--cv-s2)); padding-block-end: var(--cv-s2); }
-</style>

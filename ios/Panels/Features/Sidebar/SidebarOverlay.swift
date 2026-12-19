@@ -11,7 +11,7 @@ import UIKit
 /// motion instead of skipping to its end. A choice that opens another page closes with
 /// `SidebarCardClose` instead, because that close must keep moving while the page builds.
 @MainActor @Observable final class SidebarPresentation {
-    /// The panel's distance out from hidden, in points. Past the width only while stretched.
+    /// The panel's distance out from hidden, in points. The leading edge permits a little stretch.
     private(set) var offset: CGFloat = 0
     /// The Sidebar layer's opacity. Below 1 only while Reduce Motion fades it.
     private(set) var opacity: Double = 1
@@ -26,33 +26,20 @@ import UIKit
     @ObservationIgnored private var dragging = false
     @ObservationIgnored private lazy var ticker = FrameTicker { [weak self] now, frame in self?.step(now, frame: frame) }
 
-    /// Each motion's start is nil until its first frame is drawn.
-    private enum Motion {
-        /// A release: a spring with no bounce that starts at the finger's speed.
-        case spring(from: CGFloat, to: CGFloat, velocity: CGFloat, start: CFTimeInterval?)
-        /// The button, a tap on the dim or a choice: the approved timing curves.
-        case curve(from: CGFloat, to: CGFloat, duration: Double, curve: UnitCurve, start: CFTimeInterval?)
-        /// Reduce Motion: the layer fades in or out where it is.
-        case fade(from: Double, to: Double, start: CFTimeInterval?)
-
-        var start: CFTimeInterval? {
-            switch self { case let .spring(_, _, _, start), let .curve(_, _, _, _, start), let .fade(_, _, start): start }
-        }
-
-        func started(at time: CFTimeInterval) -> Motion {
-            switch self {
-            case let .spring(from, to, velocity, _): .spring(from: from, to: to, velocity: velocity, start: time)
-            case let .curve(from, to, duration, curve, _): .curve(from: from, to: to, duration: duration, curve: curve, start: time)
-            case let .fade(from, to, _): .fade(from: from, to: to, start: time)
-            }
-        }
+    private struct Motion {
+        enum Kind { case slide, fade }
+        let kind: Kind
+        let from: Double
+        let to: Double
+        let initialVelocity: Double
+        let settlingTime: TimeInterval
+        var start: CFTimeInterval?
+        let spring: Spring
     }
 
-    private static let settle = Spring(duration: 0.3, bounce: 0)
-    private static let openCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.7), endControlPoint: UnitPoint(x: 0.5, y: 1))
-    private static let closeCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.4, y: 0), endControlPoint: UnitPoint(x: 1, y: 1))
-    private static let openDuration = 0.22
-    private static let closeDuration = PanelsTheme.Motion.base
+    /// A reversal starts at the last drawn frame, even if the next frame is late.
+    @ObservationIgnored private var velocity = 0.0
+    var slideVelocity: Double { motion?.kind == .slide ? velocity : 0 }
 
     /// How far out the panel is, from 0 to 1, for the dim and the shadow.
     func progress(width: CGFloat) -> CGFloat { width > 0 ? min(1, offset / width) : 0 }
@@ -81,12 +68,12 @@ import UIKit
         open = opens
         let target = opens ? width : 0
         if reduceMotion {
-            if opens { offset = target; finish() } else { start(.fade(from: 1, to: 0, start: nil)) }
+            if opens { offset = target; finish() } else { start(.fade, to: 0) }
             return opens
         }
         // A stretched panel returns without first travelling further out.
         let speed = offset > width ? min(velocity, 0) : velocity
-        start(.spring(from: offset, to: target, velocity: speed, start: nil))
+        start(.slide, to: target, speed: speed)
         return opens
     }
 
@@ -99,13 +86,12 @@ import UIKit
         open = true
         shown = true
         if reduceMotion {
-            let from = shownOpacity
-            opacity = from
+            opacity = shownOpacity
             offset = width
-            start(.fade(from: from, to: 1, start: nil))
+            start(.fade, to: 1)
         } else {
             opacity = 1
-            start(.curve(from: offset, to: width, duration: Self.openDuration, curve: Self.openCurve, start: nil))
+            start(.slide, to: width)
         }
     }
 
@@ -114,10 +100,10 @@ import UIKit
         guard shown else { return }
         open = false
         if reduceMotion {
-            start(.fade(from: opacity, to: 0, start: nil))
+            start(.fade, to: 0)
         } else {
             opacity = 1
-            start(.curve(from: offset, to: 0, duration: Self.closeDuration, curve: Self.closeCurve, start: nil))
+            start(.slide, to: 0)
         }
     }
 
@@ -142,8 +128,15 @@ import UIKit
     /// A fade from hidden starts clear; a fade that reverses starts where it is.
     private var shownOpacity: Double { motion == nil && offset == 0 ? 0 : opacity }
 
-    private func start(_ next: Motion) {
-        motion = next
+    private func start(_ kind: Motion.Kind, to target: Double, speed: Double? = nil) {
+        velocity = speed ?? (motion?.kind == kind ? velocity : 0)
+        let from = kind == .slide ? offset : opacity
+        let spring = kind == .slide ? PanelsSpring.frame.spring : PanelsSpring.state.spring
+        // Slide distances are in points. A fade spans just one opacity unit.
+        let settlingTime = spring.settlingDuration(target: target - from, initialVelocity: velocity,
+                                                  epsilon: kind == .slide ? 0.1 : 0.001)
+        motion = Motion(kind: kind, from: from, to: target, initialVelocity: velocity,
+                        settlingTime: settlingTime, spring: spring)
         ticker.start()
     }
 
@@ -156,29 +149,27 @@ import UIKit
     func step(_ now: CFTimeInterval, frame: CFTimeInterval) {
         guard var motion else { return ticker.stop() }
         // The first drawn frame shows one frame of progress.
-        if motion.start == nil { motion = motion.started(at: now - frame); self.motion = motion }
-        switch motion {
-        case let .spring(from, to, velocity, start?):
-            let time = now - start
-            let value = from + Self.settle.value(target: to - from, initialVelocity: velocity, time: time)
-            // The panel stops at its rest the moment it reaches it, so it never bounces.
-            if (value - to) * (from - to) <= 0 || time >= Self.settle.settlingDuration(target: to - from, initialVelocity: velocity, epsilon: 0.5) {
-                offset = to
-                finish()
-            } else {
-                offset = value
-            }
-        case let .curve(from, to, duration, curve, start?):
-            let fraction = min(1, (now - start) / duration)
-            offset = from + (to - from) * CGFloat(curve.value(at: fraction))
-            if fraction >= 1 { finish() }
-        case let .fade(from, to, start?):
-            let fraction = min(1, (now - start) / Self.closeDuration)
-            opacity = from + (to - from) * fraction
-            if fraction >= 1 { finish() }
-        case .spring(_, _, _, nil), .curve(_, _, _, _, nil), .fade(_, _, nil):
-            break
+        let start = motion.start ?? now - frame
+        if motion.start == nil {
+            motion.start = start
+            self.motion = motion
         }
+        let time = now - start
+        let spring = motion.spring
+        let distance = motion.to - motion.from
+        let speed = motion.initialVelocity
+        let value = motion.from + spring.value(target: distance, initialVelocity: speed, time: time)
+        velocity = spring.velocity(target: distance, initialVelocity: speed, time: time)
+        let done = time >= motion.settlingTime
+        switch motion.kind {
+        case .slide:
+            if !open && value <= 0 { finish(); return }
+            let limit = max(motion.from, motion.to) + SidebarMotion.stretchLimit
+            offset = done ? motion.to : max(0, min(value, limit))
+        case .fade:
+            opacity = done ? motion.to : min(1, max(0, value))
+        }
+        if done { finish() }
     }
 
     private func finish() {
@@ -240,7 +231,7 @@ import UIKit
     /// changes are committed on which `ready` is true, at most `readyFrames` frames later, unless
     /// `dropSwitch()` comes first. `end` runs once, when the slide is over and a frame after the
     /// switch is drawn.
-    static func start(panelOffset: CGFloat, dim: CGFloat, ready: @escaping () -> Bool = { true },
+    static func start(panelOffset: CGFloat, velocity: Double, dim: CGFloat, ready: @escaping () -> Bool = { true },
                       switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
         guard panelOffset > 0,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
@@ -262,7 +253,7 @@ import UIKit
         panel.accessibilityElementsHidden = true
         window.addSubview(panel)
         close.views.append(panel)
-        let slide = closeAnimator()
+        let slide = PanelsSpring.frame.animator(initialVelocity: CGVector(dx: -velocity / visible, dy: 0))
         slide.addAnimations { panel.frame.origin.x = -visible }
         // An interrupted slide also reports here, with a position other than the end.
         slide.addCompletion { _ in
@@ -283,7 +274,7 @@ import UIKit
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
         close.views.append(shade)
-        let fade = closeAnimator()
+        let fade = PanelsSpring.frame.animator()
         fade.addAnimations { shade.backgroundColor = .black.withAlphaComponent(0) }
         fade.startAnimation()
         close.animators.append(fade)
@@ -294,9 +285,24 @@ import UIKit
                 MainActor.assumeIsolated { close.cutShort() }
             })
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration + timeoutMargin) { close.cutShort() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + slide.duration + timeoutMargin) { close.cutShort() }
         close.arrive(ready: ready, frames: readyFrames)
+        close.watchSlide(panel)
         return close
+    }
+
+    /// The spring can keep settling offscreen. Release the page as soon as
+    /// the picture leaves the screen, just as the live panel closes at zero.
+    private func watchSlide(_ panel: UIView) {
+        NextFrame.run { [weak self] in
+            guard let self, panel.superview != nil else { return }
+            if let layer = panel.layer.presentation(), layer.frame.maxX <= 0 {
+                removeViews()
+                steps.slideEnded()
+            } else {
+                watchSlide(panel)
+            }
+        }
     }
 
     /// The page switch waits for `ready`, a few frames at most.
@@ -328,18 +334,10 @@ import UIKit
         observers = []
     }
 
-    /// The Sidebar's close length.
-    static let duration = PanelsTheme.Motion.base
     /// How many frames the page switch waits, at most, for its page's reads to start.
     static let readyFrames = 6
     /// How long past its length a close waits for its own end before it is cut short.
     static let timeoutMargin: TimeInterval = 0.5
-
-    /// The Sidebar's close curve.
-    private static func closeAnimator() -> UIViewPropertyAnimator {
-        UIViewPropertyAnimator(duration: duration,
-            timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 1, y: 1)))
-    }
 }
 
 /// The order of a card close's steps. The page switch runs at most once, and never after a
@@ -471,7 +469,7 @@ struct SidebarOverlay: View {
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
-            SidebarView(current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
+            SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
                 .frame(width: width)
                 // The colour reaches past the leading edge, so a stretched panel leaves no gap.
                 .background(PanelsTheme.Web.surface.padding(.leading, -SidebarMotion.stretchLimit).ignoresSafeArea())

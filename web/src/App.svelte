@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
+  import { arrive, leave } from "./lib/motion/presence";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
@@ -355,10 +356,10 @@
   </main>
   <!-- Phone: the card stands on the page, the stage gap above the bar. -->
   <div class="compact-status">{@render updateCard()}</div>
-  {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore}></button>{/if}
+  {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, spring: "move" }}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
     {#if moreOpen}
-      <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu>
+      <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu in:arrive={{ from: { opacity: 0, y: 16 } }} out:leave={{ to: { opacity: 0, y: 16 }, spring: "move" }}>
         <div class="sheet-grab" aria-hidden="true"></div>
         {#each ["System"] as group}
           <div class="sheet-group">{group}</div>
@@ -417,10 +418,3 @@
   {/key}
 {/snippet}
 
-<style>
-  .shell-content :global(.board-workspace-right) { transition: opacity var(--motion-slow) var(--motion-ease); }
-  /* A read that fails while Panels restarts is the update, which the card already says. */
-  @media (prefers-reduced-motion: reduce) {
-    .shell-content :global(.board-workspace-right) { transition: none; }
-  }
-</style>

@@ -52,7 +52,7 @@ import UIKit
         private var update: PanelsUpdateCover?
         private var reduceMotion = false
         private var shown = false
-        private var dismissing = false
+        private var fade: UIViewPropertyAnimator?
 
         func update(store: AppStore, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
             let fadeOut = self.update != nil && !updateRequired && !reduceMotion
@@ -63,7 +63,7 @@ import UIKit
             self.shown = shown
             if shown { presentIfNeeded() }
             else if fadeOut { fadeAway() }
-            else if !dismissing { hide() }
+            else if fade == nil || reduceMotion || updateRequired { hide() }
         }
 
         func attach(to window: UIWindow?) {
@@ -82,10 +82,14 @@ import UIKit
             }
             let root = ServerConnectionCoverRoot(store: store, updateRequired: updateRequired, update: update)
             if let hosting {
-                if dismissing {
-                    dismissing = false
-                    coverWindow?.layer.removeAllAnimations()
-                    coverWindow?.alpha = 1
+                if let fade, let window = coverWindow {
+                    if reduceMotion || updateRequired {
+                        fade.stopAnimation(true)
+                        self.fade = nil
+                        window.alpha = 1
+                    } else {
+                        fade.isReversed = window.alpha == 0
+                    }
                 }
                 hosting.rootView = root
                 return
@@ -107,24 +111,35 @@ import UIKit
             let fadeIn = update != nil && !updateRequired && !reduceMotion
             if fadeIn { window.alpha = 0 }
             window.makeKeyAndVisible()
-            if fadeIn { UIView.animate(withDuration: 0.26) { window.alpha = 1 } }
+            if fadeIn { animate(window, to: 1) }
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
 
         private func fadeAway() {
-            guard let window = coverWindow, !dismissing else { return }
-            dismissing = true
-            UIView.animate(withDuration: 0.26, delay: 0, options: .beginFromCurrentState) {
-                window.alpha = 0
-            } completion: { [weak self] _ in
-                guard let self, self.dismissing, self.coverWindow === window else { return }
-                self.hide()
+            guard let window = coverWindow else { return }
+            if let fade {
+                fade.isReversed = window.alpha == 1
+            } else {
+                animate(window, to: 0)
             }
+        }
+
+        private func animate(_ window: UIWindow, to alpha: CGFloat) {
+            let animator = PanelsSpring.colour.animator()
+            fade = animator
+            animator.addAnimations { window.alpha = alpha }
+            animator.addCompletion { [weak self] _ in
+                guard let self, self.coverWindow === window else { return }
+                self.fade = nil
+                if !self.shown { self.hide() }
+            }
+            animator.startAnimation()
         }
 
         func hide() {
             guard let window = coverWindow else { return }
-            dismissing = false
+            fade?.stopAnimation(true)
+            fade = nil
             window.isHidden = true
             window.rootViewController = nil
             coverWindow = nil

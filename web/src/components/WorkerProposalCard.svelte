@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import Button from "./Button.svelte";
+  import { fold } from "../lib/motion/fold";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
@@ -282,7 +283,7 @@
   </div>
   {/if}
   {#if step}
-    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId}>
+    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId} use:fold={{ open: step.open }}>
       <div><div class="step-content">{@render content()}{@render notices()}</div></div>
     </div>
   {:else}
@@ -335,7 +336,7 @@
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
-  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash .9s ease-in-out; outline-offset:2px; }
+  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash calc(var(--pulse-in) + var(--pulse-hold) + var(--pulse-out)) ease-in-out; outline-offset:2px; }
   @keyframes decision-flash {
     0%, 100% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 0%, transparent); }
     50% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); }
@@ -364,9 +365,6 @@
      at the row's full height: the reviewer button's target covers it. It turns cobalt under the
      pointer and while the reviewer list is open; the stage key takes the page rows' grey hover. */
   .in-step .proposal-line { flex-wrap:nowrap; align-items:stretch; gap:var(--rail-bubble-gap); }
-  /* Here the stage key does not keep the open card's hover look: it lights only under the pointer,
-     like the approver key (owner, 18 Dec: "why does the clickble header stay hovered when open"). */
-  .in-step .proposal-line :global(.page-line[aria-expanded="true"]:not(:hover)) { background-image:none; color:var(--cv-t3); }
   .in-step .approver { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
     border-radius:var(--cv-r-lg); transition:background-color var(--list-fade); }
   .in-step .reviewer-chevron { display:none; }

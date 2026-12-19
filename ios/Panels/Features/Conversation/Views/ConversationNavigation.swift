@@ -8,7 +8,6 @@ enum ConversationLayout {
     static let cardInset: CGFloat = 12
     static let restingHeight: CGFloat = 48
     static let cardHeight: CGFloat = 95
-    static let shapeMotion = Animation.timingCurve(0.2, 0.7, 0.5, 1, duration: 0.31)
     /// The docked status row. Its tap area also covers the space above and below it,
     /// from the dock's top line to the composer.
     static let lineHeight: CGFloat = 36
@@ -478,7 +477,7 @@ private struct ConversationSurface: View {
                             Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                         }
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
-                        .animation(reduceMotion ? nil : PanelsTheme.Motion.fade, value: model.hasUnread)
+                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
@@ -799,7 +798,7 @@ struct ConversationThread: View {
                                 if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
                             }
                             scrollPolicy.returnToLatest()
-                            withAnimation(reduceMotion ? nil : PanelsTheme.Motion.entrance, completionCriteria: .removed) {
+                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation, completionCriteria: .removed) {
                                 position.scrollTo(edge: .bottom)
                             } completion: {
                                 // Also handles Reduce Motion / a no-op scroll, which
@@ -831,7 +830,7 @@ struct ConversationThread: View {
                         .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : PanelsTheme.Motion.fade, value: scrollPolicy.showLatest)
+                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: scrollPolicy.showLatest)
             }
         }
         .reviewArtifactLinks(dock: .conversation(owner))
@@ -989,6 +988,7 @@ struct ConversationModelSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var backends: [TicketBackend] = []
+    @State private var loaded = false
     @State private var backend = ""
     @State private var selection = ""
     @State private var effort = ""
@@ -999,17 +999,24 @@ struct ConversationModelSheet: View {
         NavigationStack {
             Form {
                 Section("Agent") {
-                    // More than three agents would cut each other's names short in one row,
-                    // so a crowded row shows marks only; each mark still carries its name.
-                    let installed = backends.filter(\.installed)
-                    Picker("Agent", selection: Binding(get: { backend }, set: { backend = $0; Haptics.play(.selection) })) {
-                        ForEach(installed) { entry in
-                            HStack {
-                                ConversationBackendMark(backend: entry.id)
-                                if installed.count <= 3 { Text(store.backendLabel(entry.id)) }
-                            }.tag(entry.id)
-                        }
-                    }.pickerStyle(.segmented).disabled(model.conversationID != nil)
+                    if selected == nil && error == nil {
+                        if !loaded { RingSpinner("Loading models…") }
+                        else if backend.isEmpty { Text("No agents available on this machine.") }
+                        else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
+                    }
+                    if model.conversationID != nil {
+                        if let selected { Text(store.backendLabel(selected.id)) }
+                    } else if !backends.isEmpty {
+                        Picker("Agent", selection: $backend) {
+                            if selected == nil { Text("Choose an agent").tag(backend) }
+                            ForEach(backends) { entry in
+                                HStack {
+                                    ConversationBackendMark(backend: entry.id)
+                                    if backends.count <= 3 { Text(store.backendLabel(entry.id)) }
+                                }.tag(entry.id)
+                            }
+                        }.pickerStyle(.segmented)
+                    }
                 }
                 Section("Model") {
                     Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
@@ -1024,20 +1031,21 @@ struct ConversationModelSheet: View {
                     model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
                     Haptics.play(.success); dismiss()
                 } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
-                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selection.isEmpty)
+                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selected?.availableModels.contains { $0.enabled && $0.id == selection } != true)
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .task {
                     backend = model.backendKey ?? ""; selection = model.selectedModel ?? ""; effort = model.reasoningEffort ?? ""
                     do {
                         let catalog = try await store.client.conversationBackends(owner: owner)
-                        backends = catalog.backends
-                        if backend.isEmpty { backend = backends.first(where: \.installed)?.id ?? "" }
+                        backends = catalog.pickerChoices(lockedTo: model.conversationID == nil ? nil : backend)
+                        loaded = true
+                        if backend.isEmpty { backend = backends.first?.id ?? "" }
                         if selection.isEmpty { selection = selected?.defaultModelId ?? "" }
                     }
                     catch { self.error = error.localizedDescription }
                 }
-                .onChange(of: backend) { old, _ in if !old.isEmpty { selection = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" } }
+                .onChange(of: backend) { old, _ in if !old.isEmpty { Haptics.play(.selection); selection = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" } }
                 .onChange(of: selection) { _, _ in if !efforts.contains(effort) { effort = efforts.first ?? "" } }
         }.presentationDragIndicator(.visible)
     }

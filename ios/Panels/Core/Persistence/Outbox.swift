@@ -488,7 +488,7 @@ import os
             case "suppressed":
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
                     note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
-            case "accepted", "recorded", "started", "injected", "queued":
+            case _ where result.accepted:
                 // Home holds the message. A later refusal arrives with its transcript row and receipt.
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:

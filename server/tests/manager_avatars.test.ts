@@ -66,6 +66,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       managers: [
         {
           id: a,
+          settled: false,
           avatar: wizard,
           avatar_default: wizard,
           colour: 'colour-1',
@@ -73,6 +74,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
         },
         {
           id: c,
+          settled: true,
           avatar: racer,
           avatar_default: racer,
           colour: 'colour-3',
@@ -80,6 +82,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
         },
         {
           id: d,
+          settled: false,
           avatar: toadstool,
           avatar_default: toadstool,
           colour: 'colour-2',
@@ -107,6 +110,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     expect(chosen.statusCode, chosen.body).toBe(200);
     expect((await avatars()).managers[1]).toEqual({
       id: c,
+      settled: true,
       avatar: ghost,
       avatar_default: racer,
       colour: 'colour-1',

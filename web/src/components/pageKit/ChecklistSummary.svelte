@@ -1,6 +1,6 @@
 <script lang="ts">
  import type {Snippet} from 'svelte';
- import {fly} from 'svelte/transition';
+ import {arrive, leave} from '../../lib/motion/presence';
  let {checked,total,title,doneTitle='All items done',reduced=false,headingId,presentation='normal',actions}:{checked:number;total:number;title:string;doneTitle?:string;reduced?:boolean;headingId?:string;presentation?:'normal'|'small';actions?:Snippet}=$props();
  let allDone=$derived(total>0&&checked===total);
  let heading=$derived(allDone?doneTitle:title);
@@ -20,12 +20,12 @@
     <span class="sr">{heading}</span>
     <span class="swap" aria-hidden="true">
      <span class="swap-sizer">{title}</span><span class="swap-sizer">{doneTitle}</span>
-     {#key heading}<span class="swap-text" in:fly={{y:reduced?0:6,duration:reduced?150:220}} out:fly={{y:reduced?0:-6,duration:reduced?100:150}}>{heading}</span>{/key}
+     {#key heading}<span class="swap-text" in:arrive={{from:{y:6,opacity:0},spring:'state'}} out:leave={{to:{y:-6,opacity:0}}}>{heading}</span>{/key}
     </span>
    </h3>
   <p class="count">
    <span class="sr">{checked} of {total} done</span>
-   <span class="count-visual" aria-hidden="true"><span class="roll">{#key checked}<span in:fly={{y:reduced?0:8,duration:reduced?150:220}} out:fly={{y:reduced?0:-8,duration:reduced?100:140}}>{checked}</span>{/key}</span>&nbsp;of {total} done</span>
+   <span class="count-visual" aria-hidden="true"><span class="roll">{#key checked}<span in:arrive={{from:{y:8,opacity:0},spring:'state'}} out:leave={{to:{y:-8,opacity:0}}}>{checked}</span>{/key}</span>&nbsp;of {total} done</span>
   </p>
  </div>
  {@render actions?.()}
@@ -50,7 +50,7 @@
  .ring-arc,.ring-tick{grid-area:1/1;width:var(--page-ring-size);height:var(--page-ring-size)}
  .ring-track{fill:none;stroke:var(--page-ring-track);stroke-width:3}
  .ring-fill{fill:none;stroke:var(--page-ring-fill);stroke-width:3;stroke-linecap:round;transition:stroke-dashoffset var(--motion-slow) var(--motion-ease)}
- .ring-tick path{fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;animation:draw 240ms var(--motion-ease) both}
+ .ring-tick path{fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;animation:draw var(--spring-move-duration) var(--spring-ease) both}
  @keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
  .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0}
  .reduced .ring-fill,.reduced .ring-tick path{transition:none;animation:none}

@@ -31,11 +31,11 @@ These are standing rules. They apply unless a live owner decision overrides them
 - Do not build fallback providers, retry choreography, or speculative resilience unless the spec demands it. A failed call gets a calm retry state.
 
 ## Design system
-- Everything themable lives in one token file: two neutral surfaces, recessed and ink surfaces, relative hover and scrim effects, floating shadow, text tokens, accent (bright/surface/text), radius scale, motion durations (fast/base/slow), spacing scale, and border widths. The app's entire personality must be tunable by editing this one file.
+- Everything themable lives in one token file: two neutral surfaces, recessed and ink surfaces, relative hover and scrim effects, floating shadow, text tokens, accent (bright/surface/text), radius scale, the motion springs, spacing scale, and border widths. The app's entire personality must be tunable by editing this one file.
 - New token categories require evidence of need. Do not invent them speculatively.
 - Minimal means selectively punchy, not timid: restrained surfaces, then deliberate moments of full impact. Add nothing to the UI unless it makes the user feel something or a smart person genuinely needs it to understand the screen. No explanatory text for the obvious.
 - Type: strict scale, five sizes maximum. Hierarchy and spacing rhythm create calm.
-- Motion: smooth and decisive, never slow. Entrances ease out. Nothing bounces. All durations come from motion tokens. Long animated traversals decompose into distinct beats rather than one heroic continuous move.
+- Motion: smooth and decisive, never slow. Every move runs on one of the four springs in `web/src/lib/motion`, and no code writes its own duration or curve. Content never bounces; only the sidebar's frame has a little spring. A move that changes its mind starts from where the thing is, at its speed. Long animated traversals decompose into distinct beats rather than one heroic continuous move.
 - Prefer making the design system carry function over bolting on widgets (e.g. a border draining as a timer rather than a countdown number). Structural elements doing double duty beats added chrome.
 - Plan the component inventory for the whole flow before writing components. Build few, reuse hard. No near-duplicates.
 

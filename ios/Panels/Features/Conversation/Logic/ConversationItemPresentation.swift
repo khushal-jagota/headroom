@@ -76,9 +76,6 @@ enum ConversationItemPresentation {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    /// Whether a line's preview, cut at its width, could leave words out.
-    static func saysMoreThanItsLine(_ text: String) -> Bool { text.contains("\n") || text.count > 72 }
-
     /// How a background task ended, when that is not the ordinary end.
     static func taskEnding(_ status: String?) -> String? {
         if status == "timed_out" { return "Timed out" }
@@ -156,16 +153,16 @@ enum ConversationItemPresentation {
         ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
     }
 
-    static func panelsMessage(_ text: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Panels system", preview: oneLine(text))
+    static func panelsMessage() -> ConversationItemLine {
+        ConversationItemLine(mark: .icon(.panels), label: "Panels system")
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {
         ConversationItemLine(mark: .icon(.shieldX), label: "Safety check blocked", preview: body.toolName, previewLiteral: true)
     }
 
-    static func modelNotice(_ text: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.model), label: "Model", preview: oneLine(text))
+    static func modelNotice() -> ConversationItemLine {
+        ConversationItemLine(mark: .icon(.model), label: "Model")
     }
 
     static func command(_ name: String?) -> ConversationItemLine {
@@ -212,12 +209,10 @@ enum ConversationItemPresentation {
         }
     }
 
-    /// What an ask's card says: the command a permission covered, or the answers given, and
-    /// what became of an answer that has not reached the machine.
+    /// The permission command stays in its own disclosure.
     static func askRecord(_ body: ConversationBody, machine: String?) -> String? {
         let machine = machine ?? "the machine"
         var lines: [String] = []
-        if body.kind == "permission_ask", let detail = body.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty { lines.append(detail) }
         if body.kind == "user_input" {
             if body.questions?.count ?? 0 > 1 { lines += body.questions!.map(\.question) }
             if let answers = body.answers?.flatMap(\.answers), !answers.isEmpty { lines.append(answers.joined(separator: ", ")) }

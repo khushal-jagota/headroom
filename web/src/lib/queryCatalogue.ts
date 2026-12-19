@@ -134,6 +134,15 @@ export const queries = {
       ["manager", itemId, "conversation-start-values"],
       `/api/managers/${encodeURIComponent(itemId)}/conversation/start-values`
     ),
+  // An owner's artifacts: one entry, so a change check watches one folder, and the file count.
+  artifactCatalogSummary: (kind: import("./catalogs/artifacts").ArtifactOwnerKind, id: string) =>
+    jsonQuery<import("./catalogs/artifacts").ArtifactDirectoryPage>(["artifact-catalog-summary", kind, id],
+      `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?limit=1`),
+  artifactCatalogCount: (kind: import("./catalogs/artifacts").ArtifactOwnerKind, id: string) => ({
+    ...jsonQuery<{ files: number; truncated?: boolean }>(["artifact-catalog-count", kind, id],
+      `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?count=files`),
+    meta: { resourceBody: true, followsChangeStream: false }
+  }),
   workspaceTicket: (ticketId: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`),
   workspaceTicketField: (ticketId: string, field: string) =>

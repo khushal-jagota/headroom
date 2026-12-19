@@ -9,6 +9,7 @@
   import { failureNote, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import RefreshIcon from "../RefreshIcon.svelte";
   import BackendMark from "./BackendMark.svelte";
+  import { arrive } from "../../lib/motion/presence";
   import ListboxPicker, {
     type ListboxPickerController,
     type ListboxPickerItem
@@ -83,7 +84,7 @@
   let currentEffort = $derived(displayed.reasoningEffort);
   let activeBackendKey = $derived(displayed.backendKey);
   let activeBackendName = $derived(view.backendName);
-  let effortRows = $derived(view.offersReasoning
+  let effortRows = $derived(view.offersReasoning && view.models.length
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
@@ -150,12 +151,8 @@
     if (afterChoose) void tick().then(afterChoose);
   }
 
-  function chooseBackend(key: ConversationBackendKey, _unavailableReason: string | null): void {
+  function chooseBackend(key: ConversationBackendKey): void {
     if (disabled) return;
-    if (view.backendLocked && key !== activeBackendKey) {
-      feedback = _unavailableReason;
-      return;
-    }
     feedback = null;
     showing = "models";
     pendingModel = null;
@@ -217,8 +214,12 @@
   }}
 >
   {#snippet triggerContent(open)}
+    <!-- A face that comes after the composer drew (its page's read came later) fades in on the
+         state spring. One that is known when the composer draws shows at once. -->
+    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, spring: "state" }}>
     {#if view.backendMark}<BackendMark mark={view.backendMark} toned={tonedMark} />{/if}
     {#if triggerFace}<span class="model-picker-face">{view.modelFace}{#if view.effortFace}{" "}<span class="model-picker-effort">{view.effortFace}</span>{/if}</span>{/if}
+    </span>{/if}
   {/snippet}
   {#snippet beforeList()}
     <PickerRail label="Backend and reasoning" attributes={{ "data-conversation-backend-rail": "" }}>
@@ -226,16 +227,14 @@
         <PickerRailRow
           held={backend.key === activeBackendKey}
           on={backend.key === activeBackendKey && showing === "models"}
-          dim={view.backendLocked && backend.key !== activeBackendKey}
           disabled={pickerBusy}
           label={backend.name}
           attributes={{
             "data-conversation-backend": backend.key,
             "data-conversation-backend-showing": backend.key === activeBackendKey ? "true" : undefined,
-            "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false",
-            "aria-disabled": view.backendLocked && backend.key !== activeBackendKey ? "true" : undefined
+            "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false"
           }}
-          onclick={() => chooseBackend(backend.key, backend.unavailableReason)}
+          onclick={() => chooseBackend(backend.key)}
         >
           {#snippet icon()}<BackendMark mark={backend.mark} />{/snippet}
           {#snippet trailing()}
@@ -299,6 +298,8 @@
 </ListboxPicker>
 
 <style>
+  :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
+  .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }

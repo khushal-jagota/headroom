@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
+  import { arrive, leave, POP_AWAY } from "../../lib/motion/presence";
 
   export type ListboxPickerItem = {
     value: string;
@@ -375,6 +376,7 @@
       class:compact={kind === "compact"}
       popover="manual"
       {@attach floatingPanel(anchor ?? trigger, placement, revealActive)}
+      in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}
       aria-busy={panelBusy}
       role="presentation"
       onkeydown={onPanelKeydown}
@@ -494,22 +496,20 @@
     border: 1px solid var(--cv-surface-edge);
     border-radius: var(--cv-surface-radius);
     box-shadow: var(--cv-shadow-float);
-    animation: listbox-picker-in var(--cv-dur-base) var(--cv-ease-out);
   }
-  @keyframes listbox-picker-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   :global([data-conversation-composer]) .compact .listbox-picker-option {
     min-height: 32px;
     gap: var(--cv-s4);
     padding: 6px var(--cv-s3);
     border-radius: var(--cv-r-pill);
-    color: #e0e0e0;
+    color: var(--cv-inline-code-ink);
     font-family: var(--cv-font);
     font-size: var(--cv-type-control);
     font-weight: var(--cv-weight-label);
     line-height: var(--cv-leading-control);
   }
-  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: #2a2a2a; background-image: none; color: var(--cv-ink); }
-  :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: #2a2a2a; color: var(--cv-ink); }
+  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); }
+  :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: var(--cv-control); color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-option.on { color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-list:focus-visible .listbox-picker-option.cursor {
     box-shadow: inset 0 0 0 var(--cv-focus-width) var(--cv-accent);
@@ -521,9 +521,6 @@
   :global([data-conversation-composer]) .listbox-picker-panel.rail {
     grid-template-columns: max-content max-content;
     width: max-content;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    :global([data-conversation-composer]) .listbox-picker-panel.compact { animation: none; }
   }
   .listbox-picker-panel[aria-busy="true"] .listbox-picker-option { cursor: progress; opacity: .55; }
   @media (max-width: 620px) {

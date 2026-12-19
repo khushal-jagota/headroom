@@ -37,6 +37,31 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(WorkerGroup.classify(parked), .agentApproval)
     }
 
+    func testRowMarkResolvesCompetingSignalsWithoutChangingTheGroup() throws {
+        var row = try worker(["group": "assigned", "locale": "vps", "awaiting_approval": true,
+                              "conversation_signal": ["working": true, "message_for_owner": true]])
+        func mark() -> TicketRowMark? { TicketRowMark.visible(for: row, health: nil) }
+        XCTAssertEqual(mark(), .message)
+        row.conversationSignal = ConversationSignal(activity: .working, messageForOwner: false)
+        XCTAssertEqual(mark(), .review)
+        row.awaitingApproval = false
+        XCTAssertEqual(mark(), .paired)
+        row.group = "status_awaiting_approval"
+        row.awaitingAgentApproval = true
+        XCTAssertEqual(mark(), .working)
+        row.locale = "external"
+        XCTAssertNil(mark())
+        row.conversationSignal = nil
+        XCTAssertEqual(mark(), .agentReview)
+        row.awaitingAgentApproval = false
+        row.agentState = "setting_up"
+        XCTAssertNil(mark())
+        row.locale = "vps"
+        XCTAssertEqual(mark(), .settingUp)
+        row.stage = "done"
+        XCTAssertNil(mark())
+    }
+
     func testWorkerOrderUsesActivityBeforeTitleAndPreservesSignal() throws {
         let older = try worker(["id": "older", "title": "A", "activity_at": 1])
         let newer = try worker(["id": "newer", "title": "Z", "activity_at": 2, "conversation_signal": ["working": true, "message_for_owner": true]])

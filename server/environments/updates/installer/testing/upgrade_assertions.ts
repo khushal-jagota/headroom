@@ -78,6 +78,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20261230_ticket_done_at(tx) {
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      VALUES ('rose','Rose','codex','done','none','{}',1,12,'{"stages":[{"gating_field":"report"},{"id":"done"}]}'),
+             ('lily','Lily','codex','done','none','{}',2,13,'{"stages":[{"gating_field":"report"},{"id":"done"}]}'),
+             ('fern','Fern','codex','needs_brief','none','{}',2,14,'{}')`);
+    tx.run(`INSERT INTO attention_approval_events(ticket_id,field,actor_kind,actor_id,method,occurred_at,destination_json)
+      VALUES ('rose','report','owner','owner','explicit_accept',9,'{}'),
+             ('lily','brief','owner','owner','explicit_accept',5,'{}')`);
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT title,stage,updated_at,done_at FROM tickets WHERE id IN ('rose','fern','lily') ORDER BY id",
+        ),
+      expected: [
+        { title: 'Fern', stage: 'needs_brief', updated_at: 14, done_at: null },
+        { title: 'Lily', stage: 'done', updated_at: 13, done_at: 13 },
+        { title: 'Rose', stage: 'done', updated_at: 12, done_at: 9 },
+      ],
+    };
+  },
   ts_20261229_manager_colour(tx) {
     // All pending steps share one before-image. Old homes predate the override column.
     const overrides = tx.get(

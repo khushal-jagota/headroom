@@ -193,7 +193,7 @@
 
 <style>
   /* The skeleton waits the shared skeleton delay before it fades in, so a quick read never flashes it. */
-  .notification-skeleton { animation:notification-skeleton-in var(--skeleton-fade) ease-in-out var(--skeleton-delay) both; }
+  .notification-skeleton { animation:notification-skeleton-in var(--skeleton-fade) var(--spring-ease) var(--skeleton-delay) both; }
   .notification-skeleton-row { display:flex; align-items:center; gap:var(--space-4); min-height:52px; }
   .notification-skeleton-label { flex:1; min-width:0; }
   .notification-skeleton-line, .notification-checking-line { display:block; height:10px; border-radius:var(--radius-sm); background:var(--skeleton-line); }

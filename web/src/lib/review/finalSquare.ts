@@ -1,3 +1,10 @@
+import type { AvatarsResponse } from "../../../../server/managers/contracts";
+
+export function squarePortrait({ managers, chief }: AvatarsResponse, visit: number) {
+  const active = managers.filter((manager) => !manager.settled);
+  return active.length ? active[visit % active.length].avatar : chief.avatar;
+}
+
 /** Measure the painted silhouette once at rest. The transparent margins vary by character. */
 export function fitPortrait(canvas: HTMLCanvasElement) {
   const edge = canvas.width;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SettingsSection } from "../lib/settings/address";
+  import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
@@ -14,7 +15,8 @@
 </script>
 
 <div class="settings-screen" data-screen="settings" data-settings-section={section}>
-  {#if section === "notifications"}<NotificationSettings />
+  {#if section === "appearance"}<AppearanceSettings />
+  {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
