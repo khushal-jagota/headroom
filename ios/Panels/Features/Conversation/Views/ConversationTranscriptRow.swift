@@ -445,7 +445,7 @@ struct ConversationTranscriptRow: View {
     }
 }
 
-/// A failed turn's line, open onto the backend's own words in a card on the well.
+/// A failed turn opens a detail card below the line.
 private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
@@ -457,10 +457,14 @@ private struct ConversationFailedCard<Words: View>: View {
                 .buttonStyle(ConversationItemPressStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
-            if open { ConversationItemOutput(text: detail).transition(.opacity) }
+            if open {
+                ConversationItemOutput(text: detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .conversationDetailCard()
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 8)
-        .background(open ? PanelsTheme.Item.well : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
             if open { ConversationCopyButton(text: detail) }
         }

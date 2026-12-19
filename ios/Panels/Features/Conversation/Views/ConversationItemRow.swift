@@ -5,8 +5,8 @@ import UIKit
 /// when it has more to say, the card it opens into (items/ConversationItem.svelte).
 ///
 /// The label is narration ink and the preview system ink, both regular weight. While the
-/// thing runs or waits, the ring takes the icon's slot. An open row and its details are one
-/// card on the well; the row keeps its place and the details grow with a height animation.
+/// thing runs or waits, the ring takes the icon's slot. The row keeps its background
+/// as the details expand on a separate card below it.
 /// The copy button stands at the open row's end, only while the card is open.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
@@ -38,13 +38,12 @@ struct ConversationItemRow<Details: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: isOpen ? nil : 0, alignment: .top)
                     .clipped()
+                    .conversationDetailCard(nested: nested)
                     .opacity(isOpen ? 1 : 0)
                     .accessibilityHidden(!isOpen)
             }
         }
         .padding(.horizontal, nested ? 0 : 8)
-        .background(isOpen ? (nested ? PanelsTheme.Item.control : PanelsTheme.Item.well) : .clear,
-                    in: RoundedRectangle(cornerRadius: nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
             if isOpen, let copyText { copyButton(copyText) }
         }
@@ -144,6 +143,16 @@ struct ConversationItemRow<Details: View>: View {
         @ScaledMetric(relativeTo: .caption) private var monoSize = PanelsTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
+        }
+    }
+}
+
+extension View {
+    func conversationDetailCard(nested: Bool = false) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius)
+                .fill(nested ? PanelsTheme.Item.control : PanelsTheme.Item.well)
+                .padding(.horizontal, nested ? 0 : -8)
         }
     }
 }
