@@ -1,36 +1,30 @@
 import JavaScriptCore
 import SwiftUI
 
-/// One Storybook print per owner. The UTF-8 fold matches sidebarScene.ts.
 struct SidebarScene: View {
-    let owner: AvatarOwner
+    let character: String
     let colours: ColourSteps
     let light: Bool
+    let title: CGRect?
+    let stacked: Bool
+    let size: CGSize
     @Environment(\.displayScale) private var scale
-    @State private var printImage: CGImage?
-
-    private var scene: Int {
-        switch owner {
-        case .chief: 0
-        case .manager(let id): 1 + id.utf8.reduce(0) { ($0 * 31 + Int($1)) % 7 }
-        }
-    }
+    @State private var rendered: (print: StoryPrint, image: CGImage)?
 
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let print = StoryPrint(scene: scene, width: Int(size.width.rounded()),
-                                   height: Int(size.height.rounded()), scale: scale, colours: colours.css, light: light)
-            ZStack {
-                PanelsTheme.Web.rail
-                if let printImage {
-                    Image(decorative: printImage, scale: scale).resizable()
-                }
+        let print = StoryPrint(character: character, title: title, stacked: stacked,
+                               width: Int(size.width.rounded()),
+                               height: Int(size.height.rounded()), scale: scale, colours: colours.css, light: light)
+        ZStack {
+            PanelsTheme.Web.rail
+            if let rendered, rendered.print == print {
+                Image(decorative: rendered.image, scale: scale).resizable()
             }
-            .task(id: print) {
-                guard print.width > 0, print.height > 0 else { return }
-                let image = await StoryPainter.shared.image(print)
-                if !Task.isCancelled { printImage = image }
+        }
+        .task(id: print) {
+            guard print.width > 0, print.height > 0 else { return }
+            if let image = await StoryPainter.shared.image(print), !Task.isCancelled {
+                rendered = (print, image)
             }
         }
         .allowsHitTesting(false)
@@ -39,7 +33,10 @@ struct SidebarScene: View {
 }
 
 private struct StoryPrint: Equatable, Sendable {
-    let scene, width, height: Int
+    let character: String
+    let title: CGRect?
+    let stacked: Bool
+    let width, height: Int
     let scale: CGFloat
     let colours: [String]
     let light: Bool
@@ -62,12 +59,35 @@ private actor StoryPainter {
         images.totalCostLimit = 24 * 1024 * 1024
     }
 
+    // The horizontal and vertical gradients match the SVG mask. Cut their intersection
+    // out of the illustration layer before it meets the background and grain.
+    private func fadeIllustration(_ context: CGContext, behind title: CGRect) {
+        func fade(from start: CGPoint, to end: CGPoint, edge: CGFloat) {
+            let stops: [CGFloat] = [0, edge, 1 - edge, 1]
+            let gradient = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(),
+                                      colorComponents: [0, 0, 0, 1, 0, 1, 0, 0], locations: stops, count: 4)!
+            context.drawLinearGradient(gradient, start: start, end: end,
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+        context.saveGState()
+        context.setBlendMode(.destinationOut)
+        context.setAlpha(0.76)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        fade(from: CGPoint(x: title.minX - 16, y: 0), to: CGPoint(x: title.maxX + 17, y: 0),
+             edge: 15 / (title.width + 33))
+        context.setBlendMode(.destinationIn)
+        fade(from: CGPoint(x: 0, y: title.minY - 9), to: CGPoint(x: 0, y: title.maxY + 9),
+             edge: 10 / (title.height + 18))
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
     func image(_ print: StoryPrint) -> CGImage? {
-        let key = "\(print.light):\(print.scene):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
+        let key = "\(print.light):\(print.character):\(print.stacked):\(String(describing: print.title)):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
         if let image = images.object(forKey: key) { return image }
         let scale = print.scale
         let size = CGSize(width: print.width, height: print.height)
-        guard let svg = generate.call(withArguments: [print.width, print.height, print.scene])?.toString(),
+        guard let svg = generate.call(withArguments: [print.width, print.height, print.character, print.stacked])?.toString(),
               let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -81,6 +101,7 @@ private actor StoryPainter {
         let parser = XMLParser(data: Data(svg.utf8))
         parser.delegate = reader
         guard parser.parse() else { return nil }
+        if let title = print.title { fadeIllustration(context, behind: title) }
         context.endTransparencyLayer()
 
         // The same 240-pixel tile covers 120 points, at the Richer opacity.

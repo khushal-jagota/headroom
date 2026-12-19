@@ -98,7 +98,7 @@ struct SidebarView: View {
         return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
             Text(title)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, look: look, owner: owner, signal: signal))
+        .buttonStyle(SidebarPortraitStyle(width: width, look: look, signal: signal))
         .accessibilityLabel(title)
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
@@ -512,12 +512,18 @@ private struct SidebarPlaceStyle: ButtonStyle {
     }
 }
 
+private struct SidebarTitleBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 /// The card owns the crop. Its name sets the height and never competes with the signal for space.
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
     let look: AvatarLook?
-    let owner: AvatarOwner
     let signal: ConversationSignal?
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
@@ -530,6 +536,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
+        let stacked = width - 2 * Rail.inset < inlineWidth
         let name = configuration.label
             .font(.system(size: titleSize, weight: .semibold))
             .tracking(-0.014 * titleSize)
@@ -537,10 +544,11 @@ private struct SidebarPortraitStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.Web.strong)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+            .anchorPreference(key: SidebarTitleBounds.self, value: .bounds) { $0 }
             .frame(maxWidth: .infinity, minHeight: Rail.titleLine, alignment: .leading)
 
         Group {
-            if width - 2 * Rail.inset < inlineWidth {
+            if stacked {
                 VStack(alignment: .leading, spacing: Rail.gap) {
                     HStack {
                         portrait(size: 72)
@@ -565,7 +573,16 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }
             }
         }
-        .background { SidebarScene(owner: owner, colours: colours, light: scheme == .light).id(scheme) }
+        .backgroundPreferenceValue(SidebarTitleBounds.self) { anchor in
+            if let look, let anchor {
+                GeometryReader { geometry in
+                    let title = geometry[anchor]
+                    let protect = !stacked && (title.height > lineHeight || title.maxX >= geometry.size.width - 80)
+                    SidebarScene(character: look.avatar.character, colours: colours, light: scheme == .light,
+                                 title: protect ? title : nil, stacked: stacked, size: geometry.size)
+                }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
         .modifier(SidebarPressReport(pressed: configuration.isPressed))
@@ -575,6 +592,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
         ZStack {
             if let look {
                 FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
+                    .id(look.avatar.character)
             }
         }.frame(width: size, height: size)
     }
