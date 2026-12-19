@@ -506,7 +506,9 @@ screen, and every choice with Reduce Motion, closes with the offset engine.
 
 The Chief comes first, then active Managers in their saved order. Each card shows
 the holder’s Felt 2 portrait and full name over the same scene as on desktop.
-The rich palette stays fixed through a press or selection. At large text sizes the name
+The rich palette stays fixed through a press or selection.
+The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
+`SidebarScene` runs the generator off the main thread and caches the print at the card’s size. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
