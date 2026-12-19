@@ -2,8 +2,14 @@
 // retires it while an old local process of that Ticket can still write in it. Gap: no test
 // covers the server's answer to machine code's retirement request. Reuses ticket_fixture and
 // the registry and lease of worker_setup.test.ts; no provider process starts.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { FifoLock } from '../conversation/runtime/state.ts';
+import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
+import { ExecutorPaths } from './machine/configuration.ts';
+import { MachineWorkspaceCleanup } from './machine/runner/workspaces.ts';
+import { unexpected_workspaces } from './machine/testing/runner_fixture.ts';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { TestClock } from '../core/clock.ts';
@@ -223,6 +229,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
   // stays forever. Another machine's live Ticket stays unanswered.
   const foreign_ended = create(database, { machine_id: HOME_MACHINE_ID });
   const data_tree = '55555555555545558555555555555555';
+  const paths = new ExecutorPaths(mkdtempSync(join(tmpdir(), 'served-copy-')));
   try {
     database.write((tx) => {
       for (const [conversation_id, ticket_id, workspace_id] of [
@@ -268,13 +275,35 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
       tx.run("INSERT INTO conversation_background_tasks VALUES('remote','job','Work')");
     });
     const check = () => endpoint.workspace_states(identity, { ticket_ids: [foreign_ended.id] });
+    const folder = join(paths.ticket_folders, foreign_ended.id, 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    const evidence = join(folder, 'proof.txt');
+    writeFileSync(evidence, 'proof');
+    const cleanup = new MachineWorkspaceCleanup({
+      ...unexpected_workspaces,
+      paths,
+      workspace_home: paths.root,
+      workspace_lock: new FifoLock(),
+      cleanup_refused: () => false,
+      check_workspace: async (expected) => isDeepStrictEqual((await check()).states, [expected]),
+      native_children: { retained_children: () => [] },
+      sources: { count: () => 0, failed: () => false },
+      commands: { records: () => [] },
+      stop_and_publish: async () => {
+        throw new Error('No local Worker owns the served copy');
+      },
+    });
     expect((await check()).states).toEqual([]);
+    await cleanup.cleanup(reply.states, RETENTION_SECONDS);
+    expect(readFileSync(evidence, 'utf8')).toBe('proof');
     database.write((tx) =>
       tx.run("DELETE FROM conversation_background_tasks WHERE conversation_id='remote'"),
     );
     expect((await check()).states).toEqual([
       { ticket_id: foreign_ended.id, done_at: 0, deleted: false },
     ]);
+    await cleanup.cleanup(reply.states, RETENTION_SECONDS);
+    expect(() => readFileSync(evidence)).toThrow(/ENOENT/);
     const state = reply.states.find((item) => item.ticket_id === server_era.id)!;
     expect(state.done_at).toBeNull();
     expect(
@@ -284,6 +313,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
       }),
     ).toEqual({ authorized: true });
   } finally {
+    rmSync(paths.root, { recursive: true, force: true });
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
   }
 });

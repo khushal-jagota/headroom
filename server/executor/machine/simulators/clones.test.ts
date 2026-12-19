@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { workspace_machine_marker } from '../../../files/logic/ticket_folder.ts';
-import { RETENTION_SECONDS, type WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
+import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import { workspace_identity } from '../../../ticket_workspaces/filesystem.ts';
 import { ExecutorPaths, SIMULATOR_RETRY_SECONDS } from '../configuration.ts';
 import type { MachineRunningChild } from '../runner/contracts.ts';
@@ -50,7 +50,6 @@ async function fixture() {
     return store;
   };
   const store = start();
-  const check_workspace = vi.fn(async () => true);
   const approve = vi.fn(async () => true);
   const lock = new FifoLock();
   const children: MachineRunningChild[] = [];
@@ -62,7 +61,6 @@ async function fixture() {
       workspace_lock: lock,
       simulators: start(),
       cleanup_refused: () => false,
-      check_workspace,
       retire_workspace: approve,
       native_children: { retained_children: () => children },
       sources: { count: () => 0, failed: () => false },
@@ -89,7 +87,6 @@ async function fixture() {
     simctl,
     store,
     approve,
-    check_workspace,
     lock,
     children,
     pass,
@@ -106,21 +103,6 @@ const setup = test.extend<{ mac: Awaited<ReturnType<typeof fixture>> }>({
       await rm(mac.paths.root, { recursive: true, force: true });
     }
   },
-});
-
-// The local cleanup lock alone cannot see a remote start after the batch read.
-// Reuse this runner and its temporary workspace without a simulator or server.
-setup('a stale Done batch cannot remove the served copy during remote work', async ({ mac }) => {
-  const { folder, pass, check_workspace } = mac;
-  await rm(folder, { recursive: true });
-  await mkdir(join(folder, 'artifacts'), { recursive: true });
-  const evidence = join(folder, 'artifacts', 'proof.txt');
-  await writeFile(evidence, 'proof');
-  check_workspace.mockResolvedValueOnce(false);
-  await pass(ended, ended.done_at + RETENTION_SECONDS);
-  expect(await readFile(evidence, 'utf8')).toBe('proof');
-  await pass(ended, ended.done_at + RETENTION_SECONDS);
-  await expect(access(evidence)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 setup('creation signs only a new UDID from simctl in the assigned workspace', async ({ mac }) => {
