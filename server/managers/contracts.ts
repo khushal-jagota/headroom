@@ -43,6 +43,7 @@ export interface AvatarEntry {
   colour_default: AvatarColour;
 }
 export interface ManagerAvatarEntry extends AvatarEntry {
+  settled: boolean;
   id: string;
 }
 /** `GET /api/avatars`: every Manager, settled ones too, in sidebar order. */
